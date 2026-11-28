@@ -4,7 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
+import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
@@ -19,8 +22,7 @@ import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
-import com.gtnllib.gui.theme.AE2Theme;
-import com.gtnllib.gui.theme.ae2.AE2Variant;
+import com.gtnllib.gui.theme.ae2.AE2Look;
 import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.IconRowList;
 import com.gtnllib.gui.widget.IconRowList.Row;
@@ -36,6 +38,7 @@ import com.science.gtnl.config.ConfigRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorSpotScreen extends ModularScreen {
@@ -45,7 +48,7 @@ public class ProjectorSpotScreen extends ModularScreen {
     private static final int PAD = 7, TOP = 6, LINE = 10, ROW = IconRowList.ROW, VISIBLE = 7, KIND_WIDTH = 76,
         MODEL_WIDTH = 150, TIER_WIDTH = 40, AMPERES_WIDTH = 64, CHOICE_WIDTH = 160, GAP = 2, BUTTON = 16,
         BUTTON_WIDTH = 60, CONFIRM_WIDTH = 50, SWITCH_ROW_WIDTH = 120, CROSSHAIR_GAP = 12, SCREEN_MARGIN = 4,
-        HATCH_COLOR = 0x40D8FF, GROUP_COLOR = 0xB070FF, PLAIN_MUTED = 0xFF808080;
+        HATCH_COLOR = 0x40D8FF, GROUP_COLOR = 0xB070FF;
     private static final int SCROLL = IconRowList.AE2_SCROLL_COLUMN;
 
     private final int location;
@@ -91,17 +94,11 @@ public class ProjectorSpotScreen extends ModularScreen {
                 .pos(PAD + kinds + GAP + models + GAP + tiers + GAP, top)
                 .size(amperes, listHeight));
         int bottom = top + listHeight + 4;
-        BooleanSupplier casing = () -> ProjectorHatchPage.CASING.equals(hatches.kind());
         panel.child(
-            new ListRow(
-                () -> StatCollector.translateToLocal(LANG + (casing.getAsBoolean() ? "same_casing" : "same_kind")))
-                    .checkbox(() -> casing.getAsBoolean() ? hatches.sameCasing() : hatches.sameKind(), () -> {
-                        if (casing.getAsBoolean()) hatches.toggleSameCasing();
-                        else hatches.toggleSameKind();
-                    })
-                    .pos(PAD, bottom)
-                    .size(SWITCH_ROW_WIDTH, ROW)
-                    .setEnabledIf(w -> !hatches.channelCasing()));
+            ProjectorWidgets.sameRow(hatches, LANG)
+                .pos(PAD, bottom)
+                .size(SWITCH_ROW_WIDTH, ROW)
+                .setEnabledIf(w -> !hatches.channelCasing()));
         panel.child(
             muted(StatCollector.translateToLocal(LANG + "channel_casing")).alignment(Alignment.CenterLeft)
                 .pos(PAD + ListRow.TEXT_INSET, bottom)
@@ -292,10 +289,11 @@ public class ProjectorSpotScreen extends ModularScreen {
     }
 
     private static TextWidget<?> muted(String text) {
-        AE2Variant variant = AE2Theme.variant(ScreenThemes.projector());
         return IKey.str(text)
             .asWidget()
-            .color(variant == null ? PLAIN_MUTED : variant.colors.muted());
+            .color(
+                AE2Look.ofTheme(ScreenThemes.projector())
+                    .listMuted());
     }
 
     private static List<Row> kindRows(ProjectorHatchPage hatches) {
@@ -338,30 +336,27 @@ public class ProjectorSpotScreen extends ModularScreen {
     }
 
     private static List<Row> amperesRows(ProjectorHatchPage hatches) {
-        List<Integer> amperes = ProjectorHatchPage.CASING.equals(hatches.kind()) ? List.of() : hatches.amperes();
-        if (amperes.size() < 2)
-            return List.of(Row.item(null, StatCollector.translateToLocal(LANG + "no_tier"), null, false, null));
-        List<Row> rows = new ArrayList<>();
-        int held = hatches.held();
-        for (int id : amperes) rows
-            .add(Row.item(null, ProjectorHatchPage.amperesName(id), null, id == held, () -> hatches.chooseAmperes(id)));
-        return rows;
+        return levelRows(hatches, hatches::amperes, ProjectorHatchPage::amperesName, hatches::chooseAmperes);
     }
 
     private static List<Row> tierRows(ProjectorHatchPage hatches) {
-        List<Integer> tiers = ProjectorHatchPage.CASING.equals(hatches.kind()) ? List.of() : hatches.tiers();
-        if (tiers.size() < 2)
+        return levelRows(hatches, hatches::tiers, ProjectorHatchPage::tierName, hatches::chooseTier);
+    }
+
+    private static List<Row> levelRows(ProjectorHatchPage hatches, Supplier<List<Integer>> levels,
+        IntFunction<String> name, IntConsumer choose) {
+        List<Integer> ids = ProjectorHatchPage.CASING.equals(hatches.kind()) ? List.of() : levels.get();
+        if (ids.size() < 2)
             return List.of(Row.item(null, StatCollector.translateToLocal(LANG + "no_tier"), null, false, null));
         List<Row> rows = new ArrayList<>();
         int held = hatches.held();
-        for (int id : tiers)
-            rows.add(Row.item(null, ProjectorHatchPage.tierName(id), null, id == held, () -> hatches.chooseTier(id)));
+        for (int id : ids) rows.add(Row.item(null, name.apply(id), null, id == held, () -> choose.accept(id)));
         return rows;
     }
 
     private static Row countedRow(ItemStack icon, String name, boolean selected, Int2IntOpenHashMap have, int need,
         Runnable click) {
-        int owned = have.get(Choice.idOf(icon.getItem(), icon.getItemDamage()));
+        int owned = have.get(Choice.idOf(icon));
         return Row.item(icon, name, owned + "/" + need, selected, click)
             .withDetailColor(owned >= need ? IconRowList.GOOD : IconRowList.BAD);
     }
@@ -377,23 +372,19 @@ public class ProjectorSpotScreen extends ModularScreen {
     }
 
     private static int[] cellsOf(ProjectorStructure shown, int group) {
-        List<Integer> cells = new ArrayList<>();
-        for (int cell = 0; cell < shown.size; cell++) {
-            if (shown.choiceOf[cell] == group) cells.add(cell);
-        }
-        return cells.stream()
-            .mapToInt(Integer::intValue)
-            .toArray();
+        return cellsWhere(shown, cell -> shown.choiceOf[cell] == group);
     }
 
     private static int[] channelCells(ProjectorStructure shown, String channel) {
-        List<Integer> cells = new ArrayList<>();
-        for (int cell = 0; cell < shown.size; cell++) {
+        return cellsWhere(shown, cell -> {
             Choice choice = shown.choiceAt(cell);
-            if (choice != null && channel.equals(choice.channel())) cells.add(cell);
-        }
-        return cells.stream()
-            .mapToInt(Integer::intValue)
-            .toArray();
+            return choice != null && channel.equals(choice.channel());
+        });
+    }
+
+    private static int[] cellsWhere(ProjectorStructure shown, IntPredicate test) {
+        IntArrayList cells = new IntArrayList();
+        for (int cell = 0; cell < shown.size; cell++) if (test.test(cell)) cells.add(cell);
+        return cells.toIntArray();
     }
 }

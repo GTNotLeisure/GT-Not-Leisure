@@ -5308,6 +5308,7 @@ gtnl.projector.gui.formed=按当前设置可以成型
 gtnl.projector.gui.not_formed=还不能成型：
 gtnl.projector.gui.all_layers=全部层
 gtnl.projector.gui.layer=第 %s 层
+gtnl.projector.gui.preview_too_big=共 %s 个方块，太多了，这里无法预览
 gtnl.projector.gui.simulating=正在推算结构：第 %s 轮
 gtnl.projector.gui.summary=%s 格 · %s×%s×%s
 gtnl.projector.gui.failure=模拟失败：%s

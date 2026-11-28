@@ -8,7 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MovingObjectPosition;
@@ -19,13 +18,11 @@ import net.minecraftforge.client.event.MouseEvent;
 
 import org.lwjgl.input.Keyboard;
 
-import com.gtnewhorizon.gtnhlib.compat.BaublesCompat;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.gtnhlib.eventbus.Phase;
 import com.gtnewhorizon.gtnhlib.util.AboveHotbarHUD;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.science.gtnl.ScienceNotLeisure;
-import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.packet.OpenProjectorPacket;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
@@ -43,6 +40,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class ProjectorInput {
 
     public static final String CATEGORY = "key.categories.gtnl";
+    private static final int SAY_TICKS = 40;
     private static final KeyBinding ROTATE = new KeyBinding("key.gtnl.projector_rotate", Keyboard.KEY_R, CATEGORY);
     private static final KeyBinding DISPLAY = new KeyBinding("key.gtnl.projector_display", Keyboard.KEY_N, CATEGORY);
     private static final KeyBinding OPEN = new KeyBinding("key.gtnl.projector_open", Keyboard.KEY_NONE, CATEGORY);
@@ -68,7 +66,7 @@ public class ProjectorInput {
         KeyBinding pickBlock = mc.gameSettings.keyBindPickBlock;
         if (pickBlock.getKeyCode() > 0 && Keyboard.getEventKeyState()
             && Keyboard.getEventKey() == pickBlock.getKeyCode()
-            && pick(mc)) presses(pickBlock);
+            && pick(mc)) consume(pickBlock);
         if (open) openAnywhere(mc.thePlayer);
         if (lock) ProjectorClient.lockKey(mc.thePlayer.isSneaking());
         ProjectorPlan plan = ProjectorClient.plan;
@@ -152,10 +150,9 @@ public class ProjectorInput {
         return StatCollector.translateToLocalFormatted(ProjectorClient.LANG + "follow_worn", key, key);
     }
 
-    private static int presses(KeyBinding key) {
-        int count = 0;
-        while (key.isPressed()) count++;
-        return count;
+    // Takes the presses the projector handled, so vanilla does not act on them as well.
+    private static void consume(KeyBinding key) {
+        while (key.isPressed()) {}
     }
 
     private static boolean isShiftDown() {
@@ -163,20 +160,8 @@ public class ProjectorInput {
     }
 
     private static void openAnywhere(EntityPlayer player) {
-        ItemStack held = player.getCurrentEquippedItem();
-        if (held != null && held.getItem() instanceof MultiblockProjector) {
-            ScienceNotLeisure.network.sendToServer(new OpenProjectorPacket(0));
-            return;
-        }
-        IInventory worn = BaublesCompat.getBaubles(player);
-        if (worn == null) return;
-        for (int slot = 0; slot < worn.getSizeInventory(); slot++) {
-            ItemStack stack = worn.getStackInSlot(slot);
-            if (stack != null && stack.getItem() instanceof MultiblockProjector) {
-                ScienceNotLeisure.network.sendToServer(new OpenProjectorPacket(-slot - 1));
-                return;
-            }
-        }
+        int slot = ProjectorClient.projectorSlot(player, true);
+        if (slot != Integer.MIN_VALUE) ScienceNotLeisure.network.sendToServer(new OpenProjectorPacket(slot));
     }
 
     public static void turn(UnaryOperator<ExtendedFacing> change) {
@@ -200,8 +185,7 @@ public class ProjectorInput {
     }
 
     private static void cycleDisplay(ProjectorPlan plan) {
-        ProjectorPlan.Display[] values = ProjectorPlan.Display.values();
-        ProjectorPlan.Display next = values[(plan.display.ordinal() + 1) % values.length];
+        ProjectorPlan.Display next = ProjectorPlan.next(plan.display);
         edit(copy -> copy.display = next);
         hint(ProjectorClient.LANG + "display." + next.name());
     }
@@ -211,6 +195,10 @@ public class ProjectorInput {
     }
 
     private static void say(String text) {
-        AboveHotbarHUD.renderTextAboveHotbar(EnumChatFormatting.WHITE + text, 40, true, true);
+        show(text, SAY_TICKS, true);
+    }
+
+    public static void show(String text, int ticks, boolean fade) {
+        AboveHotbarHUD.renderTextAboveHotbar(EnumChatFormatting.WHITE + text, ticks, true, fade);
     }
 }

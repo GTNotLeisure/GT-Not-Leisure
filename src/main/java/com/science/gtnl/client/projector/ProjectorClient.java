@@ -22,7 +22,6 @@ import net.minecraftforge.event.world.WorldEvent;
 
 import com.gtnewhorizon.gtnhlib.compat.BaublesCompat;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
-import com.gtnewhorizon.gtnhlib.util.AboveHotbarHUD;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.event.BlockChangeNotifier;
@@ -55,7 +54,8 @@ public class ProjectorClient {
     public static final String LANG = "gtnl.projector.";
     public static final int REACH = 128, SEGMENT = 64, FLOAT_WARNING = 3, COMPLETE_TICKS = 40, HUD_TICKS = 10,
         BLOCK_PREVIEW_LIMIT = 20_000;
-    private static final int CLICK_GAP = 6, MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5, QUOTE_TICKS = 100;
+    private static final int CLICK_GAP = 6, MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5, QUOTE_TICKS = 100,
+        NOTICE_TICKS = 60;
     private static final ArrayDeque<NBTTagCompound> inFlight = new ArrayDeque<>();
 
     public static int location = Integer.MIN_VALUE;
@@ -112,11 +112,7 @@ public class ProjectorClient {
             completeTicks = 0;
             followed = false;
             if (location == 0 && plan != null && plan.state == ProjectorPlan.State.IDLE && ticks % HUD_TICKS == 0)
-                AboveHotbarHUD.renderTextAboveHotbar(
-                    EnumChatFormatting.WHITE + StatCollector.translateToLocal(LANG + "idle"),
-                    HUD_TICKS + 5,
-                    true,
-                    false);
+                ProjectorInput.show(StatCollector.translateToLocal(LANG + "idle"), HUD_TICKS + 5, false);
             return;
         }
         structure = ProjectorStructures.get(plan.settings());
@@ -157,23 +153,30 @@ public class ProjectorClient {
     }
 
     private static void findActive(EntityPlayer player) {
-        ItemStack held = player.getCurrentEquippedItem();
-        if (held != null && held.getItem() instanceof MultiblockProjector) {
-            use(0, held);
+        int slot = projectorSlot(player, false);
+        ItemStack stack = slot == Integer.MIN_VALUE ? null : ProjectorServer.projectorAt(player, slot);
+        if (stack != null) {
+            use(slot, stack);
             return;
-        }
-        IInventory worn = BaublesCompat.getBaubles(player);
-        if (worn != null) {
-            for (int slot = 0; slot < worn.getSizeInventory(); slot++) {
-                ItemStack stack = worn.getStackInSlot(slot);
-                if (stack == null || !(stack.getItem() instanceof MultiblockProjector)) continue;
-                use(-slot - 1, stack);
-                if (plan.state != ProjectorPlan.State.IDLE) return;
-            }
         }
         location = Integer.MIN_VALUE;
         plan = null;
         planTag = null;
+    }
+
+    // The held projector, else the first worn one, skipping worn ones left idle unless anyIdle is set; MIN_VALUE for
+    // none.
+    public static int projectorSlot(EntityPlayer player, boolean anyIdle) {
+        ItemStack held = player.getCurrentEquippedItem();
+        if (held != null && held.getItem() instanceof MultiblockProjector) return 0;
+        IInventory worn = BaublesCompat.getBaubles(player);
+        if (worn == null) return Integer.MIN_VALUE;
+        for (int slot = 0; slot < worn.getSizeInventory(); slot++) {
+            ItemStack stack = worn.getStackInSlot(slot);
+            if (stack != null && stack.getItem() instanceof MultiblockProjector
+                && (anyIdle || !ProjectorPlan.isIdle(stack))) return -slot - 1;
+        }
+        return Integer.MIN_VALUE;
     }
 
     private static void use(int slot, ItemStack stack) {
@@ -245,7 +248,7 @@ public class ProjectorClient {
         if (next.state == ProjectorPlan.State.LOCKED && next.centerPivot && shape != null) {
             int[] before = shape.worldBounds(next.facing), after = shape.worldBounds(target);
             next.x += Math.floorDiv(before[0] + before[3] - after[0] - after[3], 2);
-            next.y = Math.max(0, Math.min(255, next.y + Math.floorDiv(before[1] + before[4] - after[1] - after[4], 2)));
+            next.y = ProjectorPlan.clampY(next.y + Math.floorDiv(before[1] + before[4] - after[1] - after[4], 2));
             next.z += Math.floorDiv(before[2] + before[5] - after[2] - after[5], 2);
         }
         next.facing = target;
@@ -293,11 +296,9 @@ public class ProjectorClient {
         send(next);
         ScienceNotLeisure.network.sendToServer(new ProjectorReadPacket(location, hit.blockX, hit.blockY, hit.blockZ));
         ItemStack stack = ProjectorMachines.stackOf(id);
-        AboveHotbarHUD.renderTextAboveHotbar(
-            EnumChatFormatting.WHITE + StatCollector
-                .translateToLocalFormatted(LANG + "aligned", stack == null ? "?" : stack.getDisplayName()),
-            60,
-            true,
+        ProjectorInput.show(
+            StatCollector.translateToLocalFormatted(LANG + "aligned", stack == null ? "?" : stack.getDisplayName()),
+            NOTICE_TICKS,
             true);
         return true;
     }
@@ -380,7 +381,7 @@ public class ProjectorClient {
             y = plan.y;
             z = plan.z;
             int[] all = ProjectorPlan.stackedBounds(single, offsets);
-            tooHigh = y + all[4] > 255;
+            tooHigh = y + all[4] > ProjectorPlan.MAX_Y;
             tooLow = y + all[1] < 0;
             visible = true;
             return;
@@ -390,7 +391,7 @@ public class ProjectorClient {
             visible = followed;
             return;
         }
-        int[] bounds = structure == null ? new int[6] : structure.worldBounds(facing);
+        int[] bounds = single;
         int pivotX = plan.centerPivot ? Math.floorDiv(bounds[0] + bounds[3], 2) : 0;
         int pivotZ = plan.centerPivot ? Math.floorDiv(bounds[2] + bounds[5], 2) : 0;
         if (plan.groundSnap) {
@@ -402,7 +403,7 @@ public class ProjectorClient {
             y = hit.blockY + side.offsetY + plan.verticalOffset;
         }
         int[] all = ProjectorPlan.stackedBounds(bounds, offsets);
-        tooHigh = y + all[4] > 255;
+        tooHigh = y + all[4] > ProjectorPlan.MAX_Y;
         tooLow = y + all[1] < 0;
         followed = visible = true;
     }
@@ -457,11 +458,8 @@ public class ProjectorClient {
         }
         // The projection stays once complete, so the build can still be undone or the machine dismantled.
         if (++completeTicks != COMPLETE_TICKS) return;
-        AboveHotbarHUD.renderTextAboveHotbar(
-            EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "complete"),
-            60,
-            true,
-            true);
+        ProjectorInput
+            .show(EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "complete"), NOTICE_TICKS, true);
     }
 
     private static void showStatus() {
@@ -476,16 +474,10 @@ public class ProjectorClient {
             text = EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + (tooHigh ? "too_high" : "too_low"));
         } else if (!placed) {
             text = location == 0 ? StatCollector.translateToLocal(LANG + "follow") : ProjectorInput.wornFollowHint();
-            if (floating >= FLOAT_WARNING) text = StatCollector.translateToLocalFormatted(
-                LANG + "joined",
-                text,
-                StatCollector.translateToLocalFormatted(LANG + "floating", floating));
-            if (unloadedGround) text = StatCollector.translateToLocalFormatted(
-                LANG + "joined",
-                text,
-                StatCollector.translateToLocal(LANG + "unloaded_ground"));
-            if (CHECK.scanned && CHECK.wrong > 0) text = StatCollector.translateToLocalFormatted(
-                LANG + "joined",
+            if (floating >= FLOAT_WARNING)
+                text = joined(text, StatCollector.translateToLocalFormatted(LANG + "floating", floating));
+            if (unloadedGround) text = joined(text, StatCollector.translateToLocal(LANG + "unloaded_ground"));
+            if (CHECK.scanned && CHECK.wrong > 0) text = joined(
                 text,
                 EnumChatFormatting.RED + StatCollector.translateToLocalFormatted(LANG + "overlaps", CHECK.wrong)
                     + EnumChatFormatting.WHITE);
@@ -496,7 +488,20 @@ public class ProjectorClient {
         } else {
             text = StatCollector.translateToLocalFormatted(LANG + "locked", CHECK.missing, CHECK.wrong, CHECK.unloaded);
         }
-        AboveHotbarHUD.renderTextAboveHotbar(EnumChatFormatting.WHITE + text, HUD_TICKS + 5, true, false);
+        if (stackShrunk()) text = joined(
+            text,
+            EnumChatFormatting.RED + StatCollector.translateToLocal(ProjectorHud.LANG + "stack_shrunk")
+                + EnumChatFormatting.WHITE);
+        ProjectorInput.show(text, HUD_TICKS + 5, false);
+    }
+
+    public static String joined(String first, String second) {
+        return StatCollector.translateToLocalFormatted(LANG + "joined", first, second);
+    }
+
+    // A stack too big to show or build falls back to one copy.
+    public static boolean stackShrunk() {
+        return plan != null && plan.isStacked() && offsets.length == 3;
     }
 
     public static List<ItemStack> carried(EntityPlayer player) {
@@ -528,8 +533,7 @@ public class ProjectorClient {
 
     public static Int2IntOpenHashMap inventory(EntityPlayer player) {
         Int2IntOpenHashMap have = new Int2IntOpenHashMap();
-        for (ItemStack stack : carried(player))
-            have.addTo(Choice.idOf(stack.getItem(), stack.getItemDamage()), stack.stackSize);
+        for (ItemStack stack : carried(player)) have.addTo(Choice.idOf(stack), stack.stackSize);
         return have;
     }
 }

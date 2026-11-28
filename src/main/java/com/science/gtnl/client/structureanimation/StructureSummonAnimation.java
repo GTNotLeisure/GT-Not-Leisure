@@ -8,11 +8,9 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
-import java.nio.DoubleBuffer;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Random;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
@@ -26,10 +24,8 @@ import net.minecraft.init.Blocks;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
-import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.client.fx.world.FxCameraShake;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
@@ -49,8 +45,6 @@ public class StructureSummonAnimation extends StructureMeshTask {
     public static final float SHAKE_MIN = 2.5F, SHAKE_MAX = 7F, SHAKE_PER_BLOCK = 0.25F, SHAKE_RUMBLE = 0.5F;
     public static final float SPIN_PER_TICK = 5.5f;
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
-    private static final DoubleBuffer CLIP = BufferUtils.createDoubleBuffer(4);
-    private static final Random RANDOM = new Random();
     private static ResourceLocation circleTexture;
 
     public static class Spark {
@@ -61,7 +55,6 @@ public class StructureSummonAnimation extends StructureMeshTask {
 
     public final List<Spark> sparks = new ArrayList<>();
     public final int openingY, descentTicks;
-    public FxBlockMesh mesh;
     public long impactTick = -1;
     public boolean opened;
 
@@ -69,9 +62,7 @@ public class StructureSummonAnimation extends StructureMeshTask {
         super(start);
         openingY = extra.readShort();
         descentTicks = Math.max(1, extra.readShort());
-        int[] cells = new int[code.length];
-        for (int i = 0; i < cells.length; i++) cells[i] = i;
-        mesh = mesh(cells);
+        mesh = wholeMesh();
         // A viewer who arrives after the landing gets the machine in place without the impact played again.
         if (start.elapsed() >= OPEN_TICKS + descentTicks) {
             opened = true;
@@ -107,12 +98,6 @@ public class StructureSummonAnimation extends StructureMeshTask {
     @Override
     protected boolean busy() {
         return !sparks.isEmpty() || impactTick < 0 || now() - impactTick <= DUST_WAVES[DUST_WAVES.length - 1];
-    }
-
-    @Override
-    protected void releaseOwn() {
-        if (mesh != null) mesh.release();
-        mesh = null;
     }
 
     @Override
@@ -242,25 +227,11 @@ public class StructureSummonAnimation extends StructureMeshTask {
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ);
         boolean landed = descent(age) >= 1;
-        if (!landed) {
-            // Set before the drop so the plane stays at the circle while the machine moves through it.
-            CLIP.clear();
-            CLIP.put(0)
-                .put(-1)
-                .put(0)
-                .put(openingY - offsetY)
-                .flip();
-            GL11.glClipPlane(GL11.GL_CLIP_PLANE0, CLIP);
-            GL11.glEnable(GL11.GL_CLIP_PLANE0);
-        } else {
-            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(-1, -1);
-        }
+        // Set before the drop so the plane stays at the circle while the machine moves through it.
+        cutOrSeal(landed, false, openingY - offsetY);
         GL11.glTranslated(0, fall(age), 0);
-        FxBlockMesh.solidState();
-        drawMesh(mesh);
-        GL11.glDisable(GL11.GL_CLIP_PLANE0);
-        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        drawSolid();
+        uncut();
         GL11.glPopMatrix();
     }
 

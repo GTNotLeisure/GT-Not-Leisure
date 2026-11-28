@@ -1,16 +1,11 @@
 package com.science.gtnl.client.structureanimation;
 
-import java.nio.DoubleBuffer;
-import java.util.Random;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
 
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 import com.gtnllib.client.fx.world.FxArcRenderer;
-import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.client.fx.world.FxMoteRenderer;
 import com.gtnllib.client.fx.world.FxMoteRenderer.Kind;
 import com.gtnllib.client.fx.world.FxMoteRenderer.Mote;
@@ -30,12 +25,8 @@ public class StructurePrintAnimation extends StructureMeshTask {
     public static final int INTRO_TICKS = StructureAnimationStyle.PRINT_INTRO, FLASH_TICKS = 8,
         OUTLINE_CELL_LIMIT = 20_000, SPARK_COLOR = 0x38BDF8, SPARK_CORE = 0xE0F9FF;
     public static final double CLIP_MARGIN = 0.04, FRAME_PAD = 0.25;
-    public static final String SOUND = "sciencenotleisure:armory.";
-    private static final DoubleBuffer CLIP = BufferUtils.createDoubleBuffer(4);
-    private static final Random RANDOM = new Random();
 
     public final int scanTicks;
-    public FxBlockMesh mesh;
     public float[] outlineLines;
     public int outlineList;
     public long finishedTick = -1;
@@ -45,9 +36,7 @@ public class StructurePrintAnimation extends StructureMeshTask {
     public StructurePrintAnimation(Start start, ByteBuf extra) {
         super(start);
         scanTicks = Math.max(1, extra.readShort());
-        int[] cells = new int[code.length];
-        for (int i = 0; i < cells.length; i++) cells[i] = i;
-        mesh = mesh(cells);
+        mesh = wholeMesh();
         if (code.length <= OUTLINE_CELL_LIMIT) {
             LongOpenHashSet set = new LongOpenHashSet(code.length);
             for (int i = 0; i < code.length; i++)
@@ -83,8 +72,6 @@ public class StructurePrintAnimation extends StructureMeshTask {
 
     @Override
     protected void releaseOwn() {
-        if (mesh != null) mesh.release();
-        mesh = null;
         if (outlineList > 0) GL11.glDeleteLists(outlineList, 1);
         outlineList = 0;
         outlineLines = null;
@@ -210,14 +197,7 @@ public class StructurePrintAnimation extends StructureMeshTask {
         float intro = (float) Math.min(1, age / INTRO_TICKS);
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ);
-        CLIP.clear();
-        CLIP.put(0)
-            .put(1)
-            .put(0)
-            .put(-(y - offsetY))
-            .flip();
-        GL11.glClipPlane(GL11.GL_CLIP_PLANE0, CLIP);
-        GL11.glEnable(GL11.GL_CLIP_PLANE0);
+        cut(true, y - offsetY);
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glDisable(GL11.GL_FOG);
@@ -243,7 +223,7 @@ public class StructurePrintAnimation extends StructureMeshTask {
             tessellator.draw();
         }
         GL11.glDepthMask(true);
-        GL11.glDisable(GL11.GL_CLIP_PLANE0);
+        uncut();
         GL11.glPopMatrix();
     }
 
@@ -262,27 +242,10 @@ public class StructurePrintAnimation extends StructureMeshTask {
         if (mesh == null) return;
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ);
-        if (p < 1) {
-            CLIP.clear();
-            CLIP.put(0)
-                .put(-1)
-                .put(0)
-                .put(y - offsetY)
-                .flip();
-            GL11.glClipPlane(GL11.GL_CLIP_PLANE0, CLIP);
-            GL11.glEnable(GL11.GL_CLIP_PLANE0);
-        } else {
-            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(-1, -1);
-        }
-        FxBlockMesh.solidState();
-        drawMesh(mesh);
-        if (finishedTick >= 0) {
-            float flash = 1 - (float) (age - (finishedTick - startTick)) / FLASH_TICKS;
-            if (flash > 0) mesh.drawFlash(flash * 0.55F, this::visible);
-        }
-        GL11.glDisable(GL11.GL_CLIP_PLANE0);
-        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        cutOrSeal(p >= 1, false, y - offsetY);
+        drawSolid();
+        flash(finishedTick, age, FLASH_TICKS, 0.55F);
+        uncut();
         GL11.glPopMatrix();
     }
 

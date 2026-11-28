@@ -15,6 +15,7 @@ import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
@@ -236,12 +237,24 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 && y + font.FONT_HEIGHT <= getArea().height - edge;
             if (inside) AE2Draw.text(dimensionText[i], x, y, 0xFF000000 | dimensionColors[i], variant == null);
         }
+        int textColor = variant == null ? PLAIN_TEXT : variant.colors.text();
+        if (structure != null && structure.size > FxBlockMesh.MAX_BLOCKS) {
+            String tooBig = font.trimStringToWidth(
+                StatCollector.translateToLocalFormatted(ProjectorGui.LANG + "preview_too_big", structure.size),
+                getArea().width - 8);
+            AE2Draw.text(
+                tooBig,
+                (getArea().width - font.getStringWidth(tooBig)) / 2,
+                (getArea().height - font.FONT_HEIGHT) / 2,
+                textColor,
+                variant == null);
+        }
         String text = hoverText.get();
         if (!text.isEmpty()) AE2Draw.text(
-            Minecraft.getMinecraft().fontRenderer.trimStringToWidth(text, getArea().width - 8),
+            font.trimStringToWidth(text, getArea().width - 8),
             4,
             AE2Theme.INSET_TOP + 2,
-            variant == null ? PLAIN_TEXT : variant.colors.text(),
+            textColor,
             variant == null);
     }
 
@@ -499,8 +512,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         LongOpenHashSet cells = new LongOpenHashSet();
         for (int cell = 0; kind >= 0 && cell < structure.size && cells.size() < MAX_MARKED; cell++) {
             ItemStack item = structure.items[cell];
-            if (item != null && Choice.idOf(item.getItem(), item.getItemDamage()) == kind && visible(cell))
-                cells.add(outlineKey(cell));
+            if (item != null && Choice.idOf(item) == kind && visible(cell)) cells.add(outlineKey(cell));
         }
         focusLines = FxVoxelOutline.mergedLines(cells);
     }

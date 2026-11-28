@@ -41,11 +41,11 @@ public class ProjectorRenderer {
     private static final double STRIPE = 0.5, ARROW = 1.5, INSET = 0.02;
     private static final double SECTION_CENTER = 8, SECTION_RADIUS = 14;
     private static final int YELLOW = 0xFFD200, BLACK = 0x202020, RED = 0xE02020, GREEN = 0x30E040, CYAN = 0x40D8FF;
-    private static final int MAX_WRONG_BOXES = 4096, FOCUS_ALPHA_MIN = 110, FOCUS_ALPHA_RANGE = 145;
+    private static final int MAX_WRONG_BOXES = 4096, MAX_FOCUS_BOXES = 4096, FOCUS_ALPHA_MIN = 110,
+        FOCUS_ALPHA_RANGE = 145;
     private static final double PULSE_MILLIS = 160;
     private static final float GHOST_ALPHA = 0.45f, GHOST_OFFSET = 2f;
     private static final long COMPILE_NANOS = 4_000_000L;
-    private static final int CONSTANT_ALPHA = 0x8003, ONE_MINUS_CONSTANT_ALPHA = 0x8004;
     private static final int GHOST_BLOCKS = 200_000;
     private static final List<FxBlockMesh> GHOSTS = new ArrayList<>();
     private static final FloatBuffer MATRIX = BufferUtils.createFloatBuffer(16);
@@ -206,7 +206,7 @@ public class ProjectorRenderer {
         GL11.glDepthMask(false);
         GL11.glEnable(GL11.GL_BLEND);
         GL14.glBlendColor(1f, 1f, 1f, GHOST_ALPHA);
-        GL11.glBlendFunc(CONSTANT_ALPHA, ONE_MINUS_CONSTANT_ALPHA);
+        GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
         drawCopies(structure, difference, offsets);
         GL11.glDepthMask(true);
         GL11.glFrontFace(GL11.GL_CCW);
@@ -245,13 +245,12 @@ public class ProjectorRenderer {
         };
     }
 
-    private static boolean applyFacing(ProjectorStructure structure, ExtendedFacing facing) {
+    private static void applyFacing(ProjectorStructure structure, ExtendedFacing facing) {
         int[] m = ProjectorOrientation.matrix(structure.canonical, facing);
         fillMatrix(MATRIX, m);
         GL11.glTranslatef(0.5f, 0.5f, 0.5f);
         GL11.glMultMatrix(MATRIX);
         GL11.glTranslatef(-structure.originX - 0.5f, -structure.originY - 0.5f, -structure.originZ - 0.5f);
-        return ProjectorOrientation.mirrors(m);
     }
 
     public static void fillMatrix(FloatBuffer buffer, int[] rotation) {
@@ -354,8 +353,8 @@ public class ProjectorRenderer {
         tessellator.startDrawing(GL11.GL_LINES);
         tessellator.setColorRGBA_I(ProjectorClient.focusColor, (int) (FOCUS_ALPHA_MIN + FOCUS_ALPHA_RANGE * pulse));
         int drawn = 0;
-        for (int first = 0; first < check.worldX.length && drawn < MAX_WRONG_BOXES; first += check.site.perCopy) {
-            for (int i = 0; i < cells.length && drawn < MAX_WRONG_BOXES; i++) {
+        for (int first = 0; first < check.worldX.length && drawn < MAX_FOCUS_BOXES; first += check.site.perCopy) {
+            for (int i = 0; i < cells.length && drawn < MAX_FOCUS_BOXES; i++) {
                 int cell = first + cells[i];
                 if (cells[i] >= check.site.perCopy || cell >= check.worldX.length) continue;
                 drawn++;

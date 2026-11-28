@@ -1,9 +1,7 @@
 package com.science.gtnl.client.structureanimation;
 
-import java.nio.DoubleBuffer;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.Random;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
@@ -12,18 +10,16 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
 
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
-import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.client.fx.world.FxCameraShake;
 import com.gtnllib.client.fx.world.FxMoteRenderer;
 import com.gtnllib.client.fx.world.FxMoteRenderer.Kind;
 import com.gtnllib.client.fx.world.FxMoteRenderer.Mote;
+import com.gtnllib.utils.FlightPath;
 import com.gtnllib.utils.Vec3d;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
-import com.science.gtnl.config.ClientConfig;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -36,14 +32,10 @@ public class StructureRiseAnimation extends StructureMeshTask {
         STEAM_GLOW = 0xCBD5E1, STEAM_CORE = 0xF8FAFC;
     public static final double CLIP_MARGIN = 0.02, STAGE_MOVE_FRACTION = 0.78;
     public static final float RUMBLE_MAX = 0.9F, LOCK_SHAKE_MIN = 1.8F, LOCK_SHAKE_MAX = 4.5F;
-    public static final String SOUND = "sciencenotleisure:armory.";
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
     private static final Map<StructureRiseAnimation, Float> ACTIVE_SUSTAIN = new IdentityHashMap<>();
-    private static final DoubleBuffer CLIP = BufferUtils.createDoubleBuffer(4);
-    private static final Random RANDOM = new Random();
 
     public final int liftTicks, stages;
-    public FxBlockMesh mesh;
     public long lockedTick = -1;
     public int pausedStageMask;
 
@@ -51,9 +43,7 @@ public class StructureRiseAnimation extends StructureMeshTask {
         super(start);
         liftTicks = Math.max(1, extra.readShort());
         stages = Math.max(1, Math.min(4, extra.readByte()));
-        int[] cells = new int[code.length];
-        for (int i = 0; i < cells.length; i++) cells[i] = i;
-        mesh = mesh(cells);
+        mesh = wholeMesh();
         if (start.elapsed() > PRE_TICKS + liftTicks) lockedTick = startTick + PRE_TICKS + liftTicks;
         for (int stage = 0; stage < stages - 1; stage++)
             if (PRE_TICKS + (stage + STAGE_MOVE_FRACTION) / stages * liftTicks < start.elapsed())
@@ -73,7 +63,7 @@ public class StructureRiseAnimation extends StructureMeshTask {
         double scaled = p * stages;
         int stage = Math.min(stages - 1, (int) scaled);
         double local = scaled - stage;
-        double step = local >= STAGE_MOVE_FRACTION ? 1 : smooth(local / STAGE_MOVE_FRACTION);
+        double step = local >= STAGE_MOVE_FRACTION ? 1 : FlightPath.ease(local / STAGE_MOVE_FRACTION);
         return (stage + step) / stages;
     }
 
@@ -97,8 +87,6 @@ public class StructureRiseAnimation extends StructureMeshTask {
     @Override
     protected void releaseOwn() {
         clearRumble();
-        if (mesh != null) mesh.release();
-        mesh = null;
     }
 
     @Override
@@ -135,16 +123,9 @@ public class StructureRiseAnimation extends StructureMeshTask {
     }
 
     private void applyRumble(Minecraft minecraft, float factor) {
-        if (minecraft.thePlayer == null || !ClientConfig.structureLandingShake || muted()) {
-            clearRumble();
-            return;
-        }
-        double dx = gap(minecraft.thePlayer.posX, start.originX(), start.originX() + start.sizeX());
-        double dy = gap(minecraft.thePlayer.posY, start.originY(), start.originY() + start.sizeY());
-        double dz = gap(minecraft.thePlayer.posZ, start.originZ(), start.originZ() + start.sizeZ());
-        double falloff = 1 - Math.sqrt(dx * dx + dy * dy + dz * dz) / (radius + SHAKE_REACH);
+        float falloff = shakeFalloff();
         if (falloff > 0) {
-            ACTIVE_SUSTAIN.put(this, RUMBLE_MAX * factor * (float) falloff);
+            ACTIVE_SUSTAIN.put(this, RUMBLE_MAX * factor * falloff);
             syncSustain();
         } else {
             clearRumble();
@@ -254,28 +235,11 @@ public class StructureRiseAnimation extends StructureMeshTask {
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ);
         boolean locked = linearProgress(age) >= 1;
-        if (!locked) {
-            CLIP.clear();
-            CLIP.put(0)
-                .put(1)
-                .put(0)
-                .put(-(start.originY() - offsetY - CLIP_MARGIN))
-                .flip();
-            GL11.glClipPlane(GL11.GL_CLIP_PLANE0, CLIP);
-            GL11.glEnable(GL11.GL_CLIP_PLANE0);
-        } else {
-            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(-1, -1);
-        }
+        cutOrSeal(locked, true, start.originY() - offsetY - CLIP_MARGIN);
         GL11.glTranslated(0, yOffset(age), 0);
-        FxBlockMesh.solidState();
-        drawMesh(mesh);
-        if (lockedTick >= 0) {
-            float flash = 1 - (float) (age - (lockedTick - startTick)) / FLASH_TICKS;
-            if (flash > 0) mesh.drawFlash(flash * 0.3F, this::visible);
-        }
-        GL11.glDisable(GL11.GL_CLIP_PLANE0);
-        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        drawSolid();
+        flash(lockedTick, age, FLASH_TICKS, 0.3F);
+        uncut();
         GL11.glPopMatrix();
     }
 
@@ -303,9 +267,5 @@ public class StructureRiseAnimation extends StructureMeshTask {
         tessellator.draw();
         GL11.glDepthMask(true);
         GL11.glPopMatrix();
-    }
-
-    private static double smooth(double t) {
-        return t * t * (3 - 2 * t);
     }
 }

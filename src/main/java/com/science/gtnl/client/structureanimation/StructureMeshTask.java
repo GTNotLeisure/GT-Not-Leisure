@@ -1,5 +1,7 @@
 package com.science.gtnl.client.structureanimation;
 
+import java.nio.DoubleBuffer;
+import java.util.Random;
 import java.util.zip.DataFormatException;
 
 import net.minecraft.client.Minecraft;
@@ -8,6 +10,9 @@ import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
+
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -38,6 +43,9 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
 
     public static final int HANDOFF_WAIT = 2, HANDOFF_REBUILD = 6, HANDOFF_FALLBACK = 40;
     public static final double SHAKE_REACH = 48;
+    public static final String SOUND = "sciencenotleisure:armory.";
+    public static final Random RANDOM = new Random();
+    private static final DoubleBuffer CLIP = BufferUtils.createDoubleBuffer(4);
 
     public final int offsetX, offsetY, offsetZ;
     public final double centerX, centerZ, radius;
@@ -52,6 +60,7 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     public boolean forwarded;
     public ProjectorSimulationWorld copy;
     public ProjectorSimulation.Actor actor;
+    public FxBlockMesh mesh;
 
     protected StructureMeshTask(Start start) {
         super(start);
@@ -119,12 +128,13 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     /** Whether effects that must finish before the task goes away are still running. */
     protected abstract boolean busy();
 
-    /** Frees meshes, sounds and anything else the subclass holds. */
-    protected abstract void releaseOwn();
+    protected void releaseOwn() {}
 
     @Override
     public void release() {
         releaseOwn();
+        if (mesh != null) mesh.release();
+        mesh = null;
         copy = null;
         actor = null;
     }
@@ -185,9 +195,56 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
         return mesh;
     }
 
+    public FxBlockMesh wholeMesh() {
+        int[] cells = new int[code.length];
+        for (int i = 0; i < cells.length; i++) cells[i] = i;
+        return mesh(cells);
+    }
+
     public void drawMesh(FxBlockMesh mesh) {
         mesh.compile(StructureAnimations.compileBudget(), this::placed);
         mesh.draw(this::visible);
+    }
+
+    public void drawSolid() {
+        FxBlockMesh.solidState();
+        drawMesh(mesh);
+    }
+
+    // The whole mesh lights up for a moment after the tick something locked into place.
+    public void flash(long since, double age, double length, float strength) {
+        if (since < 0) return;
+        float flash = 1 - (float) ((age - (since - startTick)) / length);
+        if (flash > 0) mesh.drawFlash(flash * strength, this::visible);
+    }
+
+    // Until the machine reaches its place it is cut at a level plane; once there it is drawn just in front of the real
+    // blocks it covers.
+    public static void cutOrSeal(boolean landed, boolean keepAbove, double planeY) {
+        if (landed) seal();
+        else cut(keepAbove, planeY);
+    }
+
+    public static void cut(boolean keepAbove, double planeY) {
+        double side = keepAbove ? 1 : -1;
+        CLIP.clear();
+        CLIP.put(0)
+            .put(side)
+            .put(0)
+            .put(-side * planeY)
+            .flip();
+        GL11.glClipPlane(GL11.GL_CLIP_PLANE0, CLIP);
+        GL11.glEnable(GL11.GL_CLIP_PLANE0);
+    }
+
+    public static void seal() {
+        GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+        GL11.glPolygonOffset(-1, -1);
+    }
+
+    public static void uncut() {
+        GL11.glDisable(GL11.GL_CLIP_PLANE0);
+        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
     }
 
     public boolean visible(FxBlockMesh.Section section) {
@@ -283,22 +340,31 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     }
 
     public void sound(double x, double y, double z, String name, float volume, float pitch) {
+        play(x, y, z, name, volume * (float) Math.max(1, radius / 16), pitch);
+    }
+
+    public void play(double x, double y, double z, String name, float volume, float pitch) {
         Minecraft minecraft = Minecraft.getMinecraft();
         if (minecraft.theWorld == null || muted()) return;
-        float reach = (float) Math.max(1, radius / 16);
-        minecraft.theWorld.playSound(x, y, z, name, volume * reach, pitch, false);
+        minecraft.theWorld.playSound(x, y, z, name, volume, pitch, false);
     }
 
     public void shake(FxCameraShake.Source source, float strength, float rumble) {
+        float falloff = shakeFalloff();
+        if (falloff <= 0) return;
+        source.kick(strength * falloff);
+        source.rumble(strength * falloff * rumble);
+    }
+
+    // How strongly a shake reaches the player, from 1 inside the box down to 0 at the shake's reach; 0 when shakes are
+    // off.
+    public float shakeFalloff() {
         Minecraft minecraft = Minecraft.getMinecraft();
-        if (minecraft.thePlayer == null || !ClientConfig.structureLandingShake || muted()) return;
+        if (minecraft.thePlayer == null || !ClientConfig.structureLandingShake || muted()) return 0;
         double dx = gap(minecraft.thePlayer.posX, start.originX(), start.originX() + start.sizeX());
         double dy = gap(minecraft.thePlayer.posY, start.originY(), start.originY() + start.sizeY());
         double dz = gap(minecraft.thePlayer.posZ, start.originZ(), start.originZ() + start.sizeZ());
-        double falloff = 1 - Math.sqrt(dx * dx + dy * dy + dz * dz) / (radius + SHAKE_REACH);
-        if (falloff <= 0) return;
-        source.kick(strength * (float) falloff);
-        source.rumble(strength * (float) falloff * rumble);
+        return (float) Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy + dz * dz) / (radius + SHAKE_REACH));
     }
 
     public static double gap(double value, double min, double max) {

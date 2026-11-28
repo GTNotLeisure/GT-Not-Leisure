@@ -1,7 +1,5 @@
 package com.science.gtnl.client.structureanimation;
 
-import java.util.Random;
-
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.EntityDiggingFX;
@@ -11,7 +9,6 @@ import net.minecraft.world.World;
 
 import org.lwjgl.opengl.GL11;
 
-import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.client.fx.world.FxCameraShake;
 import com.gtnllib.client.fx.world.FxJetParticle;
 import com.gtnllib.client.fx.world.FxMoteRenderer;
@@ -34,12 +31,9 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
     public static final int[] DUST_WAVES = { 0, 5, 12 };
     public static final float DUST_SCALE = 3.2F, SHAKE_MIN = 3.2F, SHAKE_MAX = 7.5F, SHAKE_PER_BLOCK = 0.25F;
     public static final double BRAKE_START = 0.65, BEACON_HEIGHT = 72;
-    public static final String SOUND = "sciencenotleisure:armory.";
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
-    private static final Random RANDOM = new Random();
 
     public final int dropHeight, beaconTicks, dropTicks;
-    public FxBlockMesh mesh;
     public long impactTick = -1;
     public boolean braked, launched;
     public int pulses;
@@ -50,9 +44,7 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
         dropHeight = Math.max(0, extra.readShort());
         beaconTicks = Math.max(1, extra.readShort());
         dropTicks = Math.max(0, extra.readShort());
-        int[] cells = new int[code.length];
-        for (int i = 0; i < cells.length; i++) cells[i] = i;
-        mesh = mesh(cells);
+        mesh = wholeMesh();
         int elapsed = start.elapsed();
         pulses = elapsed <= 1 ? 0 : Math.min(3, (elapsed - 1) / 10 + 1);
         launched = elapsed > beaconTicks;
@@ -86,12 +78,6 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
     @Override
     protected boolean busy() {
         return impactTick < 0 || now() - impactTick <= DUST_WAVES[DUST_WAVES.length - 1];
-    }
-
-    @Override
-    protected void releaseOwn() {
-        if (mesh != null) mesh.release();
-        mesh = null;
     }
 
     @Override
@@ -312,17 +298,10 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
         double dropY = currentDropY(age);
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY + dropY - cameraY, offsetZ - cameraZ);
-        if (dropY <= 0.001) {
-            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(-1, -1);
-        }
-        FxBlockMesh.solidState();
-        drawMesh(mesh);
-        if (impactTick >= 0) {
-            float flash = 1 - (float) (age - (impactTick - startTick)) / FLASH_TICKS;
-            if (flash > 0) mesh.drawFlash(flash * 0.5F, this::visible);
-        }
-        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        if (dropY <= 0.001) seal();
+        drawSolid();
+        flash(impactTick, age, FLASH_TICKS, 0.5F);
+        uncut();
         GL11.glPopMatrix();
     }
 }

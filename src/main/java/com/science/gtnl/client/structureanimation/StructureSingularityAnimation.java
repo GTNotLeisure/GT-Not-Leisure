@@ -1,14 +1,11 @@
 package com.science.gtnl.client.structureanimation;
 
-import java.util.Random;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
 
 import org.lwjgl.opengl.GL11;
 
 import com.gtnllib.client.fx.world.FxArcRenderer;
-import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.client.fx.world.FxCameraShake;
 import com.gtnllib.client.fx.world.FxMoteRenderer;
 import com.gtnllib.client.fx.world.FxMoteRenderer.Kind;
@@ -26,13 +23,10 @@ public class StructureSingularityAnimation extends StructureMeshTask {
 
     public static final int FLASH_TICKS = 10, RING_SEGMENTS = 48, VIOLET = 0xC084FC, CYAN = 0x67E8F9;
     public static final float MAX_SPIN_DEGREES = 65F, SHAKE_MIN = 2.0F, SHAKE_MAX = 5.5F;
-    public static final String SOUND = "sciencenotleisure:armory.";
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
-    private static final Random RANDOM = new Random();
 
     public final int chargeTicks, unfoldTicks;
     public final double centerY;
-    public FxBlockMesh mesh;
     public long burstTick = -1, settledTick = -1;
     public boolean charged;
     private double lastAge;
@@ -42,9 +36,7 @@ public class StructureSingularityAnimation extends StructureMeshTask {
         chargeTicks = Math.max(1, extra.readShort());
         unfoldTicks = Math.max(1, extra.readShort());
         centerY = start.originY() + start.sizeY() / 2.0;
-        int[] cells = new int[code.length];
-        for (int i = 0; i < cells.length; i++) cells[i] = i;
-        mesh = mesh(cells);
+        mesh = wholeMesh();
         charged = start.elapsed() > 0;
         if (start.elapsed() > chargeTicks) burstTick = startTick + chargeTicks;
         if (start.elapsed() > chargeTicks + unfoldTicks) settledTick = startTick + chargeTicks + unfoldTicks;
@@ -67,12 +59,6 @@ public class StructureSingularityAnimation extends StructureMeshTask {
     @Override
     protected boolean busy() {
         return settledTick < 0 || now() - settledTick < FLASH_TICKS;
-    }
-
-    @Override
-    protected void releaseOwn() {
-        if (mesh != null) mesh.release();
-        mesh = null;
     }
 
     @Override
@@ -193,16 +179,14 @@ public class StructureSingularityAnimation extends StructureMeshTask {
             GL11.glRotated(spin, 0, 1, 0);
             GL11.glScaled(scale, scale, scale);
         } else {
-            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(-1, -1);
+            seal();
         }
         GL11.glTranslated(offsetX - centerX, offsetY - centerY, offsetZ - centerZ);
-        FxBlockMesh.solidState();
-        drawMesh(mesh);
+        drawSolid();
         float flash = u < 1 ? (float) (1 - u) * 0.7F
             : settledTick >= 0 ? Math.max(0, 1 - (float) (age - (settledTick - startTick)) / FLASH_TICKS) * 0.5F : 0;
         if (flash > 0.01F) mesh.drawFlash(flash, this::visible);
-        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        uncut();
         GL11.glPopMatrix();
     }
 

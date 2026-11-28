@@ -5308,6 +5308,7 @@ gtnl.projector.gui.formed=Forms with these settings
 gtnl.projector.gui.not_formed=Does not form yet:
 gtnl.projector.gui.all_layers=All layers
 gtnl.projector.gui.layer=Layer %s
+gtnl.projector.gui.preview_too_big=%s blocks: too many to preview here
 gtnl.projector.gui.simulating=Working out the structure: round %s
 gtnl.projector.gui.summary=%s blocks · %s×%s×%s
 gtnl.projector.gui.failure=Simulation failed: %s

@@ -9,6 +9,8 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.IPlantable;
 
+import com.science.gtnl.common.projector.ProjectorPlan;
+
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -62,7 +64,7 @@ public class ProjectorGround {
     }
 
     private static int scan(World world, Chunk chunk, int x, int z) {
-        int top = Math.min(255, chunk.getTopFilledSegment() + 15);
+        int top = Math.min(ProjectorPlan.MAX_Y, chunk.getTopFilledSegment() + 15);
         for (int y = top; y >= 0; y--) {
             if (isGround(world, chunk.getBlock(x & 15, y, z & 15), x, y, z)) return y;
         }

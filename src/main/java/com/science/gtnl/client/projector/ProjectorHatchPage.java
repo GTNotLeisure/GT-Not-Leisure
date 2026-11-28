@@ -102,10 +102,7 @@ public class ProjectorHatchPage {
         String name = current.items[cell] == null ? current.blocks[cell].getLocalizedName()
             : current.items[cell].getDisplayName();
         if (current.slotAt(cell) != null || choice() != null) return name;
-        return StatCollector.translateToLocalFormatted(
-            ProjectorClient.LANG + "joined",
-            name,
-            StatCollector.translateToLocal(LANG + "not_hatch"));
+        return ProjectorClient.joined(name, StatCollector.translateToLocal(LANG + "not_hatch"));
     }
 
     public boolean sameKind() {

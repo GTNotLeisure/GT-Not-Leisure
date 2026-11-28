@@ -48,7 +48,7 @@ public class ProjectorStructure {
             IntOpenHashSet accepted = new IntOpenHashSet();
             List<String> keys = new ArrayList<>();
             for (ItemStack block : blocks) {
-                accepted.add(idOf(block.getItem(), block.getItemDamage()));
+                accepted.add(idOf(block));
                 keys.add(ProjectorPlan.blockKey(block));
             }
             if (air) keys.add(ProjectorPlan.AIR);
@@ -59,20 +59,19 @@ public class ProjectorStructure {
 
         public int tierOf(ItemStack block) {
             if (block == null) return 0;
-            int id = idOf(block.getItem(), block.getItemDamage());
+            int id = idOf(block);
             for (int i = 0; i < blocks.size() && i < tiers.length; i++) {
-                if (idOf(
-                    blocks.get(i)
-                        .getItem(),
-                    blocks.get(i)
-                        .getItemDamage())
-                    == id) return tiers[i];
+                if (idOf(blocks.get(i)) == id) return tiers[i];
             }
             return 0;
         }
 
         public static int idOf(Item item, int damage) {
             return Item.getIdFromItem(item) << 16 | damage & 0xFFFF;
+        }
+
+        public static int idOf(ItemStack stack) {
+            return idOf(stack.getItem(), stack.getItemDamage());
         }
 
         public boolean accepts(Item item, int damage) {

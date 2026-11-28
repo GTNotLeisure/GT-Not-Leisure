@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -17,7 +16,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
-import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.WorldEvent;
 
 import org.jetbrains.annotations.NotNull;
@@ -37,7 +35,6 @@ import com.cleanroommc.modularui.widget.sizer.StandardResizer;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
-import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.theme.ae2.AE2Look;
 import com.gtnllib.gui.theme.ae2.AE2PanelPainter;
@@ -50,7 +47,6 @@ import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.packet.ProjectorActionPacket;
 import com.science.gtnl.common.projector.ProjectorBuilder;
 import com.science.gtnl.common.projector.ProjectorMachines;
-import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
@@ -70,7 +66,7 @@ public class ProjectorHud {
 
     public static final String LANG = "gtnl.projector.hud.", ELLIPSIS = "...";
     public static final int WIDTH = 150, PAD = 6, LINE = 12, FIELD = 14, SMALL = 24, AXIS = 8, GAP = 2, BUTTON = 16,
-        SHIFT_STEP = 10, HELP_LINES = 6, HIDDEN_MOUSE = -10_000, WORLD_EDGE = 30_000_000, MAX_Y = 255,
+        SHIFT_STEP = 10, HELP_LINES = 6, HIDDEN_MOUSE = -10_000, WORLD_EDGE = 30_000_000,
         BODY = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP, INNER = WIDTH - PAD * 2,
         NAME = INNER - SMALL * 2 - GAP, COORDINATE = INNER - AXIS - SMALL * 2 - GAP * 3;
     public static final KeyBinding HOLD = new KeyBinding(
@@ -213,7 +209,7 @@ public class ProjectorHud {
                 buttons(
                     explained(
                         new AE2Button(
-                            () -> StatCollector.translateToLocal("gtnl.projector.gui.build"),
+                            () -> StatCollector.translateToLocal(ProjectorGui.LANG + "build"),
                             ProjectorHud::build).available(ProjectorHud::canBuild),
                         null,
                         ProjectorHud::buildBlocked),
@@ -311,7 +307,8 @@ public class ProjectorHud {
     }
 
     private static Flow axisRow(int axis, String name, List<NumberEntryWidget> entries) {
-        NumberEntryWidget position = entry(entries).bounds(axis == 1 ? 0 : -WORLD_EDGE, axis == 1 ? MAX_Y : WORLD_EDGE)
+        NumberEntryWidget position = entry(entries)
+            .bounds(axis == 1 ? 0 : -WORLD_EDGE, axis == 1 ? ProjectorPlan.MAX_Y : WORLD_EDGE)
             .fineStep(() -> positionStep(axis))
             .follow(() -> coordinate(axis))
             .onChange(value -> move(axis, (int) value));
@@ -391,7 +388,7 @@ public class ProjectorHud {
         ProjectorPlan plan = ProjectorClient.plan;
         ProjectorStructure structure = ProjectorClient.structure;
         if (plan == null || structure == null) return "";
-        if (plan.isStacked() && ProjectorClient.offsets.length == 3)
+        if (ProjectorClient.stackShrunk())
             return EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + "stack_shrunk");
         int[] bounds = structure.worldBounds(ProjectorClient.facing);
         return StatCollector.translateToLocalFormatted(
@@ -403,30 +400,11 @@ public class ProjectorHud {
     }
 
     private static VerticalButtonBar toolbar(boolean interactive) {
-        return new VerticalButtonBar().button(() -> AE2Icon.SHIFT_BACKWARD, tooltip -> {
-            tooltip.addLine(StatCollector.translateToLocal("gtnl.projector.gui.turn"));
-            tooltip
-                .addLine(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("gtnl.projector.gui.turn_hint"));
-        }, ProjectorHud::turn)
-            .button(
-                () -> AE2Icon.REVERSE,
-                () -> StatCollector.translateToLocal("gtnl.projector.pose.mirror"),
-                () -> turn(facing -> ProjectorOrientation.mirror(facing, ProjectorClient.validFacings())))
-            .button(
-                () -> AE2Icon.FLIP_VERTICAL,
-                () -> StatCollector.translateToLocal("gtnl.projector.pose.flip"),
-                () -> turn(facing -> ProjectorOrientation.flipVertical(facing, ProjectorClient.validFacings())))
-            .button(
-                ProjectorHud::frontIcon,
-                () -> ProjectorClient.frontLabel(ProjectorClient.facing.getDirection()),
-                ProjectorHud::nextFront)
-            .button(
-                () -> AE2Icon.REFRESH,
-                () -> StatCollector.translateToLocal("gtnl.projector.pose.rotate"),
-                () -> turn(facing -> ProjectorOrientation.nextRotation(facing, ProjectorClient.validFacings())))
+        return ProjectorWidgets
+            .poseButtons(new VerticalButtonBar(), () -> ProjectorClient.facing.getDirection(), ProjectorHud::turn)
             .toggle(
                 () -> AE2Icon.DOWNLOAD,
-                () -> StatCollector.translateToLocal("gtnl.projector.gui.ground_snap"),
+                () -> StatCollector.translateToLocal(ProjectorGui.LANG + "ground_snap"),
                 () -> ProjectorClient.plan != null && ProjectorClient.plan.groundSnap,
                 ProjectorHud::toggleGround)
             .button(
@@ -479,20 +457,13 @@ public class ProjectorHud {
                 copy.state = ProjectorPlan.State.LOCKED;
             }
             if (axis == 0) copy.x = value;
-            else if (axis == 1) copy.y = Math.max(0, Math.min(MAX_Y, value));
+            else if (axis == 1) copy.y = ProjectorPlan.clampY(value);
             else copy.z = value;
         });
     }
 
-    private static boolean turn(int mouse) {
-        if (mouse != 0 && mouse != 1) return false;
-        int quarterTurns = mouse == 0 ? 1 : -1;
-        turn(facing -> ProjectorOrientation.rotateY(facing, quarterTurns, ProjectorClient.validFacings()));
-        return true;
-    }
-
-    private static void turn(UnaryOperator<ExtendedFacing> change) {
-        if (editable()) ProjectorInput.turn(change);
+    private static void turn(ProjectorWidgets.Turn turn) {
+        if (editable()) ProjectorInput.turn(facing -> turn.apply(facing, ProjectorClient.validFacings()));
     }
 
     private static boolean canBuild() {
@@ -506,35 +477,15 @@ public class ProjectorHud {
 
     private static String styleLabel() {
         ProjectorPlan plan = ProjectorClient.plan;
-        StructureAnimationStyle style = plan == null ? StructureAnimationStyle.REVEAL : plan.buildStyle;
-        return StatCollector.translateToLocal("gtnl.projector.gui.style." + style.name());
+        return ProjectorWidgets.styleName(plan == null ? StructureAnimationStyle.REVEAL : plan.buildStyle);
     }
 
     private static void cycleStyle() {
-        if (!editable()) return;
-        StructureAnimationStyle[] values = StructureAnimationStyle.values();
-        StructureAnimationStyle next = values[(ProjectorClient.plan.buildStyle.ordinal() + 1) % values.length];
-        ProjectorInput.edit(copy -> copy.buildStyle = next);
-    }
-
-    private static AE2Icon frontIcon() {
-        ForgeDirection front = ProjectorClient.facing.getDirection();
-        return front == ForgeDirection.UP ? AE2Icon.MOVE_TO_UP
-            : front == ForgeDirection.DOWN ? AE2Icon.MOVE_TO_DOWN : AE2Icon.MOVE_TO;
-    }
-
-    private static void nextFront() {
-        if (!editable()) return;
-        ForgeDirection next = ProjectorOrientation.nextFront(ProjectorClient.plan.facing.getDirection());
-        ProjectorInput.turn(facing -> ProjectorOrientation.withFront(facing, next, ProjectorClient.validFacings()));
+        if (editable()) ProjectorInput.edit(copy -> copy.buildStyle = ProjectorPlan.next(copy.buildStyle));
     }
 
     private static void toggleGround() {
-        if (!movable()) return;
-        ProjectorInput.edit(copy -> {
-            copy.groundSnap = !copy.groundSnap;
-            if (copy.groundSnap) copy.verticalOffset = Math.max(0, copy.verticalOffset);
-        });
+        if (movable()) ProjectorInput.edit(ProjectorPlan::toggleGroundSnap);
     }
 
     private static void toggleLock() {

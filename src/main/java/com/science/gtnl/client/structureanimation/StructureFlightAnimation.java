@@ -1,7 +1,5 @@
 package com.science.gtnl.client.structureanimation;
 
-import java.util.Random;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.MovingSound;
 import net.minecraft.entity.player.EntityPlayer;
@@ -36,11 +34,9 @@ public class StructureFlightAnimation extends StructureMeshTask {
         MAX_YAW = 25, ACCEL_PITCH = 8, BRAKE_PITCH = 12, MAX_ROLL = 15, JITTER = 0.6, MAX_TILT = 10, MAX_SHIFT = 4,
         MAX_RISE = 0.5, LIFT = 0.5, RECOIL = 0.04, RECOIL_EDGE = 0.15, SHAKE_BASE = 0.8, SHAKE_PER_BLOCK = 0.1,
         SHAKE_MAX = 3, SHAKE_RUMBLE = 0.5;
-    public static final String SOUND = "sciencenotleisure:armory.";
     private static final int APPEARED = 1, LAUNCHED = 2, FLYBY = 4, BRAKED = 8, HOVERED = 16, SNAPPED = 32,
         LATCHED = 64, LOCKED = 128;
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
-    private static final Random RANDOM = new Random();
 
     public class Band {
 
@@ -604,10 +600,7 @@ public class StructureFlightAnimation extends StructureMeshTask {
     }
 
     private void play(Vec3d at, String name, float volume, float pitch) {
-        if (muted()) return;
-        Minecraft minecraft = Minecraft.getMinecraft();
-        if (minecraft.theWorld == null) return;
-        minecraft.theWorld.playSound(at.x(), at.y(), at.z(), SOUND + name, volume * reach(at), pitch, false);
+        play(at.x(), at.y(), at.z(), SOUND + name, volume * reach(at), pitch);
     }
 
     @Override
@@ -639,10 +632,7 @@ public class StructureFlightAnimation extends StructureMeshTask {
         pose(band, l);
         GL11.glTranslated(-band.anchor.x(), -band.anchor.y() - band.height / 2, -band.anchor.z());
         boolean landed = l >= band.arrival;
-        if (landed) {
-            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(-1, -1);
-        }
+        if (landed) seal();
         double latch = l - band.snapEnd();
         double bandFlash = latch >= 0 && latch < BAND_FLASH ? 1 - latch / BAND_FLASH : 0;
         for (int block = 0; block < band.meshes.length; block++) {
@@ -657,7 +647,7 @@ public class StructureFlightAnimation extends StructureMeshTask {
             if (flash > 0) mesh.drawFlash((float) (flash * 0.8), this::visible);
             GL11.glPopMatrix();
         }
-        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        uncut();
         GL11.glPopMatrix();
     }
 
@@ -679,13 +669,15 @@ public class StructureFlightAnimation extends StructureMeshTask {
         if (band.flying(l)) {
             double t = (l - APPEAR) / band.flight;
             double settle = FlightPath.ease((t - FlightPath.BRAKE_AT) / (1 - FlightPath.BRAKE_AT));
-            yaw = clamp(MathHelper.wrapAngleTo180_double(travel - band.heading), MAX_YAW) * (1 - settle) * s;
+            yaw = FlightPath.clamp(MathHelper.wrapAngleTo180_double(travel - band.heading), -MAX_YAW, MAX_YAW)
+                * (1 - settle)
+                * s;
             double accel = t < 0.12 ? 1 - t / 0.12 : 0;
             double brake = t > FlightPath.BRAKE_AT
                 ? Math.pow((t - FlightPath.BRAKE_AT) / (1 - FlightPath.BRAKE_AT), 1.5)
                 : 0;
             pitch = (-ACCEL_PITCH * accel + BRAKE_PITCH * brake) * s;
-            roll = clamp(turn * 4.5, MAX_ROLL) * (1 - settle) * s;
+            roll = FlightPath.clamp(turn * 4.5, -MAX_ROLL, MAX_ROLL) * (1 - settle) * s;
         } else if (l < band.snapStart()) {
             pitch = BRAKE_PITCH * Math.exp(-(l - band.hoverStart()) / 2) * s;
             travel = band.heading;
@@ -695,10 +687,6 @@ public class StructureFlightAnimation extends StructureMeshTask {
         GL11.glRotated(pitch, 1, 0, 0);
         GL11.glRotated(roll, 0, 0, 1);
         GL11.glRotated(-travel + yaw, 0, 1, 0);
-    }
-
-    private static double clamp(double value, double limit) {
-        return Math.max(-limit, Math.min(limit, value));
     }
 
     private double travel(Band band, double l) {

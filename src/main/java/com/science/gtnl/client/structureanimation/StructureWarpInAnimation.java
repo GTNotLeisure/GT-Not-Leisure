@@ -1,7 +1,6 @@
 package com.science.gtnl.client.structureanimation;
 
 import java.nio.FloatBuffer;
-import java.util.Random;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
@@ -10,7 +9,6 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 
-import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.client.fx.world.FxCameraShake;
 import com.gtnllib.client.fx.world.FxCrystalMesh;
 import com.gtnllib.client.fx.world.FxFractalLightning;
@@ -41,7 +39,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         WHITEOUT_CAP = 0.35, CORE_HOLD = 0.55, HORIZONTAL_DIM = 0.3, DIM = 0.28, DIM_REACH = 24, DIM_FADE = 40,
         BURST_ALPHA = 0.7, AFTERGLOW = 0.3, FLASH_HOLD = 0.35, OTHERS_TINT = 0.5;
     public static final float SHAKE_MIN = 2.4F, SHAKE_MAX = 5.8F, MIST_DENSITY = 1.7F;
-    public static final String SOUND = "sciencenotleisure:warp_in.";
+    public static final String WARP_SOUND = "sciencenotleisure:warp_in.";
 
     private static final int LIGHTNING_PRIMARY = FxFractalLightning.DEFAULT_PRIMARY_RGB,
         LIGHTNING_SECONDARY = FxFractalLightning.DEFAULT_SECONDARY_RGB,
@@ -58,7 +56,6 @@ public class StructureWarpInAnimation extends StructureMeshTask {
 
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
     private static final FloatBuffer MODELVIEW = BufferUtils.createFloatBuffer(16);
-    private static final Random RANDOM = new Random();
     public static final double MOTE_SCALE_MIN = 0.45, MOTE_FULL_RADIUS = 10;
 
     public final int materializeTicks, wormholeEnd, collapseTick;
@@ -66,7 +63,6 @@ public class StructureWarpInAnimation extends StructureMeshTask {
     private final float localCx, localCy, localCz;
     private float[] wireLines;
     private final FxFractalLightning lightning = new FxFractalLightning(MAX_BOLTS);
-    public FxBlockMesh mesh;
     public long snappedTick = -1;
     public boolean tearCue, wormholeCue, collapseCue, wireframeCue;
     private int verticalList, horizontalList, nextArcSoundTick;
@@ -88,15 +84,13 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         holeWorldRadius = Math.max(1.25, Math.min(15.0, diag * 0.21 + 0.40));
         moteScale = Math.max(MOTE_SCALE_MIN, Math.min(1, radius / MOTE_FULL_RADIUS));
 
-        int[] cells = new int[code.length];
-        for (int i = 0; i < cells.length; i++) cells[i] = i;
         if (code.length <= OUTLINE_CELL_LIMIT) {
             LongOpenHashSet blockSet = new LongOpenHashSet(code.length);
-            for (int i = 0; i < cells.length; i++)
+            for (int i = 0; i < code.length; i++)
                 blockSet.add(FxVoxelOutline.pack(wx[i] - offsetX, wy[i] - offsetY, wz[i] - offsetZ));
             wireLines = FxVoxelOutline.mergedLines(blockSet);
         }
-        mesh = mesh(cells);
+        mesh = wholeMesh();
 
         // Late viewers join with the clock advanced; cues already past must stay silent.
         int elapsed = start.elapsed();
@@ -130,8 +124,6 @@ public class StructureWarpInAnimation extends StructureMeshTask {
 
     @Override
     protected void releaseOwn() {
-        if (mesh != null) mesh.release();
-        mesh = null;
         if (verticalList != 0) {
             GL11.glDeleteLists(verticalList, 2);
             verticalList = horizontalList = 0;
@@ -153,7 +145,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         if (mat >= 1) {
             snappedTick = now();
             lightning.clear();
-            sound(centerX, centerY, centerZ, SOUND + "snap", 1.35F, 1.0F);
+            sound(centerX, centerY, centerZ, WARP_SOUND + "snap", 1.35F, 1.0F);
             shake(SHAKE, (float) Math.min(SHAKE_MAX, SHAKE_MIN + radius * 0.18), 0.48F);
             spawnShockwaveSparks();
             return;
@@ -161,24 +153,24 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         int tick = (int) age;
         if (!tearCue && age >= TEAR_CUE_TICK) {
             tearCue = true;
-            sound(centerX, centerY, centerZ, SOUND + "tear", 0.95F, 1.0F);
+            sound(centerX, centerY, centerZ, WARP_SOUND + "tear", 0.95F, 1.0F);
         }
         if (!wormholeCue && age >= TEAR_TICKS) {
             wormholeCue = true;
             lightning.clear();
             nextArcSoundTick = Math.max(nextArcSoundTick, tick + 5);
-            sound(centerX, centerY, centerZ, SOUND + "rift", 1.15F, 1.0F);
+            sound(centerX, centerY, centerZ, WARP_SOUND + "rift", 1.15F, 1.0F);
             shake(SHAKE, (float) Math.min(SHAKE_MAX * 0.65, 1.4 + radius * 0.10), 0.35F);
         }
         if (!collapseCue && age >= collapseTick && age < wormholeEnd) {
             collapseCue = true;
-            sound(centerX, centerY, centerZ, SOUND + "collapse", 1.10F, 1.0F);
+            sound(centerX, centerY, centerZ, WARP_SOUND + "collapse", 1.10F, 1.0F);
         }
         if (!wireframeCue && age >= wormholeEnd) {
             wireframeCue = true;
             nextArcSoundTick = Math.max(nextArcSoundTick, tick + 6);
             float matPitch = Math.max(0.82F, Math.min(1.15F, 36.0F / materializeTicks));
-            sound(centerX, centerY, centerZ, SOUND + "materialize", 1.10F, matPitch);
+            sound(centerX, centerY, centerZ, WARP_SOUND + "materialize", 1.10F, matPitch);
             shake(SHAKE, (float) Math.min(SHAKE_MAX * 0.45, 1.0 + radius * 0.08), 0.25F);
         }
 
@@ -194,7 +186,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         if (tick >= nextArcSoundTick && !lightning.isEmpty()
             && (age < TEAR_TICKS || age < TEAR_TICKS + WORMHOLE_TICKS * 0.72 || age >= wormholeEnd)) {
             nextArcSoundTick = tick + 6 + RANDOM.nextInt(5);
-            sound(centerX, centerY, centerZ, SOUND + "arc", 0.42F, 0.90F + RANDOM.nextFloat() * 0.25F);
+            sound(centerX, centerY, centerZ, WARP_SOUND + "arc", 0.42F, 0.90F + RANDOM.nextFloat() * 0.25F);
         }
     }
 
@@ -683,16 +675,14 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         if (mesh == null) return;
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ);
-        GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-        GL11.glPolygonOffset(-1, -1);
-        FxBlockMesh.solidState();
-        drawMesh(mesh);
+        seal();
+        drawSolid();
         double sinceSnap = age - (snappedTick - startTick);
         float flash = (float) (1.0 - smoothstep(FLASH_HOLD, 1.0, sinceSnap / SNAP_TICKS)) * 0.85F;
         float afterglow = (float) (AFTERGLOW * Math.pow(Math.max(0, 1 - sinceSnap / AFTERGLOW_TICKS), 1.6));
         float glow = Math.max(flash, afterglow);
         if (glow > 0.005F) drawLockRimFlash(glow);
-        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        uncut();
         GL11.glPopMatrix();
     }
 

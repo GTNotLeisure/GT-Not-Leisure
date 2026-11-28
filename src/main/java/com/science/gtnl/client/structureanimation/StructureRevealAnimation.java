@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.Tessellator;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 
+import com.gtnllib.utils.MathUtils;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.packet.StructureAnimationStatePacket;
@@ -110,9 +111,9 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         if (processed >= 0) {
             float begin = Math.max(fadeStart, processed + MESH_DELAY);
             float end = Math.max(fadeStart + built.fadeTotal * (group + 1) / built.groups, begin + MIN_FADE);
-            cover = 1 - clamp((t - begin) / (end - begin));
+            cover = 1 - MathUtils.clampUnit((t - begin) / (end - begin));
         }
-        if (aborted) cover = Math.min(cover, 1 - clamp((t - endAt) / ABORT_FADE));
+        if (aborted) cover = Math.min(cover, 1 - MathUtils.clampUnit((t - endAt) / ABORT_FADE));
         return cover;
     }
 
@@ -272,9 +273,5 @@ public class StructureRevealAnimation extends StructureAnimationTask {
             outlineList = list;
         }
         compiled++;
-    }
-
-    private static float clamp(float value) {
-        return value < 0 ? 0 : value > 1 ? 1 : value;
     }
 }

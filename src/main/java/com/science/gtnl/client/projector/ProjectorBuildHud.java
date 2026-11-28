@@ -66,7 +66,7 @@ public class ProjectorBuildHud {
             int barTop = top + PADDING + font.FONT_HEIGHT + GAP;
             GL11.glColor4f(1, 1, 1, 1);
             look.drawWell(left + PADDING, barTop, inner, BAR_HEIGHT);
-            int filled = (int) Math.round(fraction(task) * (inner - 2));
+            int filled = (int) Math.round(task.buildProgress() * (inner - 2));
             if (filled > 0) GuiDraw.drawRect(
                 left + PADDING + 1,
                 barTop + 1,
@@ -76,10 +76,6 @@ public class ProjectorBuildHud {
         } finally {
             GL11.glPopAttrib();
         }
-    }
-
-    private static double fraction(StructureAnimationTask task) {
-        return task.buildProgress();
     }
 
     private static String label(StructureAnimationTask task) {

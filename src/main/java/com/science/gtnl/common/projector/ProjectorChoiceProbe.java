@@ -80,10 +80,10 @@ public class ProjectorChoiceProbe {
         if (channel != null) return channelChoice(element, x, y, z, base, air, channel, placement);
         List<ItemStack> blocks = new ArrayList<>();
         IntOpenHashSet seen = new IntOpenHashSet();
-        if (base != null && seen.add(Choice.idOf(base.getItem(), base.getItemDamage()))) blocks.add(base);
+        if (base != null && seen.add(Choice.idOf(base))) blocks.add(base);
         for (ItemStack block : placeable(element, x, y, z, simulation.trigger, placement)) {
             if (blocks.size() >= MAX_OPTIONS) break;
-            if (seen.add(Choice.idOf(block.getItem(), block.getItemDamage()))) blocks.add(block);
+            if (seen.add(Choice.idOf(block))) blocks.add(block);
         }
         if (blocks.size() < 2 && !(air && !blocks.isEmpty())) return null;
         return Choice.of(base, blocks, air, null, new int[0]);
@@ -101,7 +101,7 @@ public class ProjectorChoiceProbe {
             ChannelDataAccessor.setChannelData(probe, channel, tier);
             boolean found = false;
             for (ItemStack block : placeable(element, x, y, z, probe, placement)) {
-                if (!seen.add(Choice.idOf(block.getItem(), block.getItemDamage()))) continue;
+                if (!seen.add(Choice.idOf(block))) continue;
                 blocks.add(block);
                 tiers.add(tier);
                 found = true;

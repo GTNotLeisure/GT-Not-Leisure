@@ -526,11 +526,11 @@ public class ProjectorBuilder {
             return byZ != 0 ? byZ : Integer.compare(site.worldX[first], site.worldX[second]);
         });
         Int2IntLinkedOpenHashMap wanted = new Int2IntLinkedOpenHashMap();
-        for (int cell : order) wanted.addTo(kindOf(items[site.local(cell)]), 1);
+        for (int cell : order) wanted.addTo(Choice.idOf(items[site.local(cell)]), 1);
         boolean free = owner.capabilities.isCreativeMode;
         Int2IntOpenHashMap available = new Int2IntOpenHashMap();
         Int2ObjectOpenHashMap<ItemStack> stacks = new Int2ObjectOpenHashMap<>();
-        for (int cell : order) stacks.putIfAbsent(kindOf(items[site.local(cell)]), items[site.local(cell)]);
+        for (int cell : order) stacks.putIfAbsent(Choice.idOf(items[site.local(cell)]), items[site.local(cell)]);
         for (Int2IntLinkedOpenHashMap.Entry entry : wanted.int2IntEntrySet()) {
             int kind = entry.getIntKey(), count = entry.getIntValue();
             available.put(
@@ -541,7 +541,7 @@ public class ProjectorBuilder {
         IntArrayList admitted = new IntArrayList();
         Int2IntLinkedOpenHashMap shortage = new Int2IntLinkedOpenHashMap();
         for (int cell : order) {
-            int kind = kindOf(items[site.local(cell)]);
+            int kind = Choice.idOf(items[site.local(cell)]);
             if (available.get(kind) > 0) {
                 available.addTo(kind, -1);
                 admitted.add(cell);
@@ -632,10 +632,6 @@ public class ProjectorBuilder {
             ScienceNotLeisure.LOG.warn("Projector build {} could not clear {} {} {}", job.id, x, y, z, e);
             return FAILED;
         }
-    }
-
-    private static int kindOf(ItemStack stack) {
-        return Choice.idOf(stack.getItem(), stack.getItemDamage());
     }
 
     private static void start(EntityPlayerMP player, Preparation preparation, IntArrayList admitted) {

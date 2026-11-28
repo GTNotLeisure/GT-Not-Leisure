@@ -10,6 +10,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.MathHelper;
 import net.minecraftforge.common.util.Constants;
 
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -24,7 +25,7 @@ public class ProjectorPlan {
     public static final int MAX_MASTER = 64, MAX_CHANNELS = 32, MAX_CHANNEL_NAME = 64, MAX_CHANNEL_VALUE = 1024,
         MAX_HATCHES = 1024, MAX_ROLES = 256, MAX_ROLE_KEY = 512, MAX_CELL_CHOICES = 1024, MAX_HATCH_TIER = 14,
         DEFAULT_HATCH_TIER = 1, MAX_OFFSET = 64, MAX_CHOICES = 256, MAX_CHOICE_KEY = 256, MAX_STACK = 16,
-        MAX_STACK_GAP = 64, MAX_COPIES = 64, FORMAT_VERSION = 2, KIND_ROLES_VERSION = 2;
+        MAX_STACK_GAP = 64, MAX_COPIES = 64, FORMAT_VERSION = 2, KIND_ROLES_VERSION = 2, MAX_Y = 255;
     public static final int CASING = 0;
     public static final String AIR = "air";
 
@@ -221,11 +222,11 @@ public class ProjectorPlan {
 
     public boolean setStack(int axis, int count, int gap) {
         int[] counts = stackCount.clone();
-        counts[axis] = clamp(count, -MAX_STACK, MAX_STACK);
+        counts[axis] = MathHelper.clamp_int(count, -MAX_STACK, MAX_STACK);
         if (Math.abs(counts[axis]) <= 1) counts[axis] = 1;
         if (copies(counts) > MAX_COPIES) return false;
         stackCount[axis] = counts[axis];
-        stackGap[axis] = clamp(gap, -MAX_STACK_GAP, MAX_STACK_GAP);
+        stackGap[axis] = MathHelper.clamp_int(gap, -MAX_STACK_GAP, MAX_STACK_GAP);
         return true;
     }
 
@@ -271,6 +272,31 @@ public class ProjectorPlan {
     public void clear() {
         selectMachine(0);
         state = State.IDLE;
+    }
+
+    public static int clampY(int y) {
+        return MathHelper.clamp_int(y, 0, MAX_Y);
+    }
+
+    // Reads only the state, so a caller can pick a projector without reading every plan.
+    public static boolean isIdle(ItemStack stack) {
+        NBTTagCompound tag = stack.getTagCompound();
+        return tag == null || parse(
+            State.class,
+            tag.getCompoundTag(TAG)
+                .getString("State"),
+            State.IDLE) == State.IDLE;
+    }
+
+    public void toggleGroundSnap() {
+        groundSnap = !groundSnap;
+        if (groundSnap) verticalOffset = Math.max(0, verticalOffset);
+    }
+
+    public static <E extends Enum<E>> E next(E value) {
+        E[] values = value.getDeclaringClass()
+            .getEnumConstants();
+        return values[(value.ordinal() + 1) % values.length];
     }
 
     public ProjectorPlan copy() {
@@ -372,15 +398,15 @@ public class ProjectorPlan {
     public void readFromNBT(NBTTagCompound tag) {
         machine = Math.max(0, tag.getInteger("Machine"));
         if (tag.hasKey("MachineClass")) machine = remap(machine, tag.getString("MachineClass"));
-        master = clamp(tag.getInteger("Master"), 1, MAX_MASTER);
+        master = MathHelper.clamp_int(tag.getInteger("Master"), 1, MAX_MASTER);
         channels.clear();
         NBTTagCompound channelTag = tag.getCompoundTag("Channels");
         for (Object key : channelTag.func_150296_c()) {
             String name = (String) key;
             if (channels.size() >= MAX_CHANNELS || name.isEmpty() || name.length() > MAX_CHANNEL_NAME) continue;
-            setChannel(name, clamp(channelTag.getInteger(name), 0, MAX_CHANNEL_VALUE));
+            setChannel(name, MathHelper.clamp_int(channelTag.getInteger(name), 0, MAX_CHANNEL_VALUE));
         }
-        hatchTier = tag.hasKey("HatchTier") ? clamp(tag.getInteger("HatchTier"), 0, MAX_HATCH_TIER)
+        hatchTier = tag.hasKey("HatchTier") ? MathHelper.clamp_int(tag.getInteger("HatchTier"), 0, MAX_HATCH_TIER)
             : DEFAULT_HATCH_TIER;
         hatches.clear();
         NBTTagList roleList = tag.getTagList("HatchRoles", Constants.NBT.TAG_COMPOUND);
@@ -413,11 +439,11 @@ public class ProjectorPlan {
         state = parse(State.class, tag.getString("State"), State.IDLE);
         dimension = tag.getInteger("Dim");
         x = tag.getInteger("X");
-        y = clamp(tag.getInteger("Y"), 0, 255);
+        y = clampY(tag.getInteger("Y"));
         z = tag.getInteger("Z");
         groundSnap = !tag.hasKey("Ground") || tag.getBoolean("Ground");
         centerPivot = tag.getBoolean("Center");
-        verticalOffset = clamp(tag.getInteger("Offset"), -MAX_OFFSET, MAX_OFFSET);
+        verticalOffset = MathHelper.clamp_int(tag.getInteger("Offset"), -MAX_OFFSET, MAX_OFFSET);
         display = parse(Display.class, tag.getString("Display"), Display.DIFFERENCE);
         buildStyle = parse(StructureAnimationStyle.class, tag.getString("BuildStyle"), StructureAnimationStyle.REVEAL);
         clearStack();
@@ -436,9 +462,5 @@ public class ProjectorPlan {
                 .equals(name)) return value;
         }
         return fallback;
-    }
-
-    private static int clamp(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
     }
 }

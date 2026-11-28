@@ -8,18 +8,11 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
 import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.text;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Function;
-import java.util.function.Predicate;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
-import net.minecraftforge.common.util.ForgeDirection;
 
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
@@ -37,47 +30,40 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.gui.theme.AE2Theme;
 import com.gtnllib.gui.theme.ae2.AE2Draw;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
+import com.gtnllib.gui.theme.ae2.AE2Look;
 import com.gtnllib.gui.theme.ae2.AE2PanelPainter;
 import com.gtnllib.gui.theme.ae2.AE2Variant;
 import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.FadingNotice;
 import com.gtnllib.gui.widget.IconButton;
 import com.gtnllib.gui.widget.IconRowList;
-import com.gtnllib.gui.widget.IconRowList.Row;
 import com.gtnllib.gui.widget.ListRow;
 import com.gtnllib.gui.widget.PageTabs;
 import com.gtnllib.gui.widget.VerticalButtonBar;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.item.items.MultiblockProjector;
-import com.science.gtnl.common.packet.ProjectorQuotePacket;
 import com.science.gtnl.common.projector.ProjectorMachines;
-import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
-import com.science.gtnl.common.projector.ProjectorQuote;
 import com.science.gtnl.common.projector.ProjectorSimulation;
-import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
-import com.science.gtnl.common.projector.ProjectorStructure.Material;
-import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ConfigRegistry;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorGui extends ModularPanel {
 
-    public static final String LANG = "gtnl.projector.gui.", POSE = "gtnl.projector.pose.";
+    public static final String LANG = "gtnl.projector.gui.";
     public static final int MACHINES = 0, PARAMETERS = 1, HATCHES = 2, MATERIALS = 3;
     private static final String NAME = "multiblock_projector";
     private static final int WIDTH = MultiblockProjector.GUI_WIDTH, HEIGHT = MultiblockProjector.GUI_HEIGHT;
     private static final int BODY_LEFT = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP,
         BODY_RIGHT = AE2Theme.PAGE_TAB_SIZE - AE2Theme.PAGE_TAB_INSET, PAD = 8, TOP = 6, TABS_TOP = 22,
-        STATUS_INSET = 5, REFRESH_TICKS = 20, QUOTE_TICKS = 40, NOTICE_MILLIS = 3000, PLAIN_MUTED = 0xFF808080;
+        STATUS_INSET = 5, REFRESH_TICKS = 20, NOTICE_MILLIS = 3000;
     private static final int CONTENT_WIDTH = WIDTH - BODY_LEFT - BODY_RIGHT - 2 * PAD,
         CONTENT_HEIGHT = HEIGHT - TOP - PAD, BODY_HEIGHT = CONTENT_HEIGHT - LINE - 4;
     public static final int RIGHT_WIDTH = 176, PAGE_HEIGHT = BODY_HEIGHT - LINE - BUTTON - 8;
@@ -88,19 +74,16 @@ public class ProjectorGui extends ModularPanel {
 
     public final ProjectorPlan working;
     public final ProjectorHatchPage hatches;
+    public final AE2Look look;
     public final AE2Variant variant;
     public final int muted, wellWidth;
     public boolean configChanged;
     private final int location;
     private final ProjectorPlan stored;
     private final String themeId = ScreenThemes.projector();
-    private final int goodColor, badColor;
     private final ProjectorPreviewWidget preview;
     private final ProjectorMachineTab machines;
-    private Int2IntOpenHashMap have = new Int2IntOpenHashMap();
-    private final Int2IntOpenHashMap siteNeeded = new Int2IntOpenHashMap();
-    private long clearArmedAt;
-    private int siteRevision = -1, sitePlaced, siteMissing, siteBlocked, focusKind = -1;
+    private final ProjectorMaterialTab materials = new ProjectorMaterialTab(this);
     private ProjectorStructure shown;
     private int page, ticks;
     private final FadingNotice notice = new FadingNotice().duration(NOTICE_MILLIS);
@@ -112,11 +95,10 @@ public class ProjectorGui extends ModularPanel {
         size(WIDTH, HEIGHT);
         background(AE2PanelPainter.panelBackground(this, BODY_LEFT, BODY_RIGHT)).disableThemeBackground(true)
             .disableHoverThemeBackground(true);
-        variant = AE2Theme.variant(themeId);
-        muted = variant == null ? PLAIN_MUTED : variant.colors.muted();
-        goodColor = variant == null ? IconRowList.GOOD : variant.colors.good();
-        badColor = variant == null ? IconRowList.BAD : variant.colors.bad();
-        wellWidth = variant == null ? RIGHT_WIDTH : RIGHT_WIDTH - IconRowList.AE2_SCROLL_COLUMN;
+        look = AE2Look.ofTheme(themeId);
+        variant = look.variant();
+        muted = look.listMuted();
+        wellWidth = look.isAE2() ? RIGHT_WIDTH - IconRowList.AE2_SCROLL_COLUMN : RIGHT_WIDTH;
         EntityPlayer player = data.getPlayer();
         int index = data.getSlotIndex();
         location = data.getInventoryType() == InventoryTypes.BAUBLES ? -index - 1
@@ -138,7 +120,7 @@ public class ProjectorGui extends ModularPanel {
         preview = new ProjectorPreviewWidget(this::structure).selection(this::selectedCell, this::select)
             .markers(() -> ClientConfig.projectorHatchOutlines || page == HATCHES, working)
             .facing(() -> working.hasMachine() ? working.facing : null)
-            .focusKind(() -> page == MATERIALS ? focusKind : -1);
+            .focusKind(() -> page == MATERIALS ? materials.focusKind : -1);
         if (working.machine == lastLayerMachine) preview.restoreLayer(lastLayer);
         hatches = new ProjectorHatchPage(this::structure, working, this::selectedCell, this::select);
         child(
@@ -243,7 +225,7 @@ public class ProjectorGui extends ModularPanel {
         pages.child(onPage(machines.build(), MACHINES));
         pages.child(onPage(new ProjectorParameterTab(this).build(), PARAMETERS));
         pages.child(onPage(new ProjectorHatchTab(this).build(), HATCHES));
-        pages.child(onPage(new IconRowList(this::materialRows).sizeRel(1f), MATERIALS));
+        pages.child(onPage(materials.build(), MATERIALS));
         return column().size(RIGHT_WIDTH, BODY_HEIGHT)
             .childPadding(4)
             .child(
@@ -267,13 +249,15 @@ public class ProjectorGui extends ModularPanel {
                             .height(BUTTON))
                     .child(
                         new AE2Button(
-                            () -> StatCollector.translateToLocal(LANG + "style." + working.buildStyle.name()),
-                            this::cycleBuildStyle).width(RIGHT_WIDTH / 6)
+                            () -> ProjectorWidgets.styleName(working.buildStyle),
+                            () -> working.buildStyle = ProjectorPlan.next(working.buildStyle)).width(RIGHT_WIDTH / 6)
                                 .height(BUTTON))
                     .child(
                         new AE2Button(
-                            () -> StatCollector
-                                .translateToLocal(clearArmed() ? "gtnl.projector.hud.confirm" : LANG + "clear"),
+                            () -> StatCollector.translateToLocal(
+                                ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN)
+                                    ? ProjectorHud.LANG + "confirm"
+                                    : LANG + "clear"),
                             this::clearPlan).width(RIGHT_WIDTH / 4)
                                 .height(BUTTON)));
     }
@@ -288,7 +272,7 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private IWidget toolbar() {
-        return new VerticalButtonBar()
+        VerticalButtonBar bar = new VerticalButtonBar()
             .button(
                 () -> ClientConfig.projectorOutlinesThroughBlocks ? AE2Icon.VISIBLE : AE2Icon.INVISIBLE,
                 () -> StatCollector.translateToLocal(LANG + "outline_through_blocks"),
@@ -303,57 +287,14 @@ public class ProjectorGui extends ModularPanel {
                 () -> AE2Icon.DOWNLOAD,
                 () -> StatCollector.translateToLocal(LANG + "ground_snap"),
                 () -> working.groundSnap,
-                this::toggleGroundSnap)
-            .button(() -> AE2Icon.SHIFT_BACKWARD, this::turnTooltip, this::turnClick)
-            .button(
-                () -> AE2Icon.REVERSE,
-                () -> StatCollector.translateToLocal(POSE + "mirror"),
-                () -> turnMachine(valid -> ProjectorOrientation.mirror(working.facing, valid)))
-            .button(
-                () -> AE2Icon.FLIP_VERTICAL,
-                () -> StatCollector.translateToLocal(POSE + "flip"),
-                () -> turnMachine(valid -> ProjectorOrientation.flipVertical(working.facing, valid)))
-            .button(
-                this::frontIcon,
-                () -> ProjectorClient.frontLabel(working.facing.getDirection()),
-                () -> turnMachine(
-                    valid -> ProjectorOrientation.withFront(
-                        working.facing,
-                        ProjectorOrientation.nextFront(working.facing.getDirection()),
-                        valid)))
-            .button(
-                () -> AE2Icon.REFRESH,
-                () -> StatCollector.translateToLocal(POSE + "rotate"),
-                () -> turnMachine(valid -> ProjectorOrientation.nextRotation(working.facing, valid)))
+                working::toggleGroundSnap);
+        return ProjectorWidgets.poseButtons(bar, () -> working.facing.getDirection(), this::turnMachine)
             .toggle(
                 () -> AE2Icon.MINIMIZE,
                 () -> StatCollector.translateToLocal(LANG + "center_pivot"),
                 () -> working.centerPivot,
                 () -> working.centerPivot = !working.centerPivot)
             .pos(0, 0);
-    }
-
-    private AE2Icon frontIcon() {
-        ForgeDirection front = working.facing.getDirection();
-        return front == ForgeDirection.UP ? AE2Icon.MOVE_TO_UP
-            : front == ForgeDirection.DOWN ? AE2Icon.MOVE_TO_DOWN : AE2Icon.MOVE_TO;
-    }
-
-    private void toggleGroundSnap() {
-        working.groundSnap = !working.groundSnap;
-        if (working.groundSnap) working.verticalOffset = Math.max(0, working.verticalOffset);
-    }
-
-    private void turnTooltip(RichTooltip tooltip) {
-        tooltip.addLine(StatCollector.translateToLocal(LANG + "turn"));
-        tooltip.addLine(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal(LANG + "turn_hint"));
-    }
-
-    private boolean turnClick(int mouse) {
-        if (mouse != 0 && mouse != 1) return false;
-        int quarterTurns = mouse == 0 ? 1 : -1;
-        turnMachine(valid -> ProjectorOrientation.rotateY(working.facing, quarterTurns, valid));
-        return true;
     }
 
     private Widget<?> onPage(Widget<?> widget, int index) {
@@ -364,36 +305,7 @@ public class ProjectorGui extends ModularPanel {
     public void onUpdate() {
         super.onUpdate();
         if (++ticks % REFRESH_TICKS == 0) refreshInventory(Minecraft.getMinecraft().thePlayer);
-        if (page == MATERIALS && ticks % QUOTE_TICKS == 1) requestQuote();
-    }
-
-    private void requestQuote() {
-        ProjectorStructure structure = structure();
-        if (structure == null || structure.materials.isEmpty()) return;
-        boolean onSite = countSite(structure);
-        int size = Math.min(structure.materials.size(), ProjectorQuote.MAX_KINDS);
-        int[] items = new int[size], damages = new int[size], counts = new int[size];
-        for (int i = 0; i < size; i++) {
-            Material material = structure.materials.get(i);
-            ItemStack stack = material.stack();
-            items[i] = Item.getIdFromItem(stack.getItem());
-            damages[i] = stack.getItemDamage();
-            counts[i] = (int) Math.min(Integer.MAX_VALUE, needed(material, onSite));
-        }
-        ScienceNotLeisure.network.sendToServer(new ProjectorQuotePacket(items, damages, counts));
-    }
-
-    private long needed(Material material, boolean onSite) {
-        ItemStack stack = material.stack();
-        return onSite ? siteNeeded.get(Choice.idOf(stack.getItem(), stack.getItemDamage()))
-            : (long) material.count() * working.copies();
-    }
-
-    // The server's answer counts everything the build can take, such as a linked AE terminal; until it arrives the
-    // player's own inventory stands in.
-    private long available(int kind) {
-        int quoted = ProjectorClient.quoted(kind);
-        return quoted >= 0 ? quoted : have.get(kind);
+        if (page == MATERIALS) materials.tick(ticks);
     }
 
     private void closed() {
@@ -403,8 +315,7 @@ public class ProjectorGui extends ModularPanel {
         preview.release();
         if (configChanged || hatches.configChanged()) ConfigRegistry.save(ClientConfig.class);
         if (working.isPlaced() && working.machine != stored.machine) working.state = ProjectorPlan.State.FOLLOW;
-        if (!working.writeToNBT()
-            .equals(stored.writeToNBT())) ProjectorClient.send(location, working);
+        if (edited()) ProjectorClient.send(location, working);
     }
 
     public ProjectorStructure structure() {
@@ -428,7 +339,7 @@ public class ProjectorGui extends ModularPanel {
     }
 
     public void notice(String key) {
-        notice.show(StatCollector.translateToLocal(LANG + key), IconRowList.BAD & 0xFFFFFF);
+        notice.show(StatCollector.translateToLocal(LANG + key), look.bad() & 0xFFFFFF);
     }
 
     private void project() {
@@ -446,8 +357,7 @@ public class ProjectorGui extends ModularPanel {
             }
             working.state = ProjectorPlan.State.FOLLOW;
         }
-        ProjectorClient.send(location, working);
-        stored.readFromNBT(working.writeToNBT());
+        sendWorking();
         getScreen().close();
     }
 
@@ -459,42 +369,32 @@ public class ProjectorGui extends ModularPanel {
 
     private void build() {
         if (!canBuild()) return;
-        if (!working.writeToNBT()
-            .equals(stored.writeToNBT())) {
-            ProjectorClient.send(location, working);
-            stored.readFromNBT(working.writeToNBT());
-        }
+        if (edited()) sendWorking();
         ProjectorBuildRequest.send(location);
         getScreen().close();
     }
 
-    private void cycleBuildStyle() {
-        StructureAnimationStyle[] values = StructureAnimationStyle.values();
-        working.buildStyle = values[(working.buildStyle.ordinal() + 1) % values.length];
+    private boolean edited() {
+        return !working.writeToNBT()
+            .equals(stored.writeToNBT());
     }
 
-    private void cycleDisplay() {
-        ProjectorPlan.Display[] values = ProjectorPlan.Display.values();
-        working.display = values[(working.display.ordinal() + 1) % values.length];
-        displayChosen = true;
-    }
-
-    // Clearing throws the whole plan away, so it needs a second click within a few seconds.
-    private void clearPlan() {
-        if (!clearArmed()) {
-            clearArmedAt = Minecraft.getSystemTime();
-            return;
-        }
-        clearArmedAt = 0;
-        working.clear();
-        hasSelection = false;
-        machines.showMachine();
+    private void sendWorking() {
         ProjectorClient.send(location, working);
         stored.readFromNBT(working.writeToNBT());
     }
 
-    private boolean clearArmed() {
-        return Minecraft.getSystemTime() - clearArmedAt < ProjectorBuildRequest.CONFIRM_MILLIS;
+    private void cycleDisplay() {
+        working.display = ProjectorPlan.next(working.display);
+        displayChosen = true;
+    }
+
+    private void clearPlan() {
+        if (!ProjectorBuildRequest.confirm(ProjectorBuildRequest.CLEAR_PLAN)) return;
+        working.clear();
+        hasSelection = false;
+        machines.showMachine();
+        sendWorking();
     }
 
     private void toggleSeeThrough() {
@@ -503,7 +403,7 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private void raise(int step) {
-        if (working.state == ProjectorPlan.State.LOCKED) working.y = Math.max(0, Math.min(255, working.y + step));
+        if (working.state == ProjectorPlan.State.LOCKED) working.y = ProjectorPlan.clampY(working.y + step);
         else working.verticalOffset = Math.max(
             working.groundSnap ? 0 : -ProjectorPlan.MAX_OFFSET,
             Math.min(ProjectorPlan.MAX_OFFSET, working.verticalOffset + step));
@@ -515,12 +415,12 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private void refreshInventory(EntityPlayer player) {
-        have = ProjectorClient.inventory(player);
+        materials.refreshInventory(player);
         machines.refreshCarried(player);
     }
 
-    private void turnMachine(Function<Predicate<ExtendedFacing>, ExtendedFacing> next) {
-        if (working.hasMachine()) turn(next.apply(ProjectorMachines.validFacings(working.machine)));
+    private void turnMachine(ProjectorWidgets.Turn turn) {
+        if (working.hasMachine()) turn(turn.apply(working.facing, ProjectorMachines.validFacings(working.machine)));
     }
 
     private void turn(ExtendedFacing next) {
@@ -531,72 +431,6 @@ public class ProjectorGui extends ModularPanel {
         } else {
             ProjectorClient.reorient(working, next, structure());
         }
-    }
-
-    private List<Row> materialRows() {
-        List<Row> rows = new ArrayList<>();
-        ProjectorStructure structure = structure();
-        if (structure == null) return rows;
-        int copies = working.copies();
-        boolean onSite = countSite(structure);
-        rows.add(
-            Row.header(
-                onSite
-                    ? StatCollector.translateToLocalFormatted(
-                        LANG + "materials_site",
-                        structure.materials.size(),
-                        sitePlaced,
-                        sitePlaced + siteMissing + siteBlocked,
-                        siteBlocked)
-                    : StatCollector.translateToLocalFormatted(
-                        LANG + "materials_total",
-                        structure.materials.size(),
-                        (long) structure.size * copies)));
-        for (Material material : structure.materials) {
-            ItemStack stack = material.stack();
-            int kind = Choice.idOf(stack.getItem(), stack.getItemDamage());
-            long needed = needed(material, onSite);
-            long owned = available(kind);
-            rows.add(
-                Row.item(
-                    stack,
-                    stack.getDisplayName(),
-                    Math.min(owned, needed) + "/" + needed,
-                    kind == focusKind,
-                    () -> focusKind = focusKind == kind ? -1 : kind)
-                    .withDetailColor(owned >= needed ? IconRowList.GOOD : IconRowList.BAD));
-        }
-        return rows;
-    }
-
-    // Once the edited plan is the one placed in the world, rows count only what is still to be placed there.
-    private boolean countSite(ProjectorStructure structure) {
-        ProjectorCheck check = ProjectorClient.CHECK;
-        if (!check.isActive() || check.structure != structure
-            || !check.scanned
-            || check.copies() != working.copies()
-            || !working.isPlaced()) return false;
-        if (check.revision == siteRevision) return true;
-        siteRevision = check.revision;
-        siteNeeded.clear();
-        sitePlaced = siteMissing = siteBlocked = 0;
-        for (int index = 0; index < check.status.length; index++) {
-            if (!check.site.isBlock(index) || check.site.isShadowed(index)) continue;
-            ItemStack item = structure.items[check.site.local(index)];
-            if (item == null) continue;
-            switch (check.status[index]) {
-                case ProjectorSite.CORRECT -> sitePlaced++;
-                case ProjectorSite.WRONG -> {
-                    siteBlocked++;
-                    siteNeeded.addTo(Choice.idOf(item.getItem(), item.getItemDamage()), 1);
-                }
-                default -> {
-                    siteMissing++;
-                    siteNeeded.addTo(Choice.idOf(item.getItem(), item.getItemDamage()), 1);
-                }
-            }
-        }
-        return true;
     }
 
     private int selectedCell() {
@@ -639,21 +473,22 @@ public class ProjectorGui extends ModularPanel {
                 structure.maxB - structure.minB + 1,
                 structure.maxC - structure.minC + 1);
         }
-        return StatCollector.translateToLocalFormatted(ProjectorClient.LANG + "joined", name, state);
+        return ProjectorClient.joined(name, state);
     }
 
     private Widget<?> statusIcon() {
-        IDrawable look = (context, x, y, width, height, theme) -> {
+        IDrawable icon = (context, x, y, width, height, theme) -> {
             ProjectorStructure structure = finishedStructure();
             if (structure == null || !hasProblem(structure) && !structure.checked) return;
             boolean good = !hasProblem(structure) && structure.formed;
-            AE2Draw.drawTintedIcon(good ? AE2Icon.CHECKMARK : AE2Icon.EXCLAMATION, x, y, good ? goodColor : badColor);
+            AE2Draw
+                .drawTintedIcon(good ? AE2Icon.CHECKMARK : AE2Icon.EXCLAMATION, x, y, good ? look.good() : look.bad());
         };
         return new Widget<>().size(AE2Theme.ICON_SIZE, AE2Theme.ICON_SIZE)
             .top(STATUS_INSET)
             .right(STATUS_INSET)
             // Sibling backgrounds are all drawn before the preview, which would paint over this one.
-            .overlay(look)
+            .overlay(icon)
             .disableThemeBackground(true)
             .disableHoverThemeBackground(true)
             .tooltipAutoUpdate(true)

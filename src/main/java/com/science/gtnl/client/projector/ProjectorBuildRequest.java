@@ -16,6 +16,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class ProjectorBuildRequest {
 
     public static final long CONFIRM_MILLIS = 3000;
+    public static final int CLEAR_PLAN = -2;
     private static int armed = -1;
     private static long armedAt;
 
@@ -39,16 +40,22 @@ public class ProjectorBuildRequest {
         return armed == action && Minecraft.getSystemTime() - armedAt < CONFIRM_MILLIS;
     }
 
-    // Undoing and dismantling cannot be taken back, so each needs a second click within a few seconds.
+    // Actions that cannot be taken back need a second click within a few seconds; the first click only arms them.
+    public static boolean confirm(int action) {
+        if (armed(action)) {
+            armed = -1;
+            return true;
+        }
+        armed = action;
+        armedAt = Minecraft.getSystemTime();
+        return false;
+    }
+
     public static void act(int action) {
         int location = ProjectorClient.location;
         if (location == Integer.MIN_VALUE) return;
-        if (action != ProjectorActionPacket.CANCEL && !armed(action)) {
-            armed = action;
-            armedAt = Minecraft.getSystemTime();
-            return;
-        }
-        armed = -1;
+        if (action == ProjectorActionPacket.CANCEL) armed = -1;
+        else if (!confirm(action)) return;
         ScienceNotLeisure.network.sendToServer(new ProjectorActionPacket(location, action));
     }
 
