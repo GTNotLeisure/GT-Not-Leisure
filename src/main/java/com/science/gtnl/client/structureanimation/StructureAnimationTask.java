@@ -15,7 +15,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 @SideOnly(Side.CLIENT)
 public abstract class StructureAnimationTask {
 
-    public static final int TIMEOUT_TICKS = 300, REVERSE_LEAD = 20;
+    public static final int TIMEOUT_TICKS = 300, REVERSE_LEAD = 20, LEAD_MARGIN = 3;
 
     public final Start start;
     public final long startTick;
@@ -24,8 +24,8 @@ public abstract class StructureAnimationTask {
     public int processed, built;
     public boolean aborted;
 
-    // A dismantle plays its style backwards: after a short lead that lets the meshes get ready, its clock runs from the
-    // end of the build animation back to the start.
+    // A dismantle plays its style backwards: after a short lead while the real blocks still stand, its clock runs from
+    // the end of the build animation back to the start.
     protected StructureAnimationTask(Start start) {
         this.start = start;
         reversed = start.reversed();
@@ -56,6 +56,15 @@ public abstract class StructureAnimationTask {
     public boolean muted() {
         return reversed;
     }
+
+    // Played backwards, the real blocks stand through the lead, so nothing is drawn over them until just before the
+    // server starts taking them, which leaves a few ticks of margin for packets that arrive late.
+    public boolean leading() {
+        return reversed && reverseElapsed() < -LEAD_MARGIN;
+    }
+
+    /** Gets ready what {@link #render} will draw, without drawing it; called each frame while leading. */
+    protected void warmUp() {}
 
     public boolean reverseDone() {
         return doneTick >= 0 && reverseElapsed() >= length();

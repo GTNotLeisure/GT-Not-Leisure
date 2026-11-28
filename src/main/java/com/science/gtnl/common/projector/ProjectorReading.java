@@ -102,7 +102,8 @@ public class ProjectorReading {
             z,
             tile.getMetaTileID(),
             alignment.getExtendedFacing(),
-            ProjectorCapture.blocksOf(world, x, y, z));
+            ProjectorCapture.of(world, x, y, z)
+                .blocks());
         READINGS.put(reading.owner, reading);
         HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "reading"));
     }

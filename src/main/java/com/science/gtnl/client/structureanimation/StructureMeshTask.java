@@ -201,6 +201,11 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
         return mesh(cells);
     }
 
+    @Override
+    protected void warmUp() {
+        if (mesh != null) mesh.compile(StructureAnimations.compileBudget(), this::placed);
+    }
+
     public void drawMesh(FxBlockMesh mesh) {
         mesh.compile(StructureAnimations.compileBudget(), this::placed);
         mesh.draw(this::visible);

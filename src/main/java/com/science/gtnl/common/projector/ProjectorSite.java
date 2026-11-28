@@ -137,8 +137,9 @@ public class ProjectorSite {
             && tile.getFrontFacing() != facing.getDirection();
     }
 
-    // Stricter than compute(): a spot the structure leaves free counts only when it holds a block the structure accepts
-    // there, so dismantling never takes grass, snow or whatever else happens to stand in such a spot.
+    // Without a formed controller to ask, a dismantle takes only blocks the structure accepts at their spot, a tier
+    // picked by a channel in any tier, so a misplaced projection never takes the hillside or the machine next door. A
+    // spot the structure may leave free counts only when it holds such a block, so grass or snow there stays.
     public boolean holdsStructure(World world, int index) {
         if (isShadowed(index) || !isBlock(index)) return false;
         int x = worldX[index], y = worldY[index], z = worldZ[index], cell = local(index);
@@ -149,16 +150,20 @@ public class ProjectorSite {
             if (structure.choiceAt(cell) == null && structure.slotAt(cell) == null) return false;
             if (block.isReplaceable(world, x, y, z)) return false;
         }
-        return matches(world, cell, block, world.getBlockMetadata(x, y, z), x, y, z);
+        return matches(world, cell, block, world.getBlockMetadata(x, y, z), x, y, z, true);
     }
 
     private boolean matches(World world, int cell, Block block, int meta, int x, int y, int z) {
+        return matches(world, cell, block, meta, x, y, z, false);
+    }
+
+    private boolean matches(World world, int cell, Block block, int meta, int x, int y, int z, boolean anyTier) {
         int expected = structure.machines[cell];
         if (expected <= 0 && block == structure.blocks[cell]
             && (meta == structure.metas[cell] || structure.metas[cell] == ProjectorStructure.ANY_META)) return true;
         Choice choice = structure.choiceAt(cell);
         if (expected <= 0 && choice != null
-            && choice.channel() == null
+            && (anyTier || choice.channel() == null)
             && choice.accepts(Item.getItemFromBlock(block), ProjectorStructure.damageOf(world, block, meta, x, y, z)))
             return true;
         if (!(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)) return false;

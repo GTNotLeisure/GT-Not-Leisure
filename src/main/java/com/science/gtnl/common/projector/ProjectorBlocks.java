@@ -48,7 +48,7 @@ public class ProjectorBlocks {
         World world = player.worldObj;
         Block block = world.getBlock(x, y, z);
         if (block.isAir(world, x, y, z)) return ProjectorBuilder.CLEARED;
-        if (block.getBlockHardness(world, x, y, z) < 0 || protect && isProtected(world.getTileEntity(x, y, z)))
+        if (isUnbreakable(world, block, x, y, z) || protect && isProtected(world.getTileEntity(x, y, z)))
             return ProjectorBuilder.OCCUPIED;
         if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), null))
             return ProjectorBuilder.BLOCKED;
@@ -76,6 +76,10 @@ public class ProjectorBlocks {
             if (drop != null && drop.stackSize > 0) sink.accept(drop);
         }
         return ProjectorBuilder.CLEARED;
+    }
+
+    public static boolean isUnbreakable(World world, Block block, int x, int y, int z) {
+        return block.getBlockHardness(world, x, y, z) < 0;
     }
 
     public static boolean isProtected(TileEntity tile) {

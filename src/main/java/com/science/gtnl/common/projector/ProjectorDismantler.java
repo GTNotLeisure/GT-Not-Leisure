@@ -134,15 +134,34 @@ public class ProjectorDismantler {
         start(player, plan, site, false, sorted, topDown(cells, record, sorted), leftover);
     }
 
-    // Dismantling takes down every block at the projection that matches the structure, whoever placed it.
+    // A copy whose controller stands formed comes down by the machine's own structure check, which knows its real size
+    // and tiers; any other copy comes down by the blocks the projection accepts. Either way it takes blocks whoever
+    // placed them.
     public static void fromSite(EntityPlayerMP player, ProjectorBuilder.Preparation preparation) {
         ProjectorSite site = preparation.site;
         World world = player.worldObj;
         List<Cell> cells = new ArrayList<>();
         ProjectorLedger.Build record = new ProjectorLedger.Build();
         LongOpenHashSet seen = new LongOpenHashSet();
+        boolean[] checked = new boolean[site.copies()];
+        for (int copy = 0; copy < checked.length; copy++) {
+            LongOpenHashSet own = formedBlocks(world, site, copy, preparation.plan.machine);
+            if (own == null) continue;
+            checked[copy] = true;
+            for (long position : own) {
+                if (cells.size() >= ProjectorBuilder.MAX_CELLS) break;
+                if (seen.add(position)) addCell(
+                    world,
+                    CoordinatePacker.unpackX(position),
+                    CoordinatePacker.unpackY(position),
+                    CoordinatePacker.unpackZ(position),
+                    cells,
+                    record);
+            }
+        }
         for (int n = 0; n < preparation.candidates.size(); n++) {
             int index = preparation.candidates.getInt(n);
+            if (checked[index / site.perCopy]) continue;
             int x = site.worldX[index], y = site.worldY[index], z = site.worldZ[index];
             if (!seen.add(CoordinatePacker.pack(x, y, z))) continue;
             if (cells.size() >= ProjectorBuilder.MAX_CELLS) break;
@@ -162,6 +181,16 @@ public class ProjectorDismantler {
             sorted,
             sortedRecord,
             new ProjectorLedger.Build());
+    }
+
+    // The blocks of the copy's machine, or null when the projected machine does not stand formed at its controller.
+    private static LongOpenHashSet formedBlocks(World world, ProjectorSite site, int copy, int machine) {
+        int x = site.originX + site.offsets[copy * 3], y = site.originY + site.offsets[copy * 3 + 1],
+            z = site.originZ + site.offsets[copy * 3 + 2];
+        if (!world.blockExists(x, y, z) || !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
+            || tile.getMetaTileID() != machine) return null;
+        ProjectorCapture.Result capture = ProjectorCapture.of(world, x, y, z);
+        return capture.formed() ? capture.blocks() : null;
     }
 
     private static void addCell(World world, int x, int y, int z, List<Cell> cells, ProjectorLedger.Build record) {

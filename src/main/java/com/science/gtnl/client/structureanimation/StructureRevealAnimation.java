@@ -147,6 +147,11 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     }
 
     @Override
+    protected void warmUp() {
+        compileStep();
+    }
+
+    @Override
     protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
         double cameraZ) {
         compileStep();

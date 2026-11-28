@@ -26,6 +26,8 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 @EventBusSubscriber
 public class ProjectorCapture {
 
+    public record Result(LongOpenHashSet blocks, boolean formed) {}
+
     private final World world;
     private final Long2ObjectLinkedOpenHashMap<List<IStructureElement<Object>>> visited = new Long2ObjectLinkedOpenHashMap<>();
 
@@ -33,12 +35,13 @@ public class ProjectorCapture {
         this.world = world;
     }
 
-    public static LongOpenHashSet blocksOf(World world, int x, int y, int z) {
+    public static Result of(World world, int x, int y, int z) {
         LongOpenHashSet blocks = new LongOpenHashSet();
-        if (!world.blockExists(x, y, z) || StructureLibAPI.isInstrumentEnabled()) return blocks;
+        Result nothing = new Result(blocks, false);
+        if (!world.blockExists(x, y, z) || StructureLibAPI.isInstrumentEnabled()) return nothing;
         TileEntity tile = world.getTileEntity(x, y, z);
         if (!(tile instanceof IGregTechTileEntity base)
-            || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)) return blocks;
+            || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)) return nothing;
         ProjectorCapture capture = new ProjectorCapture(world);
         StructureLibAPI.enableInstrument(capture);
         try {
@@ -71,7 +74,7 @@ public class ProjectorCapture {
         } catch (RuntimeException e) {
             ScienceNotLeisure.LOG.debug("Projector capture of {} failed to reset", machine, e);
         }
-        return blocks;
+        return new Result(blocks, machine.mMachine);
     }
 
     private static boolean passes(IStructureElement<Object> element, Object machine, World world, int x, int y, int z) {

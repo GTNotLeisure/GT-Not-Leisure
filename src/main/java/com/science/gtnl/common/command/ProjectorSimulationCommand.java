@@ -9,6 +9,9 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 import net.minecraft.block.Block;
 import net.minecraft.command.CommandBase;
@@ -31,7 +34,9 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 
 public class ProjectorSimulationCommand extends CommandBase {
 
-    public static final String PROBE_ENVIRONMENT = "GTNL_PROJECTOR_PROBE", REPORT = "projector-probe";
+    public static final String PROBE_ENVIRONMENT = "GTNL_PROJECTOR_PROBE", REPORT = "projector-probe",
+        TIER_REPORT = "projector-tiers", TIERS = "tiers";
+    public static final int MAX_LISTED_CELLS = 3;
 
     private record Row(int id, String name, ProjectorStructure structure) {}
 
@@ -42,7 +47,7 @@ public class ProjectorSimulationCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/gtnl_projector_sim <machine id|all> [hatch tier]";
+        return "/gtnl_projector_sim <machine id|all> [hatch tier] | /gtnl_projector_sim tiers <machine id|all>";
     }
 
     @Override
@@ -53,6 +58,13 @@ public class ProjectorSimulationCommand extends CommandBase {
     @Override
     public void processCommand(ICommandSender sender, String[] args) {
         if (args.length < 1) throw new WrongUsageException(getCommandUsage(sender));
+        if (TIERS.equals(args[0])) {
+            if (args.length < 2) throw new WrongUsageException(getCommandUsage(sender));
+            sender.addChatMessage(
+                new ChatComponentText(
+                    "all".equals(args[1]) ? checkAllTiers() : tierLine(tierProblems(parseInt(sender, args[1])))));
+            return;
+        }
         int tier = args.length > 1 ? parseIntBounded(sender, args[1], 0, ProjectorPlan.MAX_HATCH_TIER)
             : ProjectorPlan.DEFAULT_HATCH_TIER;
         if ("all".equals(args[0])) {
@@ -84,7 +96,9 @@ public class ProjectorSimulationCommand extends CommandBase {
         public void onServerTick(TickEvent.ServerTickEvent event) {
             if (done || event.phase != TickEvent.Phase.END) return;
             done = true;
-            ScienceNotLeisure.LOG.info("[projector-probe] {}", runAll(ProjectorPlan.DEFAULT_HATCH_TIER));
+            String result = TIERS.equals(System.getenv(PROBE_ENVIRONMENT)) ? checkAllTiers()
+                : runAll(ProjectorPlan.DEFAULT_HATCH_TIER);
+            ScienceNotLeisure.LOG.info("[projector-probe] {}", result);
             MinecraftServer.getServer()
                 .initiateShutdown();
         }
@@ -130,6 +144,100 @@ public class ProjectorSimulationCommand extends CommandBase {
             ScienceNotLeisure.LOG.error("[projector-probe] cannot write {}", file, e);
         }
         return summary + " -> " + file.getAbsolutePath();
+    }
+
+    private static String tierLine(List<String> problems) {
+        return problems.isEmpty() ? "ok" : String.join("; ", problems);
+    }
+
+    private static String checkAllTiers() {
+        long start = System.nanoTime();
+        int machines = 0, problems = 0;
+        File file = MinecraftServer.getServer()
+            .getFile(TIER_REPORT + ".tsv");
+        try (PrintWriter writer = new PrintWriter(file, StandardCharsets.UTF_8.name())) {
+            for (int id : ProjectorMachines.supported()) {
+                machines++;
+                List<String> found = tierProblems(id);
+                if (found.isEmpty()) continue;
+                problems++;
+                writer.println(
+                    id + "\t"
+                        + ProjectorMachines.prototype(id)
+                            .getLocalName()
+                        + "\t"
+                        + String.join("\t", found));
+            }
+        } catch (IOException e) {
+            ScienceNotLeisure.LOG.error("[projector-probe] cannot write {}", file, e);
+        }
+        return String.format(
+            Locale.ROOT,
+            "checked tiers of %d machines in %.1f s: %d with problems -> %s",
+            machines,
+            (System.nanoTime() - start) / 1e9,
+            problems,
+            file.getAbsolutePath());
+    }
+
+    // Builds the machine once per tier of every channel and checks that the structure worked out without a tier set
+    // still takes each of those blocks as its own, the way a dismantle judges them.
+    private static List<String> tierProblems(int id) {
+        List<String> problems = new ArrayList<>();
+        if (!ProjectorMachines.isSupported(id)) {
+            problems.add("machine " + id + " has no survival build");
+            return problems;
+        }
+        ProjectorPlan plan = new ProjectorPlan();
+        plan.selectMachine(id);
+        ProjectorStructure base = ProjectorSimulation.run(plan.settings());
+        if (!base.failure.isEmpty()) {
+            problems.add("simulation failed: " + base.failure);
+            return problems;
+        }
+        Map<String, TreeSet<Integer>> tiers = new TreeMap<>();
+        for (Choice choice : base.choices) {
+            if (choice.channel() == null) continue;
+            TreeSet<Integer> values = tiers.computeIfAbsent(choice.channel(), k -> new TreeSet<>());
+            for (int tier : choice.tiers()) values.add(tier);
+        }
+        for (Map.Entry<String, TreeSet<Integer>> channel : tiers.entrySet()) {
+            for (int tier : channel.getValue()) {
+                ProjectorPlan tiered = plan.copy();
+                tiered.setChannel(channel.getKey(), tier);
+                String problem = compare(base, ProjectorSimulation.run(tiered.settings()));
+                if (problem != null) problems.add(channel.getKey() + "=" + tier + ": " + problem);
+            }
+        }
+        return problems;
+    }
+
+    private static String compare(ProjectorStructure base, ProjectorStructure tiered) {
+        if (!tiered.failure.isEmpty()) return "simulation failed: " + tiered.failure;
+        int outside = 0, rejected = 0;
+        List<String> examples = new ArrayList<>();
+        for (int cell = 0; cell < tiered.size; cell++) {
+            if (tiered.machines[cell] > 0 || tiered.items[cell] == null) continue;
+            int at = base.indexOf(tiered.a[cell], tiered.b[cell], tiered.c[cell]);
+            if (at < 0) {
+                outside++;
+                continue;
+            }
+            if (accepts(base, at, tiered, cell)) continue;
+            rejected++;
+            if (examples.size() < MAX_LISTED_CELLS) examples.add(
+                tiered.items[cell]
+                    .getDisplayName() + " at " + tiered.a[cell] + "," + tiered.b[cell] + "," + tiered.c[cell]);
+        }
+        if (outside == 0 && rejected == 0) return null;
+        return String.format(Locale.ROOT, "%d not taken %s, %d outside the base shape", rejected, examples, outside);
+    }
+
+    private static boolean accepts(ProjectorStructure base, int at, ProjectorStructure tiered, int cell) {
+        if (base.blocks[at] == tiered.blocks[cell]
+            && (base.metas[at] == tiered.metas[cell] || base.metas[at] == ProjectorStructure.ANY_META)) return true;
+        Choice choice = base.choiceAt(at);
+        return choice != null && choice.accepts(tiered.items[cell].getItem(), tiered.items[cell].getItemDamage());
     }
 
     private static String describe(Row row) {

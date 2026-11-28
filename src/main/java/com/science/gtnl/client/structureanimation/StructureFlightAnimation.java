@@ -607,14 +607,7 @@ public class StructureFlightAnimation extends StructureMeshTask {
     protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
         double cameraZ) {
         FxCamera.capture();
-        for (Band band : bands) {
-            if (band.compiled || band.skipped || band.index >= preparedBands) continue;
-            boolean complete = true;
-            for (FxBlockMesh mesh : band.meshes)
-                if (mesh != null && !mesh.compile(StructureAnimations.compileBudget())) complete = false;
-            band.compiled = complete;
-            if (!complete) break;
-        }
+        warmUp();
         FxBlockMesh.solidState();
         for (Band band : bands) {
             if (band.skipped || band.launchAt < 0) continue;
@@ -623,6 +616,18 @@ public class StructureFlightAnimation extends StructureMeshTask {
             double reach = band.maxEdge + MAX_SHIFT + 1;
             if (!FxCamera.inView(at.add(0, band.height / 2, 0), reach)) continue;
             drawBand(band, l, at, cameraX, cameraY, cameraZ);
+        }
+    }
+
+    @Override
+    protected void warmUp() {
+        for (Band band : bands) {
+            if (band.compiled || band.skipped || band.index >= preparedBands) continue;
+            boolean complete = true;
+            for (FxBlockMesh mesh : band.meshes)
+                if (mesh != null && !mesh.compile(StructureAnimations.compileBudget())) complete = false;
+            band.compiled = complete;
+            if (!complete) break;
         }
     }
 

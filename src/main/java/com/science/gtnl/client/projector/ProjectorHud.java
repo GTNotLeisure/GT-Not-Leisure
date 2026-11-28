@@ -219,13 +219,8 @@ public class ProjectorHud {
                 row(BUTTON).child(action(ProjectorActionPacket.UNDO, "undo"))
                     .child(action(ProjectorActionPacket.DISMANTLE, "dismantle"))
                     .child(action(ProjectorActionPacket.CANCEL, "cancel")));
-        if (!interactive) content.child(
-            IKey.dynamic(ProjectorHud::hint)
-                .asWidget()
-                .color(muted)
-                .alignment(Alignment.Center)
-                .widthRel(1f)
-                .height(LINE - 2));
+        if (!interactive) content.child(hintLine(ProjectorHud::nextStep, muted))
+            .child(hintLine(ProjectorHud::keyHint, muted));
         DragBar drag = new DragBar().pos(BODY, 0)
             .size(WIDTH, PAD + LINE);
         if (interactive) drag.addTooltipLine(StatCollector.translateToLocal(LANG + "drag"));
@@ -279,7 +274,8 @@ public class ProjectorHud {
         if (common != null) return common;
         ProjectorCheck check = ProjectorClient.CHECK;
         if (!check.isActive() || !check.scanned) return "checking";
-        return check.missing == 0 && check.wrong == 0 ? "complete" : null;
+        if (check.missing == 0 && check.wrong == 0) return "complete";
+        return check.buildable() ? null : "kept";
     }
 
     private static String dismantleBlocked() {
@@ -503,10 +499,13 @@ public class ProjectorHud {
         ProjectorPlan plan = ProjectorClient.plan;
         ItemStack stack = plan == null || !plan.hasMachine() ? null : ProjectorMachines.stackOf(plan.machine);
         if (stack == null) return "";
+        return fit(stack.getDisplayName(), NAME);
+    }
+
+    private static String fit(String text, int width) {
         FontRenderer font = Minecraft.getMinecraft().fontRenderer;
-        String name = stack.getDisplayName();
-        if (font.getStringWidth(name) <= NAME) return name;
-        return font.trimStringToWidth(name, NAME - font.getStringWidth(ELLIPSIS)) + ELLIPSIS;
+        if (font.getStringWidth(text) <= width) return text;
+        return font.trimStringToWidth(text, width - font.getStringWidth(ELLIPSIS)) + ELLIPSIS;
     }
 
     private static String stateLabel() {
@@ -520,23 +519,36 @@ public class ProjectorHud {
                     .toLowerCase(Locale.ROOT));
     }
 
-    // What to do next for the projection as it stands, and the key that brings up the mouse.
-    private static String hint() {
+    // Each hint keeps to one line, as a wrapped line would run into the next one.
+    private static TextWidget<?> hintLine(Supplier<String> text, int color) {
+        return IKey.dynamic(() -> fit(text.get(), INNER))
+            .asWidget()
+            .color(color)
+            .alignment(Alignment.Center)
+            .widthRel(1f)
+            .height(LINE - 2);
+    }
+
+    private static String keyHint() {
         int code = HOLD.getKeyCode();
-        String key = code == Keyboard.KEY_NONE ? StatCollector.translateToLocal(LANG + "hint_unbound")
+        return code == Keyboard.KEY_NONE ? StatCollector.translateToLocal(LANG + "hint_unbound")
             : StatCollector.translateToLocalFormatted(LANG + "hint", GameSettings.getKeyDisplayString(code));
+    }
+
+    // What to do next for the projection as it stands.
+    private static String nextStep() {
         ProjectorPlan plan = ProjectorClient.plan;
-        if (plan == null) return key;
+        if (plan == null) return "";
         ProjectorCheck check = ProjectorClient.CHECK;
         String step;
         if (plan.state == ProjectorPlan.State.FOLLOW) step = "follow";
         else if (plan.state == ProjectorPlan.State.ANCHORED) step = "anchored";
         else if (!check.isActive() || !check.scanned) step = "checking";
         else if (check.missing == 0 && check.wrong == 0) step = "complete";
+        else if (!check.buildable()) step = "kept";
         else if (check.missing == 0) step = "blocked";
         else step = "build";
-        return StatCollector
-            .translateToLocalFormatted(LANG + "next", StatCollector.translateToLocal(LANG + "next." + step), key);
+        return StatCollector.translateToLocal(LANG + "next." + step);
     }
 
     public static class DragBar extends Widget<DragBar> implements Interactable {

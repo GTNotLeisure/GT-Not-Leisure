@@ -141,6 +141,10 @@ public class StructureAnimations {
         float glow = 0;
         for (StructureAnimationTask task : TASKS.values()) {
             if (task.start.dimension() != dimension) continue;
+            if (task.leading()) {
+                task.warmUp();
+                continue;
+            }
             double age = task.age(event.partialTicks);
             GL11.glPushMatrix();
             GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -167,7 +171,7 @@ public class StructureAnimations {
             GL11.glDisable(GL11.GL_BLEND);
             GL11.glDisable(GL11.GL_DEPTH_TEST);
             for (StructureAnimationTask task : TASKS.values()) {
-                if (task.start.dimension() != dimension) continue;
+                if (task.start.dimension() != dimension || task.leading()) continue;
                 GL11.glColor4f(1, 1, 1, 1);
                 task.drawGlow(cameraX, cameraY, cameraZ);
             }

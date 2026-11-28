@@ -25,7 +25,7 @@ public class ProjectorBuildRequest {
     public static boolean canBuild() {
         ProjectorCheck check = ProjectorClient.CHECK;
         return MachineConfig.projectorBuildEnabled && check.isActive()
-            && (check.missing > 0 || check.wrong > 0)
+            && check.buildable()
             && !StructureAnimations.ownActive();
     }
 

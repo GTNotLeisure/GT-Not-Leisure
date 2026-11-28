@@ -14,6 +14,7 @@ import net.minecraft.world.World;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.science.gtnl.common.projector.ProjectorBlocks;
 import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
 
@@ -36,7 +37,7 @@ public class ProjectorCheck {
     public int originX, originY, originZ;
     public byte[] status = new byte[0];
     public int[] worldX = new int[0], worldY = new int[0], worldZ = new int[0];
-    public int correct, missing, wrong, unloaded;
+    public int correct, missing, wrong, unloaded, kept;
     public boolean scanned;
     public int revision;
     private World world;
@@ -44,6 +45,7 @@ public class ProjectorCheck {
     private final Long2ObjectOpenHashMap<IntArrayList> byChunk = new Long2ObjectOpenHashMap<>();
     private final LongOpenHashSet dirty = new LongOpenHashSet();
     private final IntArrayList machineCells = new IntArrayList();
+    private boolean[] keptCells = new boolean[0];
     private int cursor, ticks;
 
     public ProjectorCheck() {
@@ -59,11 +61,12 @@ public class ProjectorCheck {
         site = null;
         world = null;
         status = new byte[0];
+        keptCells = new boolean[0];
         byPosition.clear();
         byChunk.clear();
         dirty.clear();
         machineCells.clear();
-        correct = missing = wrong = unloaded = 0;
+        correct = missing = wrong = unloaded = kept = 0;
         scanned = false;
     }
 
@@ -97,6 +100,18 @@ public class ProjectorCheck {
                 if (status[cell] != CORRECT) evaluate(cell);
             }
         }
+    }
+
+    // A build clears wrong blocks and turns the controller, but leaves chests, tanks, machines and unbreakable blocks
+    // in the way.
+    private boolean keeps(int cell) {
+        int x = worldX[cell], y = worldY[cell], z = worldZ[cell];
+        return !site.facesWrong(world, cell) && (ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))
+            || ProjectorBlocks.isUnbreakable(world, world.getBlock(x, y, z), x, y, z));
+    }
+
+    public boolean buildable() {
+        return missing > 0 || wrong > kept;
     }
 
     public boolean isComplete() {
@@ -176,6 +191,7 @@ public class ProjectorCheck {
         site = new ProjectorSite(target, targetFacing, x, y, z, offsets);
         int total = site.total();
         status = new byte[total];
+        keptCells = new boolean[total];
         worldX = site.worldX;
         worldY = site.worldY;
         worldZ = site.worldZ;
@@ -196,6 +212,12 @@ public class ProjectorCheck {
 
     private void evaluate(int cell) {
         byte next = site.compute(world, cell);
+        boolean keep = next == WRONG && keeps(cell);
+        if (keep != keptCells[cell]) {
+            keptCells[cell] = keep;
+            kept += keep ? 1 : -1;
+            revision++;
+        }
         byte previous = status[cell];
         if (next == previous) return;
         count(previous, -1);
