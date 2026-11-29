@@ -503,7 +503,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
         if (isAllowedToWork() && aTick % DISTILLED_WATER_INTERVAL == 0) {
             startRecipeProcessing();
             if (!depleteWaterInput(DISTILLED_WATER)) {
-                stopMachine(ShutDownReasonRegistry.NONE);
+                stopMachine(ShutDownReasonRegistry.outOfFluid(DISTILLED_WATER));
             }
             endRecipeProcessing();
         }
