@@ -63,7 +63,7 @@
           "Count:3": 1,
           "Damage:2": 0,
           "OreDict:8": "",
-          "id:8": "reavaritia:tile.dense_neutron_collector"
+          "id:8": "reavaritia:dense_neutron_collector"
         }
       },
       "taskID:8": "bq_standard:optional_retrieval"
@@ -80,7 +80,7 @@
           "Count:3": 1,
           "Damage:2": 0,
           "OreDict:8": "",
-          "id:8": "reavaritia:tile.denser_neutron_collector"
+          "id:8": "reavaritia:denser_neutron_collector"
         }
       },
       "taskID:8": "bq_standard:optional_retrieval"
@@ -97,7 +97,7 @@
           "Count:3": 1,
           "Damage:2": 0,
           "OreDict:8": "",
-          "id:8": "reavaritia:tile.densest_neutron_collector"
+          "id:8": "reavaritia:densest_neutron_collector"
         }
       },
       "taskID:8": "bq_standard:optional_retrieval"
