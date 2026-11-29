@@ -171,7 +171,9 @@ public enum Mixins implements IMixins {
 
     LATE_COMMON(new MixinBuilder("General Late Mixins")
         .addCommonMixins(
+            "aeFluidCraft.MixinDualityFluidInterface",
             "aeFluidCraft.MixinItemFluidPacket",
+            "aeFluidCraft.MixinPartFluidP2PInterface",
             "appliedEnergistics.AccessorAEBaseItemBlock",
             "appliedEnergistics.AccessorContainerUpgradeable",
             "appliedEnergistics.MixinContainerUpgradeable",
@@ -180,6 +182,8 @@ public enum Mixins implements IMixins {
             "appliedEnergistics.MixinAdaptorIInventory",
             "appliedEnergistics.AccessorWrapperMCISidedInventory",
             "appliedEnergistics.MixinDualityInterface",
+            "appliedEnergistics.MixinPartP2PInterface",
+            "appliedEnergistics.MixinPartP2PTunnelNormal",
             "appliedEnergistics.MixinEntityTinyTNTPrimed",
             "appliedEnergistics.MixinTileIOPort",
             "appliedEnergistics.assembler.AccessorContainerPatternTerm",

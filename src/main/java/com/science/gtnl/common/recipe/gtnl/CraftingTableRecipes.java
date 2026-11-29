@@ -23,6 +23,7 @@ import com.science.gtnl.api.IRecipePool;
 import com.science.gtnl.common.item.items.ItemMEMiniPortableTerminal;
 import com.science.gtnl.common.material.GTNLMaterials;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
+import com.science.gtnl.common.me.SuperInterfaceTunnel;
 import com.science.gtnl.common.yogsothoth.YogMergeRecipe;
 import com.science.gtnl.compat.enhancedlootbags.EnhancedLootBagsRecipes;
 import com.science.gtnl.compat.newhorizons.NHCoreRecipes;
@@ -1528,6 +1529,19 @@ public class CraftingTableRecipes implements IRecipePool {
         GTModHandler.addShapelessCraftingRecipe(
             GTNLItemList.SuperDualInterface.get(1),
             new Object[] { GTNLItemList.PartSuperDualInterface.get(1) });
+
+        var meTunnel = aeParts.p2PTunnelME()
+            .maybeStack(1);
+        if (meTunnel.isPresent()) {
+            for (var variant : SuperInterfaceTunnel.VARIANTS) {
+                for (var trigger : variant.triggers()) {
+                    GTModHandler.addShapelessCraftingRecipe(
+                        variant.tunnel()
+                            .get(1),
+                        new Object[] { meTunnel.get(), trigger.get(1) });
+                }
+            }
+        }
 
         GTModHandler.addShapelessCraftingRecipe(
             GTNLItemList.PartEnergyAcceptor.get(1),

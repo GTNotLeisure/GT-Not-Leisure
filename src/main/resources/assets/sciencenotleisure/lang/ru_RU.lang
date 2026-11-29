@@ -3216,9 +3216,11 @@ gtnl.block.ender_elevator.tooltip.3=Щелкните правой кнопкой
 gtnl.block.ender_elevator.tooltip.4=Щелкните правой кнопкой мыши по блоку, чтобы замаскировать лифт. Подкрадитесь и щелкните правой кнопкой мыши пустой рукой, чтобы снять маскировку
 
 item.gtnl.part_super_interface.name=Супер-МЕ-интерфейс
+item.gtnl.part_p2p_super_interface.name=P2P-туннель — Супер-МЕ-интерфейс
 gtnl.block.super_interface.name=Супер-МЕ-интерфейс
 gtnl.gui.super_interface.name=Супер-МЕ-интерфейс
 item.gtnl.part_super_dual_interface.name=Супер двойной ME-интерфейс
+item.gtnl.part_p2p_super_dual_interface.name=P2P-туннель — Супер двойной ME-интерфейс
 gtnl.block.super_dual_interface.name=Супер двойной ME-интерфейс
 gtnl.gui.super_dual_interface.name=Супер двойной ME-интерфейс
 

@@ -3575,9 +3575,11 @@ gtnl.block.ender_elevator.tooltip.3=Right-click with dye to change the elevator 
 gtnl.block.ender_elevator.tooltip.4=Right-click with a block to disguise the elevator. Sneak-right-click with an empty hand to remove the disguise
 
 item.gtnl.part_super_interface.name=Super ME Interface
+item.gtnl.part_p2p_super_interface.name=P2P Tunnel - Super ME Interface
 gtnl.block.super_interface.name=Super ME Interface
 gtnl.gui.super_interface.name=Super ME Interface
 item.gtnl.part_super_dual_interface.name=Super Dual ME Interface
+item.gtnl.part_p2p_super_dual_interface.name=P2P Tunnel - Super Dual ME Interface
 gtnl.block.super_dual_interface.name=Super Dual ME Interface
 gtnl.gui.super_dual_interface.name=Super Dual ME Interface
 

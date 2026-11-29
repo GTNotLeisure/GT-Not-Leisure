@@ -3575,9 +3575,11 @@ gtnl.block.ender_elevator.tooltip.3=手持染料对其右键点击可以改变�
 gtnl.block.ender_elevator.tooltip.4=手持伪装方块对电梯右击可以伪装电梯。空手时潜行右击移除伪装
 
 item.gtnl.part_super_interface.name=超级ME接口
+item.gtnl.part_p2p_super_interface.name=P2P通道 - 超级ME接口
 gtnl.block.super_interface.name=超级ME接口
 gtnl.gui.super_interface.name=超级ME接口
 item.gtnl.part_super_dual_interface.name=超级二合一ME接口
+item.gtnl.part_p2p_super_dual_interface.name=P2P通道 - 超级二合一ME接口
 gtnl.block.super_dual_interface.name=超级二合一ME接口
 gtnl.gui.super_dual_interface.name=超级二合一ME接口
 

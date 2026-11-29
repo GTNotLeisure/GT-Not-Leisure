@@ -9,8 +9,6 @@ import net.minecraftforge.common.util.ForgeDirection;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.block.blocks.tile.TileEntityDirePatternEncoder;
 import com.science.gtnl.common.block.blocks.tile.TileEntityMEChisel;
-import com.science.gtnl.common.block.blocks.tile.TileEntitySuperDualInterface;
-import com.science.gtnl.common.block.blocks.tile.TileEntitySuperInterface;
 import com.science.gtnl.common.celestweave.CelestweaveBackpack;
 import com.science.gtnl.common.gui.container.ContainerActiveFormationPlane;
 import com.science.gtnl.common.gui.container.ContainerCustomPriority;
@@ -34,10 +32,10 @@ import com.science.gtnl.common.gui.container.portableWorkbench.PortableCellWorkb
 import com.science.gtnl.common.gui.portableWorkbench.PortableCellWorkbenchGuiFactory;
 import com.science.gtnl.common.item.cellworkbench.PortableCellWorkbenchHost;
 import com.science.gtnl.common.item.items.PortableChestType;
+import com.science.gtnl.common.me.ISuperInterfaceHost;
+import com.science.gtnl.common.me.dual.IDualInterfaceHost;
 import com.science.gtnl.common.part.PartActiveFormationPlane;
 import com.science.gtnl.common.part.PartMECellDock;
-import com.science.gtnl.common.part.PartSuperDualInterface;
-import com.science.gtnl.common.part.PartSuperInterface;
 import com.science.gtnl.common.part.PartUniversalExportBus;
 import com.science.gtnl.common.part.PartUniversalImportBus;
 import com.science.gtnl.common.part.PartUniversalStorageBus;
@@ -144,50 +142,21 @@ public class GTNLGuiHandler {
                 }
                 yield null;
             }
-            case SuperInterfaceGUI -> {
-                if (t instanceof TileEntitySuperInterface si) {
+            case SuperInterfaceGUI, SuperDualInterfaceGUI -> {
+                Object device = t instanceof IPartHost host ? host.getPart(side) : t;
+                if (device instanceof ISuperInterfaceHost si && type == si.getInterfaceGui()) {
                     var container = new ContainerSuperInterface(player.inventory, si);
                     container.setOpenContext(openContext(si, t, side));
                     yield container;
-
-                } else if (t instanceof IPartHost host) {
-                    IPart part = host.getPart(side);
-                    if (part instanceof PartSuperInterface si) {
-                        var container = new ContainerSuperInterface(player.inventory, si);
-                        container.setOpenContext(openContext(si, t, side));
-                        yield container;
-                    }
-                }
-                yield null;
-            }
-            case SuperDualInterfaceGUI -> {
-                if (t instanceof TileEntitySuperDualInterface si) {
-                    var container = new ContainerSuperInterface(player.inventory, si);
-                    container.setOpenContext(openContext(si, t, side));
-                    yield container;
-
-                } else if (t instanceof IPartHost host) {
-                    IPart part = host.getPart(side);
-                    if (part instanceof PartSuperDualInterface si) {
-                        var container = new ContainerSuperInterface(player.inventory, si);
-                        container.setOpenContext(openContext(si, t, side));
-                        yield container;
-                    }
                 }
                 yield null;
             }
             case SuperDualInterfaceFluidGUI -> {
-                if (t instanceof TileEntitySuperDualInterface si) {
+                Object device = t instanceof IPartHost host ? host.getPart(side) : t;
+                if (device instanceof IDualInterfaceHost si) {
                     var container = new ContainerSuperDualInterfaceFluid(player.inventory, si);
                     container.setOpenContext(openContext(si, t, side));
                     yield container;
-                } else if (t instanceof IPartHost host) {
-                    IPart part = host.getPart(side);
-                    if (part instanceof PartSuperDualInterface si) {
-                        var container = new ContainerSuperDualInterfaceFluid(player.inventory, si);
-                        container.setOpenContext(openContext(si, t, side));
-                        yield container;
-                    }
                 }
                 yield null;
             }
@@ -257,23 +226,15 @@ public class GTNLGuiHandler {
             }
             case CustomPriorityGUI -> {
                 IPriorityHost priorityHost = null;
-                if (t instanceof TileEntitySuperInterface si) {
+                Object device = t instanceof IPartHost host ? host.getPart(side) : t;
+                if (device instanceof ISuperInterfaceHost si) {
                     priorityHost = si;
-                } else if (t instanceof TileEntitySuperDualInterface si) {
+                } else if (device instanceof PartActiveFormationPlane si) {
                     priorityHost = si;
-                } else if (t instanceof IPartHost host) {
-                    IPart part = host.getPart(side);
-                    if (part instanceof PartSuperInterface si) {
-                        priorityHost = si;
-                    } else if (part instanceof PartSuperDualInterface si) {
-                        priorityHost = si;
-                    } else if (part instanceof PartActiveFormationPlane si) {
-                        priorityHost = si;
-                    } else if (part instanceof PartMECellDock dock) {
-                        priorityHost = dock;
-                    } else if (part instanceof PartUniversalStorageBus bus) {
-                        priorityHost = bus;
-                    }
+                } else if (device instanceof PartMECellDock dock) {
+                    priorityHost = dock;
+                } else if (device instanceof PartUniversalStorageBus bus) {
+                    priorityHost = bus;
                 }
                 if (priorityHost != null) {
                     var container = new ContainerCustomPriority(player.inventory, priorityHost);

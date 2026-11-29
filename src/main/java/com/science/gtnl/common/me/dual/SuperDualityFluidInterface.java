@@ -7,6 +7,7 @@ import com.glodblock.github.util.DualityFluidInterface;
 
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.helpers.IInterfaceHost;
+import appeng.helpers.MultiCraftingTracker;
 import appeng.me.helpers.AENetworkProxy;
 import lombok.Getter;
 
@@ -21,6 +22,7 @@ public class SuperDualityFluidInterface extends DualityFluidInterface {
         replaceInternalField("tanks", new AEFluidInventory(this, tankSlots, (int) TANK_CAPACITY));
         replaceInternalField("config", new AEFluidInventory(this, tankSlots, Integer.MAX_VALUE));
         replaceInternalField("requireWork", new IAEFluidStack[tankSlots]);
+        replaceInternalField("craftingTracker", new MultiCraftingTracker(host, tankSlots));
     }
 
     private void replaceInternalField(String fieldName, Object value) {
