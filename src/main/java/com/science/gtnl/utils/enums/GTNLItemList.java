@@ -179,6 +179,7 @@ public enum GTNLItemList implements IItemContainer {
     QuantumComputerAccelerator,
     QuantumComputerMultiThreader,
     CompressedFurnaceCasing,
+    ZetaBeamSynthesisCasing,
 
     TrollFace,
     DepletedExcitedNaquadahFuelRod,
@@ -1252,6 +1253,7 @@ public enum GTNLItemList implements IItemContainer {
     LargeBeeBreeder,
     LargeCropBreeder,
     BeamCombiner,
+    ZetaBeamSynthesisTower,
     ExplosionDynamoHatch,
     AutoConfigurationMaintenanceHatch,
     SterileConfigurationMaintenanceHatch,

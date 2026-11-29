@@ -65,6 +65,7 @@ import com.science.gtnl.common.machine.multiblock.SupercomputingCenter;
 import com.science.gtnl.common.machine.multiblock.TeleportationArrayToAlfheim;
 import com.science.gtnl.common.machine.multiblock.WhiteNightGenerator;
 import com.science.gtnl.common.machine.multiblock.WoodDistillation;
+import com.science.gtnl.common.machine.multiblock.ZetaBeamSynthesisTower;
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.EGTWFusionModule;
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.ETGWEyeOfHarmonyModule;
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.EternalGregTechWorkshop;
@@ -1492,6 +1493,13 @@ public class MultiblockLoader {
                 "BeamCombiner",
                 StatCollector.translateToLocal("gtnl.machine.beam_combiner.name")));
         AnimatedTooltipHandler.addItemTooltip(GTNLItemList.BeamCombiner.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.ZetaBeamSynthesisTower.set(
+            new ZetaBeamSynthesisTower(
+                GTNLMachineID.ZETA_BEAM_SYNTHESIS_TOWER.ID,
+                "ZetaBeamSynthesisTower",
+                StatCollector.translateToLocal("gtnl.machine.zeta_beam_synthesis_tower.name")));
+        AnimatedTooltipHandler.addItemTooltip(GTNLItemList.ZetaBeamSynthesisTower.get(1), AnimatedText.GT_NOT_LEISURE);
 
         // Special Machine
         GTNLItemList.CheatOreProcessingFactory.set(
