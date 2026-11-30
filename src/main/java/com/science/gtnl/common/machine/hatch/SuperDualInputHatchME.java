@@ -1062,18 +1062,23 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         aNBT.setBoolean("autoPull", autoPullItemList);
 
         aNBT.setInteger("intmaxs", intmaxs);
-        aNBT.setInteger("interval", autoPullRefreshTime);
+        aNBT.setInteger("refreshTime", autoPullRefreshTime);
 
         getProxy().writeToNBT(aNBT);
     }
 
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
+        autoPullItemList = aNBT.getBoolean("autoPull");
+        if (aNBT.hasKey("refreshTime")) {
+            autoPullRefreshTime = aNBT.getInteger("refreshTime");
+        }
+        intmaxs = aNBT.getInteger("intmaxs");
         additionalConnection = aNBT.getBoolean("additionalConnection");
         allowAuto = aNBT.getBoolean("allowAuto");
         minAutoPullItemAmount = aNBT.getLong("itemMinAmount");
         minAutoPullFluidAmount = aNBT.getLong("fluidMinAmount");
-        getProxy().readFromNBT(aNBT);
+        if (aNBT.hasKey("proxy")) getProxy().readFromNBT(aNBT);
         super.loadNBTData(aNBT);
 
         if (aNBT.hasKey("f_stored")) {
@@ -1165,10 +1170,6 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
             l = b.asLongBuffer();
             for (int i = 0; i < SLOT_COUNT; i++) f_client[i] = l.get();
         }
-
-        autoPullRefreshTime = aNBT.getInteger("interval");
-        intmaxs = aNBT.getInteger("intmaxs");
-        autoPullItemList = aNBT.getBoolean("autoPull");
     }
 
     protected void refreshGuiStateOnOpen() {
