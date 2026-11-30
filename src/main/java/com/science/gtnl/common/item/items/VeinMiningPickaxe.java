@@ -5,7 +5,6 @@ import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.creativetab.CreativeTabs;
-import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
@@ -34,11 +33,13 @@ import com.reavaritia.utils.item.ItemStackWrapper;
 import com.reavaritia.utils.item.SubtitleDisplay;
 import com.reavaritia.utils.item.ToolHelper;
 import com.science.gtnl.common.gui.VeinMiningPickaxeGui;
+import com.science.gtnl.compat.serverutilities.VeinMiningClaims;
 import com.science.gtnl.config.ItemConfig;
 import com.science.gtnl.loader.ItemLoader;
 import com.science.gtnl.utils.ClientUtils;
 import com.science.gtnl.utils.item.ItemUtils;
 
+import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -59,7 +60,8 @@ import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
 public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, IGuiHolder<PlayerInventoryGuiData> {
 
     public boolean isEnable;
-    private final List<ItemStack> capturedHarvestDrops = new ObjectArrayList<>();
+    private EntityPlayerMP harvestingPlayer;
+    private List<ItemStack> capturedHarvestDrops;
     private int harvestingX;
     private int harvestingY;
     private int harvestingZ;
@@ -228,70 +230,49 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
         return tag;
     }
 
-    @SubscribeEvent
-    public static void onBlockBreak(BlockEvent.BreakEvent event) {
-        ItemLoader.veinMiningPickaxe.chainBreak(event);
-    }
+    @Override
+    public boolean onBlockStartBreak(ItemStack stack, int x, int y, int z, EntityPlayer player) {
+        if (isEnable || harvestingPlayer != null
+            || !(player instanceof EntityPlayerMP playerMP)
+            || !player.isSneaking()
+            || !isChainEnabled(stack)) return false;
+        int range = Math.min(getRange(stack), ItemConfig.vein_miner_pickaxe.maxRange);
+        int amount = Math.min(getAmount(stack), ItemConfig.vein_miner_pickaxe.maxAmount);
+        if (range < 0 || amount <= 0) return false;
 
-    public void chainBreak(BlockEvent.BreakEvent event) {
-        EntityPlayer player = event.getPlayer();
         World world = player.worldObj;
-        if (world.isRemote || !(player instanceof EntityPlayerMP playerMP)) return;
-        if (playerMP.isSneaking()) {
-            ItemStack stack = playerMP.getCurrentEquippedItem();
-            if (stack == null || !(stack.getItem() instanceof VeinMiningPickaxe)) {
-                isEnable = false;
-                return;
-            }
-            int range = 3;
-            int amount = 32767;
-            boolean preciseMode = false;
-
-            NBTTagCompound tags = stack.getTagCompound();
-            if (tags != null) {
-                if (!isChainEnabled(stack)) return;
-                if (tags.hasKey("range")) {
-                    range = Math.max(-1, Math.min(ItemConfig.vein_miner_pickaxe.maxRange, tags.getInteger("range")));
-                }
-                if (tags.hasKey("preciseMode")) {
-                    preciseMode = tags.getBoolean("preciseMode");
-                }
-                if (tags.hasKey("amount")) {
-                    amount = Math.max(0, Math.min(ItemConfig.vein_miner_pickaxe.maxAmount, tags.getInteger("amount")));
-                }
-            }
-
-            Block block = event.block;
-            int meta = world.getBlockMetadata(event.x, event.y, event.z);
-
-            if (block != null && range >= 0 && !isEnable) {
-                isEnable = true;
-                clearConnectedBlocks(
-                    playerMP,
-                    stack,
-                    event.x,
-                    event.y,
-                    event.z,
-                    block,
-                    meta,
-                    range,
-                    amount,
-                    preciseMode);
-            }
-        }
+        Block block = world.getBlock(x, y, z);
+        int meta = world.getBlockMetadata(x, y, z);
+        return startVein(playerMP, stack, x, y, z, block, meta, range, amount, isPreciseMode(stack));
     }
 
     public void clearConnectedBlocks(EntityPlayerMP player, ItemStack stack, int x, int y, int z, Block targetBlock,
         int targetMeta, int maxGap, int amount, boolean preciseMode) {
+        startVein(player, stack, x, y, z, targetBlock, targetMeta, maxGap, amount, preciseMode);
+    }
+
+    private boolean startVein(EntityPlayerMP player, ItemStack stack, int x, int y, int z, Block targetBlock,
+        int targetMeta, int maxGap, int amount, boolean preciseMode) {
+        if (isEnable || harvestingPlayer != null) return false;
         if (player.getFoodStats()
             .getFoodLevel() <= 0
             && player.getFoodStats()
                 .getSaturationLevel() <= 0f
             && !player.capabilities.isCreativeMode) {
-            isEnable = false;
-            return;
+            return false;
         }
+        isEnable = true;
+        try {
+            return mineVein(player, stack, x, y, z, targetBlock, targetMeta, maxGap, amount, preciseMode);
+        } finally {
+            isEnable = false;
+        }
+    }
+
+    private boolean mineVein(EntityPlayerMP player, ItemStack stack, int x, int y, int z, Block targetBlock,
+        int targetMeta, int maxGap, int amount, boolean preciseMode) {
         World world = player.worldObj;
+        VeinMiningClaims claims = VeinMiningClaims.forPlayer(player);
         LongArrayFIFOQueue positionQueue = new LongArrayFIFOQueue(256);
         IntArrayFIFOQueue gapQueue = new IntArrayFIFOQueue(256);
         Long2IntOpenHashMap queuedGap = new Long2IntOpenHashMap(256);
@@ -299,8 +280,7 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
         int cleared = 0;
         int blocksSinceHunger = 0;
         int toolMaxDamage = Math.toIntExact(MetaGeneratedTool.getToolMaxDamage(stack));
-        boolean silkTouch = EnchantmentHelper.getSilkTouchModifier(player);
-        int fortune = EnchantmentHelper.getFortuneModifier(player);
+        List<ItemStack> drops = new ObjectArrayList<>();
         Object2IntOpenHashMap<ItemStackWrapper> mergedDrops = new Object2IntOpenHashMap<>();
         Set<String> targetOreNames = collectOreNames(targetBlock, targetMeta);
         Reference2ReferenceOpenHashMap<Block, Int2BooleanOpenHashMap> oreMatches = new Reference2ReferenceOpenHashMap<>();
@@ -311,15 +291,13 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
         ExtendedBlockStorage cachedStorage = null;
 
         long origin = encodePosition(x, y, z);
+        boolean handledOrigin = false;
         positionQueue.enqueue(origin);
         gapQueue.enqueue(0);
         queuedGap.put(origin, 0);
 
         while (positionQueue.size() > 0 && cleared < amount) {
-            if (!player.isSneaking()) {
-                isEnable = false;
-                break;
-            }
+            if (player.worldObj != world || !player.isSneaking()) break;
 
             long position = positionQueue.dequeueLong();
             int px = decodeX(position);
@@ -348,12 +326,18 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
 
             Block block = cachedStorage == null ? Blocks.air : cachedStorage.getBlockByExtId(px & 15, py & 15, pz & 15);
             int meta = cachedStorage == null ? 0 : cachedStorage.getExtBlockMetadata(px & 15, py & 15, pz & 15);
+            if (claims != null && claims.isProtected(cachedChunk, block, px, py, pz, meta)) {
+                if (position == origin) return true;
+                continue;
+            }
             TileEntity tileEntity = block.hasTileEntity(meta) ? world.getTileEntity(px, py, pz) : null;
 
             boolean matches = false;
             if (block != Blocks.air && block.getBlockHardness(world, px, py, pz) >= 0) {
                 if (tileEntity instanceof IGregTechTileEntity gtTE) {
-                    meta = gtTE.getMetaTileID();
+                    int machineId = gtTE.getMetaTileID();
+                    if (position == origin && block == targetBlock && meta == targetMeta) targetMeta = machineId;
+                    meta = machineId;
                 }
                 if (block == targetBlock && (!preciseMode || meta == targetMeta)) {
                     matches = true;
@@ -363,16 +347,9 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
             }
 
             if (matches) {
-                List<ItemStack> drops = removeBlockAndGetDrops(
-                    player,
-                    stack,
-                    world,
-                    px,
-                    py,
-                    pz,
-                    block,
-                    silkTouch,
-                    fortune);
+                if (position == origin) handledOrigin = true;
+                drops.clear();
+                if (!tryHarvestBlock(player, px, py, pz, block, drops)) continue;
                 if (!player.capabilities.isCreativeMode) {
                     for (ItemStack drop : drops) {
                         if (drop == null) continue;
@@ -396,7 +373,6 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
                         if (MetaGeneratedTool.getToolDamage(stack) + 1 >= toolMaxDamage) {
                             world.playSoundEffect(player.posX, player.posY, player.posZ, "random.break", 1.0F, 1.0F);
                             if (stack.stackSize > 0) stack.stackSize--;
-                            isEnable = false;
                             break;
                         } else {
                             ItemUtils.setToolDamage(stack, MetaGeneratedTool.getToolDamage(stack) + 1);
@@ -405,6 +381,7 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
                 }
 
             } else {
+                if (position == origin) return false;
                 if (gap >= maxGap) continue;
                 gap++;
             }
@@ -425,7 +402,8 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
         if (!mergedDrops.isEmpty()) {
             ToolHelper.generateMatterCluster(world, player, mergedDrops);
         }
-        isEnable = false;
+        // The item hook consumes the initial break if the chain already attempted it.
+        return handledOrigin;
     }
 
     private static long encodePosition(int x, int y, int z) {
@@ -497,62 +475,41 @@ public class VeinMiningPickaxe extends ItemPickaxe implements SubtitleDisplay, I
     public List<ItemStack> removeBlockAndGetDrops(EntityPlayerMP player, ItemStack stack, World world, int x, int y,
         int z, Block block, boolean silk, int fortune) {
         List<ItemStack> drops = new ObjectArrayList<>();
-        if (!world.blockExists(x, y, z)) return drops;
-
-        Block blk = world.getBlock(x, y, z);
-        int meta = world.getBlockMetadata(x, y, z);
-
-        if (blk == null || blk.isAir(world, x, y, z)) return drops;
-        if (block != null && blk != block) return drops;
-
-        float hardness = blk.getBlockHardness(world, x, y, z);
-        if (hardness < 0) return drops;
-
-        beginDropCapture(x, y, z);
-        try {
-            if (player.theItemInWorldManager.tryHarvestBlock(x, y, z)) {
-                drops.addAll(capturedHarvestDrops);
-            }
-        } finally {
-            endDropCapture();
-        }
+        if (world != player.worldObj || harvestingPlayer != null || !world.blockExists(x, y, z)) return drops;
+        Block actual = world.getBlock(x, y, z);
+        if ((block != null && block != actual) || actual.getBlockHardness(world, x, y, z) < 0) return drops;
+        if (!tryHarvestBlock(player, x, y, z, actual, drops)) drops.clear();
         return drops;
     }
 
-    private void beginDropCapture(int x, int y, int z) {
-        capturedHarvestDrops.clear();
+    private boolean tryHarvestBlock(EntityPlayerMP player, int x, int y, int z, Block block, List<ItemStack> drops) {
+        World world = player.worldObj;
+        if (world.getBlock(x, y, z) != block || block.isAir(world, x, y, z)
+            || !world.canMineBlock(player, x, y, z)
+            || player.mcServer.isBlockProtected(world, x, y, z, player)) return false;
+
+        harvestingPlayer = player;
         harvestingX = x;
         harvestingY = y;
         harvestingZ = z;
-    }
-
-    private void endDropCapture() {
-        capturedHarvestDrops.clear();
-    }
-
-    private List<ItemStack> copyDrops(List<ItemStack> drops) {
-        List<ItemStack> copiedDrops = new ObjectArrayList<>();
-        for (ItemStack drop : drops) {
-            if (drop != null && drop.stackSize > 0) {
-                copiedDrops.add(drop.copy());
-            }
+        capturedHarvestDrops = drops;
+        try {
+            return player.theItemInWorldManager.tryHarvestBlock(x, y, z);
+        } finally {
+            capturedHarvestDrops = null;
+            harvestingPlayer = null;
         }
-        return copiedDrops;
     }
 
-    private void captureDrops(List<ItemStack> drops) {
-        capturedHarvestDrops.addAll(copyDrops(drops));
-    }
-
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onHarvestDrops(BlockEvent.HarvestDropsEvent event) {
         if (event.harvester == null || event.harvester.getCurrentEquippedItem() == null) return;
         ItemStack heldItem = event.harvester.getCurrentEquippedItem();
         if (!(heldItem.getItem() instanceof VeinMiningPickaxe veinMiningPickaxe)) return;
-        EntityPlayer harvester = event.harvester;
-        if (harvester instanceof EntityPlayerMP && veinMiningPickaxe.isEnable) {
-            if (veinMiningPickaxe.isCapturingDropAt(event.x, event.y, event.z)) {
-                veinMiningPickaxe.captureDrops(event.drops);
+        if (event.harvester == veinMiningPickaxe.harvestingPlayer && event.world == event.harvester.worldObj
+            && veinMiningPickaxe.isCapturingDropAt(event.x, event.y, event.z)) {
+            for (ItemStack drop : event.drops) {
+                if (drop != null && drop.stackSize > 0) veinMiningPickaxe.capturedHarvestDrops.add(drop.copy());
             }
             event.drops.clear();
         }
