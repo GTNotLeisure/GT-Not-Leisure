@@ -2111,6 +2111,9 @@ gtnl.machine.fog_solar_muon_catalyst_module.name=Солнечный мюонны
 gtnl.recipe.solar_muon_catalyst=Солнечный мюонный катализатор
 gtnl.recipe.metadata.solar_muon_catalyst.0=Требуется 3 кольца и все улучшения
 GT5U.gui.text.recipe_result.gtnl.not_enough_upgrade=Недостаточные требования
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.no_forge=Подключите модуль к Кузнице Богов.
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.rings=Кольца Кузницы Богов: построено %1$s из %2$s
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.missing_upgrades=Недостающие улучшения Кузницы Богов:
 gtnl.machine.fog_solar_muon_catalyst_module.recipe_type=Катализатор материи
 
 gtnl.machine.large_essentia_generator.name=Большой генератор эссенции

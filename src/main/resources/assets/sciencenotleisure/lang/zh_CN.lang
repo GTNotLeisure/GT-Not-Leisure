@@ -2111,6 +2111,9 @@ gtnl.machine.fog_solar_muon_catalyst_module.name=太阳μ子催化器
 gtnl.recipe.solar_muon_catalyst=太阳μ子催化器
 gtnl.recipe.metadata.solar_muon_catalyst.0=需要神锻三环和全部升级
 GT5U.gui.text.recipe_result.gtnl.not_enough_upgrade=所需要求不足
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.no_forge=请将模块连接至诸神之锻炉。
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.rings=诸神之锻炉环数不足：已建成 %1$s/%2$s 环
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.missing_upgrades=诸神之锻炉缺少以下升级：
 gtnl.machine.fog_solar_muon_catalyst_module.recipe_type=物质催化器
 
 gtnl.machine.large_essentia_generator.name=大型源质发电机

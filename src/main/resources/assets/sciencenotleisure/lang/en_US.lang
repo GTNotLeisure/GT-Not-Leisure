@@ -2111,6 +2111,9 @@ gtnl.machine.fog_solar_muon_catalyst_module.name=Solar Muon Catalyst
 gtnl.recipe.solar_muon_catalyst=Solar Muon Catalyst
 gtnl.recipe.metadata.solar_muon_catalyst.0=Requires 3 rings and all upgrade
 GT5U.gui.text.recipe_result.gtnl.not_enough_upgrade=Insufficient requirements
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.no_forge=Connect the module to the Forge of the Gods.
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.rings=Forge of the Gods rings: %1$s/%2$s built
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.missing_upgrades=Missing Forge of the Gods upgrades:
 gtnl.machine.fog_solar_muon_catalyst_module.recipe_type=Matter Catalyst
 
 gtnl.machine.large_essentia_generator.name=Large Essentia Generator
