@@ -1,12 +1,12 @@
 package com.science.gtnl.common.gui.recipe;
 
-import static com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.HEADER;
 import static com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.HEIGHT;
-import static com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.ROW;
-import static com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.ROWS;
 import static com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.WIDTH;
 import static com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.format;
+import static com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.percent;
 import static com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.tr;
+import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.RECIPE_X;
+import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.RECIPE_Y;
 
 import java.util.Collections;
 import java.util.List;
@@ -18,14 +18,15 @@ import net.minecraftforge.fluids.FluidStack;
 
 import org.jetbrains.annotations.NotNull;
 
-import com.gtnewhorizons.modularui.api.ModularUITextures;
+import com.gtnewhorizons.modularui.api.drawable.IDrawable;
 import com.gtnewhorizons.modularui.api.math.Pos2d;
 import com.gtnewhorizons.modularui.api.screen.ModularWindow;
 import com.gtnewhorizons.modularui.common.widget.DrawableWidget;
 import com.gtnewhorizons.modularui.common.widget.SlotWidget;
-import com.science.gtnl.common.circuit.nanite.CircuitNaniteRegistry;
 import com.science.gtnl.common.circuit.nanite.NaniteProfile;
 import com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.Sheet;
+import com.science.gtnl.common.gui.recipe.NaniteGauge.Range;
+import com.science.gtnl.utils.recipes.metadata.CircuitNanitesDataMetadata;
 
 import gregtech.api.enums.GTValues;
 import gregtech.api.recipe.BasicUIPropertiesBuilder;
@@ -37,6 +38,9 @@ import gregtech.nei.RecipeDisplayInfo;
 public class CircuitNanitesDataFrontend extends GTNLRecipeFrontend implements IRecipeAreaHandler {
 
     public static final int GAP = 7, TEMPLATE_X = 5, TEMPLATE_Y = 11;
+
+    private static final Pos2d BOARD_POSITION = position(TEMPLATE_X + RECIPE_X, TEMPLATE_Y + RECIPE_Y);
+    private static final NaniteGauge[] GAUGES = NaniteGauge.values();
 
     public CircuitNanitesDataFrontend(BasicUIPropertiesBuilder ui, NEIRecipePropertiesBuilder nei) {
         super(
@@ -51,13 +55,15 @@ public class CircuitNanitesDataFrontend extends GTNLRecipeFrontend implements IR
     @Override
     protected @NotNull NEIRecipePropertiesBuilder modifyNEIProperties(NEIRecipePropertiesBuilder nei) {
         return nei.recipeBackgroundSize(size(WIDTH, HEIGHT))
-            .recipeBackgroundOffset(position(TEMPLATE_X, TEMPLATE_Y))
+            .recipeBackgroundOffset(BOARD_POSITION)
             .unificateOutput(false);
     }
 
     @Override
     protected List<Slot> itemInputSlots(int count) {
-        return slots(TEMPLATE_X + 1, TEMPLATE_Y + 1);
+        return slots(
+            BOARD_POSITION.x + NaniteGaugePanel.CENTER_X - 9,
+            BOARD_POSITION.y + NaniteGaugePanel.CENTER_Y - 9);
     }
 
     @Override
@@ -71,11 +77,13 @@ public class CircuitNanitesDataFrontend extends GTNLRecipeFrontend implements IR
         builder.widget(
             new DrawableWidget().setDrawable(new CircuitNanitesDataBoard(ctx.recipeSupplier))
                 .setSize(WIDTH, HEIGHT)
-                .setPos(ctx.windowOffset.add(TEMPLATE_X, TEMPLATE_Y)));
+                .setPos(ctx.windowOffset.add(BOARD_POSITION)));
         builder.widget(
             SlotWidget.phantom(ctx.itemInputsInventory, 0)
-                .setBackground(ModularUITextures.ITEM_SLOT)
-                .setPos(position(TEMPLATE_X + 1, TEMPLATE_Y + 1).add(ctx.windowOffset))
+                .setBackground(IDrawable.EMPTY)
+                .setPos(
+                    getItemInputPositions(1).get(0)
+                        .add(ctx.windowOffset))
                 .setSize(18, 18));
         return builder;
     }
@@ -88,49 +96,46 @@ public class CircuitNanitesDataFrontend extends GTNLRecipeFrontend implements IR
 
     @Override
     public void addAreaTooltip(GTRecipe recipe, int mouseX, int mouseY, List<String> tooltip) {
-        int x = mouseX, y = mouseY - HEADER - 2;
-        if (x < 1 || x >= WIDTH - 1 || y < 0 || y >= ROWS * ROW) return;
+        int boardX = mouseX - RECIPE_X, boardY = mouseY - RECIPE_Y;
+        NaniteGauge gauge = null;
+        for (NaniteGauge candidate : GAUGES) {
+            if (candidate.contains(boardX, boardY)) {
+                gauge = candidate;
+                break;
+            }
+        }
+        if (gauge == null) return;
         Sheet sheet = CircuitNanitesDataBoard.sheet(recipe);
         if (sheet == null || sheet.profile() == null) return;
-        int row = y / ROW;
-        tooltip.add(EnumChatFormatting.WHITE + tr("row." + CircuitNanitesDataBoard.ROW_KEYS[row]));
+        tooltip.add(EnumChatFormatting.WHITE + gauge.caption());
         NaniteProfile profile = sheet.profile();
-        int index = profile.tier() - 1;
-        double low = 1 - CircuitNaniteRegistry.ROLL_SPREAD, high = 1 + CircuitNaniteRegistry.ROLL_SPREAD;
-        switch (row) {
-            case 0 -> {
+        switch (gauge) {
+            case PARALLEL -> {
                 tooltip.add(EnumChatFormatting.GOLD + String.valueOf(profile.parallel()));
                 tooltip.add(
                     EnumChatFormatting.GRAY
                         + tr("tip.support", sheet.support()[0], sheet.support()[1], sheet.support()[2]));
             }
-            case 1 -> {
+            case SPEED -> {
                 double duration = profile.durationMultiplier();
-                tooltip.add(EnumChatFormatting.AQUA + tr("tip.speed", format(1 / duration, 3), format(duration, 3)));
-                tooltip.add(
-                    EnumChatFormatting.GRAY + tr(
-                        "tip.range",
-                        format(1 / (CircuitNaniteRegistry.DURATION[index] * high), 3),
-                        format(1 / (CircuitNaniteRegistry.DURATION[index] * low), 3)));
+                tooltip.add(EnumChatFormatting.AQUA + tr("tip.speed", percent(1 / duration), percent(duration)));
             }
-            case 2 -> {
+            case POWER -> {
                 double energy = profile.euMultiplier();
-                tooltip
-                    .add(EnumChatFormatting.GOLD + tr("tip.power", format(energy, 3), format((1 - energy) * 100, 1)));
                 tooltip.add(
-                    EnumChatFormatting.GRAY + tr(
-                        "tip.range",
-                        format(CircuitNaniteRegistry.ENERGY[index] * low, 3),
-                        format(CircuitNaniteRegistry.ENERGY[index] * high, 3)));
+                    EnumChatFormatting.GOLD + tr(
+                        energy > 1 ? "tip.power_increase" : "tip.power",
+                        percent(energy),
+                        percent(Math.abs(1 - energy))));
             }
-            case 3 -> {
+            case FAILURE -> {
                 boolean fails = sheet.failure() > 0;
                 tooltip.add(
                     (fails ? EnumChatFormatting.RED : EnumChatFormatting.GREEN) + format(sheet.failure() * 100, 0)
                         + "%");
                 tooltip.add(EnumChatFormatting.GRAY + tr(fails ? "tip.failure_on" : "tip.failure_off"));
             }
-            case 4 -> {
+            case BONUS -> {
                 boolean bonus = profile.bonusChance() > 0;
                 tooltip.add(
                     (bonus ? EnumChatFormatting.LIGHT_PURPLE : EnumChatFormatting.GRAY)
@@ -140,7 +145,7 @@ public class CircuitNanitesDataFrontend extends GTNLRecipeFrontend implements IR
                     EnumChatFormatting.GRAY
                         + (bonus ? tr("tip.bonus_on", format(profile.bonusFraction() * 100, 0)) : tr("tip.bonus_off")));
             }
-            case 5 -> {
+            case MAINTENANCE -> {
                 for (int stage = 0; stage < sheet.fluids().length; stage++) {
                     if (sheet.fluids()[stage] <= 0) continue;
                     tooltip.add(
@@ -152,10 +157,22 @@ public class CircuitNanitesDataFrontend extends GTNLRecipeFrontend implements IR
                             sheet.fluids()[stage]));
                 }
             }
-            default -> tooltip
-                .add(EnumChatFormatting.GRAY + tr("tip.craftable", GTValues.VN[0], GTValues.VN[sheet.highestTier()]));
+            case TIER -> {
+                tooltip.add(EnumChatFormatting.WHITE + "T" + profile.tier());
+                tooltip.add(
+                    EnumChatFormatting.GRAY + tr("craftable_range", GTValues.VN[0], GTValues.VN[sheet.highestTier()]));
+            }
         }
-        if (row != 4 && row != 6) tooltip.add(EnumChatFormatting.DARK_GRAY + tr("tip.ticks"));
+        Range range = gauge.range(recipe.getMetadata(CircuitNanitesDataMetadata.INSTANCE));
+        if (range != null) {
+            if (range.maximum() > range.minimum()) {
+                tooltip
+                    .add(EnumChatFormatting.GRAY + tr("tip.range", percent(range.minimum()), percent(range.maximum())));
+            }
+            if (range.fullScale() != 1) {
+                tooltip.add(EnumChatFormatting.DARK_GRAY + tr("tip.full_scale", percent(range.fullScale())));
+            }
+        }
     }
 
     @Override

@@ -27,6 +27,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 public class TreeDiagramNEIBoard implements IDrawable {
 
     public static final int WIDTH = 168, HEIGHT = 168, OFFSET_X = 5;
+    public static final int RECIPE_X = -1, RECIPE_Y = -5;
     public static final int COLUMNS = 5, ROWS = 4, SLOTS = COLUMNS * ROWS;
     public static final int SLOT_SIZE = 18, SLOT_PITCH = SLOT_SIZE;
     public static final int GRID_X = 7, ITEM_Y = 9, FLUID_Y = ITEM_Y + ROWS * SLOT_PITCH + 2,
@@ -82,7 +83,9 @@ public class TreeDiagramNEIBoard implements IDrawable {
             "power",
             ramp(226, 184, 158, 228, 140, 92, 228, 106, 44, 194, 78, 18),
             "nanite",
-            ramp(220, 200, 150, 224, 178, 72, 220, 156, 20, 182, 122, 6)),
+            ramp(220, 200, 150, 224, 178, 72, 220, 156, 20, 182, 122, 6),
+            "tier",
+            ramp(228, 188, 212, 211, 130, 180, 182, 75, 146, 143, 38, 116)),
         rgb(244, 247, 251),
         rgb(230, 234, 240),
         rgb(244, 247, 251),
@@ -118,7 +121,9 @@ public class TreeDiagramNEIBoard implements IDrawable {
             "power",
             ramp(86, 42, 18, 168, 88, 38, 250, 150, 90, 255, 218, 186),
             "nanite",
-            ramp(86, 66, 18, 168, 128, 28, 250, 206, 92, 255, 242, 196)),
+            ramp(86, 66, 18, 168, 128, 28, 250, 206, 92, 255, 242, 196),
+            "tier",
+            ramp(85, 41, 69, 164, 75, 134, 245, 140, 205, 255, 209, 239)),
         rgb(17, 27, 42),
         rgb(11, 16, 24),
         rgb(5, 12, 16),
@@ -191,8 +196,7 @@ public class TreeDiagramNEIBoard implements IDrawable {
         long now = Minecraft.getSystemTime();
         float phase = now % LOOP_MILLIS / (float) LOOP_MILLIS;
         TreeDiagramBoard quads = new TreeDiagramBoard(x, y);
-        drawScan(quads, style, phase);
-        drawComets(quads, layer, phase);
+        layer.drawSignals(quads, style, phase);
         drawCore(quads, phase);
         drawRing(quads, style, layer, phase);
         drawItemSockets(quads, style, items);
@@ -206,12 +210,6 @@ public class TreeDiagramNEIBoard implements IDrawable {
             quads.rect(TRANSFER_X + 5 + i, CORE_Y + 3 - i, 1, 1, CORE_EDGE);
         }
         quads.flush();
-    }
-
-    private static void drawScan(TreeDiagramBoard quads, Style style, float phase) {
-        int row = 4 + (int) ((HEIGHT - 8) * phase);
-        quads.rect(4, row, WIDTH - 8, 1, 0x38000000 | style.accent() & 0xFFFFFF);
-        quads.rect(4, row + 1, WIDTH - 8, 1, 0x1F000000 | style.accent() & 0xFFFFFF);
     }
 
     private static void drawComets(TreeDiagramBoard quads, Layer layer, float phase) {
@@ -326,13 +324,37 @@ public class TreeDiagramNEIBoard implements IDrawable {
 
     public static class Layer {
 
-        public final int[] pixels = new int[WIDTH * HEIGHT];
+        public final int[] pixels;
         public final List<Fibre> fibres = new ObjectArrayList<>();
         public final IntArrayList ring = new IntArrayList();
         private DynamicTexture texture;
+        private final int height;
+
+        private Layer(Style style, int height) {
+            this.height = height;
+            this.pixels = new int[WIDTH * height];
+            paintBoard(style);
+        }
+
+        public Layer(Style style, List<Fibre> traces, int height) {
+            this(style, height);
+            for (Fibre trace : traces) {
+                if (style.dark()) glow(trace);
+                paint(trace);
+            }
+            fibres.addAll(traces);
+        }
+
+        public void drawSignals(TreeDiagramBoard quads, Style style, float phase) {
+            int row = 4 + (int) ((height - 8) * phase);
+            quads.rect(4, row, WIDTH - 8, 1, 0x38000000 | style.accent() & 0xFFFFFF);
+            quads.rect(4, row + 1, WIDTH - 8, 1, 0x1F000000 | style.accent() & 0xFFFFFF);
+            drawComets(quads, this, phase);
+        }
 
         public Layer(Style style, int itemRows, int fluidRows) {
-            paintBoard(style);
+            this(style, HEIGHT);
+            label("TREE DIAGRAM", GRID_X + 6, BOTTOM + 5, style.label());
             int left = CORE_X - ORBIT;
             paintRows(
                 style,
@@ -396,13 +418,13 @@ public class TreeDiagramNEIBoard implements IDrawable {
         }
 
         private int get(int x, int y) {
-            return x >= 0 && y >= 0 && x < WIDTH && y < HEIGHT ? pixels[y * WIDTH + x] : 0;
+            return x >= 0 && y >= 0 && x < WIDTH && y < height ? pixels[y * WIDTH + x] : 0;
         }
 
         private void paintBoard(Style style) {
             int cut = BOARD_CUT;
             for (int x = 0; x < WIDTH; x++) {
-                for (int y = 0; y < HEIGHT; y++) {
+                for (int y = 0; y < height; y++) {
                     if (!chamfer(x, y, cut)) continue;
                     boolean border = !(chamfer(x + 1, y, cut) && chamfer(x - 1, y, cut)
                         && chamfer(x, y + 1, cut)
@@ -414,12 +436,12 @@ public class TreeDiagramNEIBoard implements IDrawable {
                 }
             }
             if (style.scan() != -1) {
-                for (int y = 3; y < HEIGHT - 3; y++) {
+                for (int y = 3; y < height - 3; y++) {
                     if (y % 2 != 0) continue;
                     for (int x = 3; x < WIDTH - 3; x++) put(x, y, style.scan());
                 }
             }
-            for (int y = 4; y < HEIGHT - 4; y += 3) {
+            for (int y = 4; y < height - 4; y += 3) {
                 for (int x = 4 + (y / 3 % 2 == 1 ? 2 : 0); x < WIDTH - 4; x += 4) put(x, y, style.dots());
             }
             for (int[] path : DECO) {
@@ -431,12 +453,11 @@ public class TreeDiagramNEIBoard implements IDrawable {
                         for (int j = -1; j <= 1; j++) put(path[end] + i, path[end + 1] + j, style.deco());
                 }
             }
-            label("TREE DIAGRAM", GRID_X + 6, BOTTOM + 5, style.label());
         }
 
-        private static boolean chamfer(int x, int y, int cut) {
+        private boolean chamfer(int x, int y, int cut) {
             int dx = Math.min(x, WIDTH - 1 - x);
-            int dy = Math.min(y, HEIGHT - 1 - y);
+            int dy = Math.min(y, height - 1 - y);
             return dx >= 0 && dy >= 0 && dx + dy >= cut;
         }
 
@@ -599,7 +620,7 @@ public class TreeDiagramNEIBoard implements IDrawable {
 
         public void drawTexture(float x, float y) {
             if (texture == null) {
-                texture = new DynamicTexture(WIDTH, HEIGHT);
+                texture = new DynamicTexture(WIDTH, height);
                 System.arraycopy(pixels, 0, texture.getTextureData(), 0, pixels.length);
                 texture.updateDynamicTexture();
             }
@@ -610,8 +631,8 @@ public class TreeDiagramNEIBoard implements IDrawable {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture.getGlTextureId());
             Tessellator tessellator = Tessellator.instance;
             tessellator.startDrawingQuads();
-            tessellator.addVertexWithUV(x, y + HEIGHT, 0, 0, 1);
-            tessellator.addVertexWithUV(x + WIDTH, y + HEIGHT, 0, 1, 1);
+            tessellator.addVertexWithUV(x, y + height, 0, 0, 1);
+            tessellator.addVertexWithUV(x + WIDTH, y + height, 0, 1, 1);
             tessellator.addVertexWithUV(x + WIDTH, y, 0, 1, 0);
             tessellator.addVertexWithUV(x, y, 0, 0, 0);
             tessellator.draw();

@@ -8,6 +8,8 @@ import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.GRID_X;
 import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.HEIGHT;
 import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.ITEM_Y;
 import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.OFFSET_X;
+import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.RECIPE_X;
+import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.RECIPE_Y;
 import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.SLOTS;
 import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.SLOT_PITCH;
 import static com.science.gtnl.common.gui.recipe.TreeDiagramNEIBoard.SLOT_SIZE;
@@ -68,8 +70,8 @@ public class TreeDiagramRecipeFrontend extends GTNLRecipeFrontend implements IRe
     public static final int KEY_COLOR = 0xFF6A6A6A, VALUE_COLOR = 0xFF101010, COMPUTATION_COLOR = 0xFF136B86,
         NANITE_COLOR = 0xFF9A6400, UNLOCK_COLOR = 0xFF6A3FB8;
 
-    // GT shifts NEI slot templates eleven pixels upward.
-    private static final int TEMPLATE_Y_OFFSET = 11;
+    // GT places the template five pixels left and eleven pixels above the recipe origin.
+    private static final Pos2d BOARD_POSITION = position(OFFSET_X + RECIPE_X, 11 + RECIPE_Y);
     private int additionalItemRows;
     private int fluidOutputRows;
 
@@ -81,7 +83,11 @@ public class TreeDiagramRecipeFrontend extends GTNLRecipeFrontend implements IRe
                 .maxFluidOutputs(0)
                 .clearNEITransferRects()
                 .addNEITransferRect(
-                    new Rectangle(TRANSFER_X + OFFSET_X, TRANSFER_Y + TEMPLATE_Y_OFFSET, TRANSFER_SIZE, TRANSFER_SIZE)),
+                    new Rectangle(
+                        BOARD_POSITION.x + TRANSFER_X,
+                        BOARD_POSITION.y + TRANSFER_Y,
+                        TRANSFER_SIZE,
+                        TRANSFER_SIZE)),
             nei);
     }
 
@@ -89,7 +95,7 @@ public class TreeDiagramRecipeFrontend extends GTNLRecipeFrontend implements IRe
     protected @NotNull NEIRecipePropertiesBuilder modifyNEIProperties(NEIRecipePropertiesBuilder nei) {
         UnaryOperator<HandlerInfo.Builder> handler = nei.build().handlerInfoCreator;
         return nei.recipeBackgroundSize(size(WIDTH, HEIGHT))
-            .recipeBackgroundOffset(position(OFFSET_X, TEMPLATE_Y_OFFSET))
+            .recipeBackgroundOffset(BOARD_POSITION)
             .handlerInfoCreator(builder -> {
                 HandlerInfo.Builder configured = handler == null ? builder : handler.apply(builder);
                 return configured.setHeight(
@@ -126,8 +132,8 @@ public class TreeDiagramRecipeFrontend extends GTNLRecipeFrontend implements IRe
         for (int i = 0; i < count; i++) {
             slots.add(
                 new Slot(
-                    GRID_X + OFFSET_X + i % columns * SLOT_PITCH,
-                    top + TEMPLATE_Y_OFFSET + i / columns * SLOT_PITCH));
+                    BOARD_POSITION.x + GRID_X + i % columns * SLOT_PITCH,
+                    BOARD_POSITION.y + top + i / columns * SLOT_PITCH));
         }
         return slots;
     }
@@ -135,7 +141,9 @@ public class TreeDiagramRecipeFrontend extends GTNLRecipeFrontend implements IRe
     @Override
     protected @NotNull List<Slot> itemOutputSlots(int count) {
         if (count == 0) return Collections.emptyList();
-        List<Slot> outputs = slots(CORE_X - SLOT_SIZE / 2 + OFFSET_X, CORE_Y - SLOT_SIZE / 2 + TEMPLATE_Y_OFFSET);
+        List<Slot> outputs = slots(
+            BOARD_POSITION.x + CORE_X - SLOT_SIZE / 2,
+            BOARD_POSITION.y + CORE_Y - SLOT_SIZE / 2);
         outputs.addAll(layoutSlots(count - 1, OUTPUT_TOP, OUTPUT_COLUMNS));
         return outputs;
     }
@@ -151,7 +159,7 @@ public class TreeDiagramRecipeFrontend extends GTNLRecipeFrontend implements IRe
         builder.widget(
             new DrawableWidget().setDrawable(new TreeDiagramNEIBoard(ctx.recipeSupplier))
                 .setSize(WIDTH, HEIGHT)
-                .setPos(ctx.windowOffset.add(OFFSET_X, TEMPLATE_Y_OFFSET)));
+                .setPos(ctx.windowOffset.add(BOARD_POSITION)));
         List<Pos2d> items = getItemInputPositions(SLOTS);
         for (int i = 0; i < SLOTS; i++) {
             builder.widget(
@@ -189,8 +197,8 @@ public class TreeDiagramRecipeFrontend extends GTNLRecipeFrontend implements IRe
     public void drawDescription(RecipeDisplayInfo recipeInfo) {
         GTRecipe recipe = recipeInfo.recipe;
         CircuitRecipeRequirement requirement = recipe.getMetadata(TreeDiagramCircuitMetadata.INSTANCE);
-        int top = TABLE_TOP;
-        int left = TABLE_LEFT, right = TABLE_RIGHT;
+        int top = RECIPE_Y + TABLE_TOP;
+        int left = RECIPE_X + TABLE_LEFT, right = RECIPE_X + TABLE_RIGHT;
         if (requirement != null) {
             int tier = Math.max(0, Math.min(14, requirement.circuitTier()));
             CircuitFamily family = CircuitCatalog.INSTANCE.family(requirement.familyId());
@@ -269,9 +277,10 @@ public class TreeDiagramRecipeFrontend extends GTNLRecipeFrontend implements IRe
     }
 
     private static boolean overNaniteCell(int mouseX, int mouseY) {
-        return mouseX >= TABLE_RIGHT && mouseX < WIDTH + OFFSET_X - 5
-            && mouseY >= TABLE_TOP - 1
-            && mouseY < TABLE_TOP + 9;
+        int boardX = mouseX - RECIPE_X, boardY = mouseY - RECIPE_Y;
+        return boardX >= TABLE_RIGHT && boardX < WIDTH + OFFSET_X - 5
+            && boardY >= TABLE_TOP - 1
+            && boardY < TABLE_TOP + 9;
     }
 
     @Override
