@@ -38,6 +38,7 @@ import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.science.gtnl.api.IControllerUpgrade;
+import com.science.gtnl.common.circuit.nanite.NaniteEffects;
 import com.science.gtnl.common.gui.modularui.GTNLControllerUpgradePanels;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
 import com.science.gtnl.common.gui.modularui.TreeDiagramBoard;
@@ -206,13 +207,13 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
                     decimal(profile.getDouble("duration"), 2)));
             tooltip.addLine(
                 tr(
-                    "nanite_cancellation",
-                    decimal(profile.getDouble("rawLoss") * 100, 1),
+                    "nanite_base_success",
+                    decimal(NaniteEffects.successChance(profile.getDouble("rawLoss")) * 100, 1),
                     decimal(profile.getDouble("cancellation") * 100, 1)));
             tooltip.addLine(
                 tr(
-                    "nanite_risk",
-                    decimal(profile.getDouble("loss") * 100, 1),
+                    "nanite_output_chances",
+                    decimal(NaniteEffects.successChance(profile.getDouble("loss")) * 100, 1),
                     decimal(profile.getDouble("bonus") * 100, 1)));
         }
         tooltip.addLine(
@@ -584,7 +585,7 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
             board.textFit(name, 278, 34, 52, p.text(), true);
             double durationMultiplier = main.getDouble("duration");
             double euMultiplier = main.getDouble("eu");
-            double loss = main.getDouble("loss");
+            double success = NaniteEffects.successChance(main.getDouble("loss"));
             double bonus = main.getDouble("bonus");
             line(
                 board,
@@ -593,7 +594,7 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
                 "×" + decimal(durationMultiplier, 2),
                 durationMultiplier < 1 ? p.ok() : p.text());
             line(board, 56, tr("label.power"), "×" + decimal(euMultiplier, 2), euMultiplier < 1 ? p.ok() : p.text());
-            line(board, 67, tr("label.loss"), decimal(loss * 100, 0) + "%", loss > 0 ? p.bad() : p.muted());
+            line(board, 67, tr("label.success"), decimal(success * 100, 0) + "%", success == 1 ? p.ok() : p.warn());
             line(board, 78, tr("label.bonus"), decimal(bonus * 100, 0) + "%", bonus > 0 ? p.ok() : p.muted());
         }
 

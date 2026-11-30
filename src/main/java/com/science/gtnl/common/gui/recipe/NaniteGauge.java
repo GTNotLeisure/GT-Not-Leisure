@@ -9,6 +9,7 @@ import java.util.Locale;
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizons.modularui.api.math.Pos2d;
 import com.science.gtnl.common.circuit.nanite.CircuitNaniteRegistry;
+import com.science.gtnl.common.circuit.nanite.NaniteEffects;
 import com.science.gtnl.common.gui.recipe.CircuitNanitesDataBoard.Sheet;
 import com.science.gtnl.utils.recipes.data.CircuitNanitesRecipeData;
 
@@ -17,7 +18,7 @@ public enum NaniteGauge {
     PARALLEL("nanite"),
     SPEED("cu"),
     POWER("power"),
-    FAILURE("power"),
+    SUCCESS("success"),
     BONUS("item"),
     MAINTENANCE("fluid"),
     TIER("tier");
@@ -76,7 +77,7 @@ public enum NaniteGauge {
                 .durationMultiplier();
             case POWER -> sheet.profile()
                 .euMultiplier();
-            case FAILURE -> sheet.failure() * 100;
+            case SUCCESS -> NaniteEffects.successChance(sheet.failure()) * 100;
             case BONUS -> sheet.profile()
                 .bonusChance() * 100;
             case MAINTENANCE -> sheet.fluidTotal();
@@ -89,7 +90,7 @@ public enum NaniteGauge {
         return switch (this) {
             case PARALLEL, MAINTENANCE -> Long.toString(Math.round(value));
             case SPEED, POWER -> percent(value);
-            case FAILURE, BONUS -> Math.round(value) + "%";
+            case SUCCESS, BONUS -> Math.round(value) + "%";
             case TIER -> "T" + (int) value;
         };
     }
@@ -99,7 +100,7 @@ public enum NaniteGauge {
             case PARALLEL -> Math.max(0.02, parallelScale((int) target));
             case SPEED -> target / SPEED_FULL_SCALE;
             case POWER -> target;
-            case FAILURE, BONUS -> target / 100;
+            case SUCCESS, BONUS -> target / 100;
             case MAINTENANCE -> target > 0 ? Math.max(0.03, fluidScale((long) target)) : 0;
             case TIER -> target / CircuitNaniteRegistry.PARALLELS.length;
         };

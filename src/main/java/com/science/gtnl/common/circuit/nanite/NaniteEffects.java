@@ -12,6 +12,10 @@ public record NaniteEffects(NaniteProfile main, List<NaniteParticipation> partic
         participants = List.copyOf(participants);
     }
 
+    public static double successChance(double lossChance) {
+        return 1 - lossChance;
+    }
+
     public int lockedSlots() {
         int mask = 0;
         for (NaniteParticipation participant : participants) mask |= 1 << participant.slot();

@@ -58,8 +58,7 @@ public class NaniteGaugePanel {
             paintSocket(center.x, center.y, RADIUS);
             paintScale(center);
             Ramp ramp = style.ramp(gauge.net);
-            int start = gauge == NaniteGauge.FAILURE ? 0xFFCC5059 : ramp.at(1);
-            int end = gauge == NaniteGauge.FAILURE ? (style.dark() ? 0xFFFFB3A6 : 0xFFA62E44) : ramp.at(3);
+            int start = ramp.at(1), end = ramp.at(3);
             for (int i = 0; i < SEGMENTS; i++) {
                 colors[gauge.ordinal()][i] = mix(start, end, 0.5 + (DX[i] - DY[i]) * 0.35);
             }

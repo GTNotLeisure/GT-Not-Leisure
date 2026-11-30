@@ -128,12 +128,11 @@ public class CircuitNanitesDataFrontend extends GTNLRecipeFrontend implements IR
                         percent(energy),
                         percent(Math.abs(1 - energy))));
             }
-            case FAILURE -> {
-                boolean fails = sheet.failure() > 0;
-                tooltip.add(
-                    (fails ? EnumChatFormatting.RED : EnumChatFormatting.GREEN) + format(sheet.failure() * 100, 0)
-                        + "%");
-                tooltip.add(EnumChatFormatting.GRAY + tr(fails ? "tip.failure_on" : "tip.failure_off"));
+            case SUCCESS -> {
+                double success = gauge.target(sheet);
+                EnumChatFormatting color = success == 100 ? EnumChatFormatting.GREEN : EnumChatFormatting.GOLD;
+                tooltip.add(color + gauge.display(success));
+                tooltip.add(EnumChatFormatting.GRAY + tr("tip.success"));
             }
             case BONUS -> {
                 boolean bonus = profile.bonusChance() > 0;
