@@ -4376,7 +4376,7 @@ item.gtnl.infinity_cell.unknown=未知的ME无限存储元件
 item.gtnl.infinity_cell.dye=染料
 item.gtnl.infinity_cell.dye_fluid=流体染料
 item.gtnl.infinity_cell.stone=石材
-item.gtnl.infinity_cell.contents=内含物品：
+item.gtnl.infinity_cell.contents=内含：
 
 item.gtnl.dire_craft_pattern.name=终极合成样板
 

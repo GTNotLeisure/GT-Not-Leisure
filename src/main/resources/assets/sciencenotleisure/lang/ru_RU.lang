@@ -4017,7 +4017,7 @@ item.gtnl.infinity_cell.unknown=Неизвестная ячейка бескон
 item.gtnl.infinity_cell.dye=краситель
 item.gtnl.infinity_cell.dye_fluid=жидкий краситель
 item.gtnl.infinity_cell.stone=камень
-item.gtnl.infinity_cell.contents=Содержит товар:
+item.gtnl.infinity_cell.contents=Содержит:
 
 item.gtnl.dire_craft_pattern.name=Выкройка ужасного ремесла
 
