@@ -4376,7 +4376,7 @@ item.gtnl.infinity_cell.unknown=Unknown ME Infinity Storage Cell
 item.gtnl.infinity_cell.dye=dye
 item.gtnl.infinity_cell.dye_fluid=fluid dye
 item.gtnl.infinity_cell.stone=stone
-item.gtnl.infinity_cell.contents=Contains Item:
+item.gtnl.infinity_cell.contents=Contains:
 
 item.gtnl.dire_craft_pattern.name=Dire Craft Pattern
 
