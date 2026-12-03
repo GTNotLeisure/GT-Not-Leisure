@@ -60,7 +60,8 @@ public enum Mixins implements IMixins {
 
     MINECRAFT_CLIENT(Side.CLIENT, "minecraft.AccessorEntityRenderer", "minecraft.AccessorGuiChat",
         "minecraft.MixinMinecraft", "minecraft.MixinModelBiped", "minecraft.MixinMinecraftRailgunClick",
-        "minecraft.MixinRenderPlayerFirstPersonArm", "minecraft.MixinWorldClient", "minecraft.MixinItemRendererRailgun",
+        "minecraft.MixinRenderPlayerFirstPersonArm", "minecraft.MixinRenderPlayerInfinitySword",
+        "minecraft.MixinWorldClient", "minecraft.MixinItemRendererRailgun",
         // "minecraft.MixinSimpleReloadableResourceManager",
         "minecraft.MixinGuiContainer", "minecraft.MixinGuiFlatPresets", "minecraft.AccessorGuiContainer"),
 
