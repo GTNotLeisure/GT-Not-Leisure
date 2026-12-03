@@ -11,8 +11,37 @@ public class StructureRevealGroups {
     // At least the count the height asks for, and more for structures with many blocks, so the server finishes each
     // piece in about the same time.
     public static int groupCount(int height, int cells) {
-        int byHeight = height <= 6 ? Math.max(3, height) : height <= 30 ? 5 : height <= 64 ? 6 : 8;
-        return Math.max(byHeight, Math.min(MAX_GROUPS, (cells + CELLS_PER_GROUP - 1) / CELLS_PER_GROUP));
+        return Math.max(dismantleGroups(height), Math.min(MAX_GROUPS, (cells + CELLS_PER_GROUP - 1) / CELLS_PER_GROUP));
+    }
+
+    // A dismantle takes a few large pieces one at a time, however many blocks the structure has.
+    public static int dismantleGroups(int height) {
+        return height <= 6 ? Math.max(3, height) : height <= 30 ? 5 : height <= 64 ? 6 : 8;
+    }
+
+    /** Seconds over which the pieces of a structure with this many cells fade one after another. */
+    public static float fadeTotal(int cells) {
+        if (cells <= 100) return 0.9f;
+        if (cells <= 1000) return 1.5f;
+        if (cells <= 10000) return 2.2f;
+        if (cells <= 100000) return 3f;
+        return 3.8f;
+    }
+
+    // The piece of each of the site's cells, which must come sorted by y, z, x.
+    public static byte[] assign(StructureAnimationStyle.Site site) {
+        return assign(site, groupCount(site.sizeY(), site.xs().length));
+    }
+
+    public static byte[] assign(StructureAnimationStyle.Site site, int groups) {
+        int count = site.xs().length;
+        int[] cx = new int[count], cy = new int[count], cz = new int[count];
+        for (int i = 0; i < count; i++) {
+            cx[i] = site.xs()[i] - site.minX();
+            cy[i] = site.ys()[i] - site.minY();
+            cz[i] = site.zs()[i] - site.minZ();
+        }
+        return assign(cx, cy, cz, groups);
     }
 
     public static int hash(int a, int b, int c) {
@@ -24,8 +53,8 @@ public class StructureRevealGroups {
     // Integer-only, and the cells must come sorted by y, z, x relative to the structure's lowest corner, so the server
     // and every client split the structure into the same pieces. Every cell joins its nearest seed; the seeds are then
     // dealt out from the bottom up so that all pieces hold about the same number of cells.
-    public static byte[] assign(int[] cx, int[] cy, int[] cz, int sizeY) {
-        int n = cx.length, groups = groupCount(sizeY, n);
+    public static byte[] assign(int[] cx, int[] cy, int[] cz, int groups) {
+        int n = cx.length;
         byte[] groupOf = new byte[n];
         if (n == 0) return groupOf;
         int seeds = Math.max(groups * 3, Math.min(MAX_SEEDS, n / CELLS_PER_SEED));

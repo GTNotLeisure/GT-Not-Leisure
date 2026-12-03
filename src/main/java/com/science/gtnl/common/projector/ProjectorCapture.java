@@ -13,6 +13,7 @@ import com.gtnewhorizon.structurelib.StructureEvent.StructureElementVisitedEvent
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -59,7 +60,9 @@ public class ProjectorCapture {
                 pz = CoordinatePacker.unpackZ(position);
             if (py < 0 || py > 255 || !world.blockExists(px, py, pz)) continue;
             Block block = world.getBlock(px, py, pz);
-            if (block.isAir(world, px, py, pz) || block.isReplaceable(world, px, py, pz)) continue;
+            // Water and other fluids are replaceable too, but a structure that asks for them holds them.
+            if (block.isAir(world, px, py, pz) || block.isReplaceable(world, px, py, pz)
+                && StructurePlaceLayers.of(block) != StructurePlaceLayers.FLUID) continue;
             // The check walks one step past a structure of variable length; that spot does not pass.
             for (IStructureElement<Object> element : entry.getValue()) {
                 if (passes(element, machine, world, px, py, pz)) {

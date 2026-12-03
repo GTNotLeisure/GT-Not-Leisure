@@ -40,6 +40,7 @@ import com.science.gtnl.common.projector.ProjectorBroadcast.Kinds;
 import com.science.gtnl.common.projector.ProjectorBroadcast.Show;
 import com.science.gtnl.common.projector.ProjectorServer.Budget;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.config.MachineConfig;
 
 import gregtech.api.GregTechAPI;
@@ -121,7 +122,7 @@ public class ProjectorBuilder {
         public final int[] clears, turns;
         public int turnsDone;
         public int next, retried, ticks, denied, controllersPlaced, reportedBuilt = -1, cleared, clearsDone;
-        public final int placingTick;
+        public final int placingTick, fluidStart;
         public final LongOpenHashSet targets, held = new LongOpenHashSet();
         public long[] releasing;
         public int released;
@@ -148,6 +149,9 @@ public class ProjectorBuilder {
             turns = preparation.turns.toIntArray();
             targets = new LongOpenHashSet(cells.length);
             for (Cell cell : cells) targets.add(CoordinatePacker.pack(cell.x(), cell.y(), cell.z()));
+            int solid = cells.length;
+            while (solid > 0 && isFluid(cells[solid - 1])) solid--;
+            fluidStart = solid;
         }
 
         public boolean hiding() {
@@ -535,8 +539,12 @@ public class ProjectorBuilder {
             int kind = entry.getIntKey(), count = entry.getIntValue();
             available.put(
                 kind,
-                free ? count
-                    : InventoryUtility.takeFromInventory(owner, ProjectorBlocks.single(stacks.get(kind), count), true));
+                free || StructurePlaceLayers.of(
+                    stacks.get(kind)
+                        .getItem())
+                    == StructurePlaceLayers.FLUID ? count
+                        : InventoryUtility
+                            .takeFromInventory(owner, ProjectorBlocks.single(stacks.get(kind), count), true));
         }
         IntArrayList admitted = new IntArrayList();
         Int2IntLinkedOpenHashMap shortage = new Int2IntLinkedOpenHashMap();
@@ -669,8 +677,15 @@ public class ProjectorBuilder {
             site.facing.getIndex(),
             preparation.plan.buildStyle,
             false);
-        Cell[] cells = sorted.toArray(new Cell[0]);
-        if (show.order != null) for (int i = 0; i < show.order.length; i++) cells[i] = sorted.get(show.order[i]);
+        byte[] layers = new byte[sorted.size()];
+        for (int i = 0; i < layers.length; i++) layers[i] = StructurePlaceLayers.of(
+            sorted.get(i)
+                .stack()
+                .getItem());
+        int[] order = StructurePlaceLayers
+            .byLayer(show.order != null ? show.order : StructurePlaceLayers.identity(layers.length), layers);
+        Cell[] cells = new Cell[order.length];
+        for (int i = 0; i < order.length; i++) cells[i] = sorted.get(order[i]);
         JOBS.put(player.getUniqueID(), new Job(id, player.getUniqueID(), preparation, cells, box, show));
         if (show.header != null) ProjectorBroadcast.begin(show, player);
     }
@@ -843,7 +858,7 @@ public class ProjectorBuilder {
                     continue;
                 }
                 int index;
-                boolean first = job.next < job.cells.length;
+                boolean first = job.next < job.fluidStart;
                 if (first) {
                     index = job.next++;
                     Cell cell = job.cells[index];
@@ -857,8 +872,11 @@ public class ProjectorBuilder {
                     break;
                 } else if (job.retried < job.retry.size()) {
                     index = job.retry.getInt(job.retried++);
-                } else {
+                } else if (job.controllersPlaced < job.controllers.size()) {
                     index = job.controllers.getInt(job.controllersPlaced++);
+                } else {
+                    // Fluids go in once the controller has closed the walls around them.
+                    index = job.next++;
                 }
                 Cell cell = job.cells[index];
                 int outcome = placeSafely(owner, job, cell);
@@ -878,6 +896,13 @@ public class ProjectorBuilder {
             RunnableMachineUpdate.setCurrentThreadEnabled(updates);
         }
         return System.nanoTime() - began;
+    }
+
+    public static boolean isFluid(Cell cell) {
+        return StructurePlaceLayers.of(
+            cell.stack()
+                .getItem())
+            == StructurePlaceLayers.FLUID;
     }
 
     private static int placeSafely(EntityPlayerMP player, Job job, Cell cell) {
@@ -910,7 +935,7 @@ public class ProjectorBuilder {
         int damage = cell.stack()
             .getItemDamage();
         ItemStack stack = ProjectorBlocks.single(cell.stack(), 1);
-        boolean free = player.capabilities.isCreativeMode;
+        boolean free = player.capabilities.isCreativeMode || isFluid(cell);
         if (!free && InventoryUtility.takeFromInventory(player, ProjectorBlocks.single(stack, 1), true) < 1)
             return SHORT;
         if (state != ProjectorSite.MISSING) {
@@ -929,7 +954,9 @@ public class ProjectorBuilder {
             boolean placed;
             world.captureBlockSnapshots = true;
             try {
-                placed = item.placeBlockAt(
+                // A fluid goes in without telling its neighbours, so it stays still instead of starting to flow.
+                if (isFluid(cell)) placed = world.setBlock(x, y, z, block, item.getMetadata(damage), 2);
+                else placed = item.placeBlockAt(
                     stack,
                     player,
                     world,

@@ -22,6 +22,7 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.projector.ProjectorSimulation;
 import com.science.gtnl.common.projector.ProjectorSimulationWorld;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.config.ClientConfig;
 
 import cpw.mods.fml.relauncher.Side;
@@ -57,7 +58,6 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     public final int[] wx, wy, wz, code;
     public int[] placeOrder;
     public int placedInCopy;
-    public boolean forwarded;
     public ProjectorSimulationWorld copy;
     public ProjectorSimulation.Actor actor;
     public FxBlockMesh mesh;
@@ -79,6 +79,7 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
         wy = new int[count];
         wz = new int[count];
         code = new int[count];
+        byte[] kindLayers = StructurePlaceLayers.ofKinds(start.items()), cellLayers = new byte[count];
         int n = 0;
         for (int y = 0; y < start.sizeY(); y++)
             for (int z = 0; z < start.sizeZ(); z++) for (int x = 0; x < start.sizeX(); x++) {
@@ -88,14 +89,21 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
                 wy[n] = start.originY() + y;
                 wz[n] = start.originZ() + z;
                 code[n] = kind;
-                long section = sectionKey(wx[n] - offsetX, wy[n] - offsetY, wz[n] - offsetZ);
-                sectionLast.put(section, Math.max(sectionLast.get(section), n));
-                sectionCells.computeIfAbsent(section, k -> new IntArrayList())
+                cellLayers[n] = kind < kindLayers.length ? kindLayers[kind] : StructurePlaceLayers.SOLID;
+                sectionCells.computeIfAbsent(sectionOf(n), k -> new IntArrayList())
                     .add(n);
                 n++;
             }
+        // The server places falling blocks and fluids after the rest, so a section is placed once its last cell in
+        // that order is.
+        int[] order = StructurePlaceLayers.byLayer(StructurePlaceLayers.identity(count), cellLayers);
+        for (int k = 0; k < order.length; k++) sectionLast.put(sectionOf(order[k]), k);
         copy = new ProjectorSimulationWorld();
         actor = new ProjectorSimulation.Actor(copy);
+    }
+
+    private long sectionOf(int cell) {
+        return sectionKey(wx[cell] - offsetX, wy[cell] - offsetY, wz[cell] - offsetZ);
     }
 
     public static long sectionKey(int x, int y, int z) {
@@ -119,12 +127,6 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     /** Whether this section of the copy has reached its final place, so it may give way to the real blocks. */
     protected abstract boolean settled(long section);
 
-    /**
-     * Played backwards, forgets the moments the fast-forward remembered once the clock has run back before them, so
-     * the timeline shows them as not yet happened.
-     */
-    protected void rewind() {}
-
     /** Whether effects that must finish before the task goes away are still running. */
     protected abstract boolean busy();
 
@@ -141,24 +143,15 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
 
     @Override
     public boolean finished() {
-        if (reversed) return reverseDone();
         boolean allHanded = handed.size() >= sectionLast.size();
         return doneTick >= 0 && (allHanded || now() - doneTick > HANDOFF_FALLBACK + HANDOFF_REBUILD) && !busy();
     }
 
-    // Played backwards, the timeline first runs forwards once without effects, so every moment the styles remember
-    // (an impact, a lock) is set before the clock turns round.
     @Override
     protected void tick(Minecraft minecraft) {
-        if (reversed && !forwarded) {
-            forwarded = true;
-            for (forwarding = 0; forwarding <= length(); forwarding++) animate(minecraft, forwarding);
-            forwarding = -1;
-        }
-        if (reversed) rewind();
         buildCopy();
         animate(minecraft, age(0));
-        if (!reversed) handoff(minecraft.theWorld);
+        handoff(minecraft.theWorld);
     }
 
     // Skipped cells never get a real block, so their sections hand over without waiting for them.
@@ -199,11 +192,6 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
         int[] cells = new int[code.length];
         for (int i = 0; i < cells.length; i++) cells[i] = i;
         return mesh(cells);
-    }
-
-    @Override
-    protected void warmUp() {
-        if (mesh != null) mesh.compile(StructureAnimations.compileBudget(), this::placed);
     }
 
     public void drawMesh(FxBlockMesh mesh) {
@@ -350,7 +338,7 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
 
     public void play(double x, double y, double z, String name, float volume, float pitch) {
         Minecraft minecraft = Minecraft.getMinecraft();
-        if (minecraft.theWorld == null || muted()) return;
+        if (minecraft.theWorld == null) return;
         minecraft.theWorld.playSound(x, y, z, name, volume, pitch, false);
     }
 
@@ -365,7 +353,7 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     // off.
     public float shakeFalloff() {
         Minecraft minecraft = Minecraft.getMinecraft();
-        if (minecraft.thePlayer == null || !ClientConfig.structureLandingShake || muted()) return 0;
+        if (minecraft.thePlayer == null || !ClientConfig.structureLandingShake) return 0;
         double dx = gap(minecraft.thePlayer.posX, start.originX(), start.originX() + start.sizeX());
         double dy = gap(minecraft.thePlayer.posY, start.originY(), start.originY() + start.sizeY());
         double dz = gap(minecraft.thePlayer.posZ, start.originZ(), start.originZ() + start.sizeZ());

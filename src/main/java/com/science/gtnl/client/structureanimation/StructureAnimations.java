@@ -15,6 +15,7 @@ import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.gtnhlib.eventbus.Phase;
 import com.gtnllib.client.fx.screen.FxGlow;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.packet.StructureAnimationReadyPacket;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 
@@ -84,13 +85,26 @@ public class StructureAnimations {
             task = factory.create(start, Unpooled.wrappedBuffer(extra));
         } catch (RuntimeException failure) {
             ScienceNotLeisure.LOG.error("Projector build animation could not start", failure);
+            if (start.reversed() && start.own()) ready(start.job());
             return;
         }
         StructureAnimationTask replaced = TASKS.remove(start.job());
-        if (replaced != null) replaced.release();
-        while (TASKS.size() >= MAX_TASKS) TASKS.removeFirst()
-            .release();
+        if (replaced != null) drop(replaced);
+        while (TASKS.size() >= MAX_TASKS) drop(TASKS.removeFirst());
         TASKS.put(start.job(), task);
+    }
+
+    // The server holds a dismantle until the owner's shell is ready, so a task that goes before that lets it go on.
+    private static void drop(StructureAnimationTask task) {
+        if (task.waitsForServer() && task.start.own() && !task.readySent) {
+            task.readySent = true;
+            ready(task.start.job());
+        }
+        task.release();
+    }
+
+    private static void ready(int job) {
+        ScienceNotLeisure.network.sendToServer(new StructureAnimationReadyPacket(job));
     }
 
     public static void state(int id, int state, int processed, int[] skipped) {
@@ -110,8 +124,12 @@ public class StructureAnimations {
         while (iterator.hasNext()) {
             StructureAnimationTask task = iterator.next();
             if (!task.expired(minecraft)) task.tick(minecraft);
+            if (task.waitsForServer() && task.start.own() && !task.readySent && task.prepared()) {
+                task.readySent = true;
+                ready(task.start.job());
+            }
             if (task.expired(minecraft) || task.finished()) {
-                task.release();
+                drop(task);
                 iterator.remove();
             }
         }
@@ -141,10 +159,6 @@ public class StructureAnimations {
         float glow = 0;
         for (StructureAnimationTask task : TASKS.values()) {
             if (task.start.dimension() != dimension) continue;
-            if (task.leading()) {
-                task.warmUp();
-                continue;
-            }
             double age = task.age(event.partialTicks);
             GL11.glPushMatrix();
             GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -171,7 +185,7 @@ public class StructureAnimations {
             GL11.glDisable(GL11.GL_BLEND);
             GL11.glDisable(GL11.GL_DEPTH_TEST);
             for (StructureAnimationTask task : TASKS.values()) {
-                if (task.start.dimension() != dimension || task.leading()) continue;
+                if (task.start.dimension() != dimension) continue;
                 GL11.glColor4f(1, 1, 1, 1);
                 task.drawGlow(cameraX, cameraY, cameraZ);
             }

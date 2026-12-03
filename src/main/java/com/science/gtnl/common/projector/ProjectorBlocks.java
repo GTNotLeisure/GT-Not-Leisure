@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 import net.minecraft.block.Block;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -20,6 +21,7 @@ import net.minecraftforge.fluids.IFluidHandler;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
@@ -56,6 +58,10 @@ public class ProjectorBlocks {
             .onBlockBreakEvent(world, player.theItemInWorldManager.getGameType(), player, x, y, z);
         if (event.isCanceled()) return ProjectorBuilder.REFUSED;
         int meta = world.getBlockMetadata(x, y, z);
+        // A fluid gives nothing back, as the build takes none, and goes without telling its neighbours, so the fluid
+        // next to it does not start to flow into its place.
+        if (StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID)
+            return world.setBlock(x, y, z, Blocks.air, 0, 2) ? ProjectorBuilder.CLEARED : ProjectorBuilder.FAILED;
         List<ItemStack> drops = new ArrayList<>();
         if (!player.capabilities.isCreativeMode) {
             if (placedFrom != null && !block.hasTileEntity(meta)) drops.add(placedFrom.copy());

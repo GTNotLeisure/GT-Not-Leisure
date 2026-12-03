@@ -5176,6 +5176,7 @@ gtnl.projector.build.dismantle_changed=Every recorded block has been changed or 
 gtnl.projector.build.dismantle_far=The blocks of this build are too far away or in unloaded chunks; come closer and undo again
 gtnl.projector.build.dismantle_none=No block at the projection matches the structure
 gtnl.projector.build.dismantled=Removed %s blocks; %s were changed and left, %s not allowed; %s stacks went back to AE, %s to your inventory
+gtnl.projector.build.dismantled_creative=Removed %s blocks; %s were changed and left, %s not allowed; blocks drop nothing in creative mode
 gtnl.projector.build.ordered=Ordered %s missing materials from AE; the build starts once they are crafted (valid for %s minutes)
 gtnl.projector.build.order_cancelled=Order cancelled; crafts AE already started keep running
 gtnl.projector.build.order_expired=The AE order ran out of time and was cancelled

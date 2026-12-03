@@ -15,59 +15,44 @@ import cpw.mods.fml.relauncher.SideOnly;
 @SideOnly(Side.CLIENT)
 public abstract class StructureAnimationTask {
 
-    public static final int TIMEOUT_TICKS = 300, REVERSE_LEAD = 20, LEAD_MARGIN = 3;
+    public static final int TIMEOUT_TICKS = 300;
 
     public final Start start;
     public final long startTick;
     public final boolean reversed;
-    public long placingTick = -1, doneTick = -1, lastPacketTick, forwarding = -1;
+    public long placingTick = -1, doneTick = -1, lastPacketTick;
     public int processed, built;
-    public boolean aborted;
+    public boolean aborted, readySent;
 
-    // A dismantle plays its style backwards: after a short lead while the real blocks still stand, its clock runs from
-    // the end of the build animation back to the start.
+    // A dismantle does not play a style backwards; the server sends every dismantle as the reveal style, which covers
+    // the real blocks while they go.
     protected StructureAnimationTask(Start start) {
         this.start = start;
         reversed = start.reversed();
-        startTick = StructureAnimations.clientTicks() - (reversed ? 0 : start.elapsed());
+        startTick = StructureAnimations.clientTicks() - start.elapsed();
         lastPacketTick = StructureAnimations.clientTicks();
     }
 
     public long now() {
-        if (!reversed) return StructureAnimations.clientTicks();
-        if (forwarding >= 0) return startTick + forwarding;
-        return startTick + Math.max(0, length() - Math.max(0, reverseElapsed()));
+        return StructureAnimations.clientTicks();
     }
 
     public int length() {
         return start.placingTick();
     }
 
-    public long reverseElapsed() {
-        return StructureAnimations.clientTicks() - startTick - REVERSE_LEAD;
-    }
-
     public double age(float partial) {
-        if (!reversed || forwarding >= 0) return now() - startTick + (reversed ? 0 : partial);
-        return Math.max(0, Math.min(length(), length() - (reverseElapsed() + partial)));
+        return now() - startTick + partial;
     }
 
-    // Sounds, particles and shakes cannot play backwards, so a dismantle leaves them out.
-    public boolean muted() {
-        return reversed;
+    // A dismantle waits for the owner's client to cover the blocks before the server starts taking them.
+    public boolean waitsForServer() {
+        return reversed && doneTick < 0;
     }
 
-    // Played backwards, the real blocks stand through the lead, so nothing is drawn over them until just before the
-    // server starts taking them, which leaves a few ticks of margin for packets that arrive late.
-    public boolean leading() {
-        return reversed && reverseElapsed() < -LEAD_MARGIN;
-    }
-
-    /** Gets ready what {@link #render} will draw, without drawing it; called each frame while leading. */
-    protected void warmUp() {}
-
-    public boolean reverseDone() {
-        return doneTick >= 0 && reverseElapsed() >= length();
+    /** Whether everything the task draws is ready, so the server may start taking the real blocks it covers. */
+    public boolean prepared() {
+        return true;
     }
 
     public void state(int state, int processed) {
@@ -88,10 +73,10 @@ public abstract class StructureAnimationTask {
         }
     }
 
+    // A dismantle has no timeline of its own to wait for, so its bar follows the server alone.
     public float animationProgress() {
         int length = length();
-        if (reversed) return length <= 0 ? 1
-            : Math.max(0, Math.min(1, (float) (reverseElapsed() + REVERSE_LEAD) / (length + REVERSE_LEAD)));
+        if (reversed) return 1;
         return length <= 0 || placingTick >= 0 ? 1 : Math.min(1, (float) (now() - startTick) / length);
     }
 
@@ -104,7 +89,7 @@ public abstract class StructureAnimationTask {
 
     public void drop(int[] boxCells) {}
 
-    // Once the server reported the end no more packets come, while a backwards animation may still have long to play.
+    // Once the server reported the end no more packets come, while the animation may still have long to play.
     public boolean timedOut() {
         return doneTick < 0 && StructureAnimations.clientTicks() - lastPacketTick > TIMEOUT_TICKS;
     }

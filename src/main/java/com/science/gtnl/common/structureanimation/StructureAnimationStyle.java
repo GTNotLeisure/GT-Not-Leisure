@@ -28,16 +28,9 @@ public enum StructureAnimationStyle {
 
         @Override
         public int[] order(Site site) {
-            int count = site.xs().length;
-            int[] cx = new int[count], cy = new int[count], cz = new int[count];
-            for (int i = 0; i < count; i++) {
-                cx[i] = site.xs()[i] - site.minX();
-                cy[i] = site.ys()[i] - site.minY();
-                cz[i] = site.zs()[i] - site.minZ();
-            }
             return StructureRevealGroups.order(
-                StructureRevealGroups.assign(cx, cy, cz, site.sizeY()),
-                StructureRevealGroups.groupCount(site.sizeY(), count));
+                StructureRevealGroups.assign(site),
+                StructureRevealGroups.groupCount(site.sizeY(), site.xs().length));
         }
     },
     SUMMON {

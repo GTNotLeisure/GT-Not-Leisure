@@ -15,6 +15,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 import com.science.gtnl.common.projector.ProjectorStructure.Material;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -138,7 +139,8 @@ public class ProjectorPlanApplier {
             Integer choice = element == null ? null : simulation.choiceOfElement.get(element);
             ItemStack item = id > 0 ? ProjectorMachines.stackOf(id)
                 : block == Blocks.air ? null : simulation.itemOf(block, meta, x, y, z);
-            if (item != null) {
+            // Fluids cost nothing, as their blocks cannot be had as items in survival.
+            if (item != null && StructurePlaceLayers.of(item.getItem()) != StructurePlaceLayers.FLUID) {
                 Tally tally = totals.computeIfAbsent(item, Tally::new);
                 tally.count++;
                 item = tally.stack;

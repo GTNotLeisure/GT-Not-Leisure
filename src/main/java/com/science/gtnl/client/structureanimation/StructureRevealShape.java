@@ -1,8 +1,10 @@
 package com.science.gtnl.client.structureanimation;
 
+import java.util.Arrays;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.common.structureanimation.StructureRevealGroups;
 
 import cpw.mods.fml.relauncher.Side;
@@ -20,15 +22,17 @@ public class StructureRevealShape {
         { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } } };
 
     public final int groups, cells;
-    public final int[] last;
+    public final int[] first, last;
     public final float fadeTotal;
-    public final FloatArrayList[] shells;
+    public final FloatArrayList[] shells, pieceOutlines;
     public final FloatArrayList outline = new FloatArrayList();
     private final int sizeX, sizeY, sizeZ;
     private final short[] kinds;
     private final byte[] groupOf;
 
-    public StructureRevealShape(int sizeX, int sizeY, int sizeZ, byte[] deflated) throws DataFormatException {
+    // A dismantle takes fewer, larger pieces and wants each piece's own outline, to leave behind where it has gone.
+    public StructureRevealShape(int sizeX, int sizeY, int sizeZ, byte[] deflated, byte[] kindLayers, boolean byPiece)
+        throws DataFormatException {
         this.sizeX = sizeX;
         this.sizeY = sizeY;
         this.sizeZ = sizeZ;
@@ -44,32 +48,36 @@ public class StructureRevealShape {
             cy[n] = y;
             cz[n++] = z;
         }
-        groups = StructureRevealGroups.groupCount(sizeY, count);
-        fadeTotal = fadeTotal(count);
-        byte[] cellGroups = StructureRevealGroups.assign(cx, cy, cz, sizeY);
-        // The server places piece after piece, so a piece is complete at the running total of the cells up to it.
-        last = new int[groups];
+        groups = byPiece ? StructureRevealGroups.dismantleGroups(sizeY)
+            : StructureRevealGroups.groupCount(sizeY, count);
+        fadeTotal = StructureRevealGroups.fadeTotal(count);
+        byte[] cellGroups = StructureRevealGroups.assign(cx, cy, cz, groups);
+        // Where each piece's first and last cell falls in the server's placing order: piece after piece, with falling
+        // blocks and fluids after everything else.
+        byte[] cellLayers = new byte[count];
         groupOf = new byte[kinds.length];
         for (int i = 0; i < count; i++) {
-            groupOf[index(cx[i], cy[i], cz[i])] = cellGroups[i];
-            last[cellGroups[i]]++;
+            int at = index(cx[i], cy[i], cz[i]), kind = kinds[at] & 0xFFFF;
+            groupOf[at] = cellGroups[i];
+            cellLayers[i] = kind < kindLayers.length ? kindLayers[kind] : StructurePlaceLayers.SOLID;
         }
-        for (int g = 0, total = 0; g < groups; g++) {
-            total += last[g];
-            last[g] = total - 1;
+        int[] order = StructurePlaceLayers.byLayer(StructureRevealGroups.order(cellGroups, groups), cellLayers);
+        first = new int[groups];
+        last = new int[groups];
+        Arrays.fill(first, Integer.MAX_VALUE);
+        Arrays.fill(last, -1);
+        for (int k = 0; k < order.length; k++) {
+            int g = cellGroups[order[k]];
+            first[g] = Math.min(first[g], k);
+            last[g] = k;
         }
         shells = new FloatArrayList[groups];
         for (int g = 0; g < groups; g++) shells[g] = new FloatArrayList();
         for (int i = 0; i < count; i++) addFaces(cx[i], cy[i], cz[i], groupOf);
-        outline();
-    }
-
-    public static float fadeTotal(int cells) {
-        if (cells <= 100) return 1.5f;
-        if (cells <= 1000) return 2.7f;
-        if (cells <= 10000) return 3.9f;
-        if (cells <= 100000) return 5.1f;
-        return 6f;
+        creases(new FloatArrayList[] { outline }, false);
+        pieceOutlines = new FloatArrayList[byPiece ? groups : 0];
+        for (int g = 0; g < pieceOutlines.length; g++) pieceOutlines[g] = new FloatArrayList();
+        if (byPiece) creases(pieceOutlines, true);
     }
 
     private int index(int x, int y, int z) {
@@ -130,51 +138,50 @@ public class StructureRevealShape {
         return first != second;
     }
 
-    private void line(int x0, int y0, int z0, int x1, int y1, int z1) {
-        outline.add(x0);
-        outline.add(y0);
-        outline.add(z0);
-        outline.add(x1);
-        outline.add(y1);
-        outline.add(z1);
+    // The creases of the whole structure along each axis, joined into runs of unit edges. Without pieces every run goes
+    // to the one list; by piece each unit edge goes to the piece of the first filled cell beside it, so the pieces'
+    // outlines together are the structure's outline.
+    private void creases(FloatArrayList[] into, boolean byPiece) {
+        int[] size = { sizeX, sizeY, sizeZ };
+        for (int axis = 0; axis < 3; axis++) {
+            int u = (axis + 1) % 3, v = (axis + 2) % 3;
+            for (int i = 0; i <= size[u]; i++) for (int j = 0; j <= size[v]; j++) {
+                int start = 0, owner = -1;
+                for (int k = 0; k <= size[axis]; k++) {
+                    int piece = k < size[axis] ? owner(axis, u, v, i, j, k, byPiece) : -1;
+                    if (piece == owner) continue;
+                    if (owner >= 0) line(into[owner], axis, u, v, i, j, start, k);
+                    start = k;
+                    owner = piece;
+                }
+            }
+        }
     }
 
-    private void outline() {
-        for (int y = 0; y <= sizeY; y++) for (int z = 0; z <= sizeZ; z++) {
-            int start = -1;
-            for (int x = 0; x <= sizeX; x++) {
-                boolean on = x < sizeX
-                    && crease(kindAt(x, y - 1, z - 1), kindAt(x, y, z - 1), kindAt(x, y - 1, z), kindAt(x, y, z));
-                if (on && start < 0) start = x;
-                if (!on && start >= 0) {
-                    line(start, y, z, x, y, z);
-                    start = -1;
-                }
-            }
+    // The list a unit edge goes to, or -1 when it is no crease. The four cells around it keep their diagonals, which
+    // is all the crease test needs.
+    private int owner(int axis, int u, int v, int i, int j, int k, boolean byPiece) {
+        int[] at = new int[3];
+        int[] around = new int[4];
+        int first = -1;
+        for (int n = 0; n < 4; n++) {
+            at[axis] = k;
+            at[u] = i - 1 + (n & 1);
+            at[v] = j - 1 + (n >> 1);
+            around[n] = kindAt(at[0], at[1], at[2]);
+            if (first < 0 && around[n] != 0) first = groupOf[index(at[0], at[1], at[2])];
         }
-        for (int x = 0; x <= sizeX; x++) for (int z = 0; z <= sizeZ; z++) {
-            int start = -1;
-            for (int y = 0; y <= sizeY; y++) {
-                boolean on = y < sizeY
-                    && crease(kindAt(x - 1, y, z - 1), kindAt(x, y, z - 1), kindAt(x - 1, y, z), kindAt(x, y, z));
-                if (on && start < 0) start = y;
-                if (!on && start >= 0) {
-                    line(x, start, z, x, y, z);
-                    start = -1;
-                }
-            }
-        }
-        for (int x = 0; x <= sizeX; x++) for (int y = 0; y <= sizeY; y++) {
-            int start = -1;
-            for (int z = 0; z <= sizeZ; z++) {
-                boolean on = z < sizeZ
-                    && crease(kindAt(x - 1, y - 1, z), kindAt(x, y - 1, z), kindAt(x - 1, y, z), kindAt(x, y, z));
-                if (on && start < 0) start = z;
-                if (!on && start >= 0) {
-                    line(x, y, start, x, y, z);
-                    start = -1;
-                }
-            }
-        }
+        if (!crease(around[0], around[1], around[2], around[3])) return -1;
+        return byPiece ? first : 0;
+    }
+
+    private static void line(FloatArrayList into, int axis, int u, int v, int i, int j, int from, int to) {
+        int[] start = new int[3], end = new int[3];
+        start[axis] = from;
+        end[axis] = to;
+        start[u] = end[u] = i;
+        start[v] = end[v] = j;
+        for (int c = 0; c < 3; c++) into.add(start[c]);
+        for (int c = 0; c < 3; c++) into.add(end[c]);
     }
 }
