@@ -161,7 +161,18 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
     public ItemStackHandler inventoryHandlerMark = new ItemStackHandler(i_mark);
     public ItemStackHandler inventoryHandlerDisplay = new ItemStackHandler(i_display);
     @Getter
-    private final Mui2ArrayItemHandler mui2FilterItemHandler = new Mui2ArrayItemHandler(i_mark);
+    private final Mui2ArrayItemHandler mui2FilterItemHandler = new Mui2ArrayItemHandler(i_mark) {
+
+        @Override
+        public void setStackInSlot(int slot, ItemStack stack) {
+            super.setStackInSlot(slot, GTUtility.copyAmount(1, stack));
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return 1;
+        }
+    };
     @Getter
     private final Mui2ArrayItemHandler mui2InformationItemHandler = new Mui2ArrayItemHandler(i_display);
 
@@ -459,9 +470,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         if (slot < 0 || slot >= i_mark.length) {
             return;
         }
-        i_mark[slot] = stack;
-        inventoryHandlerMark.setStackInSlot(slot, stack);
-        updateInformationSlot(slot, stack);
+        mui2FilterItemHandler.setStackInSlot(slot, stack);
+        updateInformationSlot(slot, i_mark[slot]);
         configureWatchers();
     }
 
@@ -573,9 +583,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
             while (iterator.hasNext() && index < SLOT_COUNT) {
                 IAEItemStack currItem = iterator.next();
                 if (currItem.getStackSize() >= minAutoPullItemAmount) {
-                    ItemStack itemstack = GTUtility.copyAmount(
-                        i_stored[index] == Long.MAX_VALUE ? 1 : (int) Math.min(Integer.MAX_VALUE, i_stored[index]),
-                        currItem.getItemStack());
+                    ItemStack itemstack = GTUtility.copyAmount(1, currItem.getItemStack());
                     inputChanged |= !areItemStacksEqual(i_mark[index], itemstack);
                     this.i_mark[index] = itemstack;
                     index++;
@@ -1125,13 +1133,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
             int c = Math.min(nbtTagList.tagCount(), SLOT_COUNT);
             for (int i = 0; i < c; i++) {
                 NBTTagCompound nbtTagCompound = nbtTagList.getCompoundTagAt(i);
-                ItemStack fluidStack = GTUtility.loadItem(nbtTagCompound);
-                i_mark[i] = fluidStack;
-
-                if (nbtTagCompound.hasKey("informationAmount")) {
-                    int informationAmount = nbtTagCompound.getInteger("informationAmount");
-                    i_mark[i] = GTUtility.copyAmount(informationAmount, fluidStack);
-                }
+                mui2FilterItemHandler.setStackInSlot(i, GTUtility.loadItem(nbtTagCompound));
             }
         }
 
@@ -1467,8 +1469,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         additionalConnection = aNBT.getBoolean("additionalConnection");
         if (!autoPullItemList) {
             NBTTagList stockingItems = aNBT.getTagList("itemsToStock", 10);
-            for (int i = 0; i < stockingItems.tagCount(); i++) {
-                i_mark[i] = GTUtility.loadItem(stockingItems.getCompoundTagAt(i));
+            for (int i = 0; i < Math.min(stockingItems.tagCount(), SLOT_COUNT); i++) {
+                mui2FilterItemHandler.setStackInSlot(i, GTUtility.loadItem(stockingItems.getCompoundTagAt(i)));
             }
 
             NBTTagList stockingFluids = aNBT.getTagList("fluidsToStock", 10);
