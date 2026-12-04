@@ -33,12 +33,12 @@ public class CircuitMaintenanceHatches {
     }
 
     public String missingFluid(List<FluidCharge> charges) {
-        Reference2DoubleMap<IEnergyGrid> reservedPower = new Reference2DoubleOpenHashMap<>();
+        Reference2DoubleMap<IEnergyGrid> reservedPower = null;
         for (FluidCharge charge : charges) {
             Fluid fluid = FluidRegistry.getFluid(charge.fluidName());
             if (fluid == null) return charge.fluidName();
             long remaining = charge.amount();
-            Set<IMEMonitor<IAEFluidStack>> visited = new ReferenceOpenHashSet<>();
+            Set<IMEMonitor<IAEFluidStack>> visited = null;
             for (MTEHatchInput hatch : hatches) {
                 if (!hatch.isValid()) continue;
                 FluidStack request = new FluidStack(fluid, (int) Math.min(Integer.MAX_VALUE, remaining));
@@ -49,11 +49,13 @@ public class CircuitMaintenanceHatches {
                         AENetworkProxy proxy = networkHatch.getProxy();
                         IMEMonitor<IAEFluidStack> storage = proxy.getStorage()
                             .getFluidInventory();
+                        if (visited == null) visited = new ReferenceOpenHashSet<>();
                         if (!visited.add(storage)) continue;
                         available = sharedAvailability(storage, request, available);
                         IEnergyGrid energy = proxy.getEnergy();
                         int amountPerUnit = AEFluidStack.create(request)
                             .getAmountPerUnit();
+                        if (reservedPower == null) reservedPower = new Reference2DoubleOpenHashMap<>();
                         double previous = reservedPower.getDouble(energy);
                         double required = Math.ceil(available / (double) amountPerUnit);
                         double supply = energy

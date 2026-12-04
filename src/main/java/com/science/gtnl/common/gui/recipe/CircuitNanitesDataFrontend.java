@@ -18,6 +18,7 @@ import net.minecraftforge.fluids.FluidStack;
 
 import org.jetbrains.annotations.NotNull;
 
+import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizons.modularui.api.drawable.IDrawable;
 import com.gtnewhorizons.modularui.api.math.Pos2d;
 import com.gtnewhorizons.modularui.api.screen.ModularWindow;
@@ -153,7 +154,7 @@ public class CircuitNanitesDataFrontend extends GTNLRecipeFrontend implements IR
                             fluidName(
                                 sheet.fluidNames()
                                     .get(stage)),
-                            sheet.fluids()[stage]));
+                            NumberFormatUtil.formatFluid(sheet.fluids()[stage])));
                 }
             }
             case TIER -> {

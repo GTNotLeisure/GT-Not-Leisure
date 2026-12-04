@@ -8,7 +8,7 @@ Send crafting ingredients to the regular input buses.
 {gold:Nanites & Runtime}
 Check the recipe in NEI and put a nanite of the required tier or higher in the main slot. It sets processing time, power use and yield.
 The three support slots are optional. Eligible supports add half, a quarter and an eighth of their parallel capacity, strongest first.
-Nanites are reusable. You can remove the ones used by a batch once all its circuits have been delivered.
+Nanites are reusable. Once a batch starts, all four slots stay locked until the machine finishes its work.
 Supply Grade 4 Purified Water for all active nanites. Add Grade 6 for T4 and above, and Grade 8 for T7 and above.
 Nanites & Runtime shows the consumption rate for each grade. The machine resumes where it stopped when water and power return.
 Wired and wireless computation input hatches can speed up production. Half the required computation gives quarter speed at 1.75 times the normal EU/t.

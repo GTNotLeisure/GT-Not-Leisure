@@ -8,9 +8,7 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import net.minecraft.block.Block;
 import net.minecraft.item.ItemStack;
@@ -20,11 +18,9 @@ import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
-import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 
 import com.cleanroommc.modularui.utils.item.ItemStackHandler;
-import com.google.common.collect.ImmutableList;
 import com.gtnewhorizon.structurelib.alignment.IAlignmentLimits;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
@@ -69,7 +65,6 @@ import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.TransactionalProcessingLogic;
 import com.science.gtnl.utils.recipes.data.CircuitRecipeRequirement;
 import com.science.gtnl.utils.recipes.metadata.TreeDiagramCircuitMetadata;
-import com.science.gtnl.utils.structure.TieredCasing;
 
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.GTValues;
@@ -114,18 +109,6 @@ import tectech.thing.metaTileEntity.hatch.MTEHatchDataInput;
 public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
     implements ISurvivalConstructable, IControllerUpgrade {
 
-    private static final TieredCasing<Integer> CELESTIAL_TUNGSTEN_FRAME = new TieredCasing<>(
-        (block, meta) -> block == Block.getBlockFromItem(
-            MaterialsElements.STANDALONE.CELESTIAL_TUNGSTEN.getFrameBox(1)
-                .getItem()) ? 1 : null,
-        () -> ImmutableList.of(
-            Pair.of(
-                Block.getBlockFromItem(
-                    MaterialsElements.STANDALONE.CELESTIAL_TUNGSTEN.getFrameBox(1)
-                        .getItem()),
-                0)),
-        -1);
-
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String TD_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/tree_diagram";
     private static final String[][] shape = StructureUtils.readStructureFromFile(TD_STRUCTURE_FILE_PATH);
@@ -134,9 +117,13 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
     private static final int DEPTH_OFF_SET = 69;
     private static final String NANITE_SLOTS_NBT_KEY = "treeDiagramNaniteSlots";
     private static final int NANITE_SLOT_COUNT = 4;
+    private static final int ALL_NANITE_SLOTS = (1 << NANITE_SLOT_COUNT) - 1;
     private static final String STATE_KEY = "treeDiagramState";
     private static final int MAX_BATCHES_PER_TICK = 64;
     private static final int UNLOCK_CHECK_INTERVAL = 100;
+    private static final int UNFORMED_STRUCTURE_UPDATE_DELAY = 50;
+    private static final int FORMED_STRUCTURE_UPDATE_DELAY = 200;
+    private static final int STRUCTURE_RECHECK_INTERVAL = 1000;
     private static final IHatchElement<TreeDiagram> COMPUTATION_INPUT = new IHatchElement<>() {
 
         @Override
@@ -165,9 +152,10 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
         }
     };
 
+    private IStructureDefinition<TreeDiagram> STRUCTURE_DEFINITION;
+
     private final CircuitUnlockState circuitUnlockState = new CircuitUnlockState();
     private final List<MTEHatchInputBus> unlockInputBuses = new ObjectArrayList<>();
-    private Map<MTEHatchInputBus, Object2IntOpenHashMap<CircuitFamily>> unlockPayments = Collections.emptyMap();
     private final CircuitNanitePolicy nanitePolicy = new CircuitNanitePolicy();
     private final CircuitComputationPolicy computationPolicy = new CircuitComputationPolicy();
     private final CircuitResourceLedger resourceLedger = new CircuitResourceLedger();
@@ -276,64 +264,68 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
 
     @Override
     public IStructureDefinition<TreeDiagram> getStructureDefinition() {
-        return StructureDefinition.<TreeDiagram>builder()
-            .addShape(STRUCTURE_PIECE_MAIN, StructureUtility.transpose(shape))
-            .addElement(
-                'A',
-                GTNLStructureChannels.STRUCTURE_RENDER.use(CELESTIAL_TUNGSTEN_FRAME.create((t, m) -> {}, t -> -1)))
-            .addElement('B', Casings.LuVMachineCasing.asElement())
-            .addElement('C', Casings.DimensionalBridge.asElement())
-            .addElement('D', Casings.ActiveNeutroniumCasing.asElement())
-            .addElement('E', Casings.NeutroniumStabilizationCasing.asElement())
-            .addElement('F', Casings.ExtremeDensitySpaceBendingCasing.asElement())
-            .addElement('G', Casings.ContainmentFieldMachineCasing.asElement())
-            .addElement('H', Casings.ChemicallyInertMachineCasing.asElement())
-            .addElement(
-                'I',
-                buildHatchAdder(TreeDiagram.class).casingIndex(getCasingTextureID())
-                    .hint(1)
-                    .atLeast(
-                        HatchElement.Maintenance,
-                        HatchElement.InputHatch,
-                        HatchElement.InputBus,
-                        HatchElement.OutputBus,
-                        HatchElement.OutputHatch,
-                        COMPUTATION_INPUT,
-                        HatchElement.Energy.or(HatchElement.ExoticEnergy),
-                        ParallelCon)
-                    .buildAndChain(
-                        StructureUtility
-                            .onElementPass(x -> ++x.mCountCasing, Casings.MiningNeutroniumCasing.asElement())))
-            .addElement('J', Casings.AdvancedIridiumPlatedMachineCasing.asElement())
-            .addElement('K', Casings.RadiantNaquadahAlloyCasing.asElement())
-            .addElement('L', Casings.ReinforcedPhotolithographicFrameworkCasing.asElement())
-            .addElement('M', Casings.PBIPipeCasing.asElement())
-            .addElement('N', Casings.AdvancedFilterCasing.asElement())
-            .addElement('O', Casings.HeatResistantTriniumPlatedCasing.asElement())
-            .addElement('P', Casings.NaquadriaReinforcedWaterPlantCasing.asElement())
-            .addElement('Q', Casings.TeslaBaseCasing.asElement())
-            .addElement('R', Casings.UEVMachineCasing.asElement())
-            .addElement('S', Casings.MolecularCasing.asElement())
-            .addElement('T', Casings.ContainmentFieldGenerator.asElement())
-            .addElement('U', Casings.HollowCasing.asElement())
-            .addElement('V', Casings.ReinforcedSCTurbineCasing.asElement())
-            .addElement('W', GTNLCasings.BlackLamp.asElement())
-            .addElement('X', GTNLCasings.LightBlueLamp.asElement())
-            .addElement('Y', GTNLCasings.PurpleLamp.asElement())
-            .addElement('Z', GTNLCasings.GrayLamp.asElement())
-            .addElement('0', GTNLCasings.LightGrayLamp.asElement())
-            .addElement('1', GTNLCasings.WhiteLamp.asElement())
-            .addElement('2', GTNLCasings.Antifreeze_Heatproof_Machine_Casing.asElement())
-            .addElement('3', GTNLCasings.ChemicallyResistantCasing.asElement())
-            .addElement('4', GTNLCasings.QuantumComputerCore.asElement())
-            .addElement(
-                '5',
-                buildHatchAdder(TreeDiagram.class).hatchClass(MTEHatchInputBus.class)
-                    .adder(TreeDiagram::addUnlockInput)
-                    .casingIndex(Casings.ContainmentFieldMachineCasing.getTextureId())
-                    .hint(2)
-                    .buildAndChain(Casings.ContainmentFieldMachineCasing.asElement()))
-            .build();
+        if (STRUCTURE_DEFINITION == null) {
+            Block frame = Block.getBlockFromItem(
+                MaterialsElements.STANDALONE.CELESTIAL_TUNGSTEN.getFrameBox(1)
+                    .getItem());
+            STRUCTURE_DEFINITION = StructureDefinition.<TreeDiagram>builder()
+                .addShape(STRUCTURE_PIECE_MAIN, StructureUtility.transpose(shape))
+                .addElement('A', GTNLStructureChannels.STRUCTURE_RENDER.use(StructureUtility.ofBlockAnyMeta(frame)))
+                .addElement('B', Casings.LuVMachineCasing.asElement())
+                .addElement('C', Casings.DimensionalBridge.asElement())
+                .addElement('D', Casings.ActiveNeutroniumCasing.asElement())
+                .addElement('E', Casings.NeutroniumStabilizationCasing.asElement())
+                .addElement('F', Casings.ExtremeDensitySpaceBendingCasing.asElement())
+                .addElement('G', Casings.ContainmentFieldMachineCasing.asElement())
+                .addElement('H', Casings.ChemicallyInertMachineCasing.asElement())
+                .addElement(
+                    'I',
+                    buildHatchAdder(TreeDiagram.class).casingIndex(Casings.MiningNeutroniumCasing.getTextureId())
+                        .hint(1)
+                        .atLeast(
+                            HatchElement.Maintenance,
+                            HatchElement.InputHatch,
+                            HatchElement.InputBus,
+                            HatchElement.OutputBus,
+                            HatchElement.OutputHatch,
+                            COMPUTATION_INPUT,
+                            HatchElement.Energy.or(HatchElement.ExoticEnergy),
+                            ParallelCon)
+                        .buildAndChain(
+                            StructureUtility
+                                .onElementPass(x -> ++x.mCountCasing, Casings.MiningNeutroniumCasing.asElement())))
+                .addElement('J', Casings.AdvancedIridiumPlatedMachineCasing.asElement())
+                .addElement('K', Casings.RadiantNaquadahAlloyCasing.asElement())
+                .addElement('L', Casings.ReinforcedPhotolithographicFrameworkCasing.asElement())
+                .addElement('M', Casings.PBIPipeCasing.asElement())
+                .addElement('N', Casings.AdvancedFilterCasing.asElement())
+                .addElement('O', Casings.HeatResistantTriniumPlatedCasing.asElement())
+                .addElement('P', Casings.NaquadriaReinforcedWaterPlantCasing.asElement())
+                .addElement('Q', Casings.TeslaBaseCasing.asElement())
+                .addElement('R', Casings.UEVMachineCasing.asElement())
+                .addElement('S', Casings.MolecularCasing.asElement())
+                .addElement('T', Casings.ContainmentFieldGenerator.asElement())
+                .addElement('U', Casings.HollowCasing.asElement())
+                .addElement('V', Casings.ReinforcedSCTurbineCasing.asElement())
+                .addElement('W', GTNLCasings.BlackLamp.asElement())
+                .addElement('X', GTNLCasings.LightBlueLamp.asElement())
+                .addElement('Y', GTNLCasings.PurpleLamp.asElement())
+                .addElement('Z', GTNLCasings.GrayLamp.asElement())
+                .addElement('0', GTNLCasings.LightGrayLamp.asElement())
+                .addElement('1', GTNLCasings.WhiteLamp.asElement())
+                .addElement('2', GTNLCasings.Antifreeze_Heatproof_Machine_Casing.asElement())
+                .addElement('3', GTNLCasings.ChemicallyResistantCasing.asElement())
+                .addElement('4', GTNLCasings.QuantumComputerCore.asElement())
+                .addElement(
+                    '5',
+                    buildHatchAdder(TreeDiagram.class).hatchClass(MTEHatchInputBus.class)
+                        .adder(TreeDiagram::addUnlockInput)
+                        .casingIndex(Casings.ContainmentFieldMachineCasing.getTextureId())
+                        .hint(2)
+                        .buildAndChain(Casings.ContainmentFieldMachineCasing.asElement()))
+                .build();
+        }
+        return STRUCTURE_DEFINITION;
     }
 
     @Override
@@ -349,7 +341,7 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
 
         int realBudget = elementBudget >= 500 ? elementBudget : Math.min(500, elementBudget * 5);
 
-        return this.survivalBuildPiece(
+        int built = survivalBuildPiece(
             STRUCTURE_PIECE_MAIN,
             stackSize,
             HORIZONTAL_OFF_SET,
@@ -357,13 +349,36 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
             DEPTH_OFF_SET,
             realBudget,
             env,
-            false,
-            true);
+            false);
+        if (built > 0) onMachineBlockUpdate();
+        return built;
     }
 
     @Override
     public IAlignmentLimits getInitialAlignmentLimits() {
         return (d, r, f) -> d.offsetY == 0;
+    }
+
+    @Override
+    public void refreshRuntimeUpdateState() {
+        if (mUpdated || mStructureChanged) {
+            mUpdated = false;
+            int delay = mMachine ? FORMED_STRUCTURE_UPDATE_DELAY : UNFORMED_STRUCTURE_UPDATE_DELAY;
+            if (mUpdate <= 0 || mUpdate > delay) mUpdate = delay;
+        }
+    }
+
+    @Override
+    public boolean shouldCheckStructureNow() {
+        --mUpdate;
+        --mStartUpCheck;
+        return mUpdate == 0 || mStartUpCheck == 0 || getBaseMetaTileEntity().hasWorkJustBeenEnabled();
+    }
+
+    @Override
+    protected void onStructureCheckFinished(IGregTechTileEntity tile) {
+        super.onStructureCheckFinished(tile);
+        mUpdate = STRUCTURE_RECHECK_INTERVAL;
     }
 
     @Override
@@ -501,14 +516,13 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
 
     public boolean isNaniteSlotLocked(int slot) {
         IGregTechTileEntity tile = getBaseMetaTileEntity();
-        int mask = tile != null && tile.isClientSide() ? clientLockedSlots
-            : activeWork == null ? 0 : activeWork.getLockedSlots();
+        int mask = tile != null && tile.isClientSide() ? clientLockedSlots : activeWork == null ? 0 : ALL_NANITE_SLOTS;
         return (mask & 1 << slot) != 0;
     }
 
     public void applyCircuitDisplayData(NBTTagCompound data) {
         IGregTechTileEntity tile = getBaseMetaTileEntity();
-        if (tile != null && tile.isClientSide()) clientLockedSlots = data.getInteger("lockedSlots") & 15;
+        if (tile != null && tile.isClientSide()) clientLockedSlots = data.getInteger("lockedSlots") & ALL_NANITE_SLOTS;
     }
 
     public void refreshNaniteProfiles() {
@@ -554,90 +568,50 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
     @Override
     public void onPostTick(IGregTechTileEntity tile, long tick) {
         super.onPostTick(tile, tick);
-        if (tick % UNLOCK_CHECK_INTERVAL != 0 || !tile.isServerSide() || mStartUpCheck > 0 || !mMachine
-            || mStructureChanged || unlockInputBuses.isEmpty() || isUpgradeConsumed()) return;
+        if (tick % UNLOCK_CHECK_INTERVAL != 0 || !tile.isServerSide()
+            || mStartUpCheck > 0
+            || !mMachine
+            || mStructureChanged
+            || unlockInputBuses.isEmpty()
+            || isUpgradeConsumed()) return;
 
         long revision = circuitUnlockState.revision();
-        Map<MTEHatchInputBus, Object2IntOpenHashMap<CircuitFamily>> payments = new LinkedHashMap<>();
         for (MTEHatchInputBus bus : GTUtility.validMTEList(unlockInputBuses)) {
             if (bus instanceof MTEHatchInputBusME stocking && !stocking.isAllowedToWork()) continue;
-            payments.put(bus, new Object2IntOpenHashMap<>());
-        }
-        if (payments.isEmpty()) return;
-        unlockPayments = payments;
-        startRecipeProcessing();
-        try {
-            consumeUnlockInputs();
-        } finally {
-            endRecipeProcessing();
+            consumeUnlockInputs(bus);
         }
         if (revision != circuitUnlockState.revision()) onCircuitPayment();
     }
 
-    @Override
-    public void startRecipeProcessing() {
-        if (unlockPayments.isEmpty()) {
-            super.startRecipeProcessing();
-            return;
-        }
-        for (MTEHatchInputBus bus : unlockPayments.keySet()) {
-            if (bus instanceof IRecipeProcessingAwareHatch aware) aware.startRecipeProcessing();
-        }
-    }
+    private void consumeUnlockInputs(MTEHatchInputBus bus) {
+        IRecipeProcessingAwareHatch aware = bus instanceof IRecipeProcessingAwareHatch hatch ? hatch : null;
+        if (aware != null) aware.startRecipeProcessing();
 
-    private void consumeUnlockInputs() {
-        Object2IntOpenHashMap<CircuitFamily> reserved = new Object2IntOpenHashMap<>();
-        Map<CircuitFamily, Pair<MTEHatchInputBus, ItemStack>> stocked = new LinkedHashMap<>();
-        List<ItemStack> inputs = new ObjectArrayList<>();
-        for (MTEHatchInputBus bus : unlockPayments.keySet()) {
-            inputs.clear();
-            collectBusInputs(bus, inputs);
-            for (ItemStack stack : inputs) {
-                if (stack.stackSize <= 0) continue;
-                CircuitFamily family = CircuitCatalog.INSTANCE.unlockFamily(stack);
-                if (family == null || circuitUnlockState.unlocked(family)) continue;
-                if (bus instanceof MTEHatchInputBusME) {
-                    stocked.put(family, Pair.of(bus, stack));
-                } else {
-                    reserveUnlockItems(bus, stack, family, reserved);
-                }
+        Object2IntOpenHashMap<CircuitFamily> payment = new Object2IntOpenHashMap<>();
+        for (int slot = bus.getSizeInventory() - 1; slot >= 0; slot--) {
+            ItemStack stack = bus.getStackInSlot(slot);
+            if (stack == null || stack.stackSize <= 0) continue;
+            CircuitFamily family = CircuitCatalog.INSTANCE.unlockFamily(stack);
+            if (family == null) continue;
+            // Multiple stocking slots can expose the same network inventory.
+            if (bus instanceof MTEHatchInputBusME && payment.containsKey(family)) continue;
+            int amount = Math.min(stack.stackSize, circuitUnlockState.remaining(family) - payment.getInt(family));
+            if (amount <= 0) continue;
+            stack.stackSize -= amount;
+            payment.addTo(family, amount);
+        }
+        if (!payment.isEmpty()) bus.updateSlots();
+        if (aware != null) {
+            CheckRecipeResult result = aware.endRecipeProcessing(this);
+            if (!result.wasSuccessful()) {
+                setResultIfFailure(result);
+                return;
             }
         }
-        stocked.forEach((family, input) -> reserveUnlockItems(input.getLeft(), input.getRight(), family, reserved));
-    }
-
-    private void reserveUnlockItems(MTEHatchInputBus bus, ItemStack stack, CircuitFamily family,
-        Object2IntOpenHashMap<CircuitFamily> reserved) {
-        int amount = Math.min(stack.stackSize, circuitUnlockState.remaining(family) - reserved.getInt(family));
-        if (amount <= 0) return;
-        stack.stackSize -= amount;
-        reserved.addTo(family, amount);
-        unlockPayments.get(bus)
-            .addTo(family, amount);
-    }
-
-    @Override
-    public void endRecipeProcessing() {
-        if (unlockPayments.isEmpty()) {
-            super.endRecipeProcessing();
-            return;
+        if (!payment.isEmpty()) {
+            payment.forEach(circuitUnlockState::submit);
+            bus.markDirty();
         }
-        var payments = unlockPayments;
-        unlockPayments = Collections.emptyMap();
-        payments.forEach((bus, payment) -> {
-            if (!payment.isEmpty()) bus.updateSlots();
-            if (bus instanceof IRecipeProcessingAwareHatch aware) {
-                CheckRecipeResult result = aware.endRecipeProcessing(this);
-                if (!result.wasSuccessful()) {
-                    setResultIfFailure(result);
-                    return;
-                }
-            }
-            if (!payment.isEmpty()) {
-                payment.forEach(circuitUnlockState::submit);
-                bus.markDirty();
-            }
-        });
     }
 
     private void onCircuitPayment() {
@@ -661,7 +635,8 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
             tile.getWorld()
                 .getTotalWorldTime(),
             computationPosition);
-        if (activeWork != null) currentComputationEffects = computationFor(activeWork);
+        if (activeWork != null && currentComputationEffects.availableCu() != availableComputation)
+            currentComputationEffects = computationFor(activeWork);
     }
 
     private ComputationEffects computationFor(CircuitWorkState work) {
@@ -753,7 +728,6 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
                 if (!tile.isAllowedToWork() || !tryCheckRecipe()) return;
                 continue;
             }
-            currentComputationEffects = computationFor(activeWork);
             double rate = activeWork.getBaseWorkRate() * currentComputationEffects.speedMultiplier();
             double timeToFinish = activeWork.remainingWork() / rate;
             double requestedElapsed = Math.min(remainingTick, timeToFinish);
@@ -844,7 +818,8 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
     private boolean payForWork(CircuitWorkState work, ComputationEffects computation, double elapsed) {
         try {
             Charge charge = quoteWork(work, computation, elapsed);
-            if (!canPayEnergy(charge.energy())) {
+            // Wired work duration is already capped by the energy in the hatches.
+            if (wirelessMode && !canPayEnergy(charge.energy())) {
                 workStatus = CircuitWorkStatus.NO_POWER;
                 return false;
             }
@@ -869,7 +844,7 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
                     }
                 }
             }
-            charge = quoteWork(work, computation, elapsed);
+            if (!charge.fluids().isEmpty()) charge = quoteWork(work, computation, elapsed);
             if (!payEnergy(charge.energy())) {
                 workStatus = CircuitWorkStatus.NO_POWER;
                 return false;
@@ -1098,12 +1073,12 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
                 mOutputItems,
                 mOutputFluids);
         }
-        if (activeWork != null) restoreWorkProgress();
         availableComputation = 0;
         actualEnergyThisTick = 0;
         lEUt = 0;
-        currentComputationEffects = new ComputationEffects(0, 0, 0, 0, 0);
         computationSource.reset();
+        if (activeWork == null) currentComputationEffects = new ComputationEffects(0, 0, 0, 0, 0);
+        else restoreWorkProgress();
         refreshNaniteProfiles();
     }
 
@@ -1149,7 +1124,7 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
                 activeWork.getOutputRoll()
                     .bonusParallels());
             tag.setDouble("seconds", activeWork.remainingWork() / effectiveWorkRate() / 20);
-            tag.setInteger("lockedSlots", activeWork.getLockedSlots());
+            tag.setInteger("lockedSlots", ALL_NANITE_SLOTS);
             tag.setDouble("progress", activeWork.getCompletedWork() / activeWork.getTotalWork());
             tag.setDouble("euMultiplier", currentComputationEffects.euMultiplier());
             long output = 0;
@@ -1333,7 +1308,7 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
                     rate,
                     calculatedEut,
                     computationPolicy.required(requirement.baseComputation(), calculatedParallels, rate),
-                    participation.lockedSlots(),
+                    ALL_NANITE_SLOTS,
                     maintenancePolicy.requirements(participation),
                     helper.outputRoll(),
                     helper.getItemOutputs(),

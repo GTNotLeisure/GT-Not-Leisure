@@ -66,7 +66,9 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
     public static final int POWER_PANEL_HEIGHT = 190;
     private static final int MAINTENANCE_ROW_HEIGHT = 20;
     private static final int NANITE_SHIFT_CLICK_PRIORITY = SlotGroup.STORAGE_SLOT_PRIO - 1;
-    public static final int[][] NANITE_SLOTS = { { 181, 49 }, { 155, 39 }, { 207, 39 }, { 181, 69 } };
+    public static final int[][] NANITE_SLOTS = { { 176, 35 }, { 155, 59 }, { 176, 59 }, { 197, 59 } };
+    private static final int NANITE_STATS_LEFT = 218;
+    private static final int NANITE_STATS_RIGHT = 278;
     public static final int[] MAINTENANCE_TIERS = { 1, 4, 7 };
 
     private static final Trace CU_TOP = new Trace(9, 17, 70, 17, 73, 14, 110, 14);
@@ -82,7 +84,7 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
     private static final Trace POWER_FLOW = new Trace(100, 84, 100, 79, 104, 75, 104, 70);
     private static final Trace NANITE_FLOW = new Trace(152, 58, 147, 58, 143, 54, 138, 54);
     private static final Trace FLUID_FLOW = new Trace(231, 106, 231, 98, 227, 94, 227, 92);
-    private static final Orbit NANITE_ORBIT = new Orbit(190, 58, 30, 20);
+    private static final Orbit NANITE_ORBIT = new Orbit(185, 55, 23, 13);
 
     private NBTTagCompound runtimeSnapshot;
     private long lastRuntimeSync = Long.MIN_VALUE;
@@ -198,6 +200,19 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
         addParallelControls(panel, sync);
         addPowerfailControl(panel, sync);
         addMaintenanceTooltips(panel, data);
+        panel.child(
+            new Widget<>().pos(13, 126)
+                .size(120, 12)
+                .background(IDrawable.EMPTY)
+                .tooltipBuilder(
+                    tooltip -> tooltip.addLine(
+                        tr("label.power") + " "
+                            + number(
+                                data.get()
+                                    .getLong("eu"))
+                            + " EU/t"))
+                .tooltipAutoUpdate(true)
+                .tooltipShowUpTimer(TOOLTIP_DELAY));
         return panel;
     }
 
@@ -267,23 +282,11 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
     private static IDrawable naniteOverlay(int slot, Supplier<NBTTagCompound> data) {
         return (context, x, y, width, height, theme) -> {
             NBTTagCompound tag = data.get();
-            Palette palette = TreeDiagramBoard.palette();
-            GL11.glDisable(GL11.GL_DEPTH_TEST);
             if ((tag.getInteger("lockedSlots") & 1 << slot) != 0) {
-                GTGuiTextures.OVERLAY_BUTTON_LOCKED.draw(x + 11, y - 1, 8, 8);
+                GL11.glDisable(GL11.GL_DEPTH_TEST);
+                GTGuiTextures.OVERLAY_BUTTON_LOCKED.draw(x + 10, y - 2, 8, 8);
+                GL11.glEnable(GL11.GL_DEPTH_TEST);
             }
-            if (slot > 0) {
-                int contribution = tag.getInteger("contribution" + slot);
-                String text = contribution > 0 ? "+" + contribution : "-";
-                GuiDraw.drawText(
-                    text,
-                    x + 17 - TreeDiagramBoard.width(text),
-                    y + 10,
-                    1,
-                    contribution > 0 ? palette.ok() : palette.dim(),
-                    true);
-            }
-            GL11.glEnable(GL11.GL_DEPTH_TEST);
         };
     }
 
@@ -376,7 +379,7 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
         if (fluid.getBoolean("missing")) return tr("maintenance_missing");
         if (!fluid.getBoolean("needed")) return tr("maintenance_tier", MAINTENANCE_TIERS[row]);
         if (!state.hasKey("parallel")) return tr("maintenance_idle");
-        return number((long) Math.ceil(fluid.getDouble("rate"))) + " mB/s";
+        return NumberFormatUtil.formatFluid((long) Math.ceil(fluid.getDouble("rate"))) + "/s";
     }
 
     private static String tr(String key, Object... args) {
@@ -559,19 +562,21 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
                 available < required ? p.warn() : p.text(),
                 " / " + number(required) + " CU",
                 p.muted());
-            board.runs(
-                13,
-                128,
-                tr("label.power") + " ",
-                p.muted(),
-                number(tag.getLong("eu")),
-                p.text(),
-                " EU/t",
-                p.muted());
+            int powerWidth = 120;
             if (working) {
                 double multiplier = tag.getDouble("euMultiplier");
-                board.textRight("×" + decimal(multiplier, 2), 133, 128, multiplier > 1 ? p.warn() : p.muted());
+                String factor = "×" + decimal(multiplier, 2);
+                int factorWidth = Math.min(44, TreeDiagramBoard.width(factor));
+                board.textFit(factor, 133, 128, factorWidth, multiplier > 1 ? p.warn() : p.muted(), true);
+                powerWidth -= factorWidth + 4;
             }
+            long eu = tag.getLong("eu");
+            String prefix = tr("label.power") + " ";
+            String power = prefix + number(eu) + " EU/t";
+            if (TreeDiagramBoard.width(power) > powerWidth) {
+                power = prefix + NumberFormatUtil.formatNumberCompact(eu) + " EU/t";
+            }
+            board.textFit(power, 13, 128, powerWidth, p.text(), false);
         }
 
         private void drawNanites(TreeDiagramBoard board, NBTTagCompound tag) {
@@ -580,34 +585,47 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
             board.runsRight(277, 23, tr("label.parallel") + " ", p.muted(), tag.getInteger("capacity"), p.text());
             board.orbit(NANITE_ORBIT);
             for (int slot = 0; slot < NANITE_SLOTS.length; slot++) {
-                board.slot(NANITE_SLOTS[slot][0], NANITE_SLOTS[slot][1], 18, slot == 0 ? p.gold() : 0);
+                int x = NANITE_SLOTS[slot][0];
+                int y = NANITE_SLOTS[slot][1];
+                board.slot(x, y, 18, slot == 0 ? p.gold() : 0);
+                if (slot == 0) continue;
+                int contribution = tag.getInteger("contribution" + slot);
+                if (contribution > 0) {
+                    String caption = "+" + contribution;
+                    int width = Math.min(18, TreeDiagramBoard.width(caption));
+                    board.textFit(caption, x + (18 - width) / 2, y + 20, width, p.muted(), false);
+                }
             }
             NBTTagCompound main = tag.getCompoundTag("nanite0");
             int tier = main.getInteger("tier");
+            int statsWidth = NANITE_STATS_RIGHT - NANITE_STATS_LEFT;
             if (tier == 0) {
-                board.textRight(tr("no_nanite"), 278, 34, p.dim());
+                board.textFit(tr("no_nanite"), NANITE_STATS_RIGHT, 34, statsWidth, p.muted(), true);
                 return;
             }
             ItemStack stack = nanites.getStackInSlot(0);
             String name = (stack == null ? "" : stack.getDisplayName() + " ") + "T" + tier;
-            board.textFit(name, 278, 34, 52, p.text(), true);
+            board.textFit(name, NANITE_STATS_RIGHT, 34, statsWidth, p.text(), true);
             double durationMultiplier = main.getDouble("duration");
             double euMultiplier = main.getDouble("eu");
             double success = NaniteEffects.successChance(main.getDouble("loss"));
             double bonus = main.getDouble("bonus");
-            line(
+            naniteStat(board, 45, tr("label.duration"), "×" + decimal(durationMultiplier, 2), p.text());
+            naniteStat(board, 56, tr("label.power"), "×" + decimal(euMultiplier, 2), p.text());
+            naniteStat(
                 board,
-                45,
-                tr("label.duration"),
-                "×" + decimal(durationMultiplier, 2),
-                durationMultiplier < 1 ? p.ok() : p.text());
-            line(board, 56, tr("label.power"), "×" + decimal(euMultiplier, 2), euMultiplier < 1 ? p.ok() : p.text());
-            line(board, 67, tr("label.success"), decimal(success * 100, 0) + "%", success == 1 ? p.ok() : p.warn());
-            line(board, 78, tr("label.bonus"), decimal(bonus * 100, 0) + "%", bonus > 0 ? p.ok() : p.muted());
+                67,
+                tr("label.success"),
+                decimal(success * 100, 0) + "%",
+                success < 1 ? p.warn() : p.text());
+            naniteStat(board, 78, tr("label.bonus"), decimal(bonus * 100, 0) + "%", p.text());
         }
 
-        private static void line(TreeDiagramBoard board, int y, String key, String value, int color) {
-            board.runsRight(278, y, key + " ", board.palette.muted(), value, color);
+        private static void naniteStat(TreeDiagramBoard board, int y, String label, String value, int color) {
+            int width = NANITE_STATS_RIGHT - NANITE_STATS_LEFT;
+            int valueWidth = Math.min(width / 2, TreeDiagramBoard.width(value));
+            board.textFit(label, NANITE_STATS_LEFT, y, width - valueWidth - 3, board.palette.muted(), false);
+            board.textFit(value, NANITE_STATS_RIGHT, y, valueWidth, color, true);
         }
 
         private void drawMaintenance(TreeDiagramBoard board, NBTTagCompound tag) {

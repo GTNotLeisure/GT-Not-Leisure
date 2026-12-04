@@ -24,17 +24,16 @@ import com.cleanroommc.modularui.value.sync.InteractionSyncHandler;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.scroll.ScrollArea;
-import com.cleanroommc.modularui.widget.scroll.ScrollData;
-import com.cleanroommc.modularui.widget.scroll.VerticalScrollData;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
-import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.gtnewhorizon.gtnhlib.util.data.ItemId;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.gtnllib.gui.widget.GTNLListWidget;
+import com.gtnllib.gui.widget.HandleScrollData;
 import com.science.gtnl.common.circuit.CircuitCatalog;
 import com.science.gtnl.common.circuit.CircuitFamily;
 import com.science.gtnl.common.gui.GTNLMui2Textures;
@@ -223,7 +222,7 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             : GTValues.VN[first] + "–" + GTValues.VN[family.unlockTier()];
     }
 
-    public static class FamilyList extends ListWidget<IWidget, FamilyList> {
+    public static class FamilyList extends GTNLListWidget<IWidget, FamilyList> {
 
         private final FamilyView view;
         private final List<CircuitFamily> families = CircuitCatalog.INSTANCE.families();
@@ -231,18 +230,42 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
         private boolean lastLockedOnly;
         private NBTTagCompound lastPayments;
 
+        private final HandleScrollData scroll = new HandleScrollData(true) {
+
+            @Override
+            public int getThickness() {
+                return 6;
+            }
+
+            @Override
+            public int getScrollBarLength(ScrollArea area) {
+                int visible = getFullVisibleSize(area);
+                return Math.max(getMinLength(), visible * visible / Math.max(1, getScrollSize()));
+            }
+
+            @Override
+            public void drawTrack(ScrollArea area) {
+                if (!isScrollBarActive(area)) return;
+                int width = getThickness();
+                int left = area.w() - width;
+                GuiDraw.drawRect(left, 0, width, area.h(), area.getScrollBarBackgroundColor());
+                int height = getScrollBarLength(area);
+                GuiDraw.drawRect(
+                    left + 1,
+                    getScrollBarStart(area, height, false),
+                    width - 2,
+                    height,
+                    TreeDiagramBoard.palette()
+                        .wire(Net.GRAY)
+                        .bright());
+            }
+        };
+
         public FamilyList(FamilyView view) {
             this.view = view;
-            VerticalScrollData scroll = new VerticalScrollData(false, 6);
             scroll.setScrollSpeed(ROW_HEIGHT);
-            scroll.texture(
-                (context, x, y, width, height, theme) -> GuiDraw.drawRect(
-                    x + 1, y, width - 2, height, TreeDiagramBoard.palette()
-                        .wire(Net.GRAY)
-                        .bright()));
             scrollDirection(scroll);
             crossAxisAlignment(CrossAxis.START);
-            showScrollShadows(false);
             for (CircuitFamily family : families) child(createRow(family));
         }
 
@@ -316,8 +339,8 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
                     && FamilyView.matches(family, query));
             }
             if (filterChanged) {
-                getScrollData().scrollTo(getScrollArea(), 0);
-                if (getScrollData().isAnimating()) getScrollData().animateTo(getScrollArea(), 0);
+                scroll.stopInteraction();
+                scroll.scrollTo(getScrollArea(), 0);
             }
         }
 
@@ -334,26 +357,6 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             return laidOut;
         }
 
-        @Override
-        public Result onMousePressed(int button) {
-            if (button != 0) return Result.IGNORE;
-            Result result = super.onMousePressed(button);
-            if (result == Result.SUCCESS) onMouseDrag(button, 0);
-            return result;
-        }
-
-        @Override
-        public void onMouseDrag(int button, long timeSinceClick) {
-            ScrollData scroll = getScrollData();
-            ScrollArea area = getScrollArea();
-            if (!scroll.isDragging() || !scroll.isScrollBarActive(area)) return;
-            float progress = scroll.getProgress(area, getContext().getMouseY(), getContext().getMouseX());
-            int range = scroll.getScrollSize() - scroll.getFullVisibleSize(area);
-            int target = Math.round(Math.max(0, Math.min(1, progress)) * range);
-            if (target != (scroll.isAnimating() ? scroll.getAnimatingTo() : scroll.getScroll())) {
-                scroll.animateTo(area, target);
-            }
-        }
     }
 
     public static class UnlockBoard implements IDrawable {

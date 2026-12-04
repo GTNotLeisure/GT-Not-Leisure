@@ -15,6 +15,7 @@ import org.lwjgl.opengl.GL11;
 
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
+import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizons.modularui.api.drawable.IDrawable;
 import com.gtnewhorizons.modularui.api.math.Pos2d;
 import com.science.gtnl.common.circuit.CircuitTarget;
@@ -171,7 +172,7 @@ public class CircuitNanitesDataBoard implements IDrawable {
                     detail = reading.voltageTier;
                 } else {
                     if (t < 1) value = gauge.display(reading.targets[i] * progress);
-                    if (gauge == NaniteGauge.MAINTENANCE) detail = "mB/s";
+                    if (gauge == NaniteGauge.MAINTENANCE) detail = NumberFormatUtil.getFluidUnit() + "/s";
                 }
             }
             centered(font, value, x + center.x, y + center.y - (detail.isEmpty() ? 4 : 8), 27, ink);
