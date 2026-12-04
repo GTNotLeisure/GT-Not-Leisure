@@ -8,7 +8,9 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.block.Block;
 import net.minecraft.item.ItemStack;
@@ -79,6 +81,7 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.logic.ProcessingLogic;
 import gregtech.api.metatileentity.implementations.MTEHatch;
+import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
 import gregtech.api.metatileentity.implementations.MTEHatchMaintenance;
 import gregtech.api.objects.XSTR;
 import gregtech.api.recipe.RecipeMap;
@@ -97,7 +100,11 @@ import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.api.util.shutdown.ShutDownReasonRegistry;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import gregtech.common.misc.WirelessNetworkManager;
+import gregtech.common.tileentities.machines.IDualInputHatch;
+import gregtech.common.tileentities.machines.IRecipeProcessingAwareHatch;
+import gregtech.common.tileentities.machines.MTEHatchInputBusME;
 import gtPlusPlus.core.material.MaterialsElements;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
 import tectech.thing.metaTileEntity.hatch.MTEHatchDataInput;
@@ -129,6 +136,7 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
     private static final int NANITE_SLOT_COUNT = 4;
     private static final String STATE_KEY = "treeDiagramState";
     private static final int MAX_BATCHES_PER_TICK = 64;
+    private static final int UNLOCK_CHECK_INTERVAL = 100;
     private static final IHatchElement<TreeDiagram> COMPUTATION_INPUT = new IHatchElement<>() {
 
         @Override
@@ -158,6 +166,8 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
     };
 
     private final CircuitUnlockState circuitUnlockState = new CircuitUnlockState();
+    private final List<MTEHatchInputBus> unlockInputBuses = new ObjectArrayList<>();
+    private Map<MTEHatchInputBus, Object2IntOpenHashMap<CircuitFamily>> unlockPayments = Collections.emptyMap();
     private final CircuitNanitePolicy nanitePolicy = new CircuitNanitePolicy();
     private final CircuitComputationPolicy computationPolicy = new CircuitComputationPolicy();
     private final CircuitResourceLedger resourceLedger = new CircuitResourceLedger();
@@ -316,6 +326,13 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
             .addElement('2', GTNLCasings.Antifreeze_Heatproof_Machine_Casing.asElement())
             .addElement('3', GTNLCasings.ChemicallyResistantCasing.asElement())
             .addElement('4', GTNLCasings.QuantumComputerCore.asElement())
+            .addElement(
+                '5',
+                buildHatchAdder(TreeDiagram.class).hatchClass(MTEHatchInputBus.class)
+                    .adder(TreeDiagram::addUnlockInput)
+                    .casingIndex(Casings.ContainmentFieldMachineCasing.getTextureId())
+                    .hint(2)
+                    .buildAndChain(Casings.ContainmentFieldMachineCasing.asElement()))
             .build();
     }
 
@@ -525,8 +542,112 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
         return true;
     }
 
+    private boolean addUnlockInput(IGregTechTileEntity tile, int texture) {
+        if (tile == null || !(tile.getMetaTileEntity() instanceof MTEHatchInputBus bus)
+            || bus instanceof IDualInputHatch) return false;
+        bus.updateTexture(texture);
+        bus.mRecipeMap = null;
+        unlockInputBuses.add(bus);
+        return true;
+    }
+
+    @Override
+    public void onPostTick(IGregTechTileEntity tile, long tick) {
+        super.onPostTick(tile, tick);
+        if (tick % UNLOCK_CHECK_INTERVAL != 0 || !tile.isServerSide() || mStartUpCheck > 0 || !mMachine
+            || mStructureChanged || unlockInputBuses.isEmpty() || isUpgradeConsumed()) return;
+
+        long revision = circuitUnlockState.revision();
+        Map<MTEHatchInputBus, Object2IntOpenHashMap<CircuitFamily>> payments = new LinkedHashMap<>();
+        for (MTEHatchInputBus bus : GTUtility.validMTEList(unlockInputBuses)) {
+            if (bus instanceof MTEHatchInputBusME stocking && !stocking.isAllowedToWork()) continue;
+            payments.put(bus, new Object2IntOpenHashMap<>());
+        }
+        if (payments.isEmpty()) return;
+        unlockPayments = payments;
+        startRecipeProcessing();
+        try {
+            consumeUnlockInputs();
+        } finally {
+            endRecipeProcessing();
+        }
+        if (revision != circuitUnlockState.revision()) onCircuitPayment();
+    }
+
+    @Override
+    public void startRecipeProcessing() {
+        if (unlockPayments.isEmpty()) {
+            super.startRecipeProcessing();
+            return;
+        }
+        for (MTEHatchInputBus bus : unlockPayments.keySet()) {
+            if (bus instanceof IRecipeProcessingAwareHatch aware) aware.startRecipeProcessing();
+        }
+    }
+
+    private void consumeUnlockInputs() {
+        Object2IntOpenHashMap<CircuitFamily> reserved = new Object2IntOpenHashMap<>();
+        Map<CircuitFamily, Pair<MTEHatchInputBus, ItemStack>> stocked = new LinkedHashMap<>();
+        List<ItemStack> inputs = new ObjectArrayList<>();
+        for (MTEHatchInputBus bus : unlockPayments.keySet()) {
+            inputs.clear();
+            collectBusInputs(bus, inputs);
+            for (ItemStack stack : inputs) {
+                if (stack.stackSize <= 0) continue;
+                CircuitFamily family = CircuitCatalog.INSTANCE.unlockFamily(stack);
+                if (family == null || circuitUnlockState.unlocked(family)) continue;
+                if (bus instanceof MTEHatchInputBusME) {
+                    stocked.put(family, Pair.of(bus, stack));
+                } else {
+                    reserveUnlockItems(bus, stack, family, reserved);
+                }
+            }
+        }
+        stocked.forEach((family, input) -> reserveUnlockItems(input.getLeft(), input.getRight(), family, reserved));
+    }
+
+    private void reserveUnlockItems(MTEHatchInputBus bus, ItemStack stack, CircuitFamily family,
+        Object2IntOpenHashMap<CircuitFamily> reserved) {
+        int amount = Math.min(stack.stackSize, circuitUnlockState.remaining(family) - reserved.getInt(family));
+        if (amount <= 0) return;
+        stack.stackSize -= amount;
+        reserved.addTo(family, amount);
+        unlockPayments.get(bus)
+            .addTo(family, amount);
+    }
+
+    @Override
+    public void endRecipeProcessing() {
+        if (unlockPayments.isEmpty()) {
+            super.endRecipeProcessing();
+            return;
+        }
+        var payments = unlockPayments;
+        unlockPayments = Collections.emptyMap();
+        payments.forEach((bus, payment) -> {
+            if (!payment.isEmpty()) bus.updateSlots();
+            if (bus instanceof IRecipeProcessingAwareHatch aware) {
+                CheckRecipeResult result = aware.endRecipeProcessing(this);
+                if (!result.wasSuccessful()) {
+                    setResultIfFailure(result);
+                    return;
+                }
+            }
+            if (!payment.isEmpty()) {
+                payment.forEach(circuitUnlockState::submit);
+                bus.markDirty();
+            }
+        });
+    }
+
+    private void onCircuitPayment() {
+        markCircuitDirty();
+        scheduleRecipeCheckImmediate();
+    }
+
     @Override
     public void clearHatches() {
+        unlockInputBuses.clear();
         super.clearHatches();
         dataInputHatches.clear();
         computationSource.invalidate();
@@ -880,17 +1001,20 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
     public boolean tryConsumeItems() {
         IGregTechTileEntity tile = getBaseMetaTileEntity();
         if (tile == null || !tile.isServerSide()) return false;
+        long revision = circuitUnlockState.revision();
         for (int slot = 0; slot < upgradeInputSlotHandler.getSlots(); slot++) {
             ItemStack stack = upgradeInputSlotHandler.getStackInSlot(slot);
+            if (stack == null || stack.stackSize <= 0) continue;
             CircuitFamily family = CircuitCatalog.INSTANCE.unlockFamily(stack);
-            if (family == null || circuitUnlockState.unlocked(family)) continue;
-            int requested = Math.min(stack.stackSize, family.requiredItems() - circuitUnlockState.paid(family));
+            int needed = circuitUnlockState.remaining(family);
+            if (needed == 0) continue;
+            int requested = Math.min(stack.stackSize, needed);
             ItemStack remaining = stack.copy();
             remaining.stackSize -= requested;
             upgradeInputSlotHandler.setStackInSlot(slot, remaining.stackSize > 0 ? remaining : null);
             circuitUnlockState.submit(family, requested);
         }
-        markCircuitDirty();
+        if (revision != circuitUnlockState.revision()) onCircuitPayment();
         return isUpgradeConsumed();
     }
 

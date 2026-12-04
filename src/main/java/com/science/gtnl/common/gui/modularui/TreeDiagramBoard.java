@@ -7,6 +7,7 @@ import net.minecraft.client.gui.FontRenderer;
 
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.drawable.GuiDraw;
+import com.cleanroommc.modularui.utils.Color;
 import com.cleanroommc.modularui.utils.Platform;
 import com.github.bsideup.jabel.Desugar;
 
@@ -181,6 +182,7 @@ public class TreeDiagramBoard {
     }
 
     public final Palette palette;
+    private final int tint;
     private final float originX, originY;
     private final FloatArrayList boxes = new FloatArrayList();
     private final IntArrayList colors = new IntArrayList();
@@ -191,9 +193,14 @@ public class TreeDiagramBoard {
     }
 
     public TreeDiagramBoard(Palette palette, float originX, float originY) {
+        this(palette, originX, originY, 0xFFFFFFFF);
+    }
+
+    public TreeDiagramBoard(Palette palette, float originX, float originY, int tint) {
         this.palette = palette;
         this.originX = originX;
         this.originY = originY;
+        this.tint = tint;
     }
 
     public float left() {
@@ -210,7 +217,7 @@ public class TreeDiagramBoard {
         boxes.add(originY + y);
         boxes.add(originX + x + w);
         boxes.add(originY + y + h);
-        colors.add(color);
+        colors.add(tint == 0xFFFFFFFF ? color : Color.mix(color, tint));
     }
 
     public void flush() {

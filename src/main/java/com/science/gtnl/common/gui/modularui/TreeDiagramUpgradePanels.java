@@ -1,6 +1,5 @@
 package com.science.gtnl.common.gui.modularui;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -11,21 +10,25 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
-import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
-import com.cleanroommc.modularui.api.widget.Interactable;
+import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.cleanroommc.modularui.theme.WidgetTheme;
+import com.cleanroommc.modularui.utils.Alignment.CrossAxis;
 import com.cleanroommc.modularui.utils.item.ItemStackHandler;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.value.sync.InteractionSyncHandler;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
-import com.cleanroommc.modularui.widget.Widget;
+import com.cleanroommc.modularui.widget.ParentWidget;
+import com.cleanroommc.modularui.widget.scroll.ScrollArea;
+import com.cleanroommc.modularui.widget.scroll.ScrollData;
+import com.cleanroommc.modularui.widget.scroll.VerticalScrollData;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
+import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.slot.ItemSlot;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
@@ -45,8 +48,6 @@ import codechicken.nei.recipe.GuiUsageRecipe;
 import gregtech.api.enums.GTValues;
 import gregtech.common.gui.modularui.synchandler.NBTTagSyncHandler;
 import gregtech.common.modularui2.widget.SlotLikeButtonWidget;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
 
@@ -146,31 +147,8 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
         panel.child(filterButton(view, false, 140, 28));
         panel.child(filterButton(view, true, 170, 36));
         panel.child(
-            new FamilyList(view).pos(LIST_X, LIST_Y)
-                .size(LIST_WIDTH, LIST_HEIGHT));
-        for (int row = 0; row < ROWS; row++) {
-            int index = row;
-            panel.child(
-                new SlotLikeButtonWidget(() -> view.item(index)).pos(12, LIST_Y + 2 + row * ROW_HEIGHT + 3)
-                    .size(18)
-                    .background(IDrawable.EMPTY)
-                    .onMousePressed(button -> {
-                        ItemStack item = view.item(index);
-                        if (item == null) return false;
-                        if (button == 0) GuiCraftingRecipe.openRecipeGui("item", item);
-                        else if (button == 1) GuiUsageRecipe.openRecipeGui("item", item);
-                        return true;
-                    })
-                    .tooltipBuilder(tooltip -> {
-                        CircuitFamily family = view.family(index);
-                        if (family == null) return;
-                        tooltip.addLine(IKey.lang("gtnl.tree_diagram.gui.family_members"));
-                        for (ItemId member : family.members()) tooltip.addLine(
-                            member.toStack(1)
-                                .getDisplayName());
-                    })
-                    .tooltipAutoUpdate(true));
-        }
+            new FamilyList(view).pos(LIST_X + 2, LIST_Y + 2)
+                .size(LIST_WIDTH - 4, ROWS * ROW_HEIGHT));
         panelSync.registerSlotGroup(UPGRADE_INPUT_SLOT_GROUP, 4, SlotGroup.STORAGE_SLOT_PRIO - 1);
         for (int slot = 0; slot < 16; slot++) {
             panel
@@ -198,8 +176,7 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
                         .isServerSide()) return;
                     machine.tryConsumeItems();
                     paid.notifyUpdate();
-                }))
-                .tooltipBuilder(tooltip -> tooltip.addLine(IKey.lang("gtnl.tree_diagram.gui.submit_hint"))));
+                })));
         return panel;
     }
 
@@ -220,10 +197,7 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             .background(look)
             .hoverBackground(look)
             .onMousePressed(button -> {
-                if (view.lockedOnly != lockedOnly) {
-                    view.lockedOnly = lockedOnly;
-                    view.lastSearch = null;
-                }
+                view.lockedOnly = lockedOnly;
                 return true;
             });
     }
@@ -249,19 +223,136 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             : GTValues.VN[first] + "–" + GTValues.VN[family.unlockTier()];
     }
 
-    public static class FamilyList extends Widget<FamilyList> implements Interactable {
+    public static class FamilyList extends ListWidget<IWidget, FamilyList> {
 
         private final FamilyView view;
+        private final List<CircuitFamily> families = CircuitCatalog.INSTANCE.families();
+        private String lastSearch;
+        private boolean lastLockedOnly;
+        private NBTTagCompound lastPayments;
 
         public FamilyList(FamilyView view) {
             this.view = view;
-            background(IDrawable.EMPTY);
+            VerticalScrollData scroll = new VerticalScrollData(false, 6);
+            scroll.setScrollSpeed(ROW_HEIGHT);
+            scroll.texture(
+                (context, x, y, width, height, theme) -> GuiDraw.drawRect(
+                    x + 1, y, width - 2, height, TreeDiagramBoard.palette()
+                        .wire(Net.GRAY)
+                        .bright()));
+            scrollDirection(scroll);
+            crossAxisAlignment(CrossAxis.START);
+            showScrollShadows(false);
+            for (CircuitFamily family : families) child(createRow(family));
+        }
+
+        private IWidget createRow(CircuitFamily family) {
+            ItemStack item = family.unlockItem()
+                .toStack(1);
+            return new ParentWidget<>().fullWidth()
+                .height(ROW_HEIGHT)
+                .background((context, x, y, width, height, theme) -> drawRow(view, family, x, y, width))
+                .child(new SlotLikeButtonWidget(item).pos(2, 3).size(18)
+                    .background(IDrawable.EMPTY)
+                    .onMousePressed(button -> {
+                        if (button == 0) GuiCraftingRecipe.openRecipeGui("item", item);
+                        else if (button == 1) GuiUsageRecipe.openRecipeGui("item", item);
+                        else return false;
+                        return true;
+                    })
+                    .tooltipBuilder(tooltip -> {
+                        tooltip.addLine(IKey.lang("gtnl.tree_diagram.gui.family_members"));
+                        for (ItemId member : family.members()) tooltip.addLine(member.toStack(1).getDisplayName());
+                    }));
+        }
+
+        private static void drawRow(FamilyView view, CircuitFamily family, int x, int y, int width) {
+            TreeDiagramBoard board = new TreeDiagramBoard(x, y);
+            Palette p = board.palette;
+            int right = width - 5;
+            int required = family.requiredItems();
+            int paid = view.paid(family);
+            int pending = paid < required ? Math.min(view.pending(family), required - paid) : 0;
+            boolean unlocked = paid >= required;
+            String count = unlocked ? tr("gtnl.tree_diagram.gui.unlocked")
+                : NumberFormatUtil.formatNumber(paid) + " / " + NumberFormatUtil.formatNumber(required);
+            board.slot(2, 3, 18, 0);
+            board.textRight(count, right, 3, unlocked ? p.ok() : p.muted());
+            int countLeft = right - TreeDiagramBoard.width(count);
+            if (pending > 0) {
+                String extra = "+" + NumberFormatUtil.formatNumber(pending);
+                board.textRight(extra, countLeft - 4, 3, p.ok());
+                countLeft -= TreeDiagramBoard.width(extra) + 4;
+            }
+            String name = familyName(family);
+            String tiers = tierRange(family);
+            int nameWidth = TreeDiagramBoard.width(name);
+            int available = countLeft - 4 - 24;
+            if (nameWidth + 4 + TreeDiagramBoard.width(tiers) <= available) {
+                board.text(name, 24, 3, p.text());
+                board.text(tiers, 24 + nameWidth + 4, 3, p.wire(Net.CU).bright());
+            } else if (available > 0) {
+                board.textFit(name, 24, 3, available, p.text(), false);
+            }
+            board.litBar(
+                24, 14, right - 30, paid / (double) required, Net.UNLOCK, pending / (double) required, Net.FLUID);
+            for (int dot = 2; dot < width - 1; dot += 3) board.rect(dot, ROW_HEIGHT - 1, 1, 1, p.separator());
+            board.flush();
         }
 
         @Override
-        public boolean onMouseScroll(UpOrDown scrollDirection, int amount) {
-            view.scroll(scrollDirection.isUp() ? -1 : 1);
-            return true;
+        public void onUpdate() {
+            super.onUpdate();
+            String query = view.search.getStringValue().trim().toLowerCase(Locale.ROOT);
+            NBTTagCompound payments = view.paid.getValue();
+            boolean filterChanged = !query.equals(lastSearch) || lastLockedOnly != view.lockedOnly;
+            if (!filterChanged && (!view.lockedOnly || payments == lastPayments)) return;
+            lastSearch = query;
+            lastLockedOnly = view.lockedOnly;
+            lastPayments = payments;
+            for (int i = 0; i < families.size(); i++) {
+                CircuitFamily family = families.get(i);
+                getChildren().get(i).setEnabled((!view.lockedOnly || view.paid(family) < family.requiredItems())
+                    && FamilyView.matches(family, query));
+            }
+            if (filterChanged) {
+                getScrollData().scrollTo(getScrollArea(), 0);
+                if (getScrollData().isAnimating()) getScrollData().animateTo(getScrollArea(), 0);
+            }
+        }
+
+        @Override
+        public void onChildChangeEnabled(IWidget child, boolean enabled) {
+            // A filter can change many rows in one update. Lay them out together before drawing.
+            scheduleResize();
+        }
+
+        @Override
+        public boolean layoutWidgets() {
+            boolean laidOut = super.layoutWidgets();
+            if (laidOut) getScrollData().clamp(getScrollArea());
+            return laidOut;
+        }
+
+        @Override
+        public Result onMousePressed(int button) {
+            if (button != 0) return Result.IGNORE;
+            Result result = super.onMousePressed(button);
+            if (result == Result.SUCCESS) onMouseDrag(button, 0);
+            return result;
+        }
+
+        @Override
+        public void onMouseDrag(int button, long timeSinceClick) {
+            ScrollData scroll = getScrollData();
+            ScrollArea area = getScrollArea();
+            if (!scroll.isDragging() || !scroll.isScrollBarActive(area)) return;
+            float progress = scroll.getProgress(area, getContext().getMouseY(), getContext().getMouseX());
+            int range = scroll.getScrollSize() - scroll.getFullVisibleSize(area);
+            int target = Math.round(Math.max(0, Math.min(1, progress)) * range);
+            if (target != (scroll.isAnimating() ? scroll.getAnimatingTo() : scroll.getScroll())) {
+                scroll.animateTo(area, target);
+            }
         }
     }
 
@@ -309,99 +400,11 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             board.pad(227, 180, Net.CU, false);
             board.trace(FLUID_CORNER, Net.FLUID, false);
             board.pad(277, 186, Net.FLUID, false);
-            drawList(board);
+            board.screen(LIST_X, LIST_Y, LIST_WIDTH, LIST_HEIGHT);
             board.text(tr("gtnl.tree_diagram.gui.input"), INPUT_X, 23, p.muted());
             board.textRight(tr("gtnl.tree_diagram.gui.input_slots", 16), 290, 23, p.dim());
             for (int slot = 0; slot < 16; slot++) board.slot(INPUT_X + slot % 4 * 18, INPUT_Y + slot / 4 * 18, 18, 0);
-            board.text(tr("gtnl.tree_diagram.gui.unlock_hint_short"), INPUT_X, 135, p.muted());
-            board.text(tr("gtnl.tree_diagram.gui.unlock_hint_extra"), INPUT_X, 145, p.muted());
             board.flush();
-        }
-
-        private static void drawTitle(TreeDiagramBoard board, CircuitFamily family, int y, int available) {
-            Palette p = board.palette;
-            String name = familyName(family);
-            String tiers = tierRange(family);
-            int nameWidth = TreeDiagramBoard.width(name);
-            if (nameWidth + 4 + TreeDiagramBoard.width(tiers) <= available) {
-                board.text(name, 34, y, p.text());
-                board.text(
-                    tiers,
-                    34 + nameWidth + 4,
-                    y,
-                    p.wire(Net.CU)
-                        .bright());
-            } else {
-                board.textFit(name, 34, y, available, p.text(), false);
-            }
-        }
-
-        private void drawList(TreeDiagramBoard board) {
-            Palette p = board.palette;
-            board.screen(LIST_X, LIST_Y, LIST_WIDTH, LIST_HEIGHT);
-            List<CircuitFamily> families = view.filtered();
-            for (int row = 0; row < ROWS; row++) {
-                int y = LIST_Y + 2 + row * ROW_HEIGHT;
-                board.slot(12, y + 3, 18, 0);
-                CircuitFamily family = view.family(row);
-                if (family != null) {
-                    int required = family.requiredItems();
-                    int paid = view.paid(family);
-                    int rightWidth;
-                    int pending = 0;
-                    if (paid >= required) {
-                        String done = tr("gtnl.tree_diagram.gui.unlocked");
-                        rightWidth = TreeDiagramBoard.width(done);
-                        board.textRight(done, 194, y + 3, p.ok());
-                        board.litBar(34, y + 14, 154, 1, Net.UNLOCK, 0, Net.FLUID);
-                    } else {
-                        pending = Math.min(view.pending(family), required - paid);
-                        String counts = NumberFormatUtil.formatNumber(paid) + " / "
-                            + NumberFormatUtil.formatNumber(required);
-                        rightWidth = TreeDiagramBoard.width(counts);
-                        board.textRight(counts, 194, y + 3, p.muted());
-                        if (pending > 0) {
-                            String extra = "+" + NumberFormatUtil.formatNumber(pending);
-                            board.textRight(extra, 194 - rightWidth - 4, y + 3, p.ok());
-                            rightWidth += TreeDiagramBoard.width(extra) + 4;
-                        }
-                    }
-                    drawTitle(board, family, y + 3, 194 - rightWidth - 6 - 34);
-                    if (paid < required) {
-                        board.litBar(
-                            34,
-                            y + 14,
-                            154,
-                            paid / (double) required,
-                            Net.UNLOCK,
-                            pending / (double) required,
-                            Net.FLUID);
-                    }
-                }
-                if (row < ROWS - 1) {
-                    for (int dot = 12; dot < 200; dot += 3) board.rect(dot, y + 23, 1, 1, p.separator());
-                }
-            }
-            int track = LIST_HEIGHT - 6;
-            board.rect(
-                202,
-                LIST_Y + 3,
-                1,
-                track,
-                p.wire(Net.GRAY)
-                    .dim());
-            int total = families.size();
-            if (total > ROWS) {
-                int thumb = Math.max(8, track * ROWS / total);
-                int top = (track - thumb) * view.offset / Math.max(1, total - ROWS);
-                board.rect(
-                    201,
-                    LIST_Y + 3 + top,
-                    3,
-                    thumb,
-                    p.wire(Net.GRAY)
-                        .bright());
-            }
         }
     }
 
@@ -410,34 +413,11 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
         private final NBTTagSyncHandler paid;
         private final ItemStackHandler input;
         public final StringValue search = new StringValue("");
-        public List<CircuitFamily> visible = Collections.emptyList();
-        public String lastSearch;
-        public NBTTagCompound lastPayments;
         public boolean lockedOnly;
-        public int offset;
 
         public FamilyView(NBTTagSyncHandler paid, ItemStackHandler input) {
             this.paid = paid;
             this.input = input;
-        }
-
-        public List<CircuitFamily> filtered() {
-            String query = search.getStringValue()
-                .trim()
-                .toLowerCase(Locale.ROOT);
-            NBTTagCompound payments = paid.getValue();
-            if (!query.equals(lastSearch) || payments != lastPayments) {
-                boolean changedSearch = !query.equals(lastSearch);
-                lastSearch = query;
-                lastPayments = payments;
-                visible = new ObjectArrayList<>();
-                for (CircuitFamily family : CircuitCatalog.INSTANCE.families()) {
-                    if (lockedOnly && paid(family) >= family.requiredItems()) continue;
-                    if (matches(family, query)) visible.add(family);
-                }
-                offset = changedSearch ? 0 : Math.min(offset, Math.max(0, visible.size() - ROWS));
-            }
-            return visible;
         }
 
         private static boolean matches(CircuitFamily family, String query) {
@@ -457,23 +437,6 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             return false;
         }
 
-        public void scroll(int rows) {
-            offset = Math.max(0, Math.min(offset + rows, filtered().size() - ROWS));
-        }
-
-        public CircuitFamily family(int row) {
-            List<CircuitFamily> families = filtered();
-            int index = offset + row;
-            return index < families.size() ? families.get(index) : null;
-        }
-
-        public ItemStack item(int row) {
-            CircuitFamily family = family(row);
-            return family == null ? null
-                : family.unlockItem()
-                    .toStack(1);
-        }
-
         public int paid(CircuitFamily family) {
             NBTTagCompound payments = paid.getValue();
             return payments == null ? 0
@@ -481,12 +444,12 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
         }
 
         public int pending(CircuitFamily family) {
-            Object2IntOpenHashMap<String> totals = new Object2IntOpenHashMap<>();
+            int total = 0;
             for (int slot = 0; slot < input.getSlots(); slot++) {
-                CircuitFamily owner = CircuitCatalog.INSTANCE.unlockFamily(input.getStackInSlot(slot));
-                if (owner != null) totals.addTo(owner.id(), input.getStackInSlot(slot).stackSize);
+                ItemStack stack = input.getStackInSlot(slot);
+                if (stack != null && family.equals(CircuitCatalog.INSTANCE.unlockFamily(stack))) total += stack.stackSize;
             }
-            return totals.getInt(family.id());
+            return total;
         }
 
         public boolean hasInput() {

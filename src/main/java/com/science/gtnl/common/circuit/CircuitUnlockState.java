@@ -18,8 +18,12 @@ public class CircuitUnlockState {
         return family != null && paid(family) >= family.requiredItems();
     }
 
+    public int remaining(CircuitFamily family) {
+        return family == null ? 0 : family.requiredItems() - paid(family);
+    }
+
     public int submit(CircuitFamily family, int offered) {
-        int accepted = Math.min(Math.max(0, offered), family.requiredItems() - paid(family));
+        int accepted = Math.min(Math.max(0, offered), remaining(family));
         if (accepted > 0) {
             paidByFamily.put(family.id(), paid(family) + accepted);
             revision++;

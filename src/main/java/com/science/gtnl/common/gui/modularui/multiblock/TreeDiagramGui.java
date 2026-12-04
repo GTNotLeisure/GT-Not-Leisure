@@ -21,8 +21,10 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.DynamicDrawable;
 import com.cleanroommc.modularui.drawable.GuiDraw;
+import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.RichTooltip;
+import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.cleanroommc.modularui.theme.WidgetTheme;
 import com.cleanroommc.modularui.utils.Alignment;
@@ -87,6 +89,12 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
 
     public TreeDiagramGui(TreeDiagram multiblock) {
         super(multiblock);
+    }
+
+    @Override
+    protected ModularPanel getBasePanel(PosGuiData guiData, PanelSyncManager syncManager, UISettings uiSettings) {
+        return super.getBasePanel(guiData, syncManager, uiSettings)
+            .themeOverride(TreeDiagramTheme.ID);
     }
 
     @Override
