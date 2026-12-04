@@ -337,9 +337,7 @@ public class ItemInfinityCell extends ItemCreativeStorageCell {
             if (stack.hasTagCompound()) {
                 var c = getChannel(stack);
                 if (c != null) {
-                    lines.add(
-                        StatCollector
-                            .translateToLocal("item.gtnl.infinity_cell.contents"));
+                    lines.add(StatCollector.translateToLocal("item.gtnl.infinity_cell.contents"));
                     var list = getRecord(stack, c);
                     if (!list.isEmpty()) {
                         for (IAEStack<?> s : list) {

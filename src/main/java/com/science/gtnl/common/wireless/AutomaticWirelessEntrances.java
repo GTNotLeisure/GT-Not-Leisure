@@ -178,7 +178,7 @@ public class AutomaticWirelessEntrances {
                 .iterator()
                 .next();
             IGridNode sourceNode = WirelessFrequencies.controllerNode(source);
-            if (sourceNode == null) continue;
+            if (sourceNode == null || sourceNode.getGrid() == null) continue;
             List<IGridNode> occupied = new ObjectArrayList<>();
             for (Entrance entrance : entrances.forCluster(cluster)) {
                 if (WirelessFrequencies.same(entrance.frequency(), source) && entrance.isLive()) {
