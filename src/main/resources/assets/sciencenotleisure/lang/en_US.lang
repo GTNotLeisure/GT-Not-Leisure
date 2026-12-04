@@ -535,7 +535,6 @@ gtnl.gui.config.recipe.enableshimmerdisassemblyrecipes.tooltip=Generate Shimmer 
 gtnl.gui.config.recipe.enableshimmerfakerecipeinnei=Register Shimmer Fake Recipes in NEI
 gtnl.gui.config.recipe.enableshimmerfakerecipeinnei.tooltip=Register generated Shimmer fake recipes in NEI while keeping actual Shimmer conversions active.
 
-
 gtnl.gui.config.tickrate.defaulttickrate=Default Tickrate
 gtnl.gui.config.tickrate.defaulttickrate.tooltip=The game will always initialize with this tickrate value.
 gtnl.gui.config.tickrate.maxtickrate=Maximum Tickrate
@@ -545,6 +544,9 @@ gtnl.gui.config.tickrate.mintickrate.tooltip=Minimum allowed tickrate from the s
 
 gtnl.gui.config.minecraft.enable_kill_enhance=Enhanced /kill Command
 gtnl.gui.config.minecraft.enable_kill_enhance.tooltip=Improves the /kill command with modern selector support and better behavior.
+
+gtnl.alias.snl=SNL
+gtnl.alias.gtnl=GTNL
 
 gtnl.nei.bookmark.ae_retrieve_item=Retrieve item from AE
 gtnl.nei.bookmark.ae_start_craft=Request craft from AE
@@ -1654,7 +1656,6 @@ gtnl.tree_diagram.gui.search=Search circuits or tiers
 gtnl.tree_diagram.gui.family_members=Unlocks these circuits:
 gtnl.tree_diagram.gui.input=Payment
 gtnl.tree_diagram.gui.submit=Submit
-gtnl.tree_diagram.gui.submit_hint=Submit items from these slots. Only the remaining cost is taken; extra items stay here.
 gtnl.tree_diagram.gui.locked_only=Locked
 gtnl.tree_diagram.gui.all_families=All
 gtnl.tree_diagram.gui.unlocked=✔ Unlocked
@@ -1690,8 +1691,6 @@ GT5U.gui.text.tree_diagram_invalid_saved_work=Saved batch cannot be read; its da
 gtnl.tree_diagram.gui.status.capacity_exceeded=Paused: cost exceeds supported capacity. Reduce parallels or speed.
 gtnl.tree_diagram.gui.unlocked_label=Unlocked
 gtnl.tree_diagram.gui.input_slots=%s slots
-gtnl.tree_diagram.gui.unlock_hint_short=Takes only what is due
-gtnl.tree_diagram.gui.unlock_hint_extra=Extras stay in slots
 gtnl.tree_diagram.gui.batch=Batch
 gtnl.tree_diagram.gui.idle_batch=Idle
 gtnl.tree_diagram.gui.output=→ %s
@@ -2470,7 +2469,7 @@ bw.werkstoff.25024.name=Acrylonitrile Butadiene Styrene
 fluid.molten.acrylonitrile butadiene styrene=Molten Acrylonitrile Butadiene Styrene
 bw.werkstoff.25025.name=Potassium Hydroxylaminedisulfonate
 Material.potassiumhydroxylaminedisulfonate=Potassium Hydroxylaminedisulfonate
-bw.werkstoff.25026.name=Potassium Hydroxylaminedisulfonate
+bw.werkstoff.25026.name=Potassium Sulfate
 Material.potassiumbisulfite=Potassium Bisulfite
 bw.werkstoff.25027.name=Potassium Bisulfite
 Material.nitrousacid=Nitrous Acid
@@ -4818,8 +4817,8 @@ gtnl.recursive_patterns.header=§b[Recursive Patterns]§r %s: %s crafting cycles
 gtnl.recursive_patterns.cycle.no_net=§c Cycle %s (no net output)§r: %s
 gtnl.recursive_patterns.cycle.net=§a Cycle %s (net output)§r: %s
 gtnl.recursive_patterns.pattern=§7   Pattern §e%s§7: %s machines
-gtnl.recursive_patterns.found=§7   %2$s at %3$s, %4$s, %5$s
-gtnl.recursive_patterns.wrong_dim=§7   %2$s in dimension %3$s
+gtnl.recursive_patterns.found=§7   %2$s (recursive pattern for %1$s) at %3$s, %4$s, %5$s
+gtnl.recursive_patterns.wrong_dim=§7   %2$s (recursive pattern for %1$s) in dimension %3$s
 gtnl.recursive_patterns.no_machines=§7   No machines found for these patterns.
 gtnl.gui.crafting_ring.summary=%s crafts, %s loops back, %s inputs
 gtnl.gui.crafting_ring.omitted=, %s patterns not shown

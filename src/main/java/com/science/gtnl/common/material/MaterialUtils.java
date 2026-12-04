@@ -1,6 +1,7 @@
 package com.science.gtnl.common.material;
 
 import com.science.gtnl.common.item.GTNLCreativeTabs;
+import com.science.gtnl.common.machine.MachineRegistry;
 import com.science.gtnl.utils.recipes.RecipeBuilder;
 import com.science.gtnl.utils.text.LanguageLoader;
 
@@ -9,6 +10,7 @@ import gregtech.api.enums.ItemList;
 import gregtech.api.enums.Materials;
 import gregtech.api.enums.OrePrefixes;
 import gregtech.api.enums.TierEU;
+import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTECable;
 import gregtech.api.metatileentity.implementations.MTEFluidPipe;
 import gregtech.api.metatileentity.implementations.MTEItemPipe;
@@ -18,6 +20,10 @@ import gregtech.api.util.GTRecipeBuilder;
 
 public class MaterialUtils {
 
+    private static void registerConduit(Object oreName, IMetaTileEntity conduit) {
+        GTOreDictUnificator.registerOre(oreName, MachineRegistry.register(conduit));
+    }
+
     public static void registerItemPipe(int ID, Werkstoff material, int aInvSlotCount, int aStepSize,
         boolean aIsRestrictive, int aTickTime) {
         registerItemPipe(ID, material.getBridgeMaterial(), aInvSlotCount, aStepSize, aIsRestrictive, aTickTime);
@@ -26,7 +32,7 @@ public class MaterialUtils {
     public static void registerItemPipe(int ID, Materials material, int aInvSlotCount, int aStepSize,
         boolean aIsRestrictive, int aTickTime) {
         String unName = material.mName;
-        GTOreDictUnificator.registerOre(
+        registerConduit(
             OrePrefixes.pipeTiny.get(material),
             new MTEItemPipe(
                 ID,
@@ -38,8 +44,8 @@ public class MaterialUtils {
                 Math.max(aInvSlotCount / 4, 1),
                 aStepSize * 4,
                 aIsRestrictive,
-                aTickTime).getStackForm(1L));
-        GTOreDictUnificator.registerOre(
+                aTickTime));
+        registerConduit(
             OrePrefixes.pipeSmall.get(material),
             new MTEItemPipe(
                 ID + 1,
@@ -51,8 +57,8 @@ public class MaterialUtils {
                 Math.max(aInvSlotCount / 2, 1),
                 aStepSize * 2,
                 aIsRestrictive,
-                aTickTime).getStackForm(1L));
-        GTOreDictUnificator.registerOre(
+                aTickTime));
+        registerConduit(
             OrePrefixes.pipeMedium.get(material),
             new MTEItemPipe(
                 ID + 2,
@@ -64,8 +70,8 @@ public class MaterialUtils {
                 aInvSlotCount,
                 aStepSize,
                 aIsRestrictive,
-                aTickTime).getStackForm(1L));
-        GTOreDictUnificator.registerOre(
+                aTickTime));
+        registerConduit(
             OrePrefixes.pipeLarge.get(material),
             new MTEItemPipe(
                 ID + 3,
@@ -77,8 +83,8 @@ public class MaterialUtils {
                 aInvSlotCount * 2,
                 aStepSize / 2,
                 aIsRestrictive,
-                aTickTime).getStackForm(1L));
-        GTOreDictUnificator.registerOre(
+                aTickTime));
+        registerConduit(
             OrePrefixes.pipeHuge.get(material),
             new MTEItemPipe(
                 ID + 4,
@@ -90,7 +96,7 @@ public class MaterialUtils {
                 aInvSlotCount * 4,
                 aStepSize / 4,
                 aIsRestrictive,
-                aTickTime).getStackForm(1L));
+                aTickTime));
 
         GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.pipeTiny, material, 1));
         GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.pipeSmall, material, 1));
@@ -107,7 +113,7 @@ public class MaterialUtils {
     public static void registerFluidPipes(int startID, Materials material, int transferRatePerSec, int heatResistance,
         boolean isGasProof) {
         int transferRatePerTick = transferRatePerSec / 20;
-        GTOreDictUnificator.registerOre(
+        registerConduit(
             OrePrefixes.pipeTiny.get(material),
             new MTEFluidPipe(
                 startID,
@@ -118,8 +124,8 @@ public class MaterialUtils {
                 material,
                 transferRatePerTick * 2,
                 heatResistance,
-                isGasProof).getStackForm(1L));
-        GTOreDictUnificator.registerOre(
+                isGasProof));
+        registerConduit(
             OrePrefixes.pipeSmall.get(material),
             new MTEFluidPipe(
                 startID + 1,
@@ -130,8 +136,8 @@ public class MaterialUtils {
                 material,
                 transferRatePerTick * 4,
                 heatResistance,
-                isGasProof).getStackForm(1L));
-        GTOreDictUnificator.registerOre(
+                isGasProof));
+        registerConduit(
             OrePrefixes.pipeMedium.get(material),
             new MTEFluidPipe(
                 startID + 2,
@@ -142,8 +148,8 @@ public class MaterialUtils {
                 material,
                 transferRatePerTick * 12,
                 heatResistance,
-                isGasProof).getStackForm(1L));
-        GTOreDictUnificator.registerOre(
+                isGasProof));
+        registerConduit(
             OrePrefixes.pipeLarge.get(material),
             new MTEFluidPipe(
                 startID + 3,
@@ -154,8 +160,8 @@ public class MaterialUtils {
                 material,
                 transferRatePerTick * 24,
                 heatResistance,
-                isGasProof).getStackForm(1L));
-        GTOreDictUnificator.registerOre(
+                isGasProof));
+        registerConduit(
             OrePrefixes.pipeHuge.get(material),
             new MTEFluidPipe(
                 startID + 4,
@@ -166,7 +172,7 @@ public class MaterialUtils {
                 material,
                 transferRatePerTick * 48,
                 heatResistance,
-                isGasProof).getStackForm(1L));
+                isGasProof));
 
         GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.pipeTiny, material, 1));
         GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.pipeSmall, material, 1));
@@ -266,7 +272,7 @@ public class MaterialUtils {
         String aTextCable2 = " Cable";
         int aLossInsulated = aLoss / 4;
 
-        GTOreDictUnificator.registerOre(
+        registerConduit(
             OrePrefixes.wireGt01.get(material),
             new MTECable(
                 ID + 0,
@@ -278,9 +284,9 @@ public class MaterialUtils {
                 1L * aAmperage,
                 aVoltage,
                 false,
-                true).getStackForm(1L));
+                true));
 
-        GTOreDictUnificator.registerOre(
+        registerConduit(
             OrePrefixes.wireGt02.get(material),
             new MTECable(
                 ID + 1,
@@ -292,9 +298,9 @@ public class MaterialUtils {
                 2L * aAmperage,
                 aVoltage,
                 false,
-                true).getStackForm(1L));
+                true));
 
-        GTOreDictUnificator.registerOre(
+        registerConduit(
             OrePrefixes.wireGt04.get(material),
             new MTECable(
                 ID + 2,
@@ -306,9 +312,9 @@ public class MaterialUtils {
                 4L * aAmperage,
                 aVoltage,
                 false,
-                true).getStackForm(1L));
+                true));
 
-        GTOreDictUnificator.registerOre(
+        registerConduit(
             OrePrefixes.wireGt08.get(material),
             new MTECable(
                 ID + 3,
@@ -320,9 +326,9 @@ public class MaterialUtils {
                 8L * aAmperage,
                 aVoltage,
                 false,
-                true).getStackForm(1L));
+                true));
 
-        GTOreDictUnificator.registerOre(
+        registerConduit(
             OrePrefixes.wireGt12.get(material),
             new MTECable(
                 ID + 4,
@@ -334,9 +340,9 @@ public class MaterialUtils {
                 12L * aAmperage,
                 aVoltage,
                 false,
-                true).getStackForm(1L));
+                true));
 
-        GTOreDictUnificator.registerOre(
+        registerConduit(
             OrePrefixes.wireGt16.get(material),
             new MTECable(
                 ID + 5,
@@ -348,7 +354,7 @@ public class MaterialUtils {
                 16L * aAmperage,
                 aVoltage,
                 false,
-                true).getStackForm(1L));
+                true));
 
         GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.wireGt01, material, 1));
         GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.wireGt02, material, 1));
@@ -358,7 +364,7 @@ public class MaterialUtils {
         GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.wireGt16, material, 1));
 
         if (cover) {
-            GTOreDictUnificator.registerOre(
+            registerConduit(
                 OrePrefixes.cableGt01.get(material),
                 new MTECable(
                     ID + 6,
@@ -370,9 +376,9 @@ public class MaterialUtils {
                     1L * aAmperage,
                     aVoltage,
                     true,
-                    false).getStackForm(1L));
+                    false));
 
-            GTOreDictUnificator.registerOre(
+            registerConduit(
                 OrePrefixes.cableGt02.get(material),
                 new MTECable(
                     ID + 7,
@@ -384,9 +390,9 @@ public class MaterialUtils {
                     2L * aAmperage,
                     aVoltage,
                     true,
-                    false).getStackForm(1L));
+                    false));
 
-            GTOreDictUnificator.registerOre(
+            registerConduit(
                 OrePrefixes.cableGt04.get(material),
                 new MTECable(
                     ID + 8,
@@ -398,9 +404,9 @@ public class MaterialUtils {
                     4L * aAmperage,
                     aVoltage,
                     true,
-                    false).getStackForm(1L));
+                    false));
 
-            GTOreDictUnificator.registerOre(
+            registerConduit(
                 OrePrefixes.cableGt08.get(material),
                 new MTECable(
                     ID + 9,
@@ -412,9 +418,9 @@ public class MaterialUtils {
                     8L * aAmperage,
                     aVoltage,
                     true,
-                    false).getStackForm(1L));
+                    false));
 
-            GTOreDictUnificator.registerOre(
+            registerConduit(
                 OrePrefixes.cableGt12.get(material),
                 new MTECable(
                     ID + 10,
@@ -426,9 +432,9 @@ public class MaterialUtils {
                     12L * aAmperage,
                     aVoltage,
                     true,
-                    false).getStackForm(1L));
+                    false));
 
-            GTOreDictUnificator.registerOre(
+            registerConduit(
                 OrePrefixes.cableGt16.get(material),
                 new MTECable(
                     ID + 11,
@@ -440,7 +446,7 @@ public class MaterialUtils {
                     16L * aAmperage,
                     aVoltage,
                     true,
-                    false).getStackForm(1L));
+                    false));
 
             GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.cableGt01, material, 1));
             GTNLCreativeTabs.addToMachineList(GTOreDictUnificator.get(OrePrefixes.cableGt02, material, 1));

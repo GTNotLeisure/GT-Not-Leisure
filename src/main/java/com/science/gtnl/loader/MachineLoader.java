@@ -6,6 +6,7 @@ import com.Nxer.TwistSpaceTechnology.common.GTCMItemList;
 import com.gtnllib.client.tooltip.AnimatedTooltipHandler;
 import com.gtnllib.mod.ModList;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.gui.modularui.TreeDiagramTheme;
 import com.science.gtnl.common.machine.cover.FluidCover;
 import com.science.gtnl.common.machine.cover.VoidCover;
 import com.science.gtnl.common.machine.cover.WirelessMultiEnergyCover;
@@ -21,6 +22,8 @@ import com.science.gtnl.utils.text.AnimatedText;
 
 import bartworks.common.loaders.ItemRegistry;
 import cpw.mods.fml.common.Optional;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.covers.CoverRegistry;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.ItemList;
@@ -40,6 +43,12 @@ public class MachineLoader implements IContentLoader {
     @Override
     public String name() {
         return "machines";
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void clientPreInit() {
+        TreeDiagramTheme.register();
     }
 
     @Override

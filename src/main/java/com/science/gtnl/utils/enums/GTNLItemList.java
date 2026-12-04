@@ -10,6 +10,7 @@ import net.minecraft.item.ItemStack;
 import com.gtnllib.utils.GameUtils;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.item.GTNLCreativeTabs;
+import com.science.gtnl.common.machine.MachineRegistry;
 import com.science.gtnl.utils.text.LanguageLoader;
 
 import gregtech.api.GregTechAPI;
@@ -1699,7 +1700,7 @@ public enum GTNLItemList implements IItemContainer {
 
     public GTNLItemList set(IMetaTileEntity metaTileEntity) {
         if (metaTileEntity == null) throw new IllegalArgumentException();
-        return set(metaTileEntity.getStackForm(1L));
+        return set(MachineRegistry.register(metaTileEntity));
     }
 
     public boolean hasBeenSet() {
