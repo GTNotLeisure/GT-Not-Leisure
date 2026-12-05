@@ -11,6 +11,7 @@ import com.science.gtnl.api.mixinHelper.IFOGModule;
 import com.science.gtnl.common.gui.modularui.multiblock.FOGModuleGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
+import com.science.gtnl.utils.recipes.SolarMuonCatalystCheckResult;
 import com.science.gtnl.utils.recipes.metadata.SolorMuonCatalystMetadata;
 
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
@@ -20,7 +21,6 @@ import gregtech.api.logic.ProcessingLogic;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
-import gregtech.api.recipe.check.SimpleCheckRecipeResult;
 import gregtech.api.util.GTRecipe;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.OverclockCalculator;
@@ -31,8 +31,6 @@ import lombok.Getter;
 import lombok.Setter;
 import tectech.thing.metaTileEntity.multi.godforge.MTEBaseModule;
 import tectech.thing.metaTileEntity.multi.godforge.MTEForgeOfGods;
-import tectech.thing.metaTileEntity.multi.godforge.upgrade.ForgeOfGodsUpgrade;
-import tectech.thing.metaTileEntity.multi.godforge.util.ForgeOfGodsData;
 
 @IMetaTileEntity.SkipGenerateDescription
 public class FOGSolarMuonCatalystModule extends MTEBaseModule implements IFOGModule {
@@ -80,8 +78,8 @@ public class FOGSolarMuonCatalystModule extends MTEBaseModule implements IFOGMod
                         .insufficientPower(totalEU.compareTo(BIG_LONG_MAX) > 0 ? Long.MAX_VALUE : totalEU.longValue());
                 }
 
-                if (recipe.getMetadataOrDefault(SolorMuonCatalystMetadata.INSTANCE, false) && !isAllUpgrade()) {
-                    return SimpleCheckRecipeResult.ofFailure("not_enough_upgrade");
+                if (recipe.getMetadataOrDefault(SolorMuonCatalystMetadata.INSTANCE, false)) {
+                    return checkForgeRequirements();
                 }
                 return CheckRecipeResultRegistry.SUCCESSFUL;
             }
@@ -114,14 +112,11 @@ public class FOGSolarMuonCatalystModule extends MTEBaseModule implements IFOGMod
     }
 
     public boolean isAllUpgrade() {
-        if (master == null) return false;
-        ForgeOfGodsData data = master.getData();
-        for (ForgeOfGodsUpgrade upgrade : ForgeOfGodsUpgrade.VALUES) {
-            if (!data.isUpgradeActive(upgrade)) {
-                return false;
-            }
-        }
-        return data.getRingAmount() >= 3;
+        return checkForgeRequirements().wasSuccessful();
+    }
+
+    private CheckRecipeResult checkForgeRequirements() {
+        return SolarMuonCatalystCheckResult.check(master == null ? null : master.getData());
     }
 
     @Override

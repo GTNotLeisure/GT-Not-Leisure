@@ -180,8 +180,7 @@ public class VaultPortHatch extends MTEHatch
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
         NBTTagCompound proxyTag = aNBT.getCompoundTag("gridProxy");
-        this.getProxy()
-            .readFromNBT(proxyTag);
+        if (aNBT.hasKey("proxy")) getProxy().readFromNBT(proxyTag);
     }
 
     @Override

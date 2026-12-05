@@ -887,7 +887,7 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
 
         if (aNBT.hasKey("customName")) setCustomName(aNBT.getString("customName"));
 
-        getProxy().readFromNBT(aNBT);
+        if (aNBT.hasKey("proxy")) getProxy().readFromNBT(aNBT);
         readCPUNBT(aNBT);
 
         super.loadNBTData(aNBT);

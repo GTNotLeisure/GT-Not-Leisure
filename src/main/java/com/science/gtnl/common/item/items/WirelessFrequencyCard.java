@@ -49,6 +49,7 @@ import com.science.gtnl.common.wireless.WirelessOperations;
 import com.science.gtnl.mixins.late.appliedEnergistics.wireless.AccessorTileController;
 
 import appeng.api.exceptions.FailedConnection;
+import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.pathing.ControllerState;
 import appeng.api.networking.pathing.IPathingGrid;
@@ -174,6 +175,11 @@ public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGui
         IGridNode targetNode = target == null ? null : target.node();
         if (targetNode == null) {
             hint(player, "invalid_target");
+            return true;
+        }
+        if (targetNode.hasFlag(GridFlags.CANNOT_CARRY)
+            && !WirelessClusterManager.isLinked(binding.frequency(), targetNode)) {
+            hint(player, "no_channel_target");
             return true;
         }
         try {
@@ -359,7 +365,7 @@ public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGui
     @Override
     @SideOnly(Side.CLIENT)
     public boolean hasEffect(ItemStack stack, int pass) {
-        return WirelessCardBinding.read(stack.getTagCompound()) != null;
+        return WirelessCardBinding.hasBinding(stack.getTagCompound());
     }
 
     @Override

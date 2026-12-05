@@ -17,6 +17,7 @@ import com.science.gtnl.loader.machine.HatchLoader;
 import com.science.gtnl.loader.machine.MultiblockLoader;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.enums.GTNLStructureChannels;
+import com.science.gtnl.utils.recipes.SolarMuonCatalystCheckResult;
 import com.science.gtnl.utils.text.AnimatedText;
 
 import bartworks.common.loaders.ItemRegistry;
@@ -26,6 +27,7 @@ import gregtech.api.enums.GTValues;
 import gregtech.api.enums.ItemList;
 import gregtech.api.enums.Materials;
 import gregtech.api.enums.Textures;
+import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.render.TextureFactory;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.CoverFluidRegulator;
@@ -45,6 +47,7 @@ public class MachineLoader implements IContentLoader {
     @Override
     public void init() {
         GTNLStructureChannels.register();
+        CheckRecipeResultRegistry.register(new SolarMuonCatalystCheckResult());
     }
 
     @Override

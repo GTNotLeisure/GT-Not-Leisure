@@ -75,8 +75,8 @@
         "5:10": {
           "Count:3": 2,
           "Damage:2": 0,
-          "OreDict:8": "",
-          "id:8": "dreamcraft:item.CircuitEV"
+          "OreDict:8": "circuitData",
+          "id:8": "dreamcraft:CircuitEV"
         },
         "6:10": {
           "Count:3": 2,

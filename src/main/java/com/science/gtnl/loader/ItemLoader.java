@@ -30,6 +30,7 @@ import com.science.gtnl.common.item.items.FakeItemSiren;
 import com.science.gtnl.common.item.items.GTNLItemBucket;
 import com.science.gtnl.common.item.items.ItemElainaBrooch;
 import com.science.gtnl.common.item.items.ItemElainaBroom;
+import com.science.gtnl.common.item.items.ItemInterfacePart;
 import com.science.gtnl.common.item.items.ItemMEMiniPortableTerminal;
 import com.science.gtnl.common.item.items.ItemMajoBroom;
 import com.science.gtnl.common.item.items.ItemMajoWand;
@@ -79,6 +80,8 @@ import com.science.gtnl.common.item.items.equipment.EnergyModuleItem;
 import com.science.gtnl.common.item.items.equipment.RailgunModuleItem;
 import com.science.gtnl.common.item.items.fuelRod.FuelRod;
 import com.science.gtnl.common.item.items.fuelRod.FuelRodDepleted;
+import com.science.gtnl.common.part.PartP2PSuperDualInterface;
+import com.science.gtnl.common.part.PartP2PSuperInterface;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.enums.ModsItemlist;
 
@@ -303,11 +306,23 @@ public class ItemLoader {
         .tab(GTNLCreativeTabs.GTNotLeisureBlock)
         .bind(GTNLItemList.PartSuperInterface::set)
         .register();
+    public static ItemInterfacePart<PartP2PSuperInterface> p2pSuperInterface = ITEMS
+        .item("part_p2p_super_interface", new ItemInterfacePart<>(PartP2PSuperInterface::new))
+        .texture("appliedenergistics2:ItemPart.P2PTunnel")
+        .tab(GTNLCreativeTabs.GTNotLeisureBlock)
+        .bind(GTNLItemList.PartP2PSuperInterface::set)
+        .register();
     public static ItemPartSuperDualInterface superDualInterface = ITEMS
         .item("part_super_dual_interface", new ItemPartSuperDualInterface())
         .texture(RESOURCE_ROOT_ID + ":super_dual_interface")
         .tab(GTNLCreativeTabs.GTNotLeisureBlock)
         .bind(GTNLItemList.PartSuperDualInterface::set)
+        .register();
+    public static ItemInterfacePart<PartP2PSuperDualInterface> p2pSuperDualInterface = ITEMS
+        .item("part_p2p_super_dual_interface", new ItemInterfacePart<>(PartP2PSuperDualInterface::new))
+        .texture("appliedenergistics2:ItemPart.P2PTunnel")
+        .tab(GTNLCreativeTabs.GTNotLeisureBlock)
+        .bind(GTNLItemList.PartP2PSuperDualInterface::set)
         .register();
     public static ItemPartActiveFormationPlane activeFormationPlane = ITEMS
         .item("part_active_formation_plane", new ItemPartActiveFormationPlane())

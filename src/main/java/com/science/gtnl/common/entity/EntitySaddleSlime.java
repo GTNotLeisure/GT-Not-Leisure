@@ -93,8 +93,8 @@ public class EntitySaddleSlime extends EntitySlime {
 
                 if (this.motionY < -0.25) {
                     this.motionY = Math.max(-2.0f, this.motionY - 0.2);
-                    AxisAlignedBB bb = this.boundingBox.offset(0, -0.2, 0);
-                    List<Entity> entities = worldObj.getEntitiesWithinAABBExcludingEntity(this, bb);
+                    AxisAlignedBB stompBounds = this.boundingBox.getOffsetBoundingBox(0, -0.2, 0);
+                    List<Entity> entities = worldObj.getEntitiesWithinAABBExcludingEntity(this, stompBounds);
                     for (Entity entity : entities) {
                         if (entity instanceof EntityLivingBase && entity != this.riddenByEntity && !entity.isDead) {
                             entity.attackEntityFrom(DamageSource.anvil, 5.0F);

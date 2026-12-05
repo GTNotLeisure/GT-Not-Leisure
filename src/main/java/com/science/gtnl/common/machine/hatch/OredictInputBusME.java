@@ -2,6 +2,7 @@ package com.science.gtnl.common.machine.hatch;
 
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.Objects;
 import java.util.function.Predicate;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -22,6 +23,7 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.api.mixinHelper.ICommonMetaTileEntityInventory;
 import com.science.gtnl.api.mixinHelper.IMetaTileEntityInventoryHandler;
 import com.science.gtnl.common.gui.modularui.hatch.OredictInputBusMEGui;
+import com.science.gtnl.common.me.OreDictionaryFilter;
 import com.science.gtnl.utils.enums.GTNLItemList;
 
 import appeng.api.config.Actionable;
@@ -39,7 +41,6 @@ import appeng.me.GridAccessException;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.me.helpers.IGridProxyable;
 import appeng.util.item.AEItemStack;
-import appeng.util.prioitylist.OreFilteredList;
 import gregtech.api.enums.GTValues;
 import gregtech.api.interfaces.IDataCopyable;
 import gregtech.api.interfaces.ITexture;
@@ -74,6 +75,8 @@ public class OredictInputBusME extends MTEHatchInputBusME
     public String oreDict;
     public boolean isSuper;
     private IStackWatcher superWatcher;
+    private String cachedFilterExpression;
+    private Predicate<IAEItemStack> cachedFilter;
 
     public OredictInputBusME(int aID, String aName, String aNameRegional, boolean isSuper) {
         super(aID, true, aName, aNameRegional);
@@ -232,8 +235,21 @@ public class OredictInputBusME extends MTEHatchInputBusME
     }
 
     public Predicate<IAEItemStack> createFilter() {
-        if (!hasFilter()) return null;
-        return OreFilteredList.makeFilter(oreDict);
+        String expression = getFilterExpression();
+        if (!Objects.equals(expression, cachedFilterExpression)) {
+            cachedFilter = expression == null ? null : compileFilter(expression);
+            cachedFilterExpression = expression;
+        }
+        return cachedFilter;
+    }
+
+    @Nullable
+    public String getFilterExpression() {
+        return hasFilter() ? oreDict : null;
+    }
+
+    public Predicate<IAEItemStack> compileFilter(String expression) {
+        return OreDictionaryFilter.makeFilter(expression);
     }
 
     @Override
@@ -363,6 +379,21 @@ public class OredictInputBusME extends MTEHatchInputBusME
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
         loadFilter(aNBT);
+        if (isSuper) {
+            Arrays.fill(mInventory, 0, SIDE_SLOT_COUNT, null);
+            NBTTagList inventory = aNBT.getTagList("Inventory", 10);
+            for (int i = 0; i < inventory.tagCount(); i++) {
+                NBTTagCompound tag = inventory.getCompoundTagAt(i);
+                int index = tag.getInteger("IntSlot");
+                if (index >= 0 && index < SIDE_SLOT_COUNT) {
+                    mInventory[index] = GTUtility.copyAmount(1, GTUtility.loadItem(tag));
+                }
+            }
+        } else {
+            for (Slot slot : slots) {
+                if (slot != null) slot.config.stackSize = 1;
+            }
+        }
         if (isSuper && aNBT.hasKey("sizes")) {
             int[] sizes = aNBT.getIntArray("sizes");
             if (sizes.length == 100) {
@@ -445,8 +476,28 @@ public class OredictInputBusME extends MTEHatchInputBusME
 
     @Override
     public boolean pasteCopiedData(EntityPlayer player, NBTTagCompound nbt) {
+        if (nbt == null) return false;
+        NBTTagCompound normalized = (NBTTagCompound) nbt.copy();
+        NBTTagList stockingItems = nbt.getTagList("itemsToStock", 10);
+        NBTTagList configs = new NBTTagList();
+        if (!isSuper) {
+            for (int i = 0; i < Math.min(stockingItems.tagCount(), SLOT_COUNT); i++) {
+                ItemStack config = GTUtility.copyAmount(1, GTUtility.loadItem(stockingItems.getCompoundTagAt(i)));
+                if (config != null) configs.appendTag(GTUtility.saveItem(config));
+            }
+        }
+        normalized.setTag("itemsToStock", configs);
         oreDict = nbt.getString("oreDict");
-        return super.pasteCopiedData(player, nbt);
+        if (!super.pasteCopiedData(player, normalized)) return false;
+        if (isSuper && !autoPullItemList) {
+            Arrays.fill(mInventory, 0, SIDE_SLOT_COUNT, null);
+            for (int i = 0; i < Math.min(stockingItems.tagCount(), SIDE_SLOT_COUNT); i++) {
+                mInventory[i] = GTUtility.copyAmount(1, GTUtility.loadItem(stockingItems.getCompoundTagAt(i)));
+            }
+            configureSuperWatcher();
+            updateAllInformationSlots();
+        }
+        return true;
     }
 
     @Override
@@ -597,6 +648,32 @@ public class OredictInputBusME extends MTEHatchInputBusME
         return informationStack;
     }
 
+    @Override
+    public void setSlotConfig(int index, ItemStack config) {
+        if (index < 0 || index >= getConfiguredFilterSlotCount()) return;
+        ItemStack normalized = GTUtility.copyAmount(1, config);
+        if (isSuper) {
+            mInventory[index] = normalized;
+            configureSuperWatcher();
+        } else {
+            super.setSlotConfig(index, normalized);
+        }
+    }
+
+    @Override
+    public ItemStack getSlotConfig(int index) {
+        if (index < 0 || index >= getConfiguredFilterSlotCount()) return null;
+        return isSuper ? GTUtility.copyAmount(1, mInventory[index]) : super.getSlotConfig(index);
+    }
+
+    @Override
+    public boolean setSlotConfigAndUpdate(int index, ItemStack config) {
+        if (index < 0 || index >= getConfiguredFilterSlotCount()) return false;
+        setSlotConfig(index, config);
+        updateInformationSlotForGui(index, getSlotConfig(index));
+        return true;
+    }
+
     protected int getConfiguredFilterSlotCount() {
         return isSuper ? SIDE_SLOT_COUNT : SLOT_COUNT;
     }
@@ -691,12 +768,12 @@ public class OredictInputBusME extends MTEHatchInputBusME
                         if (result == null || result.getStackSize() != toExtract) {
                             controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
                             checkRecipeResult = SimpleCheckRecipeResult
-                                .ofFailurePersistOnShutdown("stocking_bus_fail_extraction");
+                                .ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
                         }
                     } catch (final GridAccessException ignored) {
                         controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
                         checkRecipeResult = SimpleCheckRecipeResult
-                            .ofFailurePersistOnShutdown("stocking_hatch_fail_extraction");
+                            .ofFailurePersistOnShutdown("gtnl.stocking_hatch_fail_extraction");
                     }
                 }
                 savedStackSizes[i] = 0;

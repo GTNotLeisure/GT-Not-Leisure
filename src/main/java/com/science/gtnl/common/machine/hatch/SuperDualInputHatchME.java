@@ -161,7 +161,18 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
     public ItemStackHandler inventoryHandlerMark = new ItemStackHandler(i_mark);
     public ItemStackHandler inventoryHandlerDisplay = new ItemStackHandler(i_display);
     @Getter
-    private final Mui2ArrayItemHandler mui2FilterItemHandler = new Mui2ArrayItemHandler(i_mark);
+    private final Mui2ArrayItemHandler mui2FilterItemHandler = new Mui2ArrayItemHandler(i_mark) {
+
+        @Override
+        public void setStackInSlot(int slot, ItemStack stack) {
+            super.setStackInSlot(slot, GTUtility.copyAmount(1, stack));
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return 1;
+        }
+    };
     @Getter
     private final Mui2ArrayItemHandler mui2InformationItemHandler = new Mui2ArrayItemHandler(i_display);
 
@@ -459,9 +470,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         if (slot < 0 || slot >= i_mark.length) {
             return;
         }
-        i_mark[slot] = stack;
-        inventoryHandlerMark.setStackInSlot(slot, stack);
-        updateInformationSlot(slot, stack);
+        mui2FilterItemHandler.setStackInSlot(slot, stack);
+        updateInformationSlot(slot, i_mark[slot]);
         configureWatchers();
     }
 
@@ -573,9 +583,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
             while (iterator.hasNext() && index < SLOT_COUNT) {
                 IAEItemStack currItem = iterator.next();
                 if (currItem.getStackSize() >= minAutoPullItemAmount) {
-                    ItemStack itemstack = GTUtility.copyAmount(
-                        i_stored[index] == Long.MAX_VALUE ? 1 : (int) Math.min(Integer.MAX_VALUE, i_stored[index]),
-                        currItem.getItemStack());
+                    ItemStack itemstack = GTUtility.copyAmount(1, currItem.getItemStack());
                     inputChanged |= !areItemStacksEqual(i_mark[index], itemstack);
                     this.i_mark[index] = itemstack;
                     index++;
@@ -767,7 +775,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
                 if (i_mark[i] == null) {
                     ScienceNotLeisure.LOG.fatal("marked item missing!");
                     controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("stocking_bus_fail_extraction");
+                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
                 }
                 IAEItemStack toextract = AEItemStack.create(i_mark[i])
                     .setStackSize(delta);
@@ -783,12 +791,12 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
                             te.getYCoord(),
                             te.getZCoord());
                         controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                        return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("stocking_bus_fail_extraction");
+                        return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
                     }
                 } catch (GridAccessException e) {
                     e.printStackTrace();
                     controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("stocking_bus_fail_extraction");
+                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
                 }
 
             }
@@ -809,7 +817,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
                 if (f_mark[i] == null) {
                     ScienceNotLeisure.LOG.fatal("marked fluid missing!");
                     controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("stocking_bus_fail_extraction");
+                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
                 }
                 IAEFluidStack toextract = AEFluidStack.create(f_mark[i])
                     .setStackSize(delta);
@@ -820,12 +828,12 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
                     if (get == null || get.getStackSize() != get.getStackSize()) {
                         ScienceNotLeisure.LOG.fatal("cannot extract!");
                         controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                        return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("stocking_bus_fail_extraction");
+                        return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
                     }
                 } catch (GridAccessException e) {
                     e.printStackTrace();
                     controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("stocking_bus_fail_extraction");
+                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
                 }
 
             }
@@ -1062,18 +1070,23 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         aNBT.setBoolean("autoPull", autoPullItemList);
 
         aNBT.setInteger("intmaxs", intmaxs);
-        aNBT.setInteger("interval", autoPullRefreshTime);
+        aNBT.setInteger("refreshTime", autoPullRefreshTime);
 
         getProxy().writeToNBT(aNBT);
     }
 
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
+        autoPullItemList = aNBT.getBoolean("autoPull");
+        if (aNBT.hasKey("refreshTime")) {
+            autoPullRefreshTime = aNBT.getInteger("refreshTime");
+        }
+        intmaxs = aNBT.getInteger("intmaxs");
         additionalConnection = aNBT.getBoolean("additionalConnection");
         allowAuto = aNBT.getBoolean("allowAuto");
         minAutoPullItemAmount = aNBT.getLong("itemMinAmount");
         minAutoPullFluidAmount = aNBT.getLong("fluidMinAmount");
-        getProxy().readFromNBT(aNBT);
+        if (aNBT.hasKey("proxy")) getProxy().readFromNBT(aNBT);
         super.loadNBTData(aNBT);
 
         if (aNBT.hasKey("f_stored")) {
@@ -1120,13 +1133,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
             int c = Math.min(nbtTagList.tagCount(), SLOT_COUNT);
             for (int i = 0; i < c; i++) {
                 NBTTagCompound nbtTagCompound = nbtTagList.getCompoundTagAt(i);
-                ItemStack fluidStack = GTUtility.loadItem(nbtTagCompound);
-                i_mark[i] = fluidStack;
-
-                if (nbtTagCompound.hasKey("informationAmount")) {
-                    int informationAmount = nbtTagCompound.getInteger("informationAmount");
-                    i_mark[i] = GTUtility.copyAmount(informationAmount, fluidStack);
-                }
+                mui2FilterItemHandler.setStackInSlot(i, GTUtility.loadItem(nbtTagCompound));
             }
         }
 
@@ -1165,10 +1172,6 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
             l = b.asLongBuffer();
             for (int i = 0; i < SLOT_COUNT; i++) f_client[i] = l.get();
         }
-
-        autoPullRefreshTime = aNBT.getInteger("interval");
-        intmaxs = aNBT.getInteger("intmaxs");
-        autoPullItemList = aNBT.getBoolean("autoPull");
     }
 
     protected void refreshGuiStateOnOpen() {
@@ -1466,8 +1469,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         additionalConnection = aNBT.getBoolean("additionalConnection");
         if (!autoPullItemList) {
             NBTTagList stockingItems = aNBT.getTagList("itemsToStock", 10);
-            for (int i = 0; i < stockingItems.tagCount(); i++) {
-                i_mark[i] = GTUtility.loadItem(stockingItems.getCompoundTagAt(i));
+            for (int i = 0; i < Math.min(stockingItems.tagCount(), SLOT_COUNT); i++) {
+                mui2FilterItemHandler.setStackInSlot(i, GTUtility.loadItem(stockingItems.getCompoundTagAt(i)));
             }
 
             NBTTagList stockingFluids = aNBT.getTagList("fluidsToStock", 10);

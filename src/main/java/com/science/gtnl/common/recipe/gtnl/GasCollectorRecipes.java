@@ -1,8 +1,7 @@
 package com.science.gtnl.common.recipe.gtnl;
 
-import net.minecraft.item.ItemStack;
-
 import com.science.gtnl.api.IRecipePool;
+import com.science.gtnl.common.machine.gascollector.GasCollectorDimension;
 import com.science.gtnl.common.material.GTNLMaterials;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.recipes.RecipeBuilder;
@@ -11,7 +10,6 @@ import gregtech.api.enums.ItemList;
 import gregtech.api.enums.Materials;
 import gregtech.api.enums.TierEU;
 import gregtech.api.recipe.RecipeMap;
-import gtneioreplugin.plugin.block.ModBlocks;
 
 public class GasCollectorRecipes implements IRecipePool {
 
@@ -22,7 +20,7 @@ public class GasCollectorRecipes implements IRecipePool {
 
         RecipeBuilder.builder()
             .itemInputs()
-            .circuit(1)
+            .circuit(GasCollectorDimension.OVERWORLD.getDefaultCircuit())
             .fluidOutputs(Materials.Air.getGas(100000))
             .duration(200)
             .eut(TierEU.RECIPE_MV)
@@ -37,15 +35,15 @@ public class GasCollectorRecipes implements IRecipePool {
             .addTo(GCR);
 
         RecipeBuilder.builder()
-            .itemInputs(new ItemStack(ModBlocks.getBlock("ED"), 0))
-            .circuit(3)
+            .itemInputs(GasCollectorDimension.END.getDimensionMarker(0))
+            .circuit(GasCollectorDimension.END.getDefaultCircuit())
             .fluidOutputs(GTNLMaterials.EnderAir.getFluidOrGas(100000))
             .duration(200)
             .eut(TierEU.RECIPE_IV)
             .addTo(GCR);
 
         RecipeBuilder.builder()
-            .itemInputs(new ItemStack(ModBlocks.getBlock("ED"), 0), ItemList.Machine_Multi_VacuumFreezer.get(0))
+            .itemInputs(GasCollectorDimension.END.getDimensionMarker(0), ItemList.Machine_Multi_VacuumFreezer.get(0))
             .circuit(4)
             .fluidOutputs(GTNLMaterials.LiquidEnderAir.getFluidOrGas(100000))
             .duration(200)
@@ -53,15 +51,15 @@ public class GasCollectorRecipes implements IRecipePool {
             .addTo(GCR);
 
         RecipeBuilder.builder()
-            .itemInputs(new ItemStack(ModBlocks.getBlock("Ne"), 0))
-            .circuit(5)
+            .itemInputs(GasCollectorDimension.NETHER.getDimensionMarker(0))
+            .circuit(GasCollectorDimension.NETHER.getDefaultCircuit())
             .fluidOutputs(Materials.NetherAir.getFluid(100000))
             .duration(200)
             .eut(TierEU.RECIPE_EV)
             .addTo(GCR);
 
         RecipeBuilder.builder()
-            .itemInputs(new ItemStack(ModBlocks.getBlock("Ne"), 0), ItemList.Machine_Multi_VacuumFreezer.get(0))
+            .itemInputs(GasCollectorDimension.NETHER.getDimensionMarker(0), ItemList.Machine_Multi_VacuumFreezer.get(0))
             .circuit(6)
             .fluidOutputs(Materials.NetherSemiFluid.getFluid(100000))
             .duration(200)
@@ -69,11 +67,19 @@ public class GasCollectorRecipes implements IRecipePool {
             .addTo(GCR);
 
         RecipeBuilder.builder()
-            .itemInputs(new ItemStack(ModBlocks.getBlock("Ne"), 0))
+            .itemInputs(GasCollectorDimension.NETHER.getDimensionMarker(0))
             .circuit(7)
             .fluidOutputs(Materials.NefariousGas.getFluid(50000))
             .duration(200)
             .eut(TierEU.RECIPE_LuV)
+            .addTo(GCR);
+
+        RecipeBuilder.builder()
+            .itemInputs(GasCollectorDimension.EVERGLADES.getDimensionMarker(0))
+            .circuit(GasCollectorDimension.EVERGLADES.getDefaultCircuit())
+            .fluidOutputs(Materials.ToxicAir.getGas(100000))
+            .duration(200)
+            .eut(TierEU.RECIPE_EV)
             .addTo(GCR);
     }
 }

@@ -22,7 +22,6 @@ public class SlimeSaddle extends Item {
     public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
         if (world.isRemote) return stack;
         if (player.ridingEntity instanceof EntitySaddleSlime slime && slime.getSaddle()) {
-            player.dismountEntity(slime);
             world.removeEntity(slime);
             world.playSoundAtEntity(player, "mob.slime.big", 1.0f, 0.5f);
             return stack;
@@ -34,8 +33,8 @@ public class SlimeSaddle extends Item {
         slime.setSaddle(true);
         slime.getEntityData()
             .setBoolean("PersistenceRequired", true);
+        if (!world.spawnEntityInWorld(slime)) return stack;
         player.mountEntity(slime);
-        world.spawnEntityInWorld(slime);
         world.playSoundAtEntity(player, "mob.slime.big", 1.0f, 1.0f);
         return stack;
     }

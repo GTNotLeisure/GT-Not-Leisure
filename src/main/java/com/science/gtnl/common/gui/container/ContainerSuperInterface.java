@@ -1,5 +1,6 @@
 package com.science.gtnl.common.gui.container;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.InventoryPlayer;
 
 import com.science.gtnl.api.mixinHelper.IDualityInterface;
@@ -204,6 +205,11 @@ public class ContainerSuperInterface extends ContainerInterface {
     private boolean init;
 
     @Override
+    public boolean canInteractWith(EntityPlayer player) {
+        return super.canInteractWith(player) && storageSlotPages[0][0].inventory == myDuality.getStorage();
+    }
+
+    @Override
     public void detectAndSendChanges() {
         super.detectAndSendChanges();
         if (init) return;
@@ -221,7 +227,8 @@ public class ContainerSuperInterface extends ContainerInterface {
             if (!isEmpty && !isConfigEmpty) {
                 return idx == currentPage || idx < 0 || !init;
             } else return false;
-        } else return true;
+        }
+        return getPatternCapacityCardsInstalled() >= 0;
     }
 
     @Override
