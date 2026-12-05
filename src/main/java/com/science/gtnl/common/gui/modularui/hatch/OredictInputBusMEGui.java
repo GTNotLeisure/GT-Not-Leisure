@@ -38,7 +38,6 @@ import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.science.gtnl.common.gui.GTNLMui2Textures;
 import com.science.gtnl.common.machine.hatch.OredictInputBusME;
 
-import appeng.me.GridAccessException;
 import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.util.GTDataUtils;
 import gregtech.api.util.GTUtility;
@@ -144,18 +143,10 @@ public class OredictInputBusMEGui extends MTEHatchInputBusMEGui {
     protected Grid createFilterGrid(PanelSyncManager syncManager) {
         BooleanSyncValue autoPullSyncer = syncManager.findSyncHandler(AUTO_PULL_SYNC_KEY, BooleanSyncValue.class);
         return createGridShell().child(
-            new ItemSlotGridBuilder(machine.inventoryHandler, syncManager).size(SLOT_COLUMNS, getSlotRows())
+            new ItemSlotGridBuilder(createConfigItemHandler(), syncManager).size(SLOT_COLUMNS, getSlotRows())
                 .slotGroupKey(FILTER_INV_NAME)
                 .filter(stack -> !autoPullSyncer.getBoolValue() && !oredictHatch.containsFilterStackForGui(stack))
                 .itemSlotSupplier(() -> new StockingSlot(autoPullSyncer))
-                .modularSlotSupplier(
-                    (handler, index) -> new ModularSlot(handler, index)
-                        .changeListener((newStack, onlyAmountChanged, client, init) -> {
-                            if (!client && !init) {
-                                ItemStack stack = newStack == null ? null : GTUtility.copyAmount(1, newStack);
-                                oredictHatch.updateInformationSlotForGui(index, stack);
-                            }
-                        }))
                 .build());
     }
 
@@ -416,13 +407,17 @@ public class OredictInputBusMEGui extends MTEHatchInputBusMEGui {
 
             @Override
             public int getSlots() {
-                return MTEHatchInputBusME.SLOT_COUNT * 2;
+                return oredictHatch.getFilterSlotCountForGui() * 2;
             }
 
             @Override
             public @Nullable ItemStack getStackInSlot(int slotIndex) {
-                boolean configSlot = slotIndex < MTEHatchInputBusME.SLOT_COUNT;
-                int index = slotIndex % MTEHatchInputBusME.SLOT_COUNT;
+                int filterSlots = oredictHatch.getFilterSlotCountForGui();
+                boolean configSlot = slotIndex < filterSlots;
+                int index = slotIndex % filterSlots;
+                if (oredictHatch.isSuper) {
+                    return machine.inventoryHandler.getStackInSlot(slotIndex);
+                }
                 Slot slot = GTDataUtils.getIndexSafe(guiSlots, index);
                 if (slot == null) {
                     return null;
@@ -442,19 +437,17 @@ public class OredictInputBusMEGui extends MTEHatchInputBusMEGui {
 
             @Override
             public int getSlotLimit(int slot) {
-                return Integer.MAX_VALUE;
+                return slot < oredictHatch.getFilterSlotCountForGui() ? 1 : Integer.MAX_VALUE;
             }
 
             @Override
             public void setStackInSlot(int slotIndex, @Nullable ItemStack stack) {
-                if (slotIndex >= MTEHatchInputBusME.SLOT_COUNT) {
+                if (slotIndex < 0 || slotIndex >= oredictHatch.getFilterSlotCountForGui()) {
                     return;
                 }
                 machine.setSlotConfig(slotIndex, GTUtility.copyAmount(1, stack));
                 if (baseMetaTileEntity.isServerSide()) {
-                    try {
-                        machine.updateInformationSlot(slotIndex);
-                    } catch (GridAccessException ignored) {}
+                    oredictHatch.updateInformationSlotForGui(slotIndex, machine.getSlotConfig(slotIndex));
                 }
             }
         };

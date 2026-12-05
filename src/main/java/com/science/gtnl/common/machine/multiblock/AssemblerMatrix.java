@@ -444,7 +444,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
             }
         }
 
-        getProxy().readFromNBT(aNBT);
+        if (aNBT.hasKey("proxy")) getProxy().readFromNBT(aNBT);
         updateAE2ProxyColor();
         updateValidGridProxySides();
     }

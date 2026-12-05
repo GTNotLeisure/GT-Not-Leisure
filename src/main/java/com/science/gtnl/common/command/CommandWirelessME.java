@@ -158,7 +158,7 @@ public class CommandWirelessME extends CommandBase {
                     WirelessFrequency source = sources.get(player.getUniqueID());
                     if (source != null) message(sender, "Cluster records: " + WirelessClusterManager.summary(source));
                     IGridNode node = source == null ? null : WirelessFrequencies.controllerNode(source);
-                    if (node != null) {
+                    if (node != null && node.getGrid() != null) {
                         IPathingGrid path = node.getGrid()
                             .getCache(IPathingGrid.class);
                         var allocation = WirelessChannelManager.allocation(node.getGrid());

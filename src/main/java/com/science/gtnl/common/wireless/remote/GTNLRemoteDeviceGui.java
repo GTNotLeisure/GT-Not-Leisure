@@ -14,13 +14,10 @@ import org.jetbrains.annotations.Nullable;
 
 import com.science.gtnl.client.gui.GTNLClientGuiHandler;
 import com.science.gtnl.common.block.blocks.tile.TileEntityMEChisel;
-import com.science.gtnl.common.block.blocks.tile.TileEntitySuperDualInterface;
-import com.science.gtnl.common.block.blocks.tile.TileEntitySuperInterface;
 import com.science.gtnl.common.gui.GTNLGuiHandler;
+import com.science.gtnl.common.me.ISuperInterfaceHost;
 import com.science.gtnl.common.part.PartActiveFormationPlane;
 import com.science.gtnl.common.part.PartMECellDock;
-import com.science.gtnl.common.part.PartSuperDualInterface;
-import com.science.gtnl.common.part.PartSuperInterface;
 import com.science.gtnl.common.part.PartUniversalExportBus;
 import com.science.gtnl.common.part.PartUniversalImportBus;
 import com.science.gtnl.common.part.PartUniversalStorageBus;
@@ -33,17 +30,12 @@ public class GTNLRemoteDeviceGui implements IRemoteDeviceGui {
 
     public static final GTNLRemoteDeviceGui INSTANCE = new GTNLRemoteDeviceGui();
 
-    // Subclasses before their parents: the dual interface extends the plain one.
     private static final List<Main> MAIN = List.of(
-        new Main(PartSuperDualInterface.class, GuiType.SuperDualInterfaceGUI),
-        new Main(PartSuperInterface.class, GuiType.SuperInterfaceGUI),
         new Main(PartActiveFormationPlane.class, GuiType.ActiveFormationPlaneGUI),
         new Main(PartUniversalStorageBus.class, GuiType.UniversalStorageBusGUI),
         new Main(PartUniversalImportBus.class, GuiType.UniversalBusGUI),
         new Main(PartUniversalExportBus.class, GuiType.UniversalBusGUI),
         new Main(PartMECellDock.class, GuiType.MECellDockGUI),
-        new Main(TileEntitySuperDualInterface.class, GuiType.SuperDualInterfaceGUI),
-        new Main(TileEntitySuperInterface.class, GuiType.SuperInterfaceGUI),
         new Main(TileEntityMEChisel.class, GuiType.MEChiselGUI));
 
     private record Main(Class<?> type, GuiType screen) {}
@@ -55,6 +47,8 @@ public class GTNLRemoteDeviceGui implements IRemoteDeviceGui {
 
     @Override
     public int mainScreen(Object device, EntityPlayer player) {
+        if (device instanceof ISuperInterfaceHost host) return host.getInterfaceGui()
+            .getID();
         for (Main main : MAIN) if (main.type()
             .isInstance(device))
             return main.screen()

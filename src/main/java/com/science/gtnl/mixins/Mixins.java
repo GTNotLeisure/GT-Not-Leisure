@@ -60,7 +60,8 @@ public enum Mixins implements IMixins {
 
     MINECRAFT_CLIENT(Side.CLIENT, "minecraft.AccessorEntityRenderer", "minecraft.AccessorGuiChat",
         "minecraft.MixinMinecraft", "minecraft.MixinModelBiped", "minecraft.MixinMinecraftRailgunClick",
-        "minecraft.MixinRenderPlayerFirstPersonArm", "minecraft.MixinWorldClient", "minecraft.MixinItemRendererRailgun",
+        "minecraft.MixinRenderPlayerFirstPersonArm", "minecraft.MixinRenderPlayerInfinitySword",
+        "minecraft.MixinWorldClient", "minecraft.MixinItemRendererRailgun",
         // "minecraft.MixinSimpleReloadableResourceManager",
         "minecraft.MixinGuiContainer", "minecraft.MixinGuiFlatPresets", "minecraft.AccessorGuiContainer"),
 
@@ -154,6 +155,11 @@ public enum Mixins implements IMixins {
         new MixinBuilder("ModularUI 2 screens follow live palette themes").addClientMixins("modularUI2.MixinThemeAPI")
             .setPhase(Phase.LATE)),
 
+    MODULAR_UI_MOUSE_TWEAKS(new MixinBuilder("Mouse Tweaks uses ModularUI 2 hovered slots")
+        .addClientMixins("mouseTweaks.MixinModularUIMouseTweaks")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(ModList.MouseTweaks)),
+
     ME_MINI_TERMINAL_BOGO(new MixinBuilder("ME mini portable terminal native Bogo shortcut destinations")
         .addClientMixins("inventoryBogoSorter.MixinMiniTerminalShortcuts")
         .setPhase(Phase.LATE)
@@ -166,7 +172,9 @@ public enum Mixins implements IMixins {
 
     LATE_COMMON(new MixinBuilder("General Late Mixins")
         .addCommonMixins(
+            "aeFluidCraft.MixinDualityFluidInterface",
             "aeFluidCraft.MixinItemFluidPacket",
+            "aeFluidCraft.MixinPartFluidP2PInterface",
             "appliedEnergistics.AccessorAEBaseItemBlock",
             "appliedEnergistics.AccessorContainerUpgradeable",
             "appliedEnergistics.MixinContainerUpgradeable",
@@ -175,6 +183,8 @@ public enum Mixins implements IMixins {
             "appliedEnergistics.MixinAdaptorIInventory",
             "appliedEnergistics.AccessorWrapperMCISidedInventory",
             "appliedEnergistics.MixinDualityInterface",
+            "appliedEnergistics.MixinPartP2PInterface",
+            "appliedEnergistics.MixinPartP2PTunnelNormal",
             "appliedEnergistics.MixinEntityTinyTNTPrimed",
             "appliedEnergistics.MixinTileIOPort",
             "appliedEnergistics.assembler.AccessorContainerPatternTerm",

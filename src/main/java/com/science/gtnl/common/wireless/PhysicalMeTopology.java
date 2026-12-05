@@ -44,7 +44,7 @@ public class PhysicalMeTopology implements PhysicalClusterTracker.Topology<IGrid
 
     @Override
     public boolean isLive(IGridNode node) {
-        return live.computeIfAbsent(node, this::resolveLive);
+        return node.getGrid() != null && live.computeIfAbsent(node, this::resolveLive);
     }
 
     private boolean resolveLive(IGridNode node) {
@@ -78,14 +78,11 @@ public class PhysicalMeTopology implements PhysicalClusterTracker.Topology<IGrid
             if (WirelessChannelManager.isOwned(connection)) continue;
             IGridNode other = connection.getOtherSide(node);
             if (!isLive(other)) continue;
-            if (isPhysical(
-                false,
-                connection.hasDirection(),
-                references.get(node)
-                    .position(),
-                references.get(other)
-                    .position()))
-                result.add(other);
+            NodeRef here = references.get(node), there = references.get(other);
+            // A part's inner and outer nodes are joined only by a switch, such as a toggle bus turned on.
+            if (here.address()
+                .equals(there.address()) && here.external() != there.external()) continue;
+            if (isPhysical(false, connection.hasDirection(), here.position(), there.position())) result.add(other);
         }
         return result;
     }

@@ -35,6 +35,8 @@ commands.kill.success.multiple=杀死了%s个实体
 GT5U.gui.text.recipe_result.parallel_overflow=§4并行溢出
 GT5U.gui.text.recipe_result.parallel_zero=§4并行不足，检查你的输入是否满足配方或机器要求
 GT5U.gui.text.recipe_result.crash=§4很抱歉，你的机器出现了一些问题……        如果要寻求帮助，请把错误报告和日志文件发给对方，而不是发送这个窗口的照片或者截图或者文本。
+GT5U.gui.text.recipe_result.zeta_beam_synthesis_computation=剩余算力不足，暂不启动新线程
+GT5U.gui.text.recipe_result.zeta_beam_synthesis_workers_full=八个处理线程均已占用
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_unreachable_target=该蜂种没有可用的杂交路线！
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_missing_drone=缺少杂交所需的匹配亲本！
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_missing_parents=需要与路线两亲本匹配的公主蜂或蜂后和雄蜂！
@@ -924,6 +926,22 @@ gtnl.machine.small_infusion_matrix.recipe_type=工业注魔
 
 gtnl.machine.small_arcane_assembler.name=小型奥术组装机
 gtnl.machine.small_arcane_assembler.recipe_type=奥术合成
+gtnl.machine.small_arcane_assembler.gui.vis_header=§f魔力：法杖 | 控制器缓存
+gtnl.machine.small_arcane_assembler.gui.vis_header_no_wand=§f魔力：未放入法杖 | 控制器缓存
+gtnl.machine.small_arcane_assembler.gui.vis_line=%s：%s | %s
+gtnl.machine.small_arcane_assembler.gui.charge_state=§f充能：%s
+gtnl.machine.small_arcane_assembler.gui.charge_state.0=§7已停机
+gtnl.machine.small_arcane_assembler.gui.charge_state.1=§a充能中
+gtnl.machine.small_arcane_assembler.gui.charge_state.2=§e合成中，暂停充能
+gtnl.machine.small_arcane_assembler.gui.charge_state.3=§b法杖与缓存已满
+gtnl.machine.small_arcane_assembler.gui.charge_state.4=§c电力不足
+gtnl.machine.small_arcane_assembler.gui.charge_info=§f档位 §e%s§7（×%s）§8| §f节点 §b%s §8| §f本轮 §b%s/%s CV
+gtnl.machine.small_arcane_assembler.gui.aspect.aer=风
+gtnl.machine.small_arcane_assembler.gui.aspect.terra=地
+gtnl.machine.small_arcane_assembler.gui.aspect.ignis=火
+gtnl.machine.small_arcane_assembler.gui.aspect.aqua=水
+gtnl.machine.small_arcane_assembler.gui.aspect.ordo=秩序
+gtnl.machine.small_arcane_assembler.gui.aspect.perditio=混沌
 
 gtnl.machine.industrial_crucible.name=工业坩埚
 gtnl.recipe.industrial_crucible=工业坩埚
@@ -981,6 +999,33 @@ gtnl.bee_breeder.active=正在杂交
 gtnl.bee_breeder.chance=杂交成功率：%.1f%%
 gtnl.bee_breeder.required_voltage=需要电压：%s
 gtnl.bee_breeder.low_voltage=当前电压不足
+
+gtnl.machine.beam_combiner.name=束流合流器
+gtnl.machine.beam_combiner.recipe_type=束流合流器
+gtnl.gui.beam_combiner.inputs=有效输入束流：%s / 4
+gtnl.gui.beam_combiner.particle=输出束流粒子：%s
+gtnl.gui.beam_combiner.no_beam=无
+gtnl.gui.beam_combiner.rate=输出束流通量：%s粒子/秒
+gtnl.gui.beam_combiner.energy=输出束流能量：%.3f keV
+gtnl.gui.beam_combiner.focus=输出束流聚焦：%.2f
+gtnl.gui.beam_combiner.buffered_types=缓存粒子种类：%s
+gtnl.gui.beam_combiner.buffered_particles=缓存粒子数量：%s
+
+gtnl.machine.zeta_beam_synthesis_tower.name=ζ环柱束流合成塔
+gtnl.machine.zeta_beam_synthesis_tower.recipe_type=束流合成
+gtnl.gui.zeta_beam_synthesis.parallel=共享并行：%s / %s
+gtnl.gui.zeta_beam_synthesis.computation=算力需求/供应：%s / %s 每秒 | 实耗 %s
+gtnl.gui.zeta_beam_synthesis.worker=线程 %02d | %s
+gtnl.gui.zeta_beam_synthesis.worker_resources=%s 并行 | %s | %s 算力/秒
+gtnl.gui.zeta_beam_synthesis.worker_beams=剩余粒子：%s / %s
+gtnl.gui.zeta_beam_synthesis.state.idle=空闲
+gtnl.gui.zeta_beam_synthesis.state.running=运行中
+gtnl.gui.zeta_beam_synthesis.state.waiting_beam=等待束流
+gtnl.gui.zeta_beam_synthesis.state.waiting_computation=算力不足
+gtnl.gui.zeta_beam_synthesis.state.waiting_power=电力不足
+gtnl.gui.zeta_beam_synthesis.state.output_blocked=输出堵塞
+gtnl.gui.zeta_beam_synthesis.state.paused=已暂停
+gtnl.waila.zeta_beam_synthesis.resources=%s 并行 | %s EU/t | %s 算力/秒
 
 gtnl.machine.large_crop_breeder.name=大型作物杂交机
 gtnl.machine.large_crop_breeder.recipe_type=作物杂交机
@@ -2196,6 +2241,9 @@ gtnl.machine.fog_solar_muon_catalyst_module.name=太阳μ子催化器
 gtnl.recipe.solar_muon_catalyst=太阳μ子催化器
 gtnl.recipe.metadata.solar_muon_catalyst.0=需要神锻三环和全部升级
 GT5U.gui.text.recipe_result.gtnl.not_enough_upgrade=所需要求不足
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.no_forge=请将模块连接至诸神之锻炉。
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.rings=诸神之锻炉环数不足：已建成 %1$s/%2$s 环
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.missing_upgrades=诸神之锻炉缺少以下升级：
 gtnl.machine.fog_solar_muon_catalyst_module.recipe_type=物质催化器
 
 gtnl.machine.large_essentia_generator.name=大型源质发电机
@@ -3451,6 +3499,7 @@ gtnl.block.assembler_matrix_debug_crafter_core.tooltip.0=每个提供9,223,372,0
 gtnl.block.meta_casing_02.19.name=量子计算机奇点核心
 gtnl.block.quantum_computer_singularity_core.tooltip.0=将量子计算机的合成存储容量锁定为9.22E
 gtnl.block.meta_casing_02.20.name=压缩熔炉机械方块
+gtnl.block.meta_casing_02.21.name=ζ束流合成机械方块
 
 gtnl.block.meta_block.0.name=测试方块
 gtnl.block.meta_block.1.name=§d新视野线圈
@@ -3659,9 +3708,11 @@ gtnl.block.ender_elevator.tooltip.3=手持染料对其右键点击可以改变�
 gtnl.block.ender_elevator.tooltip.4=手持伪装方块对电梯右击可以伪装电梯。空手时潜行右击移除伪装
 
 item.gtnl.part_super_interface.name=超级ME接口
+item.gtnl.part_p2p_super_interface.name=P2P通道 - 超级ME接口
 gtnl.block.super_interface.name=超级ME接口
 gtnl.gui.super_interface.name=超级ME接口
 item.gtnl.part_super_dual_interface.name=超级二合一ME接口
+item.gtnl.part_p2p_super_dual_interface.name=P2P通道 - 超级二合一ME接口
 gtnl.block.super_dual_interface.name=超级二合一ME接口
 gtnl.gui.super_dual_interface.name=超级二合一ME接口
 
@@ -4455,7 +4506,7 @@ item.gtnl.infinity_cell.unknown=未知的ME无限存储元件
 item.gtnl.infinity_cell.dye=染料
 item.gtnl.infinity_cell.dye_fluid=流体染料
 item.gtnl.infinity_cell.stone=石材
-item.gtnl.infinity_cell.contents=内含物品：
+item.gtnl.infinity_cell.contents=内含：
 
 item.gtnl.dire_craft_pattern.name=终极合成样板
 
@@ -4478,6 +4529,7 @@ item.gtnl.wireless_frequency_card.owner_none=无
 item.gtnl.wireless_frequency_card.wrong_owner=这张卡只能由 %s 使用或修改。
 item.gtnl.wireless_frequency_card.denied=你没有操作此处或 ME 网络的权限。
 item.gtnl.wireless_frequency_card.invalid_target=请对准 ME 设备、线缆或部件。
+item.gtnl.wireless_frequency_card.no_channel_target=此目标无法传输频道，无法建立无线连接。
 item.gtnl.wireless_frequency_card.unavailable=设备或控制器未就绪，请检查区块是否加载。
 item.gtnl.wireless_frequency_card.split=频率重复，连接已暂停。创建者可对要保留的控制器潜行右键两次。
 item.gtnl.wireless_frequency_card.adopt_confirm=5 秒内再次潜行右键，让此控制器接管原频率及所有连接。仅改绑请先对空气潜行右键清除绑定。

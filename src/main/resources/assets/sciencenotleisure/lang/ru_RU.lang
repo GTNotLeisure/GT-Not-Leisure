@@ -35,6 +35,8 @@ commands.kill.success.multiple=Убито %s сущностей
 GT5U.gui.text.recipe_result.parallel_overflow=§4Параллельное переполнение
 GT5U.gui.text.recipe_result.parallel_zero=§4Недостаточная параллель, проверьте, соответствуют ли ваши входы рецепту или требованиям машины
 GT5U.gui.text.recipe_result.crash=§4Машина выключена из-за сбоя. Обратитесь к журналу для получения дополнительной информации.
+GT5U.gui.text.recipe_result.zeta_beam_synthesis_computation=Недостаточно вычислений для нового потока
+GT5U.gui.text.recipe_result.zeta_beam_synthesis_workers_full=Все восемь потоков заняты
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_unreachable_target=Для этого вида нет доступного маршрута скрещивания!
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_missing_drone=Нет подходящих родителей для скрещивания!
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_missing_parents=Нужны принцесса или матка и трутень видов, указанных в маршруте!
@@ -924,6 +926,22 @@ gtnl.machine.small_infusion_matrix.recipe_type=Промышленная инфу
 
 gtnl.machine.small_arcane_assembler.name=Малый тайный ассемблер
 gtnl.machine.small_arcane_assembler.recipe_type=Тайное ремесло
+gtnl.machine.small_arcane_assembler.gui.vis_header=§fВис: жезл | буфер контроллера
+gtnl.machine.small_arcane_assembler.gui.vis_header_no_wand=§fВис: нет жезла | буфер контроллера
+gtnl.machine.small_arcane_assembler.gui.vis_line=%s: %s | %s
+gtnl.machine.small_arcane_assembler.gui.charge_state=§fЗарядка: %s
+gtnl.machine.small_arcane_assembler.gui.charge_state.0=§7Машина остановлена
+gtnl.machine.small_arcane_assembler.gui.charge_state.1=§aИдёт зарядка
+gtnl.machine.small_arcane_assembler.gui.charge_state.2=§eПауза во время крафта
+gtnl.machine.small_arcane_assembler.gui.charge_state.3=§bЖезл и буфер заполнены
+gtnl.machine.small_arcane_assembler.gui.charge_state.4=§cНедостаточно энергии
+gtnl.machine.small_arcane_assembler.gui.charge_info=§fУровень §e%s§7 (×%s) §8| §fУзлы §b%s §8| §fЗа цикл §b%s/%s CV
+gtnl.machine.small_arcane_assembler.gui.aspect.aer=Aer
+gtnl.machine.small_arcane_assembler.gui.aspect.terra=Terra
+gtnl.machine.small_arcane_assembler.gui.aspect.ignis=Ignis
+gtnl.machine.small_arcane_assembler.gui.aspect.aqua=Aqua
+gtnl.machine.small_arcane_assembler.gui.aspect.ordo=Ordo
+gtnl.machine.small_arcane_assembler.gui.aspect.perditio=Perditio
 
 gtnl.machine.industrial_crucible.name=Промышленный тигель
 gtnl.recipe.industrial_crucible=Промышленный тигель
@@ -981,6 +999,33 @@ gtnl.bee_breeder.active=Выведение
 gtnl.bee_breeder.chance=Вероятность мутации: %.1f%%
 gtnl.bee_breeder.required_voltage=Требуемое напряжение: %s
 gtnl.bee_breeder.low_voltage=Недостаточное напряжение
+
+gtnl.machine.beam_combiner.name=Объединитель пучков
+gtnl.machine.beam_combiner.recipe_type=Объединитель пучков
+gtnl.gui.beam_combiner.inputs=Активные входы: %s / 4
+gtnl.gui.beam_combiner.particle=Частицы на выходе: %s
+gtnl.gui.beam_combiner.no_beam=Нет
+gtnl.gui.beam_combiner.rate=Выходная скорость: %s частиц/с
+gtnl.gui.beam_combiner.energy=Выходная энергия: %.3f кэВ
+gtnl.gui.beam_combiner.focus=Выходной фокус: %.2f
+gtnl.gui.beam_combiner.buffered_types=Типов частиц в буфере: %s
+gtnl.gui.beam_combiner.buffered_particles=Частиц в буфере: %s
+
+gtnl.machine.zeta_beam_synthesis_tower.name=ζ Башня синтеза пучков
+gtnl.machine.zeta_beam_synthesis_tower.recipe_type=Синтез пучков
+gtnl.gui.zeta_beam_synthesis.parallel=Параллель: %s / %s
+gtnl.gui.zeta_beam_synthesis.computation=Вычисл. (нужно/есть): %s / %s C/s | расход %s
+gtnl.gui.zeta_beam_synthesis.worker=Поток %02d | %s
+gtnl.gui.zeta_beam_synthesis.worker_resources=%s паралл. | %s | %s C/s
+gtnl.gui.zeta_beam_synthesis.worker_beams=Осталось частиц: %s / %s
+gtnl.gui.zeta_beam_synthesis.state.idle=Ожидание
+gtnl.gui.zeta_beam_synthesis.state.running=Работает
+gtnl.gui.zeta_beam_synthesis.state.waiting_beam=Нет пучка
+gtnl.gui.zeta_beam_synthesis.state.waiting_computation=Нет вычислений
+gtnl.gui.zeta_beam_synthesis.state.waiting_power=Нет энергии
+gtnl.gui.zeta_beam_synthesis.state.output_blocked=Выход заполнен
+gtnl.gui.zeta_beam_synthesis.state.paused=Пауза
+gtnl.waila.zeta_beam_synthesis.resources=%s параллелей | %s EU/t | %s вычислений/с
 
 gtnl.machine.large_crop_breeder.name=Большой селектор растений
 gtnl.machine.large_crop_breeder.recipe_type=Селектор растений
@@ -2196,6 +2241,9 @@ gtnl.machine.fog_solar_muon_catalyst_module.name=Солнечный мюонны
 gtnl.recipe.solar_muon_catalyst=Солнечный мюонный катализатор
 gtnl.recipe.metadata.solar_muon_catalyst.0=Требуется 3 кольца и все улучшения
 GT5U.gui.text.recipe_result.gtnl.not_enough_upgrade=Недостаточные требования
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.no_forge=Подключите модуль к Кузнице Богов.
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.rings=Кольца Кузницы Богов: построено %1$s из %2$s
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.missing_upgrades=Недостающие улучшения Кузницы Богов:
 gtnl.machine.fog_solar_muon_catalyst_module.recipe_type=Катализатор материи
 
 gtnl.machine.large_essentia_generator.name=Большой генератор эссенции
@@ -3451,6 +3499,7 @@ gtnl.block.assembler_matrix_debug_crafter_core.tooltip.0=Каждый обесп
 gtnl.block.meta_casing_02.19.name=Сингулярное ядро ​​квантового компьютера
 gtnl.block.quantum_computer_singularity_core.tooltip.0=Блокирует общий объем памяти мультиблока квантового компьютера на отметке 9.22E
 gtnl.block.meta_casing_02.20.name=Сжатый корпус печи
+gtnl.block.meta_casing_02.21.name=ζ Корпус синтеза пучков
 
 gtnl.block.meta_block.0.name=Тестовый блок
 gtnl.block.meta_block.1.name=§dКатушка «Новые горизонты»
@@ -3659,9 +3708,11 @@ gtnl.block.ender_elevator.tooltip.3=Щелкните правой кнопкой
 gtnl.block.ender_elevator.tooltip.4=Щелкните правой кнопкой мыши по блоку, чтобы замаскировать лифт. Подкрадитесь и щелкните правой кнопкой мыши пустой рукой, чтобы снять маскировку
 
 item.gtnl.part_super_interface.name=Супер-МЕ-интерфейс
+item.gtnl.part_p2p_super_interface.name=P2P-туннель — Супер-МЕ-интерфейс
 gtnl.block.super_interface.name=Супер-МЕ-интерфейс
 gtnl.gui.super_interface.name=Супер-МЕ-интерфейс
 item.gtnl.part_super_dual_interface.name=Супер двойной ME-интерфейс
+item.gtnl.part_p2p_super_dual_interface.name=P2P-туннель — Супер двойной ME-интерфейс
 gtnl.block.super_dual_interface.name=Супер двойной ME-интерфейс
 gtnl.gui.super_dual_interface.name=Супер двойной ME-интерфейс
 
@@ -4455,7 +4506,7 @@ item.gtnl.infinity_cell.unknown=Неизвестная ячейка бескон
 item.gtnl.infinity_cell.dye=краситель
 item.gtnl.infinity_cell.dye_fluid=жидкий краситель
 item.gtnl.infinity_cell.stone=камень
-item.gtnl.infinity_cell.contents=Содержит товар:
+item.gtnl.infinity_cell.contents=Содержит:
 
 item.gtnl.dire_craft_pattern.name=Выкройка ужасного ремесла
 
@@ -4478,6 +4529,7 @@ item.gtnl.wireless_frequency_card.owner_none=Никто
 item.gtnl.wireless_frequency_card.wrong_owner=Только связанный игрок %s может использовать, перепривязывать или очищать эту карту.
 item.gtnl.wireless_frequency_card.denied=У вас нет разрешения на изменение этой позиции или сети ME.
 item.gtnl.wireless_frequency_card.invalid_target=В позиции попадания нет пригодного к использованию узла ME. Нацельтесь на кабель или деталь.
+item.gtnl.wireless_frequency_card.no_channel_target=Эта цель не передаёт каналы, беспроводное подключение невозможно.
 item.gtnl.wireless_frequency_card.unavailable=Привязанный ME-контроллер или узел недоступен. Убедитесь, что его чанк загружен.
 item.gtnl.wireless_frequency_card.split=Повторяющаяся частота; соединения приостановлены. Создатель может дважды нажать ПКМ по контроллеру, крадучись, чтобы сохранить частоту здесь.
 item.gtnl.wireless_frequency_card.adopt_confirm=Повторно нажмите ПКМ, крадучись, в течение 5 секунд, чтобы перенести сюда частоту и все её связи. Для перепривязки сначала очистите карту нажатием ПКМ по воздуху, крадучись.

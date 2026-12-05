@@ -4,9 +4,8 @@ import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -18,6 +17,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
+import com.science.gtnl.common.machine.gascollector.GasCollectorDimension;
 import com.science.gtnl.common.machine.hatch.SuperCraftingInputHatchME;
 import com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -44,7 +44,6 @@ import gregtech.common.tileentities.machines.IDualInputHatch;
 import gregtech.common.tileentities.machines.IDualInputInventory;
 import gregtech.common.tileentities.machines.IDualInputInventoryWithPattern;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
-import gtneioreplugin.plugin.block.ModBlocks;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @IMetaTileEntity.SkipGenerateDescription
@@ -58,6 +57,7 @@ public class LargeGasCollector extends MultiMachineBase<LargeGasCollector> imple
     private static final String[][] shape = StructureUtils.readStructureFromFile(LGC_STRUCTURE_FILE_PATH);
 
     public final ObjectArrayList<ItemStack> dimensionRecipeInputs = new ObjectArrayList<>(2);
+    private GasCollectorDimension cachedDimension;
 
     public LargeGasCollector(int aID, String aName, String aNameRegional) {
         super(aID, aName, aNameRegional);
@@ -106,12 +106,10 @@ public class LargeGasCollector extends MultiMachineBase<LargeGasCollector> imple
     @Override
     @NotNull
     public CheckRecipeResult doCheckRecipe() {
-        if (hasIntegratedCircuitInStoredInputs()) {
+        fillDimensionRecipeInputs(getBaseMetaTileEntity().getWorld().provider.dimensionId);
+        if (dimensionRecipeInputs.isEmpty() || hasIntegratedCircuitInStoredInputs()) {
             return super.doCheckRecipe();
         }
-
-        int dimID = getBaseMetaTileEntity().getWorld().provider.dimensionId;
-        fillDimensionRecipeInputs(dimID);
 
         CheckRecipeResult result = CheckRecipeResultRegistry.NO_RECIPE;
 
@@ -146,13 +144,14 @@ public class LargeGasCollector extends MultiMachineBase<LargeGasCollector> imple
 
         short hatchColors = getHatchColors();
         boolean doColorChecking = hatchColors != 0;
+        boolean inputSeparated = isInputSeparationEnabled();
         if (!doColorChecking) hatchColors = 0b1;
 
         for (byte color = 0; color < (doColorChecking ? 16 : 1); color++) {
             if (isColorAbsent(hatchColors, color)) continue;
-            replaceRecipeSearchFluids(getStoredFluidsForColor(Optional.of(color)));
+            replaceRecipeSearchFluids(getStoredFluidsForColor(HATCH_COLOR_OPTIONS[color]));
             setProcessingInputFluids(recipeSearchFluidInputs);
-            if (isInputSeparationEnabled()) {
+            if (inputSeparated) {
                 if (mInputBusses.isEmpty()) {
                     replaceRecipeSearchItems(dimensionRecipeInputs);
                     setProcessingInputItems(recipeSearchItemInputs);
@@ -180,7 +179,7 @@ public class LargeGasCollector extends MultiMachineBase<LargeGasCollector> imple
                     }
                 }
             } else {
-                replaceRecipeSearchItems(getStoredInputsForColor(Optional.of(color)));
+                replaceRecipeSearchItems(getStoredInputsForColor(HATCH_COLOR_OPTIONS[color]));
                 recipeSearchItemInputs.addAll(dimensionRecipeInputs);
                 if (canUseControllerSlotForRecipe() && getControllerSlot() != null) {
                     recipeSearchItemInputs.add(getControllerSlot());
@@ -256,29 +255,50 @@ public class LargeGasCollector extends MultiMachineBase<LargeGasCollector> imple
     }
 
     public boolean hasIntegratedCircuitInStoredInputs() {
-        for (ItemStack item : getAllStoredInputs()) {
-            if (item != null && Objects.equals(item.getItem(), ItemList.Circuit_Integrated.getItem())) {
-                return true;
+        Item circuit = ItemList.Circuit_Integrated.getItem();
+        ItemStack controllerItem = getStackInSlot(1);
+        if (controllerItem != null && controllerItem.getItem() == circuit) return true;
+
+        if (supportsCraftingMEBuffer()) {
+            for (IDualInputHatch hatch : mDualInputHatches) {
+                if (containsCircuit(hatch.getSharedItems(), circuit)) return true;
+                for (var inventories = hatch.inventories(); inventories.hasNext();) {
+                    IDualInputInventory inventory = inventories.next();
+                    if (containsCircuit(inventory.getItemInputs(), circuit)) return true;
+                }
+            }
+        }
+
+        for (MTEHatchInputBus bus : GTUtility.validMTEList(mInputBusses)) {
+            if (bus instanceof MTEHatchCraftingInputME) continue;
+            bus.mRecipeMap = getRecipeMap();
+            IGregTechTileEntity tileEntity = bus.getBaseMetaTileEntity();
+            for (int slot = tileEntity.getSizeInventory() - 1; slot >= 0; slot--) {
+                ItemStack input = tileEntity.getStackInSlot(slot);
+                if (input != null && input.getItem() == circuit) return true;
             }
         }
         return false;
     }
 
+    private static boolean containsCircuit(ItemStack[] items, Item circuit) {
+        if (items == null) return false;
+        for (ItemStack item : items) {
+            if (item != null && item.getItem() == circuit) return true;
+        }
+        return false;
+    }
+
     public void fillDimensionRecipeInputs(int dimID) {
+        GasCollectorDimension dimension = GasCollectorDimension.fromDimensionId(dimID);
+        if (dimension == cachedDimension) return;
         dimensionRecipeInputs.clear();
-        if (dimID == 0) {
-            dimensionRecipeInputs.add(GTUtility.getIntegratedCircuit(1));
-            return;
+        if (dimension != null) {
+            dimensionRecipeInputs.add(GTUtility.getIntegratedCircuit(dimension.getDefaultCircuit()));
+            ItemStack marker = dimension.getDimensionMarker(1);
+            if (marker != null) dimensionRecipeInputs.add(marker);
         }
-        if (dimID == 1) {
-            dimensionRecipeInputs.add(GTUtility.getIntegratedCircuit(3));
-            dimensionRecipeInputs.add(new ItemStack(ModBlocks.getBlock("ED"), 1));
-            return;
-        }
-        if (dimID == -1) {
-            dimensionRecipeInputs.add(GTUtility.getIntegratedCircuit(5));
-            dimensionRecipeInputs.add(new ItemStack(ModBlocks.getBlock("Ne"), 1));
-        }
+        cachedDimension = dimension;
     }
 
     public void loadGasCollectorRecipeInputs(ItemStack[] sharedItems, IDualInputInventory inventory,

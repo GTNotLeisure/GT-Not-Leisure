@@ -18,6 +18,7 @@ import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.wireless.PhysicalClusterTracker.Cluster;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Entrance;
@@ -40,6 +41,7 @@ public class WirelessLinkPersistence {
     private static final Set<TileEntity> PLACED = new ReferenceOpenHashSet<>();
     private static final Map<IGridNode, Endpoint> IMPORTED = new Reference2ObjectOpenHashMap<>();
     private static final Map<Entrance, RememberedEntrance> REMEMBERED_ENTRANCES = new Reference2ObjectOpenHashMap<>();
+    private static final Set<Class<?>> GRIDLESS_REPORTED = new ReferenceOpenHashSet<>();
     private static boolean initialized;
     private static boolean pendingSeeds;
 
@@ -152,13 +154,27 @@ public class WirelessLinkPersistence {
                 }
                 Endpoint endpoint = endpoint(tile, entry.getKey(), kind);
                 IGridNode node = endpoint.node();
-                if (node != null) seeds.add(node);
-                else pendingSeeds = true;
+                if (node != null && node.getGrid() != null) seeds.add(node);
+                else {
+                    if (node != null) reportGridless(node, endpoint.address());
+                    pendingSeeds = true;
+                }
             }
             if (changed) save(tile, claims);
             if (claims.isEmpty()) tiles.remove();
         }
         return seeds;
+    }
+
+    private static void reportGridless(IGridNode node, Address address) {
+        Object machine = node.getMachine();
+        if (machine != null && GRIDLESS_REPORTED.add(machine.getClass())) {
+            ScienceNotLeisure.LOG.warn(
+                "Wireless ME node of {} at {} has no grid yet; it will join on a later scan",
+                machine.getClass()
+                    .getName(),
+                address);
+        }
     }
 
     public static boolean hasPendingSeeds() {

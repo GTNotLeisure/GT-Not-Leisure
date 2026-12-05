@@ -243,8 +243,7 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
             .filter(stack -> !autoPullSyncer.getBoolValue() && !machine.containsFilterItemForGui(stack))
             .changeListener((newStack, onlyAmountChanged, client, init) -> {
                 if (!client && !init) {
-                    ItemStack stack = newStack == null ? null : GTUtility.copyAmount(1, newStack);
-                    machine.setFilterItemForGui(index, stack);
+                    machine.setFilterItemForGui(index, newStack);
                 }
             });
 

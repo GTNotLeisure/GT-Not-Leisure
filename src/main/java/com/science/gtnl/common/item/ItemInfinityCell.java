@@ -333,33 +333,21 @@ public class ItemInfinityCell extends ItemCreativeStorageCell {
     @SideOnly(Side.CLIENT)
     public void addCheckedInformation(final ItemStack stack, final EntityPlayer player, final List<String> lines,
         final boolean displayMoreInfo) {
-        if (GuiScreen.isCtrlKeyDown()) {
+        if (GuiScreen.isShiftKeyDown()) {
             if (stack.hasTagCompound()) {
                 var c = getChannel(stack);
                 if (c != null) {
-                    var isItem = c == StorageChannel.ITEMS;
-                    lines.add(
-                        StatCollector
-                            .translateToLocal(isItem ? "item.gtnl.infinity_cell.contents" : TOOLTIP_CELL_CONTENTS));
+                    lines.add(StatCollector.translateToLocal("item.gtnl.infinity_cell.contents"));
                     var list = getRecord(stack, c);
                     if (!list.isEmpty()) {
                         for (IAEStack<?> s : list) {
-                            lines.add(
-                                String.format(
-                                    "  %s %s",
-                                    StatCollector.translateToLocal(TOOLTIP_INFINITY_FLUID_STORAGE),
-                                    isItem ? ((IAEItemStack) s).getItemStack()
-                                        .getDisplayName()
-                                        : ((IAEFluidStack) s).getFluidStack()
-                                            .getLocalizedName()));
+                            lines.add(s.getDisplayName());
                         }
-                        return;
                     }
                 }
             }
-            lines.add(StatCollector.translateToLocal(TOOLTIP_CELL_EMPTY));
         } else {
-            lines.add(StatCollector.translateToLocal(NameConst.TT_CTRL_FOR_MORE));
+            lines.add(StatCollector.translateToLocal(NameConst.TT_SHIFT_FOR_MORE));
         }
     }
 

@@ -379,6 +379,21 @@ public class OredictInputBusME extends MTEHatchInputBusME
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
         loadFilter(aNBT);
+        if (isSuper) {
+            Arrays.fill(mInventory, 0, SIDE_SLOT_COUNT, null);
+            NBTTagList inventory = aNBT.getTagList("Inventory", 10);
+            for (int i = 0; i < inventory.tagCount(); i++) {
+                NBTTagCompound tag = inventory.getCompoundTagAt(i);
+                int index = tag.getInteger("IntSlot");
+                if (index >= 0 && index < SIDE_SLOT_COUNT) {
+                    mInventory[index] = GTUtility.copyAmount(1, GTUtility.loadItem(tag));
+                }
+            }
+        } else {
+            for (Slot slot : slots) {
+                if (slot != null) slot.config.stackSize = 1;
+            }
+        }
         if (isSuper && aNBT.hasKey("sizes")) {
             int[] sizes = aNBT.getIntArray("sizes");
             if (sizes.length == 100) {
@@ -461,8 +476,28 @@ public class OredictInputBusME extends MTEHatchInputBusME
 
     @Override
     public boolean pasteCopiedData(EntityPlayer player, NBTTagCompound nbt) {
+        if (nbt == null) return false;
+        NBTTagCompound normalized = (NBTTagCompound) nbt.copy();
+        NBTTagList stockingItems = nbt.getTagList("itemsToStock", 10);
+        NBTTagList configs = new NBTTagList();
+        if (!isSuper) {
+            for (int i = 0; i < Math.min(stockingItems.tagCount(), SLOT_COUNT); i++) {
+                ItemStack config = GTUtility.copyAmount(1, GTUtility.loadItem(stockingItems.getCompoundTagAt(i)));
+                if (config != null) configs.appendTag(GTUtility.saveItem(config));
+            }
+        }
+        normalized.setTag("itemsToStock", configs);
         oreDict = nbt.getString("oreDict");
-        return super.pasteCopiedData(player, nbt);
+        if (!super.pasteCopiedData(player, normalized)) return false;
+        if (isSuper && !autoPullItemList) {
+            Arrays.fill(mInventory, 0, SIDE_SLOT_COUNT, null);
+            for (int i = 0; i < Math.min(stockingItems.tagCount(), SIDE_SLOT_COUNT); i++) {
+                mInventory[i] = GTUtility.copyAmount(1, GTUtility.loadItem(stockingItems.getCompoundTagAt(i)));
+            }
+            configureSuperWatcher();
+            updateAllInformationSlots();
+        }
+        return true;
     }
 
     @Override
@@ -611,6 +646,32 @@ public class OredictInputBusME extends MTEHatchInputBusME
         ItemStack informationStack = updateInformationSlot(index, stack);
         configureSuperWatcher();
         return informationStack;
+    }
+
+    @Override
+    public void setSlotConfig(int index, ItemStack config) {
+        if (index < 0 || index >= getConfiguredFilterSlotCount()) return;
+        ItemStack normalized = GTUtility.copyAmount(1, config);
+        if (isSuper) {
+            mInventory[index] = normalized;
+            configureSuperWatcher();
+        } else {
+            super.setSlotConfig(index, normalized);
+        }
+    }
+
+    @Override
+    public ItemStack getSlotConfig(int index) {
+        if (index < 0 || index >= getConfiguredFilterSlotCount()) return null;
+        return isSuper ? GTUtility.copyAmount(1, mInventory[index]) : super.getSlotConfig(index);
+    }
+
+    @Override
+    public boolean setSlotConfigAndUpdate(int index, ItemStack config) {
+        if (index < 0 || index >= getConfiguredFilterSlotCount()) return false;
+        setSlotConfig(index, config);
+        updateInformationSlotForGui(index, getSlotConfig(index));
+        return true;
     }
 
     protected int getConfiguredFilterSlotCount() {

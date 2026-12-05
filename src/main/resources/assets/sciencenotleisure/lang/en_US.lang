@@ -35,6 +35,8 @@ commands.kill.success.multiple=Killed %s entities
 GT5U.gui.text.recipe_result.parallel_overflow=§4Parallel overflow
 GT5U.gui.text.recipe_result.parallel_zero=§4Insufficient parallel, check whether your inputs meet the recipe or machine requirements
 GT5U.gui.text.recipe_result.crash=§4Machine turned off due to crash. Refer to the log for more info.
+GT5U.gui.text.recipe_result.zeta_beam_synthesis_computation=Insufficient computation for a new worker
+GT5U.gui.text.recipe_result.zeta_beam_synthesis_workers_full=All eight workers are occupied
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_unreachable_target=This species has no available registered breeding route!
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_missing_drone=Matching breeding parents are missing!
 GT5U.gui.text.recipe_result.gtnl.bee_breeder_missing_parents=Requires a princess or queen and a drone matching the two route parents!
@@ -924,6 +926,22 @@ gtnl.machine.small_infusion_matrix.recipe_type=Industrial Infusion
 
 gtnl.machine.small_arcane_assembler.name=Small Arcane Assembler
 gtnl.machine.small_arcane_assembler.recipe_type=Arcane Crafting
+gtnl.machine.small_arcane_assembler.gui.vis_header=§fVis: Wand | Controller buffer
+gtnl.machine.small_arcane_assembler.gui.vis_header_no_wand=§fVis: No wand | Controller buffer
+gtnl.machine.small_arcane_assembler.gui.vis_line=%s: %s | %s
+gtnl.machine.small_arcane_assembler.gui.charge_state=§fCharging: %s
+gtnl.machine.small_arcane_assembler.gui.charge_state.0=§7Machine stopped
+gtnl.machine.small_arcane_assembler.gui.charge_state.1=§aCharging
+gtnl.machine.small_arcane_assembler.gui.charge_state.2=§ePaused while crafting
+gtnl.machine.small_arcane_assembler.gui.charge_state.3=§bWand and buffer full
+gtnl.machine.small_arcane_assembler.gui.charge_state.4=§cNot enough power
+gtnl.machine.small_arcane_assembler.gui.charge_info=§fTier §e%s§7 (×%s) §8| §fNodes §b%s §8| §fThis cycle §b%s/%s CV
+gtnl.machine.small_arcane_assembler.gui.aspect.aer=Aer
+gtnl.machine.small_arcane_assembler.gui.aspect.terra=Terra
+gtnl.machine.small_arcane_assembler.gui.aspect.ignis=Ignis
+gtnl.machine.small_arcane_assembler.gui.aspect.aqua=Aqua
+gtnl.machine.small_arcane_assembler.gui.aspect.ordo=Ordo
+gtnl.machine.small_arcane_assembler.gui.aspect.perditio=Perditio
 
 gtnl.machine.industrial_crucible.name=Industrial Crucible
 gtnl.recipe.industrial_crucible=Industrial Crucible
@@ -981,6 +999,33 @@ gtnl.bee_breeder.active=Breeding
 gtnl.bee_breeder.chance=Mutation chance: %.1f%%
 gtnl.bee_breeder.required_voltage=Required voltage: %s
 gtnl.bee_breeder.low_voltage=Insufficient voltage
+
+gtnl.machine.beam_combiner.name=Beam Combiner
+gtnl.machine.beam_combiner.recipe_type=Beam Combiner
+gtnl.gui.beam_combiner.inputs=Active inputs: %s / 4
+gtnl.gui.beam_combiner.particle=Output particle: %s
+gtnl.gui.beam_combiner.no_beam=None
+gtnl.gui.beam_combiner.rate=Output rate: %s particles/s
+gtnl.gui.beam_combiner.energy=Output energy: %.3f keV
+gtnl.gui.beam_combiner.focus=Output focus: %.2f
+gtnl.gui.beam_combiner.buffered_types=Buffered particle types: %s
+gtnl.gui.beam_combiner.buffered_particles=Buffered particles: %s
+
+gtnl.machine.zeta_beam_synthesis_tower.name=ζ Faceted Beam Synthesis Tower
+gtnl.machine.zeta_beam_synthesis_tower.recipe_type=Beam Synthesis
+gtnl.gui.zeta_beam_synthesis.parallel=Shared parallel: %s / %s
+gtnl.gui.zeta_beam_synthesis.computation=Compute (need/supply): %s / %s C/s | %s used
+gtnl.gui.zeta_beam_synthesis.worker=Worker %02d | %s
+gtnl.gui.zeta_beam_synthesis.worker_resources=%s parallel | %s | %s C/s
+gtnl.gui.zeta_beam_synthesis.worker_beams=Beams remaining: %s / %s
+gtnl.gui.zeta_beam_synthesis.state.idle=Idle
+gtnl.gui.zeta_beam_synthesis.state.running=Running
+gtnl.gui.zeta_beam_synthesis.state.waiting_beam=Awaiting beams
+gtnl.gui.zeta_beam_synthesis.state.waiting_computation=Low computation
+gtnl.gui.zeta_beam_synthesis.state.waiting_power=Low power
+gtnl.gui.zeta_beam_synthesis.state.output_blocked=Output blocked
+gtnl.gui.zeta_beam_synthesis.state.paused=Paused
+gtnl.waila.zeta_beam_synthesis.resources=%s parallel | %s EU/t | %s C/s
 
 gtnl.machine.large_crop_breeder.name=Large Crop Breeder
 gtnl.machine.large_crop_breeder.recipe_type=Crop Breeder
@@ -2196,6 +2241,9 @@ gtnl.machine.fog_solar_muon_catalyst_module.name=Solar Muon Catalyst
 gtnl.recipe.solar_muon_catalyst=Solar Muon Catalyst
 gtnl.recipe.metadata.solar_muon_catalyst.0=Requires 3 rings and all upgrade
 GT5U.gui.text.recipe_result.gtnl.not_enough_upgrade=Insufficient requirements
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.no_forge=Connect the module to the Forge of the Gods.
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.rings=Forge of the Gods rings: %1$s/%2$s built
+GT5U.gui.text.recipe_result.gtnl.solar_muon_catalyst.missing_upgrades=Missing Forge of the Gods upgrades:
 gtnl.machine.fog_solar_muon_catalyst_module.recipe_type=Matter Catalyst
 
 gtnl.machine.large_essentia_generator.name=Large Essentia Generator
@@ -3451,6 +3499,7 @@ gtnl.block.assembler_matrix_debug_crafter_core.tooltip.0=Each provides 9,223,372
 gtnl.block.meta_casing_02.19.name=Quantum Computer Singularity Core
 gtnl.block.quantum_computer_singularity_core.tooltip.0=Locks the total storage of the Quantum Computer Multiblock at 9.22E
 gtnl.block.meta_casing_02.20.name=Compressed Furnace Casing
+gtnl.block.meta_casing_02.21.name=ζ Beam Synthesis Casing
 
 gtnl.block.meta_block.0.name=Test Block
 gtnl.block.meta_block.1.name=§dNew Horizons Coil
@@ -3659,9 +3708,11 @@ gtnl.block.ender_elevator.tooltip.3=Right-click with dye to change the elevator 
 gtnl.block.ender_elevator.tooltip.4=Right-click with a block to disguise the elevator. Sneak-right-click with an empty hand to remove the disguise
 
 item.gtnl.part_super_interface.name=Super ME Interface
+item.gtnl.part_p2p_super_interface.name=P2P Tunnel - Super ME Interface
 gtnl.block.super_interface.name=Super ME Interface
 gtnl.gui.super_interface.name=Super ME Interface
 item.gtnl.part_super_dual_interface.name=Super Dual ME Interface
+item.gtnl.part_p2p_super_dual_interface.name=P2P Tunnel - Super Dual ME Interface
 gtnl.block.super_dual_interface.name=Super Dual ME Interface
 gtnl.gui.super_dual_interface.name=Super Dual ME Interface
 
@@ -4455,7 +4506,7 @@ item.gtnl.infinity_cell.unknown=Unknown ME Infinity Storage Cell
 item.gtnl.infinity_cell.dye=dye
 item.gtnl.infinity_cell.dye_fluid=fluid dye
 item.gtnl.infinity_cell.stone=stone
-item.gtnl.infinity_cell.contents=Contains Item:
+item.gtnl.infinity_cell.contents=Contains:
 
 item.gtnl.dire_craft_pattern.name=Dire Craft Pattern
 
@@ -4478,6 +4529,7 @@ item.gtnl.wireless_frequency_card.owner_none=None
 item.gtnl.wireless_frequency_card.wrong_owner=Only %s can use or change this card.
 item.gtnl.wireless_frequency_card.denied=You cannot modify this location or ME network.
 item.gtnl.wireless_frequency_card.invalid_target=Aim at an ME device, cable or part.
+item.gtnl.wireless_frequency_card.no_channel_target=This target carries no channels and cannot be linked wirelessly.
 item.gtnl.wireless_frequency_card.unavailable=Device or controller not ready. Check that its chunk is loaded.
 item.gtnl.wireless_frequency_card.split=Duplicate frequency; connections paused. The creator can sneak-right-click the controller to keep twice.
 item.gtnl.wireless_frequency_card.adopt_confirm=Sneak-right-click again within 5 seconds to move this frequency and all its links here. To rebind instead, first clear the card by sneak-right-clicking air.

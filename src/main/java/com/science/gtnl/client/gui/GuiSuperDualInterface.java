@@ -9,11 +9,11 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.api.ICustomGui;
 import com.science.gtnl.common.block.blocks.tile.TileEntitySuperDualInterface;
 import com.science.gtnl.common.gui.container.ContainerSuperInterface;
 import com.science.gtnl.common.packet.SwitchSuperDualInterfaceGuiPacket;
 import com.science.gtnl.common.packet.SwitchToCustomGuiPacket;
-import com.science.gtnl.common.part.PartSuperDualInterface;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.enums.GuiType;
 
@@ -82,8 +82,7 @@ public class GuiSuperDualInterface extends GuiUpgradeable {
         this.switcher = new GuiTabButton(
             this.guiLeft + 132,
             this.guiTop,
-            this.host instanceof PartSuperDualInterface ? GTNLItemList.PartSuperDualInterface.get(1)
-                : GTNLItemList.SuperDualInterface.get(1),
+            this.host instanceof ICustomGui gui ? gui.getOriginGuiIcon() : GTNLItemList.SuperDualInterface.get(1),
             StatCollector.translateToLocal("gtnl.gui.super_interface.tooltip.switch"),
             itemRender);
         this.buttonList.add(this.switcher);

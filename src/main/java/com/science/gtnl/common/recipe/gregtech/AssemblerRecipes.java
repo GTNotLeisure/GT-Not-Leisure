@@ -34,6 +34,7 @@ import bartworks.system.material.WerkstoffLoader;
 import goodgenerator.items.GGMaterial;
 import goodgenerator.util.ItemRefer;
 import gregtech.api.GregTechAPI;
+import gregtech.api.casing.Casings;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.ItemList;
 import gregtech.api.enums.Materials;
@@ -47,6 +48,7 @@ import gregtech.api.util.GTModHandler;
 import gregtech.api.util.GTOreDictUnificator;
 import gregtech.api.util.GTUtility;
 import gtPlusPlus.core.item.crafting.ItemDummyResearch;
+import gtPlusPlus.core.material.MaterialMisc;
 import gtPlusPlus.core.material.MaterialsAlloy;
 import gtPlusPlus.core.material.MaterialsElements;
 import gtPlusPlus.xmod.gregtech.api.enums.GregtechItemList;
@@ -3894,6 +3896,23 @@ public class AssemblerRecipes implements IRecipePool {
             .itemOutputs(ItemLoader.energyModule.stack(3))
             .duration(90 * SECONDS)
             .eut(TierEU.RECIPE_ZPM)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                new ItemStack(
+                    Casings.ShieldedAcceleratorCasing.getBlock(),
+                    4,
+                    Casings.ShieldedAcceleratorCasing.getBlockMeta()),
+                GTOreDictUnificator.get(OrePrefixes.plate, Materials.Neutronium, 8),
+                GTOreDictUnificator.get(OrePrefixes.plate, Materials.BlackSteel, 4),
+                GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SuperconductorUEV, 4),
+                GTOreDictUnificator.get(OrePrefixes.foil, Materials.Gold, 16),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UHV, 1))
+            .fluidInputs(MaterialMisc.MUTATED_LIVING_SOLDER.getFluidStack(576))
+            .itemOutputs(GTNLItemList.ZetaBeamSynthesisCasing.get(4))
+            .duration(20 * SECONDS)
+            .eut(TierEU.RECIPE_UEV)
             .addTo(As);
     }
 }
