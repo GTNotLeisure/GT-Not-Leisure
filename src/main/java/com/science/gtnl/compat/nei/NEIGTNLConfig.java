@@ -1,5 +1,8 @@
 package com.science.gtnl.compat.nei;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
@@ -9,6 +12,7 @@ import com.science.gtnl.client.gui.GuiDirePatternEncoder;
 import com.science.gtnl.client.gui.portableWorkbench.GuiPortableAdvancedWorkbench;
 import com.science.gtnl.client.gui.portableWorkbench.GuiPortableBasicWorkbench;
 import com.science.gtnl.client.gui.portableWorkbench.GuiPortableFurnace;
+import com.science.gtnl.common.machine.MachineRegistry;
 import com.science.gtnl.common.material.GTNLMaterials;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.enums.GTNLItemList;
@@ -16,6 +20,7 @@ import com.science.gtnl.utils.enums.GTNLItemList;
 import bartworks.system.material.Werkstoff;
 import codechicken.nei.api.API;
 import codechicken.nei.api.IConfigureNEI;
+import codechicken.nei.api.ItemInfo;
 import codechicken.nei.event.NEIRegisterHandlerInfosEvent;
 import codechicken.nei.recipe.DefaultOverlayHandler;
 import codechicken.nei.recipe.HandlerInfo;
@@ -24,6 +29,7 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
 import gregtech.api.enums.Mods;
 import gregtech.api.enums.OrePrefixes;
+import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 
 @SuppressWarnings("unused")
 @EventBusSubscriber(side = Side.CLIENT)
@@ -41,6 +47,12 @@ public class NEIGTNLConfig implements IConfigureNEI {
 
     @Override
     public void loadConfig() {
+
+        for (IMetaTileEntity machine : MachineRegistry.getMachines()) {
+            addMachineAliases(machine.getStackForm(1L));
+        }
+        addMachineAliases(GTNLItemList.EssentiaHatch.get(1));
+        addMachineAliases(GTNLItemList.MultiEssentiaInputHatch.get(1));
 
         API.registerGuiOverlay(GuiPortableAdvancedWorkbench.class, "crafting");
         API.registerGuiOverlay(GuiPortableBasicWorkbench.class, "crafting");
@@ -116,6 +128,13 @@ public class NEIGTNLConfig implements IConfigureNEI {
                 .setHeight(100)
                 .setMultipleWidgetsAllowed(false)
                 .build());
+    }
+
+    private static void addMachineAliases(ItemStack stack) {
+        Set<String> aliases = new LinkedHashSet<>(ItemInfo.getAliases(stack));
+        aliases.add("gtnl.alias.snl");
+        aliases.add("gtnl.alias.gtnl");
+        API.setAliases(stack, aliases.toArray(new String[0]));
     }
 
     private static void addMachineGuidePage(GTNLItemList item, String infoKey) {

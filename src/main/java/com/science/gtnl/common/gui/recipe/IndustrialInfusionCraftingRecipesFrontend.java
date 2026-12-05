@@ -6,6 +6,8 @@ import javax.annotation.ParametersAreNonnullByDefault;
 
 import net.minecraft.item.ItemStack;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.science.gtnl.common.recipe.gtnl.CrucibleCraftingRecipes;
 import com.science.gtnl.common.recipe.gtnl.InfusionCraftingRecipes;
 import com.science.gtnl.common.recipe.gtnl.ShapedArcaneCraftingRecipes;
@@ -112,6 +114,7 @@ public class IndustrialInfusionCraftingRecipesFrontend extends GTNLRecipeFronten
         return new Slot(OUTPUT_X_ORIGIN, yOrigin);
     }
 
+    @Nullable
     @Override
     protected Slot logoOffset() {
         if (!usesAdjustedLayout()) return null;
