@@ -22,6 +22,7 @@ import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 import com.science.gtnl.mixins.late.appliedEnergistics.wireless.AccessorTileController;
 
 import appeng.api.exceptions.FailedConnection;
+import appeng.api.networking.GridFlags;
 import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
 import appeng.api.parts.IPart;
@@ -262,7 +263,12 @@ public class WirelessAutoConnect {
             return pending.tile instanceof BaseMetaTileEntity base && base.getMetaTileEntity() != null
                 && base.getProxy() == null;
         }
+        // Quartz fibers only share power; linking one would merge the grid it was placed to power.
+        if (node.hasFlag(GridFlags.CANNOT_CARRY)) return true;
         if (node.getGrid() == null) return false;
+        IGridNode source = pending.binding == null ? null
+            : WirelessFrequencies.controllerNode(pending.binding.frequency());
+        if (source != null && source.getGrid() == node.getGrid()) return true;
         if (!world.canMineBlock(player, pending.x, pending.y, pending.z) || !player.canPlayerEdit(
             pending.x,
             pending.y,
