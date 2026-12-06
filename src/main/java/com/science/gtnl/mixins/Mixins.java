@@ -430,11 +430,11 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.LATE)
         .addRequiredMod(new TargetModBuilder().setModId("blockrenderer6343"))),
 
-    ET_FUTURUM_ELYTRA(
-        new MixinBuilder("InfinityElytra EtFuturum Mixin").addCommonMixins("etFuturum.MixinStartElytraFlyingHandler")
-            .addClientMixins("etFuturum.MixinLayerBetterElytra")
-            .setPhase(Phase.LATE)
-            .addRequiredMod(ModList.EtFuturumRequiem)),
+    ET_FUTURUM_ELYTRA(new MixinBuilder("InfinityElytra EtFuturum Mixin")
+        .addCommonMixins("etFuturum.MixinStartElytraFlyingHandler", "etFuturum.MixinEntityArmourStand")
+        .addClientMixins("etFuturum.MixinLayerBetterElytra")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(ModList.EtFuturumRequiem)),
 
     WIRELESS_REMOTE_DEVICE(new MixinBuilder("Wireless card keeps remotely opened device screens in their session")
         .addCommonMixins(
