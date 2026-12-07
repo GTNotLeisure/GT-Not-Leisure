@@ -72,15 +72,12 @@ public class ZetaBeamSynthesisRecipePlanner {
         ItemStack[] items, FluidStack[] fluids, Budget budget) {
         BeamCrafterMetadata metadata = recipe.getMetadata(BEAMCRAFTER_METADATA);
         if (!valid(metadata) || recipe.mEUt <= 0) return NO_RECIPE;
-        if (recipe.mEUt > budget.voltage()) {
-            return new Admission(CheckRecipeResultRegistry.insufficientVoltage(recipe.mEUt), null);
-        }
         if (recipe.mEUt > budget.energy()) {
             return new Admission(CheckRecipeResultRegistry.insufficientPower(recipe.mEUt), null);
         }
         OverclockCalculator overclock = new OverclockCalculator().setRecipeEUt(recipe.mEUt)
             .setDuration(Math.max(1, recipe.mDuration))
-            .setEUt(Math.min(budget.voltage(), budget.energy()))
+            .setEUt(Math.max(recipe.mEUt, Math.min(budget.voltage(), budget.energy())))
             .setAmperage(1)
             .setUnlimitedTierSkips()
             .calculate();

@@ -2059,26 +2059,28 @@ public class AssemblingLineRecipes implements IRecipePool {
             1000 * GTRecipeBuilder.SECONDS,
             (int) TierEU.RECIPE_UMV);
 
-        TTRecipeAdder.addResearchableAssemblylineRecipe(
-            ItemList.BeamCrafter.get(1),
-            16_777_216,
-            2_048,
-            (int) TierEU.RECIPE_UEV,
-            4,
-            new Object[] { ItemList.BeamCrafter.get(8), GTNLItemList.BeamCombiner.get(4), ItemList.Hull_UEV.get(4),
-                ItemList.Field_Generator_UEV.get(8), ItemList.Emitter_UEV.get(8), ItemList.Sensor_UEV.get(8),
-                ItemList.Robot_Arm_UEV.get(4), new Object[] { OrePrefixes.circuit.get(Materials.UEV), 16 },
-                new Object[] { OrePrefixes.circuit.get(Materials.UIV), 4 }, CustomItemList.dataIn_Hatch.get(4),
-                GTNLItemList.ZetaBeamSynthesisCasing.get(32),
-                GTOreDictUnificator.get(OrePrefixes.frameGt, Materials.Neutronium, 32),
-                GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SuperconductorUEV, 32),
-                GTOreDictUnificator.get(OrePrefixes.plateDense, Materials.Infinity, 16) },
-            new FluidStack[] { MaterialMisc.MUTATED_LIVING_SOLDER.getFluidStack(18_432),
-                Materials.SuperCoolant.getFluid(64_000), Materials.Naquadria.getMolten(9_216),
-                Materials.UUMatter.getFluid(32_000) },
-            GTNLItemList.ZetaBeamSynthesisTower.get(1),
-            2 * GTRecipeBuilder.MINUTES,
-            (int) TierEU.RECIPE_UEV);
+        /*
+         * TTRecipeAdder.addResearchableAssemblylineRecipe(
+         * ItemList.BeamCrafter.get(1),
+         * 16_777_216,
+         * 2_048,
+         * (int) TierEU.RECIPE_UEV,
+         * 4,
+         * new Object[] { ItemList.BeamCrafter.get(8), GTNLItemList.BeamCombiner.get(4), ItemList.Hull_UEV.get(4),
+         * ItemList.Field_Generator_UEV.get(8), ItemList.Emitter_UEV.get(8), ItemList.Sensor_UEV.get(8),
+         * ItemList.Robot_Arm_UEV.get(4), new Object[] { OrePrefixes.circuit.get(Materials.UEV), 16 },
+         * new Object[] { OrePrefixes.circuit.get(Materials.UIV), 4 }, CustomItemList.dataIn_Hatch.get(4),
+         * GTNLItemList.ZetaBeamSynthesisCasing.get(32),
+         * GTOreDictUnificator.get(OrePrefixes.frameGt, Materials.Neutronium, 32),
+         * GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SuperconductorUEV, 32),
+         * GTOreDictUnificator.get(OrePrefixes.plateDense, Materials.Infinity, 16) },
+         * new FluidStack[] { MaterialMisc.MUTATED_LIVING_SOLDER.getFluidStack(18_432),
+         * Materials.SuperCoolant.getFluid(64_000), Materials.Naquadria.getMolten(9_216),
+         * Materials.UUMatter.getFluid(32_000) },
+         * GTNLItemList.ZetaBeamSynthesisTower.get(1),
+         * 2 * GTRecipeBuilder.MINUTES,
+         * (int) TierEU.RECIPE_UEV);
+         */
 
         loadCelestweaveRecipes();
         NHCoreRecipes.assemblyLine();

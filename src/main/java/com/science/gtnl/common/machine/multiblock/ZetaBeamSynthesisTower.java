@@ -503,13 +503,6 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
                 worker.setState(State.PAUSED);
                 continue;
             }
-            long requiredVoltage = worker.getEnergyPerTick() / worker.getParallel();
-            if (requiredVoltage > highestInputVoltage) {
-                if (failWorkerOnPowerLoss(index, tick, CheckRecipeResultRegistry.insufficientVoltage(requiredVoltage)))
-                    return;
-                workerFailed = true;
-                continue;
-            }
             // Native draining can partially consume insufficient energy, so preflight the complete increment.
             if (worker.getEnergyPerTick() > storedEnergy || worker.getEnergyPerTick() > energyCapacity - energyUsed) {
                 if (failWorkerOnPowerLoss(
