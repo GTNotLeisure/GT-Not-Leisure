@@ -30,8 +30,7 @@ public class WandAugmentationDisplay {
 
     public static List<Object> adaptRecipes(List<Object> registered, @Nullable ItemStack queried, boolean outputQuery) {
         if (outputQuery && !(queried.getItem() instanceof ItemWandCasting)) return registered;
-        boolean augmentedOutput = outputQuery && !WandHelper.getAugmentations(queried)
-            .isEmpty();
+        boolean augmentedOutput = outputQuery && hasKnownAugmentation(queried);
         List<Object> display = new ArrayList<>(registered.size());
         Set<String> seen = new HashSet<>();
         for (Object entry : registered) {
@@ -39,12 +38,13 @@ public class WandAugmentationDisplay {
                 display.add(entry);
                 continue;
             }
-            if (source.isResearchRecipe || !seen.add(source.augmentation.getID())
+            if (source.isResearchRecipe || !seen.add(source.augmentation.getRecipeName())
                 || ResearchCategories.getResearch(source.getResearch()) == null) continue;
             if (queried != null && queried.getItem() instanceof ItemWandCasting) {
                 ItemStack input = queried;
-                if (augmentedOutput && !WandHelper.hasAugmentation(queried, source.augmentation)) continue;
-                if (outputQuery && WandHelper.hasAugmentation(queried, source.augmentation)) {
+                boolean installed = outputQuery && WandHelper.hasAugmentation(queried, source.augmentation);
+                if (augmentedOutput && !installed) continue;
+                if (installed) {
                     input = WandHelper
                         .removeAugmentationsFrom(queried, new IAugmentationWand[] { source.augmentation }, true);
                 }
@@ -57,6 +57,14 @@ public class WandAugmentationDisplay {
             }
         }
         return display;
+    }
+
+    private static boolean hasKnownAugmentation(ItemStack stack) {
+        if (!WandHelper.hasAugmentations(stack)) return false;
+        for (IAugmentationWand augmentation : WandHelper.augmentationMap.values()) {
+            if (WandHelper.hasAugmentation(stack, augmentation)) return true;
+        }
+        return false;
     }
 
     public static ItemStack createVanillaWand() {
