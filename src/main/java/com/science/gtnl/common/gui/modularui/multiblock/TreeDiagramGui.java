@@ -95,8 +95,7 @@ public class TreeDiagramGui extends GTNLMultiBlockBaseGui<TreeDiagram> {
 
     @Override
     protected ModularPanel getBasePanel(PosGuiData guiData, PanelSyncManager syncManager, UISettings uiSettings) {
-        return super.getBasePanel(guiData, syncManager, uiSettings)
-            .themeOverride(TreeDiagramTheme.ID);
+        return super.getBasePanel(guiData, syncManager, uiSettings).themeOverride(TreeDiagramTheme.ID);
     }
 
     @Override

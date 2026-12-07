@@ -275,18 +275,22 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             return new ParentWidget<>().fullWidth()
                 .height(ROW_HEIGHT)
                 .background((context, x, y, width, height, theme) -> drawRow(view, family, x, y, width))
-                .child(new SlotLikeButtonWidget(item).pos(2, 3).size(18)
-                    .background(IDrawable.EMPTY)
-                    .onMousePressed(button -> {
-                        if (button == 0) GuiCraftingRecipe.openRecipeGui("item", item);
-                        else if (button == 1) GuiUsageRecipe.openRecipeGui("item", item);
-                        else return false;
-                        return true;
-                    })
-                    .tooltipBuilder(tooltip -> {
-                        tooltip.addLine(IKey.lang("gtnl.tree_diagram.gui.family_members"));
-                        for (ItemId member : family.members()) tooltip.addLine(member.toStack(1).getDisplayName());
-                    }));
+                .child(
+                    new SlotLikeButtonWidget(item).pos(2, 3)
+                        .size(18)
+                        .background(IDrawable.EMPTY)
+                        .onMousePressed(button -> {
+                            if (button == 0) GuiCraftingRecipe.openRecipeGui("item", item);
+                            else if (button == 1) GuiUsageRecipe.openRecipeGui("item", item);
+                            else return false;
+                            return true;
+                        })
+                        .tooltipBuilder(tooltip -> {
+                            tooltip.addLine(IKey.lang("gtnl.tree_diagram.gui.family_members"));
+                            for (ItemId member : family.members()) tooltip.addLine(
+                                member.toStack(1)
+                                    .getDisplayName());
+                        }));
         }
 
         private static void drawRow(FamilyView view, CircuitFamily family, int x, int y, int width) {
@@ -313,12 +317,23 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             int available = countLeft - 4 - 24;
             if (nameWidth + 4 + TreeDiagramBoard.width(tiers) <= available) {
                 board.text(name, 24, 3, p.text());
-                board.text(tiers, 24 + nameWidth + 4, 3, p.wire(Net.CU).bright());
+                board.text(
+                    tiers,
+                    24 + nameWidth + 4,
+                    3,
+                    p.wire(Net.CU)
+                        .bright());
             } else if (available > 0) {
                 board.textFit(name, 24, 3, available, p.text(), false);
             }
             board.litBar(
-                24, 14, right - 30, paid / (double) required, Net.UNLOCK, pending / (double) required, Net.FLUID);
+                24,
+                14,
+                right - 30,
+                paid / (double) required,
+                Net.UNLOCK,
+                pending / (double) required,
+                Net.FLUID);
             for (int dot = 2; dot < width - 1; dot += 3) board.rect(dot, ROW_HEIGHT - 1, 1, 1, p.separator());
             board.flush();
         }
@@ -326,7 +341,9 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
         @Override
         public void onUpdate() {
             super.onUpdate();
-            String query = view.search.getStringValue().trim().toLowerCase(Locale.ROOT);
+            String query = view.search.getStringValue()
+                .trim()
+                .toLowerCase(Locale.ROOT);
             NBTTagCompound payments = view.paid.getValue();
             boolean filterChanged = !query.equals(lastSearch) || lastLockedOnly != view.lockedOnly;
             if (!filterChanged && (!view.lockedOnly || payments == lastPayments)) return;
@@ -335,8 +352,10 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             lastPayments = payments;
             for (int i = 0; i < families.size(); i++) {
                 CircuitFamily family = families.get(i);
-                getChildren().get(i).setEnabled((!view.lockedOnly || view.paid(family) < family.requiredItems())
-                    && FamilyView.matches(family, query));
+                getChildren().get(i)
+                    .setEnabled(
+                        (!view.lockedOnly || view.paid(family) < family.requiredItems())
+                            && FamilyView.matches(family, query));
             }
             if (filterChanged) {
                 scroll.stopInteraction();
@@ -450,7 +469,8 @@ public class TreeDiagramUpgradePanels extends GTNLControllerUpgradePanels {
             int total = 0;
             for (int slot = 0; slot < input.getSlots(); slot++) {
                 ItemStack stack = input.getStackInSlot(slot);
-                if (stack != null && family.equals(CircuitCatalog.INSTANCE.unlockFamily(stack))) total += stack.stackSize;
+                if (stack != null && family.equals(CircuitCatalog.INSTANCE.unlockFamily(stack)))
+                    total += stack.stackSize;
             }
             return total;
         }

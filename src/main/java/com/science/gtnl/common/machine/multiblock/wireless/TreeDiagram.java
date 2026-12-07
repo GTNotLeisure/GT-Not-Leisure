@@ -844,7 +844,8 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
                     }
                 }
             }
-            if (!charge.fluids().isEmpty()) charge = quoteWork(work, computation, elapsed);
+            if (!charge.fluids()
+                .isEmpty()) charge = quoteWork(work, computation, elapsed);
             if (!payEnergy(charge.energy())) {
                 workStatus = CircuitWorkStatus.NO_POWER;
                 return false;

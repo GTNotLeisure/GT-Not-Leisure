@@ -70,6 +70,7 @@ public class TreeDiagramTheme {
     }
 
     private enum Surface implements IDrawable, IJsonSerializable {
+
         PANEL,
         TITLE,
         TERMINAL,
