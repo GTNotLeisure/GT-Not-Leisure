@@ -19,6 +19,8 @@ import com.science.gtnl.common.machine.hatch.OredictInputBusME;
 import com.science.gtnl.common.machine.hatch.OutputBusMEProxy;
 import com.science.gtnl.common.machine.hatch.OutputHatchMEProxy;
 import com.science.gtnl.common.machine.hatch.TypeFilteredInputBusME;
+import com.science.gtnl.common.machine.hatch.WirelessBeamlineInputHatch;
+import com.science.gtnl.common.machine.hatch.WirelessBeamlineOutputHatch;
 import com.science.gtnl.common.machine.hatch.WirelessVacuumConveyorInputHatch;
 import com.science.gtnl.common.machine.hatch.WirelessVacuumConveyorOutputHatch;
 import com.science.gtnl.common.material.GTNLMaterials;
@@ -284,6 +286,24 @@ public class BasicMachineLoader {
                 StatCollector.translateToLocal("gtnl.machine.structure_compiler.name"),
                 5));
         AnimatedTooltipHandler.addItemTooltip(GTNLItemList.StructureCompiler.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.WirelessBeamlineInputHatch.set(
+            new WirelessBeamlineInputHatch(
+                GTNLMachineID.WIRELESS_BEAMLINE_INPUT_HATCH.ID,
+                "WirelessBeamlineInputHatch",
+                StatCollector.translateToLocal("gtnl.hatch.wireless_beamline.input.name"),
+                11));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.WirelessBeamlineInputHatch.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.WirelessBeamlineOutputHatch.set(
+            new WirelessBeamlineOutputHatch(
+                GTNLMachineID.WIRELESS_BEAMLINE_OUTPUT_HATCH.ID,
+                "WirelessBeamlineOutputHatch",
+                StatCollector.translateToLocal("gtnl.hatch.wireless_beamline.output.name"),
+                11));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.WirelessBeamlineOutputHatch.get(1), AnimatedText.GT_NOT_LEISURE);
     }
 
     public enum GasCollectorTier {

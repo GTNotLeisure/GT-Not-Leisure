@@ -1219,6 +1219,8 @@ public enum GTNLItemList implements IItemContainer {
     SmallEssentiaSmelteryMV,
     SmallEssentiaSmelteryHV,
     StructureCompiler,
+    WirelessBeamlineInputHatch,
+    WirelessBeamlineOutputHatch,
     AdvancedSuperDualInputHatchME,
     SuperDualInputHatchME,
     TypeFilteredInputBusME,

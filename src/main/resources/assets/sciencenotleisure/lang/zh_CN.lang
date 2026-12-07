@@ -3435,6 +3435,21 @@ gtnl.machine.structure_compiler.error.symbols=选区包含超过 %s 种不同的
 gtnl.machine.structure_compiler.error.write=结构导出失败，详情请查看客户端日志
 gtnl.machine.structure_compiler.error.no_code=请先成功导出结构，再复制声明
 
+gtnl.hatch.wireless_beamline.input.name=无线束流输入仓
+gtnl.hatch.wireless_beamline.input.tooltip.0=从已连接的无线束流输出仓接收§e束流§7
+gtnl.hatch.wireless_beamline.input.tooltip.1=使用闪存链接到目标无线束流输出仓
+gtnl.hatch.wireless_beamline.input.tooltip.2=无需束流管道，可跨维度传输
+
+gtnl.hatch.wireless_beamline.output.name=无线束流输出仓
+gtnl.hatch.wireless_beamline.output.tooltip.0=将§e束流§7发送到一个已连接的无线束流输入仓
+gtnl.hatch.wireless_beamline.output.tooltip.1=使用闪存链接到目标无线束流输入仓
+gtnl.hatch.wireless_beamline.output.tooltip.2=无需束流管道，可跨维度传输；右键配置粒子过滤
+gtnl.hatch.wireless_beamline.link_established=无线束流仓连接已建立
+gtnl.hatch.wireless_beamline.link_failed=无线束流仓连接失败
+gtnl.hatch.wireless_beamline.data_stick=无线束流仓连接配置
+gtnl.hatch.wireless_beamline.input.info.linked_output=已连接输出仓：维度%d，%d, %d, %d
+gtnl.hatch.wireless_beamline.output.info.linked_input=已连接输入仓：维度%d，%d, %d, %d
+
 gtnl.block.meta_casing.0.name=测试机械方块
 gtnl.block.meta_casing.1.name=蒸汽装配机械方块
 gtnl.block.meta_casing.2.name=散热片

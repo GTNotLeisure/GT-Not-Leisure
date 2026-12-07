@@ -22,6 +22,8 @@ public class BlockIcons {
 
     public static IIconContainer BEAMLINE_PIPE_MIRROR = Textures.BlockIcons
         .custom(RESOURCE_ROOT_ID, BASE + "BEAMLINE_PIPE_MIRROR");
+    public static final IIconContainer OVERLAY_WIRELESS_BEAMLINE = Textures.BlockIcons
+        .custom(RESOURCE_ROOT_ID, BASE + "OVERLAY_WIRELESS_BEAMLINE");
     public static IIconContainer OVERLAY_FRONT_BEAM_COMBINER = Textures.BlockIcons
         .custom(RESOURCE_ROOT_ID, BASE + "OVERLAY_FRONT_BEAM_COMBINER");
     public static IIconContainer OVERLAY_FRONT_BEAM_COMBINER_ACTIVE = Textures.BlockIcons

@@ -865,6 +865,58 @@ public class AssemblerRecipes implements IRecipePool {
 
         RecipeBuilder.builder()
             .itemInputs(
+                GTUtility.copyAmount(1, LanthItemList.LUV_BEAMLINE_INPUT_HATCH),
+                aeMaterials.singularity()
+                    .maybeStack(1)
+                    .orNull(),
+                aeMaterials.wireless()
+                    .maybeStack(16)
+                    .orNull(),
+                aeBlocks.quantumRing()
+                    .maybeStack(8)
+                    .orNull(),
+                aeBlocks.quantumLink()
+                    .maybeStack(1)
+                    .orNull(),
+                ItemList.Sensor_UIV.get(4),
+                GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SuperconductorUIV, 16),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UIV, 4))
+            .fluidInputs(
+                GTNLMaterials.SuperMutatedLivingSolder.getFluidOrGas(2304),
+                Materials.Neutronium.getMolten(576))
+            .itemOutputs(GTNLItemList.WirelessBeamlineInputHatch.get(1))
+            .duration(30 * SECONDS)
+            .eut(TierEU.RECIPE_UIV)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.AdvancedBeamlineOutputHatch.get(1),
+                aeMaterials.singularity()
+                    .maybeStack(1)
+                    .orNull(),
+                aeMaterials.wireless()
+                    .maybeStack(16)
+                    .orNull(),
+                aeBlocks.quantumRing()
+                    .maybeStack(8)
+                    .orNull(),
+                aeBlocks.quantumLink()
+                    .maybeStack(1)
+                    .orNull(),
+                ItemList.Emitter_UIV.get(4),
+                GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SuperconductorUIV, 16),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UIV, 4))
+            .fluidInputs(
+                GTNLMaterials.SuperMutatedLivingSolder.getFluidOrGas(2304),
+                Materials.Neutronium.getMolten(576))
+            .itemOutputs(GTNLItemList.WirelessBeamlineOutputHatch.get(1))
+            .duration(30 * SECONDS)
+            .eut(TierEU.RECIPE_UIV)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
                 ItemList.Hatch_VacuumConveyor_Input.get(1),
                 aeMaterials.singularity()
                     .maybeStack(1)

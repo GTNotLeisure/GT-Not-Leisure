@@ -3435,6 +3435,21 @@ gtnl.machine.structure_compiler.error.symbols=The selection contains more than %
 gtnl.machine.structure_compiler.error.write=Structure export failed; see the client log for details
 gtnl.machine.structure_compiler.error.no_code=Export a structure successfully before copying its declarations
 
+gtnl.hatch.wireless_beamline.input.name=Wireless Beam Input Hatch
+gtnl.hatch.wireless_beamline.input.tooltip.0=Receives§e Beams §7from a linked Wireless Beam Output Hatch
+gtnl.hatch.wireless_beamline.input.tooltip.1=Use data stick to link target Wireless Beam Output Hatch
+gtnl.hatch.wireless_beamline.input.tooltip.2=Does not require Beamline Pipes; works across dimensions
+gtnl.hatch.wireless_beamline.output.name=Wireless Beam Output Hatch
+
+gtnl.hatch.wireless_beamline.output.tooltip.0=Sends§e Beams §7to one linked Wireless Beam Input Hatch
+gtnl.hatch.wireless_beamline.output.tooltip.1=Use data stick to link target Wireless Beam Input Hatch
+gtnl.hatch.wireless_beamline.output.tooltip.2=Does not require Beamline Pipes; works across dimensions; right click to configure particle filters
+gtnl.hatch.wireless_beamline.link_established=Wireless beam hatch link established
+gtnl.hatch.wireless_beamline.link_failed=Wireless beam hatch link failed
+gtnl.hatch.wireless_beamline.data_stick=Wireless Beam Hatch Link Data Configuration
+gtnl.hatch.wireless_beamline.input.info.linked_output=Linked output: dimension %d, %d, %d, %d
+gtnl.hatch.wireless_beamline.output.info.linked_input=Linked input: dimension %d, %d, %d, %d
+
 gtnl.block.meta_casing.0.name=Test Casing
 gtnl.block.meta_casing.1.name=Steam Assembly Casing
 gtnl.block.meta_casing.2.name=Heat Sink

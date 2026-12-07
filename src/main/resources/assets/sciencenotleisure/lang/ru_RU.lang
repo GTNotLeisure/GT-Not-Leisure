@@ -3435,6 +3435,21 @@ gtnl.machine.structure_compiler.error.symbols=Выделение содержи�
 gtnl.machine.structure_compiler.error.write=Ошибка экспорта конструкции; подробности в журнале клиента
 gtnl.machine.structure_compiler.error.no_code=Перед копированием объявлений успешно экспортируйте конструкцию
 
+gtnl.hatch.wireless_beamline.input.name=Беспроводной входной люк пучка
+gtnl.hatch.wireless_beamline.input.tooltip.0=Получает§e пучки §7от связанного беспроводного выходного люка пучка
+gtnl.hatch.wireless_beamline.input.tooltip.1=Используйте флешку для связи с беспроводным выходным люком пучка
+gtnl.hatch.wireless_beamline.input.tooltip.2=Не требует труб пучка; передача между измерениями
+
+gtnl.hatch.wireless_beamline.output.name=Беспроводной выходной люк пучка
+gtnl.hatch.wireless_beamline.output.tooltip.0=Передаёт§e пучки §7в один связанный беспроводной входной люк пучка
+gtnl.hatch.wireless_beamline.output.tooltip.1=Используйте флешку для связи с беспроводным входным люком пучка
+gtnl.hatch.wireless_beamline.output.tooltip.2=Не требует труб пучка; передача между измерениями; ПКМ для настройки фильтра частиц
+gtnl.hatch.wireless_beamline.link_established=Беспроводная связь люков пучка установлена
+gtnl.hatch.wireless_beamline.link_failed=Не удалось связать беспроводные люки пучка
+gtnl.hatch.wireless_beamline.data_stick=Данные связи беспроводных люков пучка
+gtnl.hatch.wireless_beamline.input.info.linked_output=Связанный выход: измерение %d, %d, %d, %d
+gtnl.hatch.wireless_beamline.output.info.linked_input=Связанный вход: измерение %d, %d, %d, %d
+
 gtnl.block.meta_casing.0.name=Испытательный корпус
 gtnl.block.meta_casing.1.name=Корпус паровой сборки
 gtnl.block.meta_casing.2.name=Радиатор
