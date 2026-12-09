@@ -21,6 +21,11 @@ import com.science.gtnl.utils.enums.PortalGunPortalEffect;
 @Comment("Client section")
 public class ClientConfig {
 
+    @Comment("Use AI chat when the NAC server grants access.")
+    @DefaultBoolean(false)
+    @LangKey("gtnl.gui.config.client.enable_nac_chat")
+    public static boolean enableNacChat;
+
     @Comment("Check GitHub for stable GTNL releases and show a download link once per game launch")
     @LangKey("gtnl.gui.config.client.enable_update_check")
     @DefaultBoolean(true)

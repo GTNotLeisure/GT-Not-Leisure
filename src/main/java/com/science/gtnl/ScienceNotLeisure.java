@@ -3,6 +3,7 @@ package com.science.gtnl;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import com.science.gtnl.common.nac.NacChatServer;
 import com.science.gtnl.common.packet.NetWorkHandler;
 import com.science.gtnl.common.update.ServerUpdateNotifier;
 import com.science.gtnl.loader.ContentLoaders;
@@ -89,6 +90,7 @@ public class ScienceNotLeisure {
 
     @Mod.EventHandler
     public void serverAboutToStart(FMLServerAboutToStartEvent event) {
+        NacChatServer.start();
         ContentLoaders.serverAboutToStart();
     }
 
@@ -100,6 +102,7 @@ public class ScienceNotLeisure {
 
     @Mod.EventHandler
     public void serverStopping(FMLServerStoppingEvent event) {
+        NacChatServer.stop();
         ServerUpdateNotifier.stop();
         ContentLoaders.serverStopping();
     }

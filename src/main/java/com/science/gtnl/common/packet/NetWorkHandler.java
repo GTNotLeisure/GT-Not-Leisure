@@ -81,6 +81,7 @@ public class NetWorkHandler {
         registerClientbound(RemoteDeviceOpenPacket.class);
         registerServerbound(RemoteDeviceRequestPacket.class);
         registerServerbound(MajoBroomActionPacket.class);
+        registerServerbound(NacChatRequestPacket.class);
     }
 
     public static <T extends ClientboundPacket> void registerClientbound(Class<T> packet) {

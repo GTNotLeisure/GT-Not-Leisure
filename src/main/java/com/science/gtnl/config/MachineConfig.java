@@ -60,6 +60,7 @@ public class MachineConfig {
     public static double recipeOutputChance = 2.5;
 
     @Name("bee_breeder")
+    @LangKey("gtnl.gui.config.machine.bee_breeder")
     public static final BeeBreeder bee_breeder = new BeeBreeder();
 
     @Sync

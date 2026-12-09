@@ -225,6 +225,8 @@ public enum Mixins implements IMixins {
             "gregtech.MixinMTEHatchOutputBeamline",
             "gregtech.MixinMTEHatchWirelessComputationOutput",
             "gregtech.MixinMTEPurificationUnitBaseGui",
+            "gregtech.MixinNacChatGui",
+            "gregtech.MixinNacChatTerminal",
             "gregtech.MixinMTEDigitalTankBase",
             "gregtech.MixinMTEHatchDataAccess",
             "gregtech.MixinMTEHatchSteamBusOutput",
