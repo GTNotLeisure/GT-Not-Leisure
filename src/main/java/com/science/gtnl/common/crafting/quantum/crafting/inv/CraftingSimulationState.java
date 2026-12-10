@@ -24,7 +24,6 @@ import java.util.function.ObjLongConsumer;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Iterables;
-import com.gtnllib.utils.LongMath;
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
@@ -68,7 +67,7 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
     /**
      * Inputs supplied by graph boundaries while previewing a local compatibility unit.
      */
-    private final KeyCounter boundaryItems;
+    private final KeyCounter boundaryRequests = KeyCounter.checked();
     private @Nullable Set<AEKey> recordedReads;
     /**
      * Minimum amount of each item that needs to be extracted from the network. This is the maximum of (unmodified -
@@ -86,14 +85,13 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
         this.loadedFuzzyGroups = new ReferenceOpenHashSet<>(1);
         this.emittedItems = KeyCounter.checked();
         this.pseudoItems = KeyCounter.checked();
-        this.boundaryItems = KeyCounter.checked();
         this.requiredExtract = KeyCounter.checked();
         this.crafts.defaultReturnValue(0);
     }
 
     public static CraftingPlan buildCraftingPlan(CraftingSimulationState state, CraftingCalculation calculation,
         long calculatedAmount) {
-        return new CraftingPlan(
+        var plan = new CraftingPlan(
             new GenericStack(calculation.getOutput(), calculatedAmount),
             (long) Math.ceil(state.bytes),
             calculation.isSimulation(),
@@ -102,6 +100,8 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
             calculation.getMissingItems(),
             state.crafts,
             null);
+        plan.recordRecursiveReserveTargets(calculation.recursiveReserveTargets());
+        return plan;
     }
 
     protected abstract long simulateExtractParent(AEKey what);
@@ -119,10 +119,10 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
 
     final void copyFuzzyTo(AEKey what, CraftingSimulationState child) {
         cacheFuzzy(what);
-        modifiableCache.forEachFuzzy(what, FuzzyMode.IGNORE_ALL, (key, amount) -> {
-            // Match findFuzzyTemplates followed by extract(SIMULATE), including local boundary stock.
-            if (amount > 0) child.cacheInherited(key, LongMath.saturatedAdd(amount, boundaryItems.get(key)));
-        });
+        modifiableCache.forEachFuzzy(
+            what,
+            FuzzyMode.IGNORE_ALL,
+            (key, amount) -> { if (amount > 0) child.cacheInherited(key, amount); });
     }
 
     private void cacheFuzzy(AEKey what) {
@@ -154,20 +154,12 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
 
     @Override
     public long extract(AEKey what, long amount, Actionable mode) {
-        long boundaryExtracted = Math.min(this.boundaryItems.get(what), amount);
-        if (mode == Actionable.MODULATE && boundaryExtracted > 0) {
-            this.boundaryItems.remove(what, boundaryExtracted);
-        }
-        if (boundaryExtracted == amount) {
-            return boundaryExtracted;
-        }
-
         cacheFuzzy(what);
 
         var cachedAmount = modifiableCache.get(what);
-        if (cachedAmount == 0) return boundaryExtracted;
+        if (cachedAmount == 0) return 0;
 
-        long extracted = Math.min(cachedAmount, amount - boundaryExtracted);
+        long extracted = Math.min(cachedAmount, amount);
         if (mode == Actionable.MODULATE) {
             modifiableCache.remove(what, extracted);
         }
@@ -176,7 +168,7 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
             updateRequiredExtract(what, unmodifiedCache.get(what) - modifiableCache.get(what));
         }
 
-        return boundaryExtracted + extracted;
+        return extracted;
     }
 
     @Nullable
@@ -204,10 +196,14 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
         }
     }
 
-    public void insertBoundary(AEKey what, long amount) {
-        if (amount > 0) {
-            this.boundaryItems.add(what, amount);
-        }
+    public void recordBoundaryRequest(AEKey what, long amount) {
+        if (amount > 0) this.boundaryRequests.add(what, amount);
+    }
+
+    public KeyCounter getBoundaryDemands() {
+        var result = KeyCounter.checked();
+        result.addAll(this.boundaryRequests);
+        return result;
     }
 
     /**
@@ -278,6 +274,7 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
         this.modifiableCache.forEach(
             (ObjLongConsumer<? super AEKey>) (key, amount) -> parent
                 .applyInventoryDelta(key, amount - this.unmodifiedCache.get(key)));
+        parent.boundaryRequests.addAll(this.boundaryRequests);
         parent.applyAdditionalChanges(this.emittedItems, this.pseudoItems, this.crafts, this.bytes);
     }
 
@@ -287,7 +284,16 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
 
     public long getAvailableAmount(AEKey what) {
         cacheFuzzy(what);
-        return LongMath.saturatedAdd(this.modifiableCache.get(what), this.boundaryItems.get(what));
+        return this.modifiableCache.get(what);
+    }
+
+    public void applyIndexedResult(AEKey key, long initial, long remaining, long required) {
+        cacheFuzzy(key);
+        if (remaining < 0 || required < 0 || required > initial || modifiableCache.get(key) != initial) {
+            throw new IllegalStateException("Indexed inventory does not match its source");
+        }
+        if (remaining != initial) modifiableCache.set(key, remaining);
+        updateRequiredExtract(key, KeyAmounts.add(key, unmodifiedCache.get(key) - initial, required));
     }
 
     public long getAvailableNonProducedAmount(AEKey what) {

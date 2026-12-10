@@ -1,11 +1,11 @@
 package com.science.gtnl.common.crafting.quantum.crafting.graph;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import com.gtnllib.utils.LongMath;
+import com.science.gtnl.common.crafting.quantum.api.crafting.IAssemblerPattern;
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
@@ -16,6 +16,7 @@ import it.unimi.dsi.fastutil.objects.Object2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 public class GraphBuilder {
@@ -119,6 +120,17 @@ public class GraphBuilder {
         return graph;
     }
 
+    public boolean addBoundary(CraftingGraph graph, CraftingGraphNode consumer, AEKey key) throws InterruptedException {
+        for (var edge : consumer.getInputs()) if (edge.inputKey()
+            .equals(key)) return false;
+        var producer = buildNodeRecursive(key, graph, new ObjectOpenHashSet<>(), false, false);
+        consumer.addInput(new CraftingGraphEdge(key, 0, producer));
+        if (producer != null) producer.addParent(consumer);
+        graph.setMaterialClosure(MaterialClosureBuilder.build(calc, graph));
+        graph.invalidateTopology();
+        return true;
+    }
+
     private CraftingGraphNode buildNodeRecursive(AEKey what, CraftingGraph graph, Set<AEKey> requestStack, boolean root,
         boolean substitutable) throws InterruptedException {
         long emitStart = this.trackPerformance ? System.nanoTime() : 0;
@@ -158,24 +170,23 @@ public class GraphBuilder {
             }
             return null;
         }
+        var primaryPattern = this.choices.getOrDefault(what, patterns.getFirst());
         boolean localUnit = false;
         String localReason = null;
-        if (patterns.size() != 1 && countMadeFirst(what, patterns) > 1) {
+        if (patterns.size() != 1) {
             graph.markAlternatives();
             // A native node commits to one producer. Recursive alternatives may have to share the request
             // when each has a different finite fuel supply; choosing either one alone invents a shortage.
-            localUnit = patterns.stream()
-                .anyMatch(
-                    pattern -> Arrays.stream(pattern.getInputs())
-                        .anyMatch(
-                            input -> Arrays.stream(input.possibleInputs())
-                                .anyMatch(
-                                    stack -> stack.what()
-                                        .equals(what))));
-            if (localUnit) localReason = "recursive-alternatives";
+            for (var input : primaryPattern.getInputs()) {
+                for (var stack : input.possibleInputs()) {
+                    if (stack.what()
+                        .equals(what)) localUnit = true;
+                }
+            }
+            localReason = localUnit ? "recursive-alternatives" : "alternative-producers";
+            localUnit = true;
         }
 
-        var primaryPattern = this.choices.getOrDefault(what, patterns.get(0));
         var nodeKey = new CraftingGraph.NodeKey(what, primaryPattern);
 
         var existing = graph.getNode(nodeKey);
@@ -196,10 +207,15 @@ public class GraphBuilder {
             localUnit = true;
             localReason = "unsupported-pattern-semantics";
         }
+        var candidates = new ObjectArrayList<>(patterns);
+        if (primaryPattern != patterns.getFirst()) {
+            candidates.remove(primaryPattern);
+            candidates.addFirst(primaryPattern);
+        }
         var node = new CraftingGraphNode(
             what,
             primaryPattern,
-            patterns,
+            candidates,
             primaryPattern.getOutputs(),
             outputAmount,
             localUnit,
@@ -244,6 +260,30 @@ public class GraphBuilder {
             }
         }
 
+        var extractionUnits = new Object2LongLinkedOpenHashMap<AEKey>();
+        var returned = new Object2LongLinkedOpenHashMap<AEKey>();
+        var primaryInputs = new Object2LongLinkedOpenHashMap<AEKey>();
+        boolean fixedFlow = primaryPattern.supportsStaticExecution() && isNativePattern(primaryPattern);
+        if (fixedFlow && (localUnit || node.getOutputs()
+            .size() > 1)) {
+            for (var input : primaryPattern.getInputs()) {
+                var stack = input.possibleInputs()[0];
+                var key = stack.what();
+                if (!graphInputs.containsKey(key)) continue;
+                long amount = KeyAmounts.multiply(key, stack.amount(), input.getMultiplier());
+                primaryInputs.put(key, KeyAmounts.add(key, primaryInputs.getLong(key), amount));
+                long unit = extractionUnits.getLong(key);
+                extractionUnits.put(stack.what(), gcd(unit, stack.amount()));
+            }
+            for (var output : node.getOutputs()) {
+                if (!output.what()
+                    .equals(what) && extractionUnits.containsKey(output.what())) {
+                    returned.put(
+                        output.what(),
+                        KeyAmounts.add(output.what(), returned.getLong(output.what()), output.amount()));
+                }
+            }
+        }
         for (var graphInput : graphInputs.object2LongEntrySet()) {
             var inputKey = graphInput.getKey();
             long inputAmount = graphInput.getLongValue();
@@ -251,6 +291,13 @@ public class GraphBuilder {
             var childNode = buildNodeRecursive(inputKey, graph, requestStack, false, primaryPattern.canSubstitute());
 
             var edge = new CraftingGraphEdge(inputKey, inputAmount, childNode);
+            if (fixedFlow && (localUnit || node.getOutputs()
+                .size() > 1)) {
+                edge.configureNativeFlow(
+                    primaryInputs.getLong(inputKey),
+                    returned.getLong(inputKey),
+                    Math.max(1, extractionUnits.getLong(inputKey)));
+            }
             node.addInput(edge);
 
             if (childNode != null) {
@@ -326,15 +373,6 @@ public class GraphBuilder {
     }
 
     // AE2 registers a pattern for each of its outputs; one making the key on the side is no real alternative
-    private static int countMadeFirst(AEKey what, List<IPatternDetails> patterns) {
-        int count = 0;
-        for (var pattern : patterns) {
-            if (makesFirst(what, pattern)) {
-                count++;
-            }
-        }
-        return count;
-    }
 
     private static boolean makesFirst(AEKey what, IPatternDetails pattern) {
         var outputs = pattern.getOutputs();
@@ -354,9 +392,11 @@ public class GraphBuilder {
         return made;
     }
 
-    private static boolean isNativePattern(IPatternDetails pattern) {
+    private boolean isNativePattern(IPatternDetails pattern) {
         // The variants a substituting pattern lists depend on the stored items, which a cached graph must not
         if (pattern.canSubstitute()) return false;
+        if (pattern instanceof IAssemblerPattern assembler && !calc.assemblerSimulation(assembler)
+            .hasFixedResultWithoutRemainders()) return false;
         for (var input : pattern.getInputs()) {
             var possible = input.possibleInputs();
             if (possible.length != 1 || possible[0].amount() <= 0
@@ -366,6 +406,15 @@ public class GraphBuilder {
             }
         }
         return true;
+    }
+
+    private static long gcd(long left, long right) {
+        while (right != 0) {
+            long next = left % right;
+            left = right;
+            right = next;
+        }
+        return left;
     }
 
     private static IllegalArgumentException invalidPattern(String reason) {

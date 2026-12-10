@@ -4957,6 +4957,7 @@ gtnl.gui.assembler_matrix.upload_pattern=Upload pattern to available §9Assemble
 gtnl.gui.quantum_crafting.mode=Quantum Crafting Mode
 gtnl.gui.quantum_crafting.mode.on=On: plans with the quantum algorithm, which resolves recursive and cyclic patterns. Only Quantum Computer CPUs can run these jobs. Excludes lite mode.
 gtnl.gui.quantum_crafting.mode.off=Off: plans with the AE2 algorithm.
+gtnl.quantum_crafting.message.CraftingLocalPlanningLimit=The quantum crafting planner could not settle the local recipe dependencies.
 gtnl.quantum_crafting.message.CraftingNoPlan=Quantum crafting calculation failed to produce a plan.
 gtnl.quantum_crafting.message.CraftingNoNetOutput=The available patterns cannot produce a net positive amount of the requested item. Check for recursive patterns that consume their own result or require additional external inputs.
 gtnl.gui.recursive_patterns=Find Recursive Patterns

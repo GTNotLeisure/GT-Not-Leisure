@@ -333,7 +333,7 @@ public class CraftingTreeNode {
         this.job.handlePausing();
 
         if (this.job.interceptLocalBoundaryAvailability(this.what)) {
-            return maxAmount;
+            return this.job.localBoundaryAvailability(this.what, inv, maxAmount, this.amount);
         }
 
         if (this.job.isCheckingAvailability(this.what)) {
@@ -682,6 +682,7 @@ public class CraftingTreeNode {
     }
 
     private boolean isTopLevelRequestedOutput() {
-        return this.parent == null && this.parentInput == null && this.what.equals(this.job.getOutput());
+        return this.parent == null && this.parentInput == null
+            && (this.what.equals(this.job.getOutput()) || this.job.isLocalProducedOutput(this.what));
     }
 }

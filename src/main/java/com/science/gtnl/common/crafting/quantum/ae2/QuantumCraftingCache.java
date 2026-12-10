@@ -14,6 +14,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
+import com.science.gtnl.common.crafting.quantum.crafting.CraftingExecutionCache;
 import com.science.gtnl.common.crafting.quantum.crafting.graph.CraftingGraph;
 
 import appeng.api.AEApi;
@@ -71,6 +72,8 @@ public class QuantumCraftingCache {
     }
 
     public static class Revision {
+
+        final CraftingExecutionCache executionCache = new CraftingExecutionCache();
 
         private final long id;
         private final ImmutableMap<IAEStack<?>, ImmutableList<ICraftingPatternDetails>> patterns;

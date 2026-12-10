@@ -4957,6 +4957,7 @@ gtnl.gui.assembler_matrix.upload_pattern=上传样板至当前网络中可用的
 gtnl.gui.quantum_crafting.mode=量子合成模式
 gtnl.gui.quantum_crafting.mode.on=开启：使用量子算法计算合成计划，可解析递归与循环样板。只有量子计算机CPU可以执行此类任务。与轻量模式互斥。
 gtnl.gui.quantum_crafting.mode.off=关闭：使用AE2算法计算合成计划。
+gtnl.quantum_crafting.message.CraftingLocalPlanningLimit=量子合成规划未能收敛到稳定的局部样板依赖。
 gtnl.quantum_crafting.message.CraftingNoPlan=量子合成计算未能生成计划。
 gtnl.quantum_crafting.message.CraftingNoNetOutput=现有样板无法净产出请求的物品。请检查递归样板是否消耗自身产物，或是否还依赖额外外部输入。
 gtnl.gui.recursive_patterns=查找递归样板

@@ -4957,6 +4957,7 @@ gtnl.gui.assembler_matrix.upload_pattern=Загрузите шаблон в до
 gtnl.gui.quantum_crafting.mode=Режим квантового крафта
 gtnl.gui.quantum_crafting.mode.on=Вкл.: планирование квантовым алгоритмом, разрешающим рекурсивные и циклические шаблоны. Эти задания выполняются только процессорами квантового компьютера. Несовместим с облегчённым режимом.
 gtnl.gui.quantum_crafting.mode.off=Выкл.: планирование алгоритмом AE2.
+gtnl.quantum_crafting.message.CraftingLocalPlanningLimit=Планировщик квантового крафта не смог разрешить локальные зависимости шаблонов.
 gtnl.quantum_crafting.message.CraftingNoPlan=Расчёт квантового крафта не смог составить план.
 gtnl.quantum_crafting.message.CraftingNoNetOutput=Доступные шаблоны не позволяют получить положительный чистый выход запрошенного предмета. Проверьте рекурсивные шаблоны, потребляющие собственный результат или требующие дополнительных внешних ресурсов.
 gtnl.gui.recursive_patterns=Найти рекурсивные шаблоны

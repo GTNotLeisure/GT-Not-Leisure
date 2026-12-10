@@ -3,6 +3,7 @@ package com.science.gtnl.common.crafting.quantum.core.localization;
 public enum PlayerMessages {
 
     CraftingNoPlan,
+    CraftingLocalPlanningLimit,
     CraftingNoNetOutput,
     CraftingTooLong,
     CraftingMissingIngredient,

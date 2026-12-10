@@ -192,6 +192,8 @@ public class CraftingPlanCompactor {
         var result = compacted
             .withContents(compacted.usedItems(), compacted.emittedItems(), missing, compacted.patternTimes());
         result.recordInputAllocations(compacted.inputAllocations());
+        result.recordRemainderAllocations(compacted.remainderAllocations());
+        result.recordDispatchOrder(compacted.dispatchOrder());
         return result;
     }
 

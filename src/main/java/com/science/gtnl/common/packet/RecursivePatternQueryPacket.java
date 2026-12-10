@@ -50,7 +50,7 @@ public class RecursivePatternQueryPacket extends ServerboundPacket {
             || !(grid.getCache(ICraftingGrid.class) instanceof CraftingGridCache crafting)) {
             return;
         }
-        var cycles = RecursivePatternFinder.find(crafting, request, player.worldObj);
+        var cycles = RecursivePatternFinder.find(crafting, request);
         ScienceNotLeisure.network.sendTo(new RecursivePatternResultPacket(request, cycles, this.manual), player);
     }
 }

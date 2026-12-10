@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
+import com.science.gtnl.common.crafting.quantum.crafting.CraftingExecutionCache;
 import com.science.gtnl.common.crafting.quantum.crafting.graph.CraftingGraph;
 
 public interface ICraftingService {
@@ -25,6 +26,10 @@ public interface ICraftingService {
 
     public default long getRecursiveIngredientReserveAmount() {
         return 1;
+    }
+
+    public @Nullable default CraftingExecutionCache getExecutionCache() {
+        return null;
     }
 
     public default long getGraphCacheRevision() {

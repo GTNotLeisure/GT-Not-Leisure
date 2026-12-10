@@ -43,6 +43,7 @@ public class CraftingPlan {
     private Map<IPatternDetails, KeyCounter> inputAllocations = Map.of();
     private Map<IPatternDetails, KeyCounter> remainderAllocations = Map.of();
     private @Nullable KeyCounter requiredItems;
+    private KeyCounter recursiveReserveTargets = KeyCounter.checked();
     private List<CraftingDispatchOrder.Batch<IPatternDetails>> dispatchOrder = List.of();
 
     public CraftingPlan(GenericStack finalOutput, long bytes, boolean simulation, KeyCounter usedItems,
@@ -78,6 +79,14 @@ public class CraftingPlan {
         return this.emittedItems;
     }
 
+    public void recordRecursiveReserveTargets(KeyCounter targets) {
+        this.recursiveReserveTargets = targets;
+    }
+
+    KeyCounter recursiveReserveTargets() {
+        return this.recursiveReserveTargets;
+    }
+
     public KeyCounter missingItems() {
         return this.missingItems;
     }
@@ -88,6 +97,10 @@ public class CraftingPlan {
 
     public void recordDispatchOrder(List<CraftingDispatchOrder.Batch<IPatternDetails>> order) {
         this.dispatchOrder = List.copyOf(order);
+    }
+
+    void recordCachedDispatchOrder(CraftingExecutionCache.EncodedOrder order) {
+        this.dispatchOrder = order;
     }
 
     public List<CraftingDispatchOrder.Batch<IPatternDetails>> dispatchOrder() {
@@ -133,6 +146,7 @@ public class CraftingPlan {
             missing,
             this.patternTimes,
             this.variantBudgets);
+        result.recursiveReserveTargets = this.recursiveReserveTargets;
         result.inputAllocations = this.inputAllocations;
         result.remainderAllocations = this.remainderAllocations;
         result.requiredItems = this.requiredItems;
@@ -185,6 +199,7 @@ public class CraftingPlan {
             missingItems,
             patternTimes,
             variantBudgets);
+        result.recursiveReserveTargets = this.recursiveReserveTargets;
         if (samePatterns) {
             result.inputAllocations = this.inputAllocations;
             result.remainderAllocations = this.remainderAllocations;

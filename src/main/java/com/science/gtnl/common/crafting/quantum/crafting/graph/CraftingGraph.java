@@ -27,6 +27,8 @@ public class CraftingGraph {
     private final ObjectOpenHashSet<AEKey> cyclicKeys = new ObjectOpenHashSet<>();
     private CraftingGraphNode rootNode;
     private CraftingGraphTopology topology;
+    private CompiledCraftingGraph compiled;
+    private boolean compileChecked;
     private final Int2ObjectMap<SccPlan> sccPlans = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectMap<LocalComponentPlan> localComponentPlans = new Int2ObjectOpenHashMap<>();
     private final Object2ObjectMap<CraftingGraphNode, LocalPatternPlan> localUnitPlans = new Object2ObjectOpenHashMap<>();
@@ -66,7 +68,7 @@ public class CraftingGraph {
         node.assignOrdinal(nodesInCreationOrder.size());
         nodes.put(key, node);
         nodesInCreationOrder.add(node);
-        topology = null;
+        invalidateTopology();
         cyclicKeys.clear();
         nodeByWhat = null;
     }
@@ -93,7 +95,22 @@ public class CraftingGraph {
         return rootNode;
     }
 
+    public void invalidateTopology() {
+        this.topology = null;
+        this.compiled = null;
+        this.compileChecked = false;
+    }
+
+    public @Nullable CompiledCraftingGraph compiled() {
+        if (!compileChecked) {
+            compiled = CompiledCraftingGraph.compile(this);
+            compileChecked = true;
+        }
+        return compiled;
+    }
+
     public void setRootNode(CraftingGraphNode rootNode) {
+        invalidateTopology();
         this.rootNode = rootNode;
     }
 
@@ -150,6 +167,7 @@ public class CraftingGraph {
     }
 
     public void markAlternatives() {
+        invalidateTopology();
         this.hasAlternatives = true;
     }
 
@@ -220,6 +238,10 @@ public class CraftingGraph {
 
     public void setSccPlan(int componentId, SccPlan plan) {
         sccPlans.put(componentId, plan);
+    }
+
+    void clearSccPlan(int componentId) {
+        sccPlans.remove(componentId);
     }
 
     @Nullable

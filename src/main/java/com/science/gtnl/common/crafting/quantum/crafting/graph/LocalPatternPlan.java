@@ -1,6 +1,7 @@
 package com.science.gtnl.common.crafting.quantum.crafting.graph;
 
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
+import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 import com.science.gtnl.common.crafting.quantum.crafting.CraftingCalculation;
 import com.science.gtnl.common.crafting.quantum.crafting.inv.CraftingSimulationDiff;
@@ -15,15 +16,17 @@ public class LocalPatternPlan {
 
     private final IPatternDetails pattern;
     private final long craftTimes;
+    private final long requestedAmount;
     private final KeyCounter boundaryDemands;
     private final CraftingSimulationDiff diff;
     private final CraftingCalculation.CalculationDelta calculationDelta;
     private boolean committed;
 
-    public LocalPatternPlan(IPatternDetails pattern, long craftTimes, KeyCounter boundaryDemands,
+    public LocalPatternPlan(IPatternDetails pattern, long craftTimes, long requestedAmount, KeyCounter boundaryDemands,
         CraftingSimulationDiff diff, CraftingCalculation.CalculationDelta calculationDelta) {
         this.pattern = pattern;
         this.craftTimes = craftTimes;
+        this.requestedAmount = requestedAmount;
         this.boundaryDemands = copy(boundaryDemands);
         this.diff = diff;
         this.calculationDelta = copy(calculationDelta);
@@ -37,6 +40,10 @@ public class LocalPatternPlan {
         return this.craftTimes;
     }
 
+    public long requestedAmount() {
+        return this.requestedAmount;
+    }
+
     public KeyCounter boundaryDemands() {
         return copy(this.boundaryDemands);
     }
@@ -47,6 +54,10 @@ public class LocalPatternPlan {
      */
     public boolean canApplyTo(CraftingSimulationState parent) {
         return this.diff.canApplyTo(parent);
+    }
+
+    public long realConsumption(AEKey key) {
+        return this.diff.consumedAmount(key);
     }
 
     public void commit(CraftingCalculation calculation, CraftingSimulationState inventory) {

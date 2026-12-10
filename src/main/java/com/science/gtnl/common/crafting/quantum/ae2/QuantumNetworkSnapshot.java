@@ -18,6 +18,7 @@ import com.science.gtnl.common.crafting.quantum.api.networking.crafting.ICraftin
 import com.science.gtnl.common.crafting.quantum.api.networking.storage.IStorageService;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
+import com.science.gtnl.common.crafting.quantum.crafting.CraftingExecutionCache;
 import com.science.gtnl.common.crafting.quantum.crafting.graph.CraftingGraph;
 
 import appeng.api.config.Actionable;
@@ -242,6 +243,11 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
         if (key != null) {
             variants.add(key);
         }
+    }
+
+    @Override
+    public CraftingExecutionCache getExecutionCache() {
+        return this.revision.executionCache;
     }
 
     @Override

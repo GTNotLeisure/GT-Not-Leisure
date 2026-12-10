@@ -547,9 +547,8 @@ public class CraftingTreeProcess {
                         .get(key)) continue;
                     long amount = this.assemblerSimulation.required(result, key, requested - done);
                     var node = new CraftingTreeNode(this.craftingService, this.job, key, 1, null, -1);
-                    boolean boundary = this.job.interceptLocalBoundaryAvailability(key);
                     node.request(step, amount, null);
-                    if (!boundary) step.insert(key, amount, Actionable.MODULATE);
+                    step.insert(key, amount, Actionable.MODULATE);
                 }
                 result = this.assemblerSimulation.select(step, false);
                 if (result == null) throw new CraftBranchFailure(this.parent.getWhat(), requested - done);
@@ -614,9 +613,8 @@ public class CraftingTreeProcess {
                 long amount = batch.required(key, repeats);
                 if (expanded.getAvailableAmount(key) >= amount) continue;
                 var node = new CraftingTreeNode(this.craftingService, this.job, key, 1, null, -1);
-                boolean boundary = this.job.interceptLocalBoundaryAvailability(key);
                 node.request(expanded, amount, null);
-                if (!boundary) expanded.insert(key, amount, Actionable.MODULATE);
+                expanded.insert(key, amount, Actionable.MODULATE);
             }
             if (batch.repeats(expanded, repeats) == repeats) {
                 expanded.applyDiff(inventory);

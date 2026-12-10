@@ -13,6 +13,10 @@ public interface IPatternDetails {
 
     IInput[] getInputs();
 
+    default boolean supportsStaticExecution() {
+        return false;
+    }
+
     default boolean isCrafting() {
         return false;
     }
