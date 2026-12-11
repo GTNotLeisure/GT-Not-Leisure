@@ -205,6 +205,7 @@ public enum Mixins implements IMixins {
             "draconicEvolution.MixinCustomArmorHandler",
             "draconicEvolution.MixinReactorExplosion",
             "gregtech.MixinEyeOfHarmonyRecipeStorage",
+            "gregtech.MixinHatchElement",
             "gregtech.MixinGodForgeMath",
             "gregtech.MixinGTOreDictUnificator",
             "gregtech.MixinGTRecipeConstants",
