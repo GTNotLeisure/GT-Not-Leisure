@@ -85,10 +85,8 @@ public abstract class SteamElevatorModuleBase extends SteamMultiMachineBase<Stea
                     buildHatchAdder(SteamElevatorModuleBase.class).casingIndex(getCasingTextureID())
                         .hint(1)
                         .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.InputBus,
-                            HatchElement.OutputBus,
+                            STEAM_INPUT_BUS,
+                            STEAM_OUTPUT_BUS,
                             HatchElement.InputHatch,
                             HatchElement.OutputHatch,
                             HatchElement.Maintenance)

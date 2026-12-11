@@ -210,13 +210,7 @@ public class SteamElevator extends SteamMultiMachineBase<SteamElevator> implemen
                     GTStructureUtility.buildHatchAdder(SteamElevator.class)
                         .casingIndex(getCasingTextureID())
                         .hint(1)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.InputHatch,
-                            HatchElement.OutputHatch,
-                            HatchElement.InputBus,
-                            HatchElement.OutputBus)
+                        .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.InputHatch, HatchElement.OutputHatch)
                         .buildAndChain(GregTechAPI.sBlockCasings2, 0),
                     buildSteamWirelessInput(SteamElevator.class)
                         .casingIndex(GTNLCasings.SteelReinforcedWood.getTextureId())

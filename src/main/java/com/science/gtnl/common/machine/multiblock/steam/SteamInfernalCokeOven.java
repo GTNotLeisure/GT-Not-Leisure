@@ -89,13 +89,7 @@ public class SteamInfernalCokeOven extends SteamMultiMachineBase<SteamInfernalCo
                 'A',
                 StructureUtility.ofChain(
                     buildHatchAdder(SteamInfernalCokeOven.class)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            HatchElement.InputBus,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.OutputBus,
-                            HatchElement.OutputHatch,
-                            HatchElement.Maintenance)
+                        .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.OutputHatch, HatchElement.Maintenance)
                         .casingIndex(Casings.BronzePlatedBricks.getTextureId())
                         .hint(1)
                         .buildAndChain(),

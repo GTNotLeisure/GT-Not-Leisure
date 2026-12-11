@@ -30,7 +30,6 @@ import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.tickrate.TickrateEvents;
 import com.science.gtnl.utils.machine.MachineUtils;
 
-import gregtech.api.enums.HatchElement;
 import gregtech.api.enums.Textures;
 import gregtech.api.interfaces.IOutputBus;
 import gregtech.api.interfaces.ITexture;
@@ -107,11 +106,7 @@ public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements
                 'A',
                 buildHatchAdder(FurnaceArray.class).casingIndex(GTNLCasings.CompressedFurnaceCasing.getTextureId())
                     .hint(1)
-                    .atLeast(
-                        SteamHatchElement.InputBus_Steam,
-                        SteamHatchElement.OutputBus_Steam,
-                        HatchElement.InputBus,
-                        HatchElement.OutputBus)
+                    .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS)
                     .buildAndChain(
                         StructureUtility
                             .onElementPass(x -> ++x.mCountCasing, GTNLCasings.CompressedFurnaceCasing.asElement())))

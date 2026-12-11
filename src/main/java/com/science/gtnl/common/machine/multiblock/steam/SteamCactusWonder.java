@@ -121,7 +121,7 @@ public class SteamCactusWonder extends SteamMultiMachineBase<SteamCactusWonder> 
                 'C',
                 StructureUtility.ofChain(
                     GTStructureUtility.buildHatchAdder(SteamCactusWonder.class)
-                        .atLeast(SteamHatchElement.InputBus_Steam, HatchElement.InputBus, HatchElement.OutputHatch)
+                        .atLeast(STEAM_INPUT_BUS, HatchElement.OutputHatch)
                         .casingIndex(Casings.BronzeFireboxCasing.getTextureId())
                         .hint(1)
                         .buildAndChain(),

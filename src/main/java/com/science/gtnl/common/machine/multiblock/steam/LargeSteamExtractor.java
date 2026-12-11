@@ -67,10 +67,8 @@ public class LargeSteamExtractor extends SteamMultiMachineBase<LargeSteamExtract
                     LargeSteamExtractor.class,
                     getCasingTextureID(),
                     1,
-                    SteamHatchElement.InputBus_Steam,
-                    SteamHatchElement.OutputBus_Steam,
-                    HatchElement.InputBus,
-                    HatchElement.OutputBus,
+                    STEAM_INPUT_BUS,
+                    STEAM_OUTPUT_BUS,
                     HatchElement.Maintenance))
             .build();
     }

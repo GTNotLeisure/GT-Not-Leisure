@@ -69,10 +69,8 @@ public class SteamCracking extends SteamMultiMachineBase<SteamCracking> implemen
                     SteamCracking.class,
                     getCasingTextureID(),
                     1,
-                    SteamHatchElement.InputBus_Steam,
-                    SteamHatchElement.OutputBus_Steam,
-                    HatchElement.InputBus,
-                    HatchElement.OutputBus,
+                    STEAM_INPUT_BUS,
+                    STEAM_OUTPUT_BUS,
                     HatchElement.InputHatch,
                     HatchElement.OutputHatch,
                     HatchElement.Maintenance))

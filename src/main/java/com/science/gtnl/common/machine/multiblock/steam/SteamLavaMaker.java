@@ -110,11 +110,7 @@ public class SteamLavaMaker extends SteamMultiMachineBase<SteamLavaMaker> implem
                         .hint(1)
                         .build(),
                     GTStructureUtility.buildHatchAdder(SteamLavaMaker.class)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            HatchElement.InputBus,
-                            HatchElement.OutputHatch,
-                            HatchElement.Maintenance)
+                        .atLeast(STEAM_INPUT_BUS, HatchElement.OutputHatch, HatchElement.Maintenance)
                         .casingIndex(GTNLCasings.StronzeWrappedCasing.getTextureId())
                         .hint(1)
                         .buildAndChain(),

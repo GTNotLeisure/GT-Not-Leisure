@@ -183,12 +183,7 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
                         .hint(1)
                         .build(),
                     GTStructureUtility.buildHatchAdder(SteamItemVault.class)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.InputBus,
-                            HatchElement.OutputBus,
-                            HatchElement.InputHatch)
+                        .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.InputHatch)
                         .casingIndex(getCasingTextureID())
                         .hint(1)
                         .build(),

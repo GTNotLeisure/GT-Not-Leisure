@@ -91,11 +91,7 @@ public class MegaSolarBoiler extends SteamMultiMachineBase<MegaSolarBoiler> impl
                 'G',
                 StructureUtility.ofChain(
                     GTStructureUtility.buildHatchAdder(MegaSolarBoiler.class)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            HatchElement.InputBus,
-                            HatchElement.InputHatch,
-                            HatchElement.OutputHatch)
+                        .atLeast(STEAM_INPUT_BUS, HatchElement.InputHatch, HatchElement.OutputHatch)
                         .casingIndex(Casings.BronzePlatedBricks.getTextureId())
                         .hint(1)
                         .buildAndChain(),

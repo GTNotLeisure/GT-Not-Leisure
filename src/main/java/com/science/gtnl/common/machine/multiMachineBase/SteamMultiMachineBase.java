@@ -37,6 +37,8 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.IControllerInfo;
 import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.gui.modularui.GTNLSteamMultiBlockBaseGui;
+import com.science.gtnl.common.machine.hatch.BreelSteamInputBus;
+import com.science.gtnl.common.machine.hatch.BreelSteamOutputBus;
 import com.science.gtnl.common.machine.hatch.CustomFluidHatch;
 import com.science.gtnl.common.machine.hatch.WirelessSteamEnergyHatch;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -54,9 +56,11 @@ import com.science.gtnl.utils.world.teams.TeamNetworkManager;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.casing.Casings;
+import gregtech.api.enums.HatchElement;
 import gregtech.api.enums.MetaTileEntityIDs;
 import gregtech.api.enums.Textures;
 import gregtech.api.enums.VoltageIndex;
+import gregtech.api.interfaces.IHatchElement;
 import gregtech.api.interfaces.IIconContainer;
 import gregtech.api.interfaces.IOutputBus;
 import gregtech.api.interfaces.metatileentity.IItemLockable;
@@ -92,6 +96,7 @@ import gregtech.common.tileentities.machines.MTEHatchInputBusME;
 import gregtech.common.tileentities.machines.MTEHatchInputME;
 import gtPlusPlus.core.block.ModBlocks;
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSteamBusInput;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSteamBusOutput;
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTEHatchCustomFluidBase;
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTESteamMultiBlockBase;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -101,6 +106,13 @@ import mcp.mobius.waila.api.IWailaDataAccessor;
 
 public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> extends MTESteamMultiBlockBase<T>
     implements IControllerInfo, IMultiblockTooltipRules {
+
+    public static final IHatchElement<MTESteamMultiBlockBase<?>> STEAM_INPUT_BUS = SteamHatchElement.InputBus_Steam
+        .withMteClasses(List.of(MTEHatchSteamBusInput.class, BreelSteamInputBus.class))
+        .or(HatchElement.InputBus);
+    public static final IHatchElement<MTESteamMultiBlockBase<?>> STEAM_OUTPUT_BUS = SteamHatchElement.OutputBus_Steam
+        .withMteClasses(List.of(MTEHatchSteamBusOutput.class, BreelSteamOutputBus.class))
+        .or(HatchElement.OutputBus);
 
     private static final String STEAM_INPUT_LINE = "GTPP.MBTT.SteamHatch";
     private static final String RECIPE_VOLTAGE_KEY = "gtnl.structure.tooltip.steam_recipe_voltage";
