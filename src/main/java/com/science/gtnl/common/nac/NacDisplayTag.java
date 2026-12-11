@@ -31,14 +31,15 @@ public class NacDisplayTag {
         } catch (IOException invalid) {
             return "";
         }
-        return bytes.size() <= Math.min(MAX_BYTES, NacChatConfig.displayNbtBytes)
-            ? Base64.getEncoder().encodeToString(bytes.toByteArray()) : "";
+        return bytes.size() <= Math.min(MAX_BYTES, NacChatConfig.displayNbtBytes) ? Base64.getEncoder()
+            .encodeToString(bytes.toByteArray()) : "";
     }
 
     public static NBTTagCompound decode(String encoded) {
         if (encoded.isEmpty() || encoded.length() > 4 * ((MAX_BYTES + 2) / 3)) return null;
         try {
-            byte[] data = Base64.getDecoder().decode(encoded);
+            byte[] data = Base64.getDecoder()
+                .decode(encoded);
             if (data.length > MAX_BYTES) return null;
             try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(data))) {
                 if (input.readUnsignedByte() != 10 || !readString(input).isEmpty()) return null;

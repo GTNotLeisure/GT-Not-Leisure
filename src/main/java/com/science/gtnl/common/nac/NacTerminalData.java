@@ -21,8 +21,12 @@ public class NacTerminalData extends WorldSavedData {
     public record Address(UUID id, int dimension, int x, int y, int z) {
 
         public static Address of(IGregTechTileEntity tile, UUID id) {
-            return new Address(id, tile.getWorld().provider.dimensionId,
-                tile.getXCoord(), tile.getYCoord(), tile.getZCoord());
+            return new Address(
+                id,
+                tile.getWorld().provider.dimensionId,
+                tile.getXCoord(),
+                tile.getYCoord(),
+                tile.getZCoord());
         }
 
         private String position() {
@@ -61,9 +65,13 @@ public class NacTerminalData extends WorldSavedData {
                 break;
             }
         }
-        List<String> efforts = routes.isEmpty() ? List.of() : routes.get(model).model().efforts;
+        List<String> efforts = routes.isEmpty() ? List.of()
+            : routes.get(model)
+                .model().efforts;
         int effort = efforts.isEmpty() ? -1 : Math.max(0, efforts.indexOf(settings.getString("effort")));
-        return new Selection(model, effort,
+        return new Selection(
+            model,
+            effort,
             settings.hasKey("nearby") ? settings.getBoolean("nearby") : NacChatConfig.defaultNearby,
             settings.hasKey("thinking") ? settings.getBoolean("thinking") : NacChatConfig.defaultThinking);
     }
@@ -87,7 +95,8 @@ public class NacTerminalData extends WorldSavedData {
 
     private NBTTagCompound terminal(Address address) {
         NBTTagCompound terminal = terminals.getCompoundTag(address.position());
-        String id = address.id().toString();
+        String id = address.id()
+            .toString();
         if (!id.equals(terminal.getString("id"))) {
             terminal = new NBTTagCompound();
             terminal.setString("id", id);
@@ -95,7 +104,9 @@ public class NacTerminalData extends WorldSavedData {
             // Older saves stored one preset per player. Select the lowest UUID deterministically.
             NBTTagCompound legacy = terminal;
             List<String> owners = new ArrayList<>(terminal.func_150296_c());
-            owners.removeIf(key -> key.length() != 36 || !legacy.getCompoundTag(key).hasKey("nearby"));
+            owners.removeIf(
+                key -> key.length() != 36 || !legacy.getCompoundTag(key)
+                    .hasKey("nearby"));
             if (!owners.isEmpty()) {
                 owners.sort(String::compareTo);
                 terminal.setTag("settings", terminal.getCompoundTag(owners.get(0)));
@@ -107,7 +118,11 @@ public class NacTerminalData extends WorldSavedData {
     }
 
     void remove(Address address) {
-        if (address.id().toString().equals(terminals.getCompoundTag(address.position()).getString("id"))) {
+        if (address.id()
+            .toString()
+            .equals(
+                terminals.getCompoundTag(address.position())
+                    .getString("id"))) {
             terminals.removeTag(address.position());
             markDirty();
         }

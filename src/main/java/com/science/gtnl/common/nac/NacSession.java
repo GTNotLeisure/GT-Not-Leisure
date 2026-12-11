@@ -36,9 +36,11 @@ public class NacSession {
 
         boolean accessible() {
             MinecraftServer server = MinecraftServer.getServer();
-            return !player.isDead && !tile.isDead() && tile.getWorld() == player.worldObj
+            return !player.isDead && !tile.isDead()
+                && tile.getWorld() == player.worldObj
                 && NacChatServer.authorized(player)
-                && server.getConfigurationManager().func_152612_a(player.getCommandSenderName()) == player
+                && server.getConfigurationManager()
+                    .func_152612_a(player.getCommandSenderName()) == player
                 && tile.isUseableByPlayer(player);
         }
     }
@@ -133,7 +135,8 @@ public class NacSession {
         Event event = new Event(kind, text);
         while (sequence - firstRecent >= recent.length || recentCharacters + text.length() > 65536) {
             int head = (int) (firstRecent++ % recent.length);
-            recentCharacters -= recent[head].text().length();
+            recentCharacters -= recent[head].text()
+                .length();
             recent[head] = null;
         }
         recent[(int) (sequence++ % recent.length)] = event;
@@ -170,7 +173,9 @@ public class NacSession {
         if (complete) {
             scanMillis = scanNanos / 1000000;
             Input request = scanning;
-            int context = NacChatServer.routes().get(request.index).model().context;
+            int context = NacChatServer.routes()
+                .get(request.index)
+                .model().context;
             Snapshot snapshot = survey.snapshot(Math.min(24000, context / 2));
             survey = null;
             scanning = null;
@@ -209,7 +214,8 @@ public class NacSession {
         }
         if (snapshot != null) user += "\n" + snapshot.histogram();
         JsonArray messages = new JsonArray();
-        String system = summarize ? "Summarize prior turns concisely. Preserve concrete facts, quantities and open questions."
+        String system = summarize
+            ? "Summarize prior turns concisely. Preserve concrete facts, quantities and open questions."
             : NacChatPrompt.CORE;
         JsonObject instructions = addMessage(messages, "system", system);
         if (summarize) {
@@ -251,10 +257,7 @@ public class NacSession {
             budget,
             NacChatConfig.retries,
             NacChatConfig.retrySeconds);
-        task = NacChatServer.submit(
-            req.player.getUniqueID(),
-            pending,
-            continuing);
+        task = NacChatServer.submit(req.player.getUniqueID(), pending, continuing);
         if (task == null) {
             publish(STATUS, "busy");
             return;

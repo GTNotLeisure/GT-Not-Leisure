@@ -11,14 +11,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import com.science.gtnl.common.nac.NacChatTerminal;
 import com.science.gtnl.common.nac.NacChatServer;
+import com.science.gtnl.common.nac.NacChatTerminal;
 
 import gregtech.api.metatileentity.implementations.MTEExtendedPowerMultiBlockBase;
 import gregtech.common.tileentities.machines.multi.nanochip.MTENanochipAssemblyComplex;
 
 @Mixin(value = MTENanochipAssemblyComplex.class, remap = false)
-public abstract class MixinNacChatTerminal extends MTEExtendedPowerMultiBlockBase<MTENanochipAssemblyComplex> implements NacChatTerminal {
+public abstract class MixinNacChatTerminal extends MTEExtendedPowerMultiBlockBase<MTENanochipAssemblyComplex>
+    implements NacChatTerminal {
 
     @Unique
     private UUID gtnl$chatId;

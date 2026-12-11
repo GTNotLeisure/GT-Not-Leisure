@@ -17,13 +17,14 @@ import com.science.gtnl.common.nac.NacProviderConfig.ListMode;
 import com.science.gtnl.config.NacChatConfig;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import it.unimi.dsi.fastutil.ints.Int2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.ints.Int2LongLinkedOpenHashMap;
 
 public class NacBlockSurvey {
 
-    public record Snapshot(List<NacObservation> details, String histogram, int types, long total, List<String> countPages) {}
+    public record Snapshot(List<NacObservation> details, String histogram, int types, long total,
+        List<String> countPages) {}
 
     private final EntityPlayer player;
     private final IGregTechTileEntity controller;
@@ -53,7 +54,9 @@ public class NacBlockSurvey {
         for (var grant : config.readGrants) {
             // Shared results require a grant for everyone and respect every exclusion.
             if (grant.dimension != world.provider.dimensionId || whitelist && grant.player != null
-                || grant.y < 0 || grant.y >= world.getHeight() || !inside(grant.x, grant.y, grant.z)) continue;
+                || grant.y < 0
+                || grant.y >= world.getHeight()
+                || !inside(grant.x, grant.y, grant.z)) continue;
             long position = position(grant.x, grant.y, grant.z);
             if (listed.add(position) && whitelist) grants.add(position);
         }
@@ -119,7 +122,9 @@ public class NacBlockSurvey {
         while (row < end) {
             int section = row >> 8;
             ExtendedBlockStorage storage = sections[section];
-            if (storage == null || storage.isEmpty() || (section << 4) > cy + radius || (section << 4) + 15 < cy - radius) {
+            if (storage == null || storage.isEmpty()
+                || (section << 4) > cy + radius
+                || (section << 4) + 15 < cy - radius) {
                 row = (section + 1) << 8;
                 continue;
             }
@@ -143,11 +148,11 @@ public class NacBlockSurvey {
         int meta = chunk.getBlockMetadata(x, y, z);
         if (!chunk.chunkTileEntityMap.isEmpty() && block.hasTileEntity(meta)) {
             TileEntity tile = chunk.chunkTileEntityMap.get(new ChunkPosition(x, y, z));
-            if (tile != null && (tile.isInvalid() || tile instanceof IGregTechTileEntity gt
-                && !NacObservation.canShareMachine(gt, player))) return;
+            if (tile != null && (tile.isInvalid()
+                || tile instanceof IGregTechTileEntity gt && !NacObservation.canShareMachine(gt, player))) return;
             meta = NacObservation.displayMetadata(tile, meta);
-            if (tile != null && details.size() < 32 && NacObservation.supports(tile))
-                NacObservation.read(details, player, controller, (chunk.xPosition << 4) + x, y, (chunk.zPosition << 4) + z);
+            if (tile != null && details.size() < 32 && NacObservation.supports(tile)) NacObservation
+                .read(details, player, controller, (chunk.xPosition << 4) + x, y, (chunk.zPosition << 4) + z);
         }
         counts.addTo(Block.getIdFromBlock(block) << 16 | meta & 65535, 1L);
         total++;
@@ -159,7 +164,8 @@ public class NacBlockSurvey {
         List<String> pages = new ArrayList<>();
         int written = 0;
         int displayBytes = 0;
-        for (var entries = counts.int2LongEntrySet().fastIterator(); entries.hasNext();) {
+        for (var entries = counts.int2LongEntrySet()
+            .fastIterator(); entries.hasNext();) {
             var entry = entries.next();
             int key = entry.getIntKey();
             String id = Block.blockRegistry.getNameForObject(Block.getBlockById(key >>> 16));
@@ -175,13 +181,22 @@ public class NacBlockSurvey {
                     page.setLength(0);
                 }
                 int start = page.length();
-                page.append(key).append('=').append(entry.getLongValue()).append('\n');
+                page.append(key)
+                    .append('=')
+                    .append(entry.getLongValue())
+                    .append('\n');
                 displayBytes += page.length() - start;
             } else if (!includeInPrompt) break;
         }
-        String scope = "Read-only block census within " + radius + " blocks of the NAC, loaded chunks and permitted positions only. "
-            + "Air excluded. " + total + " blocks, " + counts.size() + " ID/meta variants. "
-            + written + " types listed. Use these counts directly; preserve each [@registry:name#meta] marker for localization.\n";
+        String scope = "Read-only block census within " + radius
+            + " blocks of the NAC, loaded chunks and permitted positions only. "
+            + "Air excluded. "
+            + total
+            + " blocks, "
+            + counts.size()
+            + " ID/meta variants. "
+            + written
+            + " types listed. Use these counts directly; preserve each [@registry:name#meta] marker for localization.\n";
         if (!page.isEmpty()) pages.add(page.toString());
         return new Snapshot(List.copyOf(details), scope + table, counts.size(), total, List.copyOf(pages));
     }

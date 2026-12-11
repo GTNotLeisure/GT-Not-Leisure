@@ -43,9 +43,9 @@ import com.cleanroommc.modularui.widgets.textfield.TextFieldRenderer;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.science.gtnl.common.nac.NacChatSync;
 import com.science.gtnl.common.nac.NacChatSync.Choice;
-import com.science.gtnl.common.nac.NacTerminalData.Selection;
 import com.science.gtnl.common.nac.NacStream;
 import com.science.gtnl.common.nac.NacStream.Event;
+import com.science.gtnl.common.nac.NacTerminalData.Selection;
 import com.science.gtnl.config.ClientConfig;
 
 import gregtech.api.modularui2.GTGuiTextures;
@@ -178,13 +178,29 @@ public class NacChatPanel extends ModularPanel {
                     else input.submit();
                     return true;
                 }));
-        Supplier<String> nearby = () -> tr("nearby") + (sync.selection().nearby() ? " +" : " −");
-        Supplier<String> thinking = () -> tr("thinking") + (sync.selection().thinking() ? " +" : " −");
-        child(modeButton("nac_nearby", nearby, () -> sync.selectModes(!sync.selection().nearby(), sync.selection().thinking()))
-            .left(9)
-            .tooltipBuilder(tooltip -> tooltip.addLine(tr("nearby.tooltip"))));
-        child(modeButton("nac_thinking", thinking, () -> sync.selectModes(sync.selection().nearby(), !sync.selection().thinking()))
-            .left(() -> 10 + labelWidth(nearby), Unit.Measure.PIXEL));
+        Supplier<String> nearby = () -> tr("nearby") + (sync.selection()
+            .nearby() ? " +" : " −");
+        Supplier<String> thinking = () -> tr("thinking") + (sync.selection()
+            .thinking() ? " +" : " −");
+        child(
+            modeButton(
+                "nac_nearby",
+                nearby,
+                () -> sync.selectModes(
+                    !sync.selection()
+                        .nearby(),
+                    sync.selection()
+                        .thinking())).left(9)
+                            .tooltipBuilder(tooltip -> tooltip.addLine(tr("nearby.tooltip"))));
+        child(
+            modeButton(
+                "nac_thinking",
+                thinking,
+                () -> sync.selectModes(
+                    sync.selection()
+                        .nearby(),
+                    !sync.selection()
+                        .thinking())).left(() -> 10 + labelWidth(nearby), Unit.Measure.PIXEL));
         ButtonWidget<?> selector = new ButtonWidget<>().name("model_selector")
             .height(15)
             .right(RIGHT_INSET)
@@ -275,7 +291,8 @@ public class NacChatPanel extends ModularPanel {
 
     private String level() {
         List<String> levels = choice().efforts();
-        int effort = sync.selection().effort();
+        int effort = sync.selection()
+            .effort();
         return effort < 0 || effort >= levels.size() ? "" : tr("effort." + levels.get(effort));
     }
 
@@ -327,13 +344,20 @@ public class NacChatPanel extends ModularPanel {
             pane.child(
                 new SliderWidget().bounds(0, Math.max(1, size - 1))
                     .stopper(positions)
-                    .value(new DoubleValue.Dynamic(() -> Math.max(0, sync.selection().effort()), v -> {
-                        int next = Math.max(0, Math.min(stops - 1, (int) Math.round(v)));
-                        if (next != sync.selection().effort()) {
-                            sync.selectEffort(next);
-                            scheduleResize();
-                        }
-                    }))
+                    .value(
+                        new DoubleValue.Dynamic(
+                            () -> Math.max(
+                                0,
+                                sync.selection()
+                                    .effort()),
+                            v -> {
+                                int next = Math.max(0, Math.min(stops - 1, (int) Math.round(v)));
+                                if (next != sync.selection()
+                                    .effort()) {
+                                    sync.selectEffort(next);
+                                    scheduleResize();
+                                }
+                            }))
                     .background(NacChatSkin.EFFORT_TRACK)
                     .stopperSize(2, 5)
                     .stopperTexture(GTGuiTextures.BUTTON_STANDARD_LIGHT_16x16)
@@ -394,18 +418,23 @@ public class NacChatPanel extends ModularPanel {
                 int value = i;
                 String label = choices.get(i)
                     .label();
-                options.child(button(0, () -> (sync.selection().model() == value ? "✓ " : "") + label, () -> {
-                    if (!choices.equals(sync.choices())) return;
-                    sync.selectModel(value);
-                    showMenu(Menu.EFFORT);
-                    scheduleResize();
-                }).name("model_option_" + i)
-                    .fullWidth()
-                    .setEnabledIf(
-                        w -> label.toLowerCase(Locale.ROOT)
-                            .contains(
-                                search.getText()
-                                    .toLowerCase(Locale.ROOT))));
+                options.child(
+                    button(
+                        0,
+                        () -> (sync.selection()
+                            .model() == value ? "✓ " : "") + label,
+                        () -> {
+                            if (!choices.equals(sync.choices())) return;
+                            sync.selectModel(value);
+                            showMenu(Menu.EFFORT);
+                            scheduleResize();
+                        }).name("model_option_" + i)
+                            .fullWidth()
+                            .setEnabledIf(
+                                w -> label.toLowerCase(Locale.ROOT)
+                                    .contains(
+                                        search.getText()
+                                            .toLowerCase(Locale.ROOT))));
             }
             scheduleResize();
         }, true);
@@ -416,7 +445,11 @@ public class NacChatPanel extends ModularPanel {
     private Choice choice() {
         List<Choice> choices = sync.choices();
         return choices.isEmpty() ? new Choice(tr("no_models"), 1, List.of())
-            : choices.get(Math.min(sync.selection().model(), choices.size() - 1));
+            : choices.get(
+                Math.min(
+                    sync.selection()
+                        .model(),
+                    choices.size() - 1));
     }
 
     private static int labelWidth(Supplier<String> label) {
@@ -427,7 +460,9 @@ public class NacChatPanel extends ModularPanel {
         return button(0, label, () -> {
             toggle.run();
             scheduleResize();
-        }).name(name).bottom(17).width(() -> labelWidth(label), Unit.Measure.PIXEL);
+        }).name(name)
+            .bottom(17)
+            .width(() -> labelWidth(label), Unit.Measure.PIXEL);
     }
 
     private static ButtonWidget<?> button(int width, Supplier<String> label, Runnable action) {
@@ -516,9 +551,13 @@ public class NacChatPanel extends ModularPanel {
             case NacChatSync.BEGIN -> {
                 while (rows.getChildren()
                     .size() >= 92) rows.remove(0);
-                int separator = event.text().indexOf('\t');
-                if (separator > 0) addUserMessage(event.text().substring(0, separator),
-                    event.text().substring(separator + 1));
+                int separator = event.text()
+                    .indexOf('\t');
+                if (separator > 0) addUserMessage(
+                    event.text()
+                        .substring(0, separator),
+                    event.text()
+                        .substring(separator + 1));
                 stats.begin(!replaying);
                 reply = new NacReplyWidget();
                 thought = new StringBuilder();
@@ -526,7 +565,9 @@ public class NacChatPanel extends ModularPanel {
                 rows.child(
                     new TextWidget<>(IKey.dynamic(reasoning::toString)).fullWidth()
                         .color(0xff999999)
-                        .setEnabledIf(w -> sync.selection().thinking() && !reasoning.isEmpty()));
+                        .setEnabledIf(
+                            w -> sync.selection()
+                                .thinking() && !reasoning.isEmpty()));
                 rows.child(reply);
             }
             case NacStream.TEXT -> {
@@ -583,9 +624,7 @@ public class NacChatPanel extends ModularPanel {
 
     private void addUserMessage(String sender, String message) {
         int width = font().getStringWidth(sender) + 11;
-        for (String line : message
-            .split("\n", -1))
-            width = Math.max(width, font().getStringWidth(line) + 11);
+        for (String line : message.split("\n", -1)) width = Math.max(width, font().getStringWidth(line) + 11);
         int natural = width;
         rows.child(
             Flow.row()
@@ -594,13 +633,14 @@ public class NacChatPanel extends ModularPanel {
                 .mainAxisAlignment(Alignment.MainAxis.END)
                 .child(
                     Flow.column()
-                        .width(
-                            () -> Math.min(natural, Math.max(12, rows.getArea().width * 0.68)),
-                            Unit.Measure.PIXEL)
+                        .width(() -> Math.min(natural, Math.max(12, rows.getArea().width * 0.68)), Unit.Measure.PIXEL)
                         .coverChildrenHeight()
                         .padding(5, 3)
                         .background(NacChatSkin.BUBBLE)
-                        .child(new TextWidget<>(sender).fullWidth().textAlign(Alignment.TopLeft).color(0xffb0b0b0))
+                        .child(
+                            new TextWidget<>(sender).fullWidth()
+                                .textAlign(Alignment.TopLeft)
+                                .color(0xffb0b0b0))
                         .child(
                             new TextWidget<>(message).fullWidth()
                                 .textAlign(Alignment.TopLeft)

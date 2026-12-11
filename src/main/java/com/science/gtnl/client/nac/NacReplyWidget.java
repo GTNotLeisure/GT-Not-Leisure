@@ -12,9 +12,9 @@ import net.minecraft.util.StatCollector;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 
-import com.cleanroommc.modularui.api.drawable.IDrawable;
 import org.jetbrains.annotations.NotNull;
 
+import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.drawable.Icon;
 import com.cleanroommc.modularui.drawable.ItemDrawable;
@@ -22,7 +22,6 @@ import com.cleanroommc.modularui.drawable.text.RichText;
 import com.cleanroommc.modularui.drawable.text.TextRenderer;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widgets.RichTextWidget;
-
 import com.science.gtnl.common.nac.NacDisplayTag;
 
 import thaumcraft.api.aspects.Aspect;
@@ -62,7 +61,8 @@ public class NacReplyWidget extends RichTextWidget {
         IDrawable icon = null;
         switch (parts[0]) {
             case "item", "block" -> {
-                Item item = parts[0].equals("block") ? blockItem(parts[1]) : (Item) Item.itemRegistry.getObject(parts[1]);
+                Item item = parts[0].equals("block") ? blockItem(parts[1])
+                    : (Item) Item.itemRegistry.getObject(parts[1]);
                 if (item != null) {
                     ItemStack stack = new ItemStack(item, 1, Integer.parseInt(parts[2]));
                     if (parts.length == 6) stack.setTagCompound(NacDisplayTag.decode(parts[5]));
@@ -79,8 +79,7 @@ public class NacReplyWidget extends RichTextWidget {
                 if (fluid != null && fluid.getBlock() != null) icon = new ItemDrawable(new ItemStack(fluid.getBlock()));
             }
         }
-        references
-            .add(new Reference(parts[0], name, Integer.parseInt(parts[3]), icon));
+        references.add(new Reference(parts[0], name, Integer.parseInt(parts[3]), icon));
         layoutDirty = true;
     }
 
@@ -177,7 +176,8 @@ public class NacReplyWidget extends RichTextWidget {
                 int end = parsed + 1;
                 if (end < source.length() && source.charAt(end) == '@') {
                     end++;
-                    while (end < source.length() && end - parsed <= 256 && source.charAt(end) != ']'
+                    while (end < source.length() && end - parsed <= 256
+                        && source.charAt(end) != ']'
                         && !Character.isWhitespace(source.charAt(end))) end++;
                     if (end == source.length() && !finished && end - parsed <= 256) break;
                     if (end < source.length() && source.charAt(end) == ']') {
@@ -252,11 +252,13 @@ public class NacReplyWidget extends RichTextWidget {
         rich.alignment(Alignment.TopLeft)
             .textColor(0xff43d4d5);
         if (scanned) {
-            rich.add(new Disclosure("activity.read", readExpanded, () -> readExpanded = !readExpanded)).newLine();
+            rich.add(new Disclosure("activity.read", readExpanded, () -> readExpanded = !readExpanded))
+                .newLine();
         }
         if (scanned && readExpanded) {
             if (census != null) rich.add("§7" + census);
-            else if (references.isEmpty()) rich.add("§7" + StatCollector.translateToLocal("gtnl.nac.chat.activity.empty"));
+            else if (references.isEmpty())
+                rich.add("§7" + StatCollector.translateToLocal("gtnl.nac.chat.activity.empty"));
             for (int i = 0; i < references.size(); i++) {
                 Reference ref = references.get(i);
                 if (i > 0 || census != null) rich.add(ref.kind.equals("block") ? "  /  " : " · ");
@@ -272,12 +274,16 @@ public class NacReplyWidget extends RichTextWidget {
                 rich.add("§7" + ref.name + amount);
             }
             rich.newLine();
-            for (String count : countedBlocks) rich.add("§7" + count).newLine();
-            if (countedBlocks.size() < censusTypes) rich.add("§7" + StatCollector.translateToLocalFormatted(
-                "gtnl.nac.chat.activity.remaining", censusTypes - countedBlocks.size())).newLine();
+            for (String count : countedBlocks) rich.add("§7" + count)
+                .newLine();
+            if (countedBlocks.size() < censusTypes) rich.add(
+                "§7" + StatCollector
+                    .translateToLocalFormatted("gtnl.nac.chat.activity.remaining", censusTypes - countedBlocks.size()))
+                .newLine();
         }
         if (autoCompacted) {
-            rich.add(new Disclosure("activity.auto_compact", commandExpanded, () -> commandExpanded = !commandExpanded)).newLine();
+            rich.add(new Disclosure("activity.auto_compact", commandExpanded, () -> commandExpanded = !commandExpanded))
+                .newLine();
             if (!commandExpanded) return;
         }
         NacMarkdown.render(rich, visibleText(), Math.max(12, getArea().paddedWidth() - 1), icons);
@@ -292,8 +298,13 @@ public class NacReplyWidget extends RichTextWidget {
         }
 
         private Disclosure(String label, Runnable toggle) {
-            super((context, x, y, w, h, theme) -> TextRenderer.getFontRenderer().drawString(label, x, y, 0xff9ba8bb));
-            size(TextRenderer.getFontRenderer().getStringWidth(label), 10);
+            super(
+                (context, x, y, w, h, theme) -> TextRenderer.getFontRenderer()
+                    .drawString(label, x, y, 0xff9ba8bb));
+            size(
+                TextRenderer.getFontRenderer()
+                    .getStringWidth(label),
+                10);
             this.toggle = toggle;
         }
 

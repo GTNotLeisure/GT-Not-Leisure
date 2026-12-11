@@ -29,7 +29,8 @@ import thaumcraft.api.aspects.AspectList;
 import thaumcraft.api.aspects.IAspectContainer;
 import thaumcraft.common.tiles.TileJarFillable;
 
-public record NacObservation(String kind, String registry, int metadata, int amount, String translation, String displayTag) {
+public record NacObservation(String kind, String registry, int metadata, int amount, String translation,
+    String displayTag) {
 
     public NacObservation(String kind, String registry, int metadata, int amount, String translation) {
         this(kind, registry, metadata, amount, translation, "");
@@ -42,8 +43,8 @@ public record NacObservation(String kind, String registry, int metadata, int amo
     }
 
     static boolean canShareMachine(IGregTechTileEntity machine, EntityPlayer player) {
-        return machine instanceof BaseMetaTileEntity base
-            && (!base.privateAccess() || player.getUniqueID().equals(machine.getOwnerUuid()));
+        return machine instanceof BaseMetaTileEntity base && (!base.privateAccess() || player.getUniqueID()
+            .equals(machine.getOwnerUuid()));
     }
 
     public static void read(List<NacObservation> result, EntityPlayer player, IGregTechTileEntity controller,
@@ -77,7 +78,13 @@ public record NacObservation(String kind, String registry, int metadata, int amo
                 Item item = stack.getItem();
                 String id = Item.itemRegistry.getNameForObject(item);
                 if (id != null && id.length() <= 96) result.add(
-                    new NacObservation("item", id, stack.getItemDamage(), stack.stackSize, "", NacDisplayTag.encode(stack.getTagCompound())));
+                    new NacObservation(
+                        "item",
+                        id,
+                        stack.getItemDamage(),
+                        stack.stackSize,
+                        "",
+                        NacDisplayTag.encode(stack.getTagCompound())));
             }
         } else if (tile instanceof IGregTechTileEntity gt && gt.getMetaTileEntity() instanceof MTEBasicTank tank) {
             FluidStack fluid = tank.getFluid();

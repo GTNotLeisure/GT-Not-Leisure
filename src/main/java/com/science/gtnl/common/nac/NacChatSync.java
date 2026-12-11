@@ -51,6 +51,7 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
     private volatile List<Choice> choices = List.of();
     private final ArrayBlockingQueue<Event> display = new ArrayBlockingQueue<>(128);
     private final Deque<Event> replay = new ArrayDeque<>();
+
     private enum TranscriptRequest {
         NONE,
         OPEN,
@@ -82,8 +83,10 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
         List<Choice> catalog = choices;
         if (index < 0 || index >= catalog.size()) return;
         Selection old = selection;
-        List<String> from = old.model() < catalog.size() ? catalog.get(old.model()).efforts() : List.of();
-        List<String> to = catalog.get(index).efforts();
+        List<String> from = old.model() < catalog.size() ? catalog.get(old.model())
+            .efforts() : List.of();
+        List<String> to = catalog.get(index)
+            .efforts();
         String level = old.effort() >= 0 && old.effort() < from.size() ? from.get(old.effort()) : "";
         int next = to.isEmpty() ? -1 : Math.max(0, to.indexOf(level));
         updatePreferences(new Selection(index, next, old.nearby(), old.thinking()), MODEL_CHANGED);
@@ -92,7 +95,11 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
     public void selectEffort(int index) {
         Selection old = selection;
         List<Choice> catalog = choices;
-        if (old.model() >= catalog.size() || index < 0 || index >= catalog.get(old.model()).efforts().size()) return;
+        if (old.model() >= catalog.size() || index < 0
+            || index >= catalog.get(old.model())
+                .efforts()
+                .size())
+            return;
         updatePreferences(new Selection(old.model(), index, old.nearby(), old.thinking()), EFFORT_CHANGED);
     }
 
@@ -100,7 +107,8 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
         Selection previous = selection;
         int changes = (previous.nearby() != nearby ? NEARBY_CHANGED : 0)
             | (previous.thinking() != thinking ? THINKING_CHANGED : 0);
-        if (changes != 0) updatePreferences(new Selection(previous.model(), previous.effort(), nearby, thinking), changes);
+        if (changes != 0)
+            updatePreferences(new Selection(previous.model(), previous.effort(), nearby, thinking), changes);
     }
 
     private void updatePreferences(Selection next, int changes) {
@@ -177,7 +185,8 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
     }
 
     private boolean admit() {
-        long tick = tile.getWorld().getTotalWorldTime();
+        long tick = tile.getWorld()
+            .getTotalWorldTime();
         if (tick != admissionTick) {
             admissionTick = tick;
             admissions = 0;
@@ -192,8 +201,11 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
 
     @Override
     public void readOnServer(int id, PacketBuffer buf) {
-        if (id != PREFERENCES || buf.readableBytes() != 11 || !NacChatServer.onServerThread()
-            || buf.readLong() != nonce || !isValid() || !acceptsInput()) return;
+        if (id != PREFERENCES || buf.readableBytes() != 11
+            || !NacChatServer.onServerThread()
+            || buf.readLong() != nonce
+            || !isValid()
+            || !acceptsInput()) return;
         int model = buf.readByte(), effort = buf.readByte(), flags = buf.readUnsignedByte();
         if (model < 0 || model >= 32 || effort < -1 || effort >= 8 || flags < 4 || flags > 63) return;
         if (!admit()) {
@@ -210,7 +222,9 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
         boolean model = (flags & MODEL_CHANGED) != 0;
         boolean effort = (flags & EFFORT_CHANGED) != 0 && next.model() == current.model();
         boolean route = (model || effort) && validChoice(next.model(), next.effort());
-        Selection merged = new Selection(route ? next.model() : current.model(), route ? next.effort() : current.effort(),
+        Selection merged = new Selection(
+            route ? next.model() : current.model(),
+            route ? next.effort() : current.effort(),
             (flags & NEARBY_CHANGED) != 0 ? next.nearby() : current.nearby(),
             (flags & THINKING_CHANGED) != 0 ? next.thinking() : current.thinking());
         preferencesDirty = true;
@@ -225,7 +239,8 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
     }
 
     private Selection machineSelection(List<Route> routes) {
-        return NacTerminalData.get(tile.getWorld()).selection(terminal, routes);
+        return NacTerminalData.get(tile.getWorld())
+            .selection(terminal, routes);
     }
 
     private static void writeSelection(PacketBuffer buf, Selection selected) {
@@ -238,7 +253,10 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
         if (buf.readableBytes() != 3) return;
         int model = buf.readUnsignedByte(), effort = buf.readByte(), flags = buf.readUnsignedByte();
         if (model >= Math.max(1, catalog.size()) || flags > 3) return;
-        int levels = catalog.isEmpty() ? 0 : catalog.get(model).efforts().size();
+        int levels = catalog.isEmpty() ? 0
+            : catalog.get(model)
+                .efforts()
+                .size();
         if (levels == 0 ? effort != -1 : effort < 0 || effort >= levels) return;
         selection = new Selection(model, effort, (flags & 1) != 0, (flags & 2) != 0);
     }
@@ -278,7 +296,8 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
 
     private boolean available() {
         EntityPlayer player = getSyncManager().getPlayer();
-        return tile != null && !tile.isDead() && tile.getMetaTileEntity() instanceof NacChatTerminal
+        return tile != null && !tile.isDead()
+            && tile.getMetaTileEntity() instanceof NacChatTerminal
             && !player.isDead
             && player.worldObj == tile.getWorld()
             && player.openContainer == getSyncManager().getContainer()
@@ -363,15 +382,16 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
 
     private void updateTranscript() {
         TranscriptRequest requested = transcriptRequest.get();
-        if (requested == TranscriptRequest.CLOSE && transcriptRequest.compareAndSet(requested, TranscriptRequest.NONE)) {
+        if (requested == TranscriptRequest.CLOSE
+            && transcriptRequest.compareAndSet(requested, TranscriptRequest.NONE)) {
             viewing = false;
             replay.clear();
         } else if (requested == TranscriptRequest.OPEN && (!viewing || System.nanoTime() >= nextReplay)
             && transcriptRequest.compareAndSet(requested, TranscriptRequest.NONE)) {
-            nextReplay = System.nanoTime() + 1_000_000_000L;
-            viewing = true;
-            restoreTranscript();
-        }
+                nextReplay = System.nanoTime() + 1_000_000_000L;
+                viewing = true;
+                restoreTranscript();
+            }
         if (!viewing || session == null) return;
         int chars = 0;
         for (int i = 0; i < 12 && chars < 4096; i++) {
@@ -387,7 +407,8 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
                 cursor++;
             }
             sendEvent(event.kind(), event.text());
-            chars += event.text().length();
+            chars += event.text()
+                .length();
             if (fromReplay && replay.isEmpty()) sendEvent(REPLAY_END, "");
         }
     }
@@ -405,7 +426,8 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
     private static boolean validChoice(int model, int effort) {
         List<Route> routes = NacChatServer.routes();
         if (model < 0 || model >= routes.size()) return false;
-        List<String> levels = routes.get(model).model().efforts;
+        List<String> levels = routes.get(model)
+            .model().efforts;
         return levels.isEmpty() ? effort == -1 : effort >= 0 && effort < levels.size();
     }
 
@@ -429,10 +451,10 @@ public class NacChatSync extends SyncHandler<NacChatSync> {
         NacSession target = NacChatServer.session(terminal, !"/compact".equals(message));
         if (target == null) {
             if (!"/compact".equals(message)) sendEvent(STATUS, "session_limit");
-        } else if (!target.offer(new NacSession.Input(
-            player, tile, shared.model(), shared.effort(), shared.nearby(), message, turn))) {
-            queueFull.set(true);
-        }
+        } else if (!target.offer(
+            new NacSession.Input(player, tile, shared.model(), shared.effort(), shared.nearby(), message, turn))) {
+                queueFull.set(true);
+            }
     }
 
     private void sendEvent(int kind, String text) {

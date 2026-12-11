@@ -73,7 +73,10 @@ public class NacChatServer {
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || workers == null) return;
         applyCatalog();
-        long scanning = sessions.values().stream().filter(NacSession::isScanning).count();
+        long scanning = sessions.values()
+            .stream()
+            .filter(NacSession::isScanning)
+            .count();
         surveySlice = Math.min(500_000L, 2_000_000L / Math.max(1, scanning));
         surveyDeadline = System.nanoTime() + 2_000_000L;
         for (NacSession session : sessions.values()) session.tick();
@@ -90,7 +93,8 @@ public class NacChatServer {
     public static void removeTerminal(IGregTechTileEntity tile, UUID id) {
         Address terminal = Address.of(tile, id);
         reset(terminal);
-        NacTerminalData.get(tile.getWorld()).remove(terminal);
+        NacTerminalData.get(tile.getWorld())
+            .remove(terminal);
     }
 
     private static final Map<EntityPlayer, NacChatSync> windows = new ConcurrentHashMap<>();
@@ -210,7 +214,8 @@ public class NacChatServer {
         if (!server.isSinglePlayer()) return server.isServerInOnlineMode();
         return player instanceof EntityPlayerMP host && host.playerNetServerHandler != null
             && host.playerNetServerHandler.netManager.isLocalChannel()
-            && server.getServerOwner().equals(host.getCommandSenderName());
+            && server.getServerOwner()
+                .equals(host.getCommandSenderName());
     }
 
     public static List<Route> routes() {
