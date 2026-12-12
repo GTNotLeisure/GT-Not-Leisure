@@ -235,6 +235,8 @@ public enum Mixins implements IMixins {
             "gregtech.MixinMTEPlasmaForge",
             "gregtech.MixinMTEMultiBlockBaseInterfaceName",
             "gregtech.MixinMTEMultiBlockBaseRecipeProcessing",
+            "gregtech.MixinMultiBlockOutputGui",
+            "gregtech.MixinMultiBlockOutputWaila",
             "gregtech.MixinMTETreeFarm",
             "gregtech.MixinProcessingLogic",
             "gregtech.MixinRecipeGenFluids",

@@ -35,7 +35,6 @@ import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.science.gtnl.api.IGreenHouse;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.greenhouse.GreenHouseModes;
-import com.science.gtnl.common.greenhouse.GreenHouseRecipeInfo;
 import com.science.gtnl.common.gui.modularui.multiblock.EdenGardenGui;
 import com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -472,12 +471,6 @@ public class EdenGarden extends MultiMachineBase<EdenGarden> implements IGreenHo
 
         info.addAll(Arrays.asList(super.getInfoData()));
         return info.toArray(new String[0]);
-    }
-
-    @Override
-    public String generateCurrentRecipeInfoString() {
-        return GreenHouseRecipeInfo
-            .describe(mProgresstime, mMaxProgresstime, mOutputItems, industrialFarmGuiDropTracker.entrySet());
     }
 
     @Override

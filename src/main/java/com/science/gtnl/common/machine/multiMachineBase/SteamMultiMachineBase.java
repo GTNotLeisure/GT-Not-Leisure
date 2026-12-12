@@ -45,6 +45,7 @@ import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.machine.tooltip.MultiblockTooltipReader;
 import com.science.gtnl.common.machine.tooltip.StructureTooltipHooks;
 import com.science.gtnl.common.steam.SteamWirelessNetworkManager;
+import com.science.gtnl.compat.waila.MachineOutputWaila;
 import com.science.gtnl.loader.BlockLoader;
 import com.science.gtnl.utils.enums.GTNLMachineID;
 import com.science.gtnl.utils.enums.SteamTypes;
@@ -138,9 +139,6 @@ public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> 
     public int mCountCasing = 0;
     public ArrayList<CustomFluidHatch> mSteamBigInputFluids = new ArrayList<>();
     public ArrayList<CustomFluidHatch> mSteamWirelessInputFluids = new ArrayList<>();
-    public long uiSteamStored = 0;
-    public long uiSteamCapacity = 0;
-    public int uiSteamStoredOfAllTypes = 0;
 
     public UUID ownerUUID;
     public UUID teamUUID;
@@ -576,6 +574,7 @@ public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> 
         IWailaConfigHandler config) {
         super.getWailaBody(itemStack, currenttip, accessor, config);
         NBTTagCompound tag = accessor.getNBTData();
+        MachineOutputWaila.appendRecipe(currenttip, tag);
         currenttip.add(
             StatCollector.translateToLocal("GTPP.machines.tier") + ": "
                 + EnumChatFormatting.YELLOW

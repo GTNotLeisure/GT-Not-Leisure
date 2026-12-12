@@ -645,7 +645,7 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
     }
 
     @Override
-    public CheckRecipeResult checkProcessing() {
+    public @NotNull CheckRecipeResult checkProcessing() {
         if (activeWork != null) return CheckRecipeResultRegistry.SUCCESSFUL;
         if (unreadableWork != null) return SimpleCheckRecipeResult.ofFailure("tree_diagram_invalid_saved_work");
         workStatus = CircuitWorkStatus.IDLE;

@@ -39,6 +39,7 @@ import com.science.gtnl.common.machine.multiMachineBase.GTMMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.render.tile.KuangBiaoOneGiantNuclearFusionReactorRenderer;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
@@ -478,10 +479,9 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
 
     @Override
     public String[] getInfoData() {
-        double plasmaOut = 0;
-        if (mMaxProgresstime > 0 && mOutputFluids != null && mOutputFluids.length > 0 && mOutputFluids[0] != null) {
-            plasmaOut = (double) mOutputFluids[0].amount / mMaxProgresstime;
-        }
+        List<MachineOutput<FluidStack>> fluids = MachineOutput.fluids(mOutputFluids);
+        double plasmaOut = mMaxProgresstime > 0 && !fluids.isEmpty() ? (double) fluids.get(0)
+            .amount() / mMaxProgresstime : 0;
 
         return new String[] {
             IGregTechDeviceInformation.encode("scanner.info.UX.0") + ": "

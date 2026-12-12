@@ -53,7 +53,9 @@ import com.science.gtnl.common.machine.hatch.ParallelControllerHatch;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.compat.overpowered.RecipeOutputChance;
 import com.science.gtnl.compat.overpowered.RecipeOutputChance.Bonus;
+import com.science.gtnl.compat.waila.MachineOutputWaila;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.Materials;
@@ -92,7 +94,6 @@ import gtnhlanth.common.hatch.MTEHatchInputBeamline;
 import mcp.mobius.waila.api.IWailaConfigHandler;
 import mcp.mobius.waila.api.IWailaDataAccessor;
 import mcp.mobius.waila.overlay.tooltiprenderers.TTRenderBar;
-import mcp.mobius.waila.overlay.tooltiprenderers.TTRenderStack;
 import tectech.thing.metaTileEntity.hatch.MTEHatchDataInput;
 
 @IMetaTileEntity.SkipGenerateDescription
@@ -149,8 +150,8 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
     private int guiBufferedTypes;
     private final long[] guiParticleAmounts = new long[Particle.VALUES.length];
     private long guiOutputSnapshotTick = Long.MIN_VALUE;
-    private List<List<ItemStack>> guiWorkerItemOutputs = List.of();
-    private List<List<FluidStack>> guiWorkerFluidOutputs = List.of();
+    private List<List<MachineOutput<ItemStack>>> guiWorkerItemOutputs = List.of();
+    private List<List<MachineOutput<FluidStack>>> guiWorkerFluidOutputs = List.of();
 
     public record WorkerView(int parallel, int progress, int duration, int state, int voltageTier, long computation,
         int particleA, int particleB, long remainingA, long remainingB) {}
@@ -781,13 +782,13 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
         return guiBufferedTypes;
     }
 
-    public List<ItemStack> getGuiWorkerItemOutputs(int slot) {
+    public List<MachineOutput<ItemStack>> getGuiWorkerItemOutputs(int slot) {
         if (slot < 0 || slot >= WORKER_COUNT) return List.of();
         refreshGuiOutputs();
         return guiWorkerItemOutputs.get(slot);
     }
 
-    public List<FluidStack> getGuiWorkerFluidOutputs(int slot) {
+    public List<MachineOutput<FluidStack>> getGuiWorkerFluidOutputs(int slot) {
         if (slot < 0 || slot >= WORKER_COUNT) return List.of();
         refreshGuiOutputs();
         return guiWorkerFluidOutputs.get(slot);
@@ -796,21 +797,11 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
     private void refreshGuiOutputs() {
         long tick = getBaseMetaTileEntity().getTimer() / SNAPSHOT_INTERVAL;
         if (guiOutputSnapshotTick == tick) return;
-        List<List<ItemStack>> items = new ArrayList<>(WORKER_COUNT);
-        List<List<FluidStack>> fluids = new ArrayList<>(WORKER_COUNT);
+        List<List<MachineOutput<ItemStack>>> items = new ArrayList<>(WORKER_COUNT);
+        List<List<MachineOutput<FluidStack>>> fluids = new ArrayList<>(WORKER_COUNT);
         for (ZetaBeamSynthesisTask worker : workers) {
-            List<ItemStack> workerItems = new ArrayList<>();
-            List<FluidStack> workerFluids = new ArrayList<>();
-            if (worker != null) {
-                for (ItemStack item : worker.getItemOutputs()) {
-                    if (item != null && item.stackSize > 0) workerItems.add(item.copy());
-                }
-                for (FluidStack fluid : worker.getFluidOutputs()) {
-                    if (fluid != null && fluid.amount > 0) workerFluids.add(fluid.copy());
-                }
-            }
-            items.add(List.copyOf(workerItems));
-            fluids.add(List.copyOf(workerFluids));
+            items.add(worker == null ? List.of() : MachineOutput.items(worker.getItemOutputs()));
+            fluids.add(worker == null ? List.of() : MachineOutput.fluids(worker.getFluidOutputs()));
         }
         guiWorkerItemOutputs = List.copyOf(items);
         guiWorkerFluidOutputs = List.copyOf(fluids);
@@ -869,7 +860,11 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
             entry.setLong("Computation", worker.getComputationPerSecond());
             if (worker.getOutputChanceBonus() != null)
                 RecipeOutputChance.writeWaila(entry, worker.getOutputChanceBonus());
-            addWailaOutputs(entry, worker);
+            MachineOutputWaila.write(
+                entry,
+                MachineOutput.items(worker.getItemOutputs()),
+                MachineOutput.fluids(worker.getFluidOutputs()),
+                WORKER_COUNT);
             entry.setString(
                 "State",
                 worker.getState()
@@ -878,30 +873,6 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
             entries.appendTag(entry);
         }
         tag.setTag("SynthesisWorkers", entries);
-    }
-
-    private void addWailaOutputs(NBTTagCompound entry, ZetaBeamSynthesisTask worker) {
-        NBTTagList items = new NBTTagList();
-        NBTTagList fluids = new NBTTagList();
-        int count = 0;
-        for (ItemStack output : worker.getItemOutputs()) {
-            if (output == null || output.stackSize <= 0) continue;
-            if (count++ >= 3) continue;
-            NBTTagCompound item = output.writeToNBT(new NBTTagCompound());
-            item.setInteger("Amount", output.stackSize);
-            item.setString("Icon", TTRenderStack.create(output, true));
-            items.appendTag(item);
-        }
-        for (FluidStack output : worker.getFluidOutputs()) {
-            if (output == null || output.amount <= 0) continue;
-            if (count++ >= 3) continue;
-            NBTTagCompound fluid = output.writeToNBT(new NBTTagCompound());
-            fluid.setString("Icon", TTRenderStack.create(GTUtility.getFluidDisplayStack(output, false), true));
-            fluids.appendTag(fluid);
-        }
-        entry.setTag("ItemOutputs", items);
-        entry.setTag("FluidOutputs", fluids);
-        entry.setInteger("AdditionalOutputs", Math.max(0, count - 3));
     }
 
     @Override
@@ -959,40 +930,8 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
                     computation));
             Bonus bonus = RecipeOutputChance.readWaila(entry);
             if (bonus != null) list.add(RecipeOutputChance.describe(bonus));
-            addWailaOutputBody(list, entry);
+            MachineOutputWaila.appendOutputs(list, entry);
         }
-    }
-
-    private void addWailaOutputBody(List<String> list, NBTTagCompound entry) {
-        NBTTagList items = entry.getTagList("ItemOutputs", 10);
-        for (int index = 0; index < items.tagCount(); index++) {
-            NBTTagCompound tag = items.getCompoundTagAt(index);
-            ItemStack item = ItemStack.loadItemStackFromNBT(tag);
-            if (item == null) continue;
-            list.add(
-                tag.getString("Icon") + EnumChatFormatting.AQUA
-                    + item.getDisplayName()
-                    + EnumChatFormatting.RESET
-                    + " x "
-                    + EnumChatFormatting.GOLD
-                    + NumberFormatUtil.formatNumber(tag.getInteger("Amount")));
-        }
-        NBTTagList fluids = entry.getTagList("FluidOutputs", 10);
-        for (int index = 0; index < fluids.tagCount(); index++) {
-            NBTTagCompound tag = fluids.getCompoundTagAt(index);
-            FluidStack fluid = FluidStack.loadFluidStackFromNBT(tag);
-            if (fluid == null) continue;
-            list.add(
-                tag.getString("Icon") + EnumChatFormatting.AQUA
-                    + fluid.getLocalizedName()
-                    + EnumChatFormatting.RESET
-                    + " x "
-                    + EnumChatFormatting.GOLD
-                    + NumberFormatUtil.formatNumber(fluid.amount)
-                    + " L");
-        }
-        int more = entry.getInteger("AdditionalOutputs");
-        if (more > 0) list.add(StatCollector.translateToLocalFormatted("GT5U.waila.producing.andmore", more));
     }
 
     @Override
