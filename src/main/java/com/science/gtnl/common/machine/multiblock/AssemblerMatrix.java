@@ -3,9 +3,11 @@ package com.science.gtnl.common.machine.multiblock;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
 
@@ -41,8 +43,10 @@ import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.gui.modularui.multiblock.AssemblerMatrixGui;
 import com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
+import com.science.gtnl.common.me.MEHandler;
 import com.science.gtnl.compat.ae2things.AE2ThingsCompat;
 import com.science.gtnl.loader.BlockLoader;
+import com.science.gtnl.utils.DireCraftingPatternDetails;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.machine.MachineUtils;
@@ -76,9 +80,6 @@ import appeng.me.GridAccessException;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.me.helpers.IGridProxyable;
 import appeng.tile.inventory.AppEngInternalInventory;
-import appeng.tile.inventory.IAEAppEngInventory;
-import appeng.tile.inventory.InvOperation;
-import appeng.util.Platform;
 import appeng.util.item.AEItemStack;
 import gregtech.api.enums.Dyes;
 import gregtech.api.enums.HatchElement;
@@ -98,6 +99,7 @@ import gregtech.api.structure.error.StructureErrors;
 import gregtech.api.structure.error.TranslatableText;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.ItemEjectionHelper;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
@@ -112,7 +114,7 @@ import mcp.mobius.waila.api.IWailaDataAccessor;
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
 public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
-    implements IInterfaceHost, IGridProxyable, IAEAppEngInventory, IMEConnectable, ICustomNameObject {
+    implements IInterfaceHost, IGridProxyable, IMEConnectable, ICustomNameObject {
 
     public static int eachPatternCasingCapacity = 72;
     public static int eachCraftingCasingParallel = 2048;
@@ -156,6 +158,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
     private final CombinationPatternsIInventory inventory = new CombinationPatternsIInventory();
     private final AssemblerMatrixPatternState patternState = new AssemblerMatrixPatternState();
     private final AssemblerMatrixTasks tasks = new AssemblerMatrixTasks();
+    private long lastDeliveryTick = -1;
 
     // Resolve container items returned after an input is consumed.
     public static ItemStack resolveContainerItem(ItemStack stack) {
@@ -295,13 +298,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
 
     @Override
     public int getMaxParallelRecipes() {
-        mMaxParallelLong = (long) eachCraftingCasingParallel * mCountCrafterCasing
-            + (long) eachSingularityCraftingCasingParallel * mCountSingularityCrafterCasing;
-        if (mCountDebugCrafterCasing > 0) mMaxParallelLong = Long.MAX_VALUE;
-
-        mMaxSlots = eachPatternCasingCapacity * mCountPatternCasing;
-
-        return (int) mMaxParallelLong;
+        return (int) Math.min(mMaxParallelLong, Integer.MAX_VALUE);
     }
 
     @Override
@@ -438,6 +435,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
 
         if (storeRoot != null) {
             tasks.readFromNBT(storeRoot, AEItemStack::loadItemStackFromNBT);
+            if (mMaxProgresstime == 0) tasks.requeueBatch();
 
             if (storeRoot.hasKey("INVENTORY")) {
                 inventory.loadNBTData(storeRoot.getCompoundTag("INVENTORY"));
@@ -464,40 +462,39 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
 
     @Override
     public void checkMachine(IGregTechTileEntity aBaseMetaTileEntity, ItemStack aStack, List<StructureError> errors) {
-        if (!checkPiece(STRUCTURE_PIECE_MAIN, HORIZONTAL_OFF_SET, VERTICAL_OFF_SET, DEPTH_OFF_SET, errors)) {
-            getProxy().setValidSides(emptyDirection);
-            return;
-        }
-        final var old = mMaxSlots;
+        if (!checkPiece(STRUCTURE_PIECE_MAIN, HORIZONTAL_OFF_SET, VERTICAL_OFF_SET, DEPTH_OFF_SET, errors)) return;
         setupParameters();
         checkHatch(errors);
-        if (mMaxSlots != old) upPatterns();
-        getProxy().setValidSides(allDirection);
+    }
+
+    @Override
+    protected void onStructureCheckFinished(IGregTechTileEntity base) {
+        super.onStructureCheckFinished(base);
+        int slots = mMachine ? eachPatternCasingCapacity * mCountPatternCasing : 0;
+        if (mMaxSlots != slots) {
+            mMaxSlots = slots;
+            upPatterns();
+        }
+        updateValidGridProxySides();
     }
 
     public void upPatterns() {
         patternState.clearPatternData();
-
-        for (var newStack : this.inventory) {
-            var d = AssemblerMatrixPatternState.decodePattern(
-                newStack,
-                this.getBaseMetaTileEntity()
-                    .getWorld(),
-                getPatternMultiply());
-            if (d == null) continue;
-            patternState.addPattern(newStack, d);
+        World world = getBaseMetaTileEntity().getWorld();
+        for (int slot = inventory.nextOccupied(0); slot >= 0; slot = inventory.nextOccupied(slot + 1)) {
+            patternState.setPattern(
+                slot,
+                AssemblerMatrixPatternState.decodePattern(inventory.getStackInSlot(slot), world, getPatternMultiply()));
         }
+        notifyPatternChange();
+    }
+
+    private void notifyPatternChange() {
         try {
-            AssemblerMatrix.this.getProxy()
-                .getGrid()
-                .postEvent(
-                    new MENetworkCraftingPatternChange(
-                        this,
-                        this.getProxy()
-                            .getNode()));
-        } catch (GridAccessException ignored) {
-
-        }
+            var proxy = getProxy();
+            proxy.getGrid()
+                .postEvent(new MENetworkCraftingPatternChange(this, proxy.getNode()));
+        } catch (GridAccessException ignored) {}
     }
 
     @Override
@@ -508,7 +505,6 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
 
         if (mCountDebugCrafterCasing > 0) mMaxParallelLong = Long.MAX_VALUE;
 
-        mMaxSlots = eachPatternCasingCapacity * mCountPatternCasing;
         wirelessMode = mExoticEnergyHatches.isEmpty() && mEnergyHatches.isEmpty() && mCountSingularityCrafterCasing > 0;
     }
 
@@ -521,8 +517,6 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         mCountDebugCrafterCasing = 0;
         mCountSpeedCasing = 0;
         mMaxParallelLong = 0;
-        mMaxSlots = 0;
-        patternState.clearPatternData();
         wirelessMode = false;
     }
 
@@ -633,91 +627,118 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
     @Override
     @NotNull
     public CheckRecipeResult checkProcessing() {
-        if (machineMode < 2) {
-            if (machineMode == MODE_INPUT && inventory.size() < mMaxSlots) {
-                List<ItemStack> storedInputs = getStoredInputs();
-                boolean updated = false;
+        if (machineMode == MODE_OPERATING) return processCrafting();
 
-                for (ItemStack input : storedInputs) {
-                    if (!(input.getItem() instanceof ICraftingPatternItem)) continue;
-                    if (isBlockedAe2ThingsInfusionPattern(input)) continue;
-                    int slot = inventory.getFirstEmptySlot();
-                    if (slot == -1) continue;
-                    var d = AssemblerMatrixPatternState.decodePattern(
-                        input,
-                        this.getBaseMetaTileEntity()
-                            .getWorld(),
-                        getPatternMultiply());
-                    if (d == null) continue;
-                    ItemStack pattern = input.copy();
-                    pattern.stackSize = 1;
-                    inventory.setInventorySlotContents(slot, pattern);
-                    patternState.addPattern(pattern, d);
-                    input.stackSize--;
-                    updated = true;
-                    if (inventory.size() >= mMaxSlots) break;
-                }
-                if (updated) {
-                    try {
-                        this.getProxy()
-                            .getGrid()
-                            .postEvent(
-                                new MENetworkCraftingPatternChange(
-                                    this,
-                                    this.getProxy()
-                                        .getNode()));
-                    } catch (GridAccessException ignored) {}
-                }
-                updateSlots();
-            } else if (machineMode == MODE_OUTPUT && !inventory.isEmpty()) {
-                tryOutputInventory(inventory);
-            } else {
-                return CheckRecipeResultRegistry.NO_RECIPE;
+        if (machineMode == MODE_INPUT) {
+            int slot = inventory.getFirstEmptySlot();
+            if (slot < 0) return CheckRecipeResultRegistry.NO_RECIPE;
+            importPatterns(slot);
+        } else if (machineMode == MODE_OUTPUT && !inventory.isEmpty()) {
+            exportPatterns();
+        } else {
+            return CheckRecipeResultRegistry.NO_RECIPE;
+        }
+        mMaxProgresstime = 10;
+        mEfficiency = 10000;
+        mEfficiencyIncrease = 10000;
+        lEUt = 0;
+        return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    private void importPatterns(int slot) {
+        World world = getBaseMetaTileEntity().getWorld();
+        boolean changed = false;
+        for (ItemStack input : getStoredInputs()) {
+            if (!(input.getItem() instanceof ICraftingPatternItem) || isBlockedAe2ThingsInfusionPattern(input)) continue;
+            var details = AssemblerMatrixPatternState.decodePattern(input, world, getPatternMultiply());
+            if (details == null) continue;
+
+            ItemStack pattern = input.copy();
+            pattern.stackSize = 1;
+            inventory.setPattern(slot, pattern, details);
+            input.stackSize--;
+            changed = true;
+            slot = inventory.nextEmpty(slot + 1);
+            if (slot < 0) break;
+        }
+        if (changed) notifyPatternChange();
+        updateSlots();
+    }
+
+    private void exportPatterns() {
+        var busses = getOutputBusses();
+        // Keep the physical bus slot limit so full busses don't scan the entire pattern library.
+        int remaining = 0;
+        for (var bus : busses) {
+            if (MachineUtils.isMEOutputBus(bus) || !(bus instanceof MTEHatchOutputBus physical)) {
+                remaining = Integer.MAX_VALUE;
+                break;
             }
-            mMaxProgresstime = 10;
-            mEfficiency = 10000;
-            mEfficiencyIncrease = 10000;
-            lEUt = 0;
-            return CheckRecipeResultRegistry.SUCCESSFUL;
-        } else if (isActive() && machineMode == MODE_OPERATING) {
-            if (tasks.hasPending() || tasks.hasReturns()) {
-                costingEUText = MathUtils.ZERO_STRING;
-                long parallel = mMaxParallelLong;
-                long maxInputEU = wirelessMode ? MathUtils.toLongSafe(WirelessNetworkManager.getUserEU(ownerUUID))
-                    : getMaxInputEu();
-
-                parallel = Math.min(parallel, maxInputEU / 2);
-
-                if (tasks.hasReturns()) {
-                    var grid = getProxy().getNode()
-                        .getGrid();
-                    IEnergyGrid energyGrid = grid.getCache(IEnergyGrid.class);
-                    IStorageGrid storageGrid = grid.getCache(IStorageGrid.class);
-                    var storage = storageGrid.getItemInventory();
-                    tasks.sendReturns(stack -> Platform.poweredInsert(energyGrid, storage, stack, source));
-                }
-
-                usedParallel = tasks.takeBatch(parallel);
-
-                if (usedParallel > 0) {
-                    this.lEUt = -2 * Math.max(1, usedParallel);
-                    if (wirelessMode) {
-                        WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, -2 * usedParallel);
-                        costingEUText = NumberFormatUtil.formatNumber(-lEUt);
-                        this.lEUt = 0;
-                    }
-
-                    recipesDone += usedParallel;
-
-                    this.mEfficiency = 10000;
-                    this.mEfficiencyIncrease = 10000;
-                    this.mMaxProgresstime = Math.max(1, 40 >> mCountSpeedCasing);
-                    return CheckRecipeResultRegistry.SUCCESSFUL;
-                }
+            for (int slot = 0; slot < physical.getSizeInventory(); slot++) {
+                if (physical.isValidSlot(slot) && physical.getStackInSlot(slot) == null) remaining++;
             }
         }
+        if (remaining == 0) return;
 
-        return CheckRecipeResultRegistry.NO_RECIPE;
+        // Pattern storage must be protected even when ordinary recipe outputs may be voided.
+        ItemEjectionHelper helper = new ItemEjectionHelper(busses, true);
+        boolean changed = false;
+        for (int slot = inventory.nextOccupied(0); slot >= 0; slot = inventory.nextOccupied(slot + 1)) {
+            ItemStack stack = inventory.getStackInSlot(slot);
+            if (helper.ejectStack(stack) == 0) continue;
+            if (stack.stackSize == 0) inventory.setPattern(slot, null, null);
+            changed = true;
+            if (--remaining == 0) break;
+        }
+        if (changed) {
+            helper.commit();
+            notifyPatternChange();
+        }
+    }
+
+    @Override
+    public boolean shouldCheckRecipeThisTick(long tick, IGregTechTileEntity base) {
+        // AE storage accepting items again does not trigger a GregTech hatch update.
+        return super.shouldCheckRecipeThisTick(tick, base)
+            || (machineMode == MODE_OPERATING && tick % 20 == 0 && (tasks.hasReturns() || tasks.hasPending()));
+    }
+
+    private CheckRecipeResult processCrafting() {
+        if (!isActive()) return CheckRecipeResultRegistry.NO_RECIPE;
+        if (tasks.hasReturns() && lastDeliveryTick != mTotalRunTime) sendOutputs();
+        if (!tasks.hasPending()) return CheckRecipeResultRegistry.NO_RECIPE;
+
+        costingEUText = MathUtils.ZERO_STRING;
+        long maxInputEU = wirelessMode ? MathUtils.toLongSafe(WirelessNetworkManager.getUserEU(ownerUUID))
+            : getMaxInputEu();
+        usedParallel = tasks.takeBatch(Math.min(mMaxParallelLong, maxInputEU / 2));
+        if (usedParallel == 0) return CheckRecipeResultRegistry.NO_RECIPE;
+
+        long cost = 2 * usedParallel;
+        if (wirelessMode) {
+            if (!WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, -cost)) {
+                tasks.requeueBatch();
+                usedParallel = 0;
+                return CheckRecipeResultRegistry.insufficientPower(cost);
+            }
+            costingEUText = NumberFormatUtil.formatNumber(cost);
+        }
+        lEUt = wirelessMode ? 0 : -cost;
+        recipesDone += usedParallel;
+        mEfficiency = 10000;
+        mEfficiencyIncrease = 10000;
+        mMaxProgresstime = Math.max(1, 40 >> mCountSpeedCasing);
+        return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    private void sendOutputs() {
+        lastDeliveryTick = mTotalRunTime;
+        var grid = getProxy().getNode()
+            .getGrid();
+        IEnergyGrid energyGrid = grid.getCache(IEnergyGrid.class);
+        IStorageGrid storageGrid = grid.getCache(IStorageGrid.class);
+        var storage = storageGrid.getItemInventory();
+        if (tasks.sendReturns(stack -> MEHandler.insertCraftingOutput(energyGrid, storage, stack, source))) markDirty();
     }
 
     @Override
@@ -725,13 +746,8 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         super.outputAfterRecipe();
         usedParallel = 0;
         if (!tasks.hasBatch()) return;
-
-        var grid = getProxy().getNode()
-            .getGrid();
-        IEnergyGrid energyGrid = grid.getCache(IEnergyGrid.class);
-        IStorageGrid storageGrid = grid.getCache(IStorageGrid.class);
-        var storage = storageGrid.getItemInventory();
-        tasks.deliverBatch(stack -> Platform.poweredInsert(energyGrid, storage, stack, source));
+        tasks.finishBatch();
+        if (isActive()) sendOutputs();
     }
 
     @Override
@@ -881,35 +897,9 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
      */
     @Override
     public void provideCrafting(ICraftingProviderHelper craftingTracker) {
-        if (mMachine && this.getProxy()
-            .isActive()
-            && !patternState.getPatterns()
-                .isEmpty()) {
-            for (var value : patternState.getPatterns()
-                .values()) {
-                craftingTracker.addCraftingOption(this, value);
-            }
-        }
-    }
-
-    /**
-     * Syncs pattern caches and emits the network change event when the pattern inventory changes.
-     */
-    @Override
-    public void onChangeInventory(IInventory inv, int slot, InvOperation operation, ItemStack removedStack,
-        ItemStack newStack) {
-        if (patternState.onPatternInventoryChanged(this, removedStack, newStack)) {
-            try {
-                this.getProxy()
-                    .getGrid()
-                    .postEvent(
-                        new MENetworkCraftingPatternChange(
-                            this,
-                            this.getProxy()
-                                .getNode()));
-            } catch (GridAccessException ignored) {
-
-            }
+        if (!mMachine || !isActive()) return;
+        for (var pattern : patternState.getPatterns()) {
+            craftingTracker.addCraftingOption(this, pattern);
         }
     }
 
@@ -918,6 +908,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         AssemblerMatrixPatternState.AcceptedBatch batch = patternState.prepareBatch(patternDetails, table);
         if (batch == null) return false;
         tasks.accept(batch.containerReturns(), batch.outputs());
+        markDirty();
         scheduleRecipeCheck(RecipeCheckReason.IMMEDIATE);
         return true;
     }
@@ -1122,48 +1113,6 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         return patternState.getPossibleOutputs();
     }
 
-    public void tryOutputInventory(IInventory inventory) {
-        int emptySlots = 0;
-        boolean ignoreEmptiness = false;
-
-        for (MTEHatchOutputBus outputBus : mOutputBusses) {
-            if (MachineUtils.isMEOutputBus(outputBus)) {
-                ignoreEmptiness = true;
-                break;
-            }
-            for (int j = 0; j < outputBus.getSizeInventory(); j++) {
-                if (outputBus.isValidSlot(j) && outputBus.getStackInSlot(j) == null) {
-                    emptySlots++;
-                }
-            }
-        }
-
-        if (emptySlots == 0 && !ignoreEmptiness) return;
-
-        for (int slot = 0; slot < inventory.getSizeInventory(); slot++) {
-            ItemStack stack = inventory.getStackInSlot(slot);
-            if (stack == null) continue;
-
-            if (!ignoreEmptiness && emptySlots < 1) break;
-
-            addOutputPartial(stack);
-
-            emptySlots--;
-
-            inventory.setInventorySlotContents(slot, null);
-        }
-
-        try {
-            this.getProxy()
-                .getGrid()
-                .postEvent(
-                    new MENetworkCraftingPatternChange(
-                        this,
-                        this.getProxy()
-                            .getNode()));
-        } catch (GridAccessException ignored) {}
-    }
-
     @Override
     public boolean isCraftingPatternProvider() {
         return true;
@@ -1171,6 +1120,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
 
     public class CombinationPatternsIInventory implements IInventory, Iterable<ItemStack> {
 
+        private final BitSet occupied = new BitSet();
         private AppEngInternalInventory[] combinationInventory = new AppEngInternalInventory[0];
 
         private AppEngInternalInventory getInventory(int ordinal) {
@@ -1179,10 +1129,8 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
             }
             var i = combinationInventory[ordinal];
             if (i == null) {
-                combinationInventory[ordinal] = i = new AppEngInternalInventory(
-                    AssemblerMatrix.this,
-                    eachPatternCasingCapacity,
-                    1);
+                // The combined inventory owns slot indexing and notifies AE once per bulk operation.
+                combinationInventory[ordinal] = i = new AppEngInternalInventory(null, eachPatternCasingCapacity, 1);
             }
             return i;
         }
@@ -1193,32 +1141,45 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         }
 
         @Override
-        public ItemStack getStackInSlot(int slotIn) {
-            size = -1;
-            return packItem(
-                getInventory(slotIn / eachPatternCasingCapacity).getStackInSlot(slotIn % eachPatternCasingCapacity));
+        public ItemStack getStackInSlot(int slot) {
+            if (!occupied.get(slot)) return null;
+            return combinationInventory[slot / eachPatternCasingCapacity].getStackInSlot(slot % eachPatternCasingCapacity);
         }
 
         @Override
         public ItemStack decrStackSize(int slot, int count) {
-            size = -1;
-            return packItem(
-                getInventory(slot / eachPatternCasingCapacity).decrStackSize(slot % eachPatternCasingCapacity, count));
+            ItemStack stack = getStackInSlot(slot);
+            if (stack == null) return null;
+            if (stack.stackSize > count) return stack.splitStack(count);
+            setInventorySlotContents(slot, null);
+            return stack;
         }
 
         @Override
         public ItemStack getStackInSlotOnClosing(int slot) {
-            size = -1;
-            return packItem(
-                getInventory(slot / eachPatternCasingCapacity)
-                    .getStackInSlotOnClosing(slot % eachPatternCasingCapacity));
+            return null;
         }
 
         @Override
         public void setInventorySlotContents(int slot, ItemStack stack) {
-            size = -1;
+            if (stack != null && stack.stackSize <= 0) stack = null;
+            if (stack == null && !occupied.get(slot)) return;
+            var base = getBaseMetaTileEntity();
+            var details = base.isServerSide()
+                ? AssemblerMatrixPatternState.decodePattern(stack, base.getWorld(), getPatternMultiply())
+                : null;
+            setPattern(slot, stack, details);
+            if (base.isServerSide()) {
+                markDirty();
+                notifyPatternChange();
+            }
+        }
+
+        private void setPattern(int slot, ItemStack stack, DireCraftingPatternDetails details) {
             getInventory(slot / eachPatternCasingCapacity)
                 .setInventorySlotContents(slot % eachPatternCasingCapacity, stack);
+            occupied.set(slot, stack != null);
+            patternState.setPattern(slot, details);
         }
 
         @Override
@@ -1238,7 +1199,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
 
         @Override
         public void markDirty() {
-
+            AssemblerMatrix.this.markDirty();
         }
 
         @Override
@@ -1258,9 +1219,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
 
         @Override
         public boolean isItemValidForSlot(int slot, ItemStack stack) {
-            size = -1;
-            return getInventory(slot / eachPatternCasingCapacity)
-                .isItemValidForSlot(slot % eachPatternCasingCapacity, stack);
+            return true;
         }
 
         public void saveNBTData(NBTTagCompound aNBT) {
@@ -1278,33 +1237,35 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
 
         public void loadNBTData(NBTTagCompound aNBT) {
             var n = aNBT.getCompoundTag("patterns");
-            for (var o : n.func_150296_c()) {
-                getInventory(Integer.parseInt(o)).readFromNBT(n.getCompoundTag(o));
-            }
-            // Patterns are decoded by the structure check instead: chunk loading reads NBT before the world is set and
-            // before script recipes exist, and a failed AE2 decode marks the pattern stack as invalid for good.
-        }
-
-        private int size = -1;
-
-        public int size() {
-            if (size < 0) {
-                size = 0;
-                for (ItemStack inv : this) {
-                    ++size;
+            occupied.clear();
+            combinationInventory = new AppEngInternalInventory[0];
+            for (var key : n.func_150296_c()) {
+                int ordinal = Integer.parseInt(key);
+                var page = getInventory(ordinal);
+                page.readFromNBT(n.getCompoundTag(key));
+                for (int i = 0; i < eachPatternCasingCapacity; i++) {
+                    if (page.getStackInSlot(i) != null) occupied.set(ordinal * eachPatternCasingCapacity + i);
                 }
             }
-            return size;
+            // Decode only after the structure check, when the world and scripted recipes are available.
+        }
+
+        public int size() {
+            return occupied.length() <= mMaxSlots ? occupied.cardinality() : occupied.get(0, mMaxSlots).cardinality();
         }
 
         public boolean isEmpty() {
-            return size() == 0;
+            return nextOccupied(0) < 0;
         }
 
-        private ItemStack packItem(ItemStack stack) {
-            if (stack == null) return null;
-            if (stack.stackSize <= 0) return null;
-            return stack;
+        private int nextOccupied(int from) {
+            int slot = occupied.nextSetBit(from);
+            return slot < mMaxSlots ? slot : -1;
+        }
+
+        private int nextEmpty(int from) {
+            int slot = occupied.nextClearBit(from);
+            return slot < mMaxSlots ? slot : -1;
         }
 
         public List<ItemStack> getAllItemsCopy() {
@@ -1316,12 +1277,7 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         }
 
         public int getFirstEmptySlot() {
-            for (int slot = 0; slot < getSizeInventory(); slot++) {
-                if (getStackInSlot(slot) == null) {
-                    return slot;
-                }
-            }
-            return -1;
+            return nextEmpty(0);
         }
 
         public boolean insertPattern(ItemStack stack) {
@@ -1332,70 +1288,32 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         }
 
         @Override
-        public @NotNull NoNullInvIteratot iterator() {
-            return new NoNullInvIteratot();
-        }
+        public @NotNull Iterator<ItemStack> iterator() {
+            return new Iterator<ItemStack>() {
 
-        public class NoNullInvIteratot implements Iterator<ItemStack> {
+                private int next = nextOccupied(0);
+                private int current = -1;
 
-            private int invOrdinal = 0;
-            private int slotOrdinal = -1;
-            private int nowInv = -1;
-            private int nowSlot = -1;
-            private boolean nowAvailable = false;
-
-            @Override
-            public boolean hasNext() {
-                upAvailable();
-                return nowAvailable;
-            }
-
-            @Override
-            public ItemStack next() {
-                if (hasNext()) {
-                    nowAvailable = false;
-                    return CombinationPatternsIInventory.this.combinationInventory[nowInv = invOrdinal]
-                        .getStackInSlot(nowSlot = slotOrdinal);
+                @Override
+                public boolean hasNext() {
+                    return next >= 0;
                 }
-                nowInv = -1;
-                nowSlot = -1;
-                return null;
-            }
 
-            @Override
-            public void remove() {
-                if (nowInv < 0) return;
-                CombinationPatternsIInventory.this.combinationInventory[nowInv].setInventorySlotContents(nowSlot, null);
-                nowInv = -1;
-                nowSlot = -1;
-            }
-
-            private void upAvailable() {
-                if (!nowAvailable) {
-                    while (mMaxSlots >= (invOrdinal * eachPatternCasingCapacity + slotOrdinal + 1)) {
-                        if (invOrdinal >= combinationInventory.length) {
-                            slotOrdinal = eachPatternCasingCapacity;
-                            break;
-                        }
-                        var inv = CombinationPatternsIInventory.this.combinationInventory[invOrdinal];
-                        if (inv == null) {
-                            ++invOrdinal;
-                            continue;
-                        }
-                        while (++slotOrdinal < inv.getSizeInventory()) {
-                            var stack = inv.getStackInSlot(slotOrdinal);
-                            if (stack != null) {
-                                nowAvailable = true;
-                                return;
-                            }
-                        }
-                        slotOrdinal = -1;
-                        ++invOrdinal;
-                    }
-                    nowInv = -1;
-                    nowSlot = -1;
+                @Override
+                public ItemStack next() {
+                    if (!hasNext()) throw new NoSuchElementException();
+                    current = next;
+                    next = nextOccupied(current + 1);
+                    return getStackInSlot(current);
                 }
-            }
+
+                @Override
+                public void remove() {
+                    if (current < 0) throw new IllegalStateException();
+                    setInventorySlotContents(current, null);
+                    current = -1;
+                }
+            };
         }
     }
 }

@@ -11,6 +11,10 @@ import appeng.api.AEApi;
 import appeng.api.features.ILocatable;
 import appeng.api.features.IWirelessTermHandler;
 import appeng.api.features.IWirelessTermRegistry;
+import appeng.api.networking.energy.IEnergyGrid;
+import appeng.api.networking.security.BaseActionSource;
+import appeng.api.storage.IMEInventory;
+import appeng.api.storage.data.IAEItemStack;
 import appeng.core.localization.PlayerMessages;
 import appeng.helpers.WirelessTerminalGuiObject;
 import appeng.tile.misc.TileSecurity;
@@ -18,6 +22,16 @@ import appeng.util.Platform;
 import cpw.mods.fml.common.Optional;
 
 public class MEHandler {
+
+    public static IAEItemStack insertCraftingOutput(IEnergyGrid energy, IMEInventory<IAEItemStack> storage,
+        IAEItemStack stack, BaseActionSource source) {
+        if (stack.getStackSize() < Long.MAX_VALUE) return Platform.poweredInsert(energy, storage, stack, source);
+
+        // AE2 adds one before rounding the power cost. Leave one item queued at the signed long limit.
+        IAEItemStack offered = stack.copy().setStackSize(Long.MAX_VALUE - 1);
+        IAEItemStack remainder = Platform.poweredInsert(energy, storage, offered, source);
+        return offered.setStackSize(remainder == null ? 1 : remainder.getStackSize() + 1);
+    }
 
     @Optional.Method(modid = "appliedenergistics2")
     public static WirelessTerminalGuiObject getTerminalGuiObject(EntityPlayer player) {

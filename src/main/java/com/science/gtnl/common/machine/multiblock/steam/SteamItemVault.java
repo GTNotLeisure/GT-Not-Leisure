@@ -105,6 +105,8 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
     public IItemList<IAEItemStack> STORE_ITEM = AEApi.instance()
         .storage()
         .createItemList();
+    // AE only removes empty records when iterating the list.
+    private int storedItemTypes;
 
     public SteamItemVault(int aID, String aName, String aNameRegional) {
         super(aID, aName, aNameRegional);
@@ -135,7 +137,7 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
 
     @Override
     public void onBlockDestroyed() {
-        if (portHatch != null) {
+        if (portHatch != null && portHatch.controller == this) {
             portHatch.unbind();
         }
         super.onBlockDestroyed();
@@ -152,9 +154,15 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
     @Override
     public void clearHatches() {
         super.clearHatches();
-        if (portHatch != null) {
-            portHatch = null;
-        }
+        portHatch = null;
+    }
+
+    @Override
+    public boolean checkStructure(boolean force, IGregTechTileEntity tile) {
+        VaultPortHatch previous = portHatch;
+        boolean formed = super.checkStructure(force, tile);
+        if (tile.isServerSide()) VaultPortHatch.updateBinding(this, previous, formed ? portHatch : null);
+        return formed;
     }
 
     @Override
@@ -224,9 +232,6 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
             return;
         }
         checkHatch(errors);
-        if (portHatch != null && portHatch.controller == null) {
-            portHatch.bind(this);
-        }
         checkCasingMin(errors, mCountCasing, 30);
     }
 
@@ -234,29 +239,27 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
     public @NotNull CheckRecipeResult checkProcessing() {
         mEfficiency = 10000;
         mEfficiencyIncrease = 10000;
-        lEUt = 128;
+        lEUt = -128;
         mMaxProgresstime = 20;
+        if (locked) return CheckRecipeResultRegistry.SUCCESSFUL;
 
-        ArrayList<ItemStack> inputItems = getStoredInputs();
-        if (!inputItems.isEmpty()) {
-            for (ItemStack aItem : inputItems) {
-                ItemStack toDeplete = aItem.copy();
-                toDeplete.stackSize = toIntAmount(injectStack(AEItemStack.create(aItem), true));
-                depleteInput(toDeplete);
-            }
+        boolean consumed = false;
+        for (ItemStack item : getStoredInputs()) {
+            int accepted = (int) injectStack(AEItemStack.create(item), true);
+            if (accepted == 0) continue;
+            item.stackSize -= accepted;
+            consumed = true;
         }
+        if (consumed) updateSlots();
 
-        if ((!this.mOutputBusses.isEmpty() || !this.mSteamOutputs.isEmpty()) && STORE_ITEM.getFirstItem() != null) {
-            IAEItemStack stack = STORE_ITEM.getFirstItem()
-                .copy();
-            stack.setStackSize(stack.getStackSize() - this.tryAddOutput(stack.getItemStack()).stackSize);
-            if (stack.getStackSize() > 0) {
-                extractStack(stack, true);
+        if (!mOutputBusses.isEmpty() || !mSteamOutputs.isEmpty()) {
+            IAEItemStack stored = STORE_ITEM.getFirstItem();
+            if (stored != null) {
+                ItemStack offered = stored.getItemStack();
+                ItemStack remaining = tryAddOutput(offered);
+                int accepted = offered.stackSize - (remaining == null ? 0 : remaining.stackSize);
+                if (accepted > 0) extractStack(stored.copy().setStackSize(accepted), true);
             }
-        }
-
-        if (this.lEUt > 0) {
-            this.lEUt = -this.lEUt;
         }
 
         return CheckRecipeResultRegistry.SUCCESSFUL;
@@ -278,7 +281,7 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
             assert tileEntity != null;
             for (int i = tileEntity.getSizeInventory() - 1; i >= 0; i--) {
                 ItemStack itemStack = tileEntity.getStackInSlot(i);
-                if (itemStack != null) {
+                if (itemStack != null && itemStack.stackSize > 0) {
                     if (isMEBus) {
                         inputsFromME.put(ItemId.createNoCopy(itemStack), itemStack);
                     } else {
@@ -296,7 +299,7 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
             assert tileEntity != null;
             for (int i = tileEntity.getSizeInventory() - 1; i >= 0; i--) {
                 ItemStack itemStack = tileEntity.getStackInSlot(i);
-                if (itemStack != null) {
+                if (itemStack != null && itemStack.stackSize > 0) {
                     rList.add(itemStack);
                 }
             }
@@ -470,11 +473,7 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
                 File vaultFile = new File(dataDir, "ItemVault_" + uuid + ".dat");
 
                 if (vaultFile.exists()) {
-                    NBTTagCompound fileNBT = CompressedStreamTools.read(vaultFile);
-                    NBTTagList itemNbt = fileNBT.getTagList("STORE_ITEM", 10);
-                    for (int i = 0; i < itemNbt.tagCount(); i++) {
-                        STORE_ITEM.add(AEItemStack.loadItemStackFromNBT(itemNbt.getCompoundTagAt(i)));
-                    }
+                    readStoredItems(CompressedStreamTools.read(vaultFile));
                     if (!vaultFile.delete()) {
                         System.err.println("Warning: Failed to delete vault file " + vaultFile);
                     }
@@ -484,13 +483,17 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
             }
         }
 
-        NBTTagList itemNbt = aNBT.getTagList("STORE_ITEM", 10);
-        if (itemNbt != null) {
-            for (int i = 0; i < itemNbt.tagCount(); i++) {
-                STORE_ITEM.add(AEItemStack.loadItemStackFromNBT(itemNbt.getCompoundTagAt(i)));
-            }
-        }
+        readStoredItems(aNBT);
+        storedItemTypes = STORE_ITEM.size();
         super.loadNBTData(aNBT);
+    }
+
+    private void readStoredItems(NBTTagCompound tag) {
+        NBTTagList items = tag.getTagList("STORE_ITEM", 10);
+        for (int i = 0; i < items.tagCount(); i++) {
+            IAEItemStack stack = AEItemStack.loadItemStackFromNBT(items.getCompoundTagAt(i));
+            if (stack != null && stack.getStackSize() > 0) STORE_ITEM.add(stack);
+        }
     }
 
     @Override
@@ -516,12 +519,13 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
     @SuppressWarnings("unchecked")
     public <T extends IAEStack<T>> T getStoredStack(T stack) {
         if (stack == null || stack.getStackType() != ITEM_STACK_TYPE) return null;
-        return (T) STORE_ITEM.findPrecise((IAEItemStack) stack);
+        IAEItemStack stored = STORE_ITEM.findPrecise((IAEItemStack) stack);
+        return stored == null || stored.getStackSize() == 0 ? null : (T) stored;
     }
 
     @Override
     public long stackTypesCount(IAEStackType<?> type) {
-        return type == ITEM_STACK_TYPE ? STORE_ITEM.size() : 0;
+        return type == ITEM_STACK_TYPE ? storedItemTypes : 0;
     }
 
     @Override
@@ -551,50 +555,45 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
 
     @Override
     public <T extends IAEStack<T>> long injectStack(T stack, boolean doInput) {
-        if (stack == null || stack.getStackType() != ITEM_STACK_TYPE) return 0;
-        if (locked) return 0;
+        if (locked || stack == null || stack.getStackSize() <= 0 || stack.getStackType() != ITEM_STACK_TYPE) return 0;
         IAEItemStack itemStack = (IAEItemStack) stack;
         IAEItemStack stored = STORE_ITEM.findPrecise(itemStack);
         long storedSize = stored == null ? 0 : stored.getStackSize();
         if (storedSize >= capacityPerItem) return doVoidExcess ? itemStack.getStackSize() : 0;
-        if (stored == null && STORE_ITEM.size() >= MAX_DISTINCT_ITEMS) return 0;
+        if (storedSize == 0 && storedItemTypes >= MAX_DISTINCT_ITEMS) return 0;
 
         long inserted = Math.min(itemStack.getStackSize(), capacityPerItem - storedSize);
         if (doInput && inserted > 0) {
             if (stored == null) {
-                STORE_ITEM.addStorage(
-                    itemStack.copy()
-                        .setStackSize(inserted));
+                STORE_ITEM.addStorage(inserted == itemStack.getStackSize() ? itemStack : itemStack.copy()
+                    .setStackSize(inserted));
             } else {
                 stored.setStackSize(storedSize + inserted);
             }
-            if (portHatch != null) {
-                portHatch.postUpdate(itemStack, inserted);
-            }
+            if (storedSize == 0) storedItemTypes++;
+            onStorageChange(itemStack, inserted);
         }
         return doVoidExcess ? itemStack.getStackSize() : inserted;
     }
 
     @Override
     public <T extends IAEStack<T>> long extractStack(T stack, boolean doOutput) {
-        if (stack == null || stack.getStackType() != ITEM_STACK_TYPE) return 0;
-        if (locked) return 0;
-        IAEItemStack itemStack = (IAEItemStack) stack;
-        IAEItemStack stored = STORE_ITEM.findPrecise(itemStack);
+        if (locked || stack == null || stack.getStackSize() <= 0) return 0;
+        T stored = getStoredStack(stack);
         if (stored == null) return 0;
 
-        long extracted = Math.min(stored.getStackSize(), itemStack.getStackSize());
+        long extracted = Math.min(stored.getStackSize(), stack.getStackSize());
         if (doOutput && extracted > 0) {
             stored.setStackSize(stored.getStackSize() - extracted);
-            if (portHatch != null) {
-                portHatch.postUpdate(itemStack, -extracted);
-            }
+            if (stored.getStackSize() == 0) storedItemTypes--;
+            onStorageChange(stack, -extracted);
         }
         return extracted;
     }
 
-    private int toIntAmount(long amount) {
-        return amount > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) amount;
+    private void onStorageChange(IAEStack<?> stack, long delta) {
+        markDirty();
+        if (portHatch != null && portHatch.controller == this) portHatch.postUpdate(stack, delta);
     }
 
     public void setCapacityItem(BigInteger capacityItem) {

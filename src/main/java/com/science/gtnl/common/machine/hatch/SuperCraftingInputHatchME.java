@@ -13,7 +13,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.IInventory;
@@ -97,10 +96,8 @@ import gregtech.api.metatileentity.CommonBaseMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
 import gregtech.api.objects.GTDualInputPattern;
-import gregtech.api.objects.XSTR;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.util.GTUtility;
-import gregtech.api.util.extensions.ArrayExt;
 import gregtech.common.config.Gregtech;
 import gregtech.common.tileentities.machines.IDualInputHatch;
 import gregtech.common.tileentities.machines.IDualInputHatchWithPattern;
@@ -136,6 +133,7 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
     // holds all internal inventories
     @SuppressWarnings("unchecked") // Java doesn't allow to create an array of a generic type.
     public PatternSlot<SuperCraftingInputHatchME>[] internalInventory = new PatternSlot[MAX_PATTERN_COUNT];
+    private List<PatternSlot<SuperCraftingInputHatchME>> installedPatterns;
     public int lastNonNullIndex = -1;
 
     // a hash map for faster lookup of pattern slots, not necessarily all valid.
@@ -342,7 +340,6 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
 
     @Override
     public int rows() {
-        if (lastNonNullIndex == -1) refreshLastNonNullIndex();
         int calculatedRows = (lastNonNullIndex + 9) / 9 + 1;
         if ((lastNonNullIndex + 1) % 9 == 0) {
             calculatedRows++;
@@ -445,14 +442,11 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
 
         // save internalInventory
         NBTTagList internalInventoryNBT = new NBTTagList();
-        for (int i = 0; i < internalInventory.length; i++) {
-            if (internalInventory[i] != null) {
-                NBTTagCompound internalInventorySlotNBT = new NBTTagCompound();
-                internalInventorySlotNBT.setInteger("patternSlot", i);
-                internalInventorySlotNBT
-                    .setTag("patternSlotNBT", internalInventory[i].writeToNBT(new NBTTagCompound()));
-                internalInventoryNBT.appendTag(internalInventorySlotNBT);
-            }
+        for (PatternSlot<SuperCraftingInputHatchME> slot : installedPatterns()) {
+            NBTTagCompound internalInventorySlotNBT = new NBTTagCompound();
+            internalInventorySlotNBT.setInteger("patternSlot", slot.slotIndex);
+            internalInventorySlotNBT.setTag("patternSlotNBT", slot.writeToNBT(new NBTTagCompound()));
+            internalInventoryNBT.appendTag(internalInventorySlotNBT);
         }
         aNBT.setTag("internalInventory", internalInventoryNBT);
         if (customName != null && !customName.isEmpty()) aNBT.setString("customName", customName);
@@ -466,6 +460,8 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
         // load internalInventory
+        Arrays.fill(internalInventory, null);
+        installedPatterns = null;
         NBTTagList internalInventoryNBT = aNBT.getTagList("internalInventory", Constants.NBT.TAG_COMPOUND);
         for (int i = 0; i < internalInventoryNBT.tagCount(); i++) {
             NBTTagCompound internalInventorySlotNBT = internalInventoryNBT.getCompoundTagAt(i);
@@ -497,11 +493,12 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
 
         // reconstruct patternDetailsPatternSlotMap
         patternDetailsPatternSlotMap.clear();
-        for (PatternSlot<SuperCraftingInputHatchME> patternSlot : internalInventory) {
-            if (patternSlot != null && patternSlot.getPatternDetails() != null) {
+        for (PatternSlot<SuperCraftingInputHatchME> patternSlot : installedPatterns()) {
+            if (patternSlot.getPatternDetails() != null) {
                 patternDetailsPatternSlotMap.put(patternSlot.getPatternDetails(), patternSlot);
             }
         }
+        refreshLastNonNullIndex();
 
         if (aNBT.hasKey("customName")) customName = aNBT.getString("customName");
         additionalConnection = aNBT.getBoolean("additionalConnection");
@@ -535,8 +532,8 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
         ret.add("Internal Inventory: ");
         int i = 0;
 
-        for (PatternSlot<SuperCraftingInputHatchME> slot : internalInventory) {
-            if (slot == null) continue;
+        for (PatternSlot<SuperCraftingInputHatchME> slot : installedPatterns()) {
+            if (slot.patternDetails == null) continue;
             IWideReadableNumberConverter nc = ReadableNumberConverter.INSTANCE;
 
             i += 1;
@@ -677,41 +674,34 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
         if (!getBaseMetaTileEntity().isServerSide()) return;
         if (index < 0 || index >= internalInventory.length) return;
 
-        World world = getBaseMetaTileEntity().getWorld();
-
-        // remove old if applicable
         PatternSlot<SuperCraftingInputHatchME> originalPattern = internalInventory[index];
+        if (originalPattern != null && ItemStack.areItemStacksEqual(originalPattern.pattern, newItem)) return;
+
+        PatternSlot<SuperCraftingInputHatchME> replacement = newItem != null
+            && newItem.getItem() instanceof ICraftingPatternItem ? new PatternSlot<>(newItem, this, index) : null;
+        if (originalPattern == null && replacement == null) return;
         if (originalPattern != null) {
-            if (originalPattern.hasChanged(newItem, world)) {
-                try {
-                    originalPattern.refund(getProxy(), getRequest(), true);
-                    for (ProcessingLogic pl : processingLogics) {
-                        pl.removeInventoryRecipeCache(originalPattern);
-                    }
-                } catch (GridAccessException ignored) {}
-                internalInventory[index] = null;
-                unmapPatternSlot(originalPattern);
-                needPatternSync = true;
-            } else {
-                return; // nothing has changed
+            if (replacement != null && originalPattern.patternDetails != null
+                && originalPattern.patternDetails.equals(replacement.patternDetails)) return;
+            originalPattern.refund(getProxy(), getRequest(), true);
+            for (ProcessingLogic pl : processingLogics) {
+                pl.removeInventoryRecipeCache(originalPattern);
             }
+            internalInventory[index] = null;
+            unmapPatternSlot(originalPattern);
         }
 
-        // original does not exist or has changed
-        if (newItem == null || !(newItem.getItem() instanceof ICraftingPatternItem)) {
+        internalInventory[index] = replacement;
+        installedPatterns = null;
+        if (replacement != null) {
+            if (replacement.patternDetails != null) {
+                patternDetailsPatternSlotMap.put(replacement.patternDetails, replacement);
+            }
+            lastNonNullIndex = Math.max(lastNonNullIndex, index);
+        } else if (index == lastNonNullIndex) {
             refreshLastNonNullIndex();
-            return;
         }
-
-        PatternSlot<SuperCraftingInputHatchME> patternSlot = new PatternSlot<>(newItem, this, index);
-        internalInventory[index] = patternSlot;
-        if (patternSlot.getPatternDetails() != null) {
-            patternDetailsPatternSlotMap.put(patternSlot.getPatternDetails(), patternSlot);
-        }
-
         needPatternSync = true;
-
-        refreshLastNonNullIndex();
     }
 
     private void unmapPatternSlot(PatternSlot<SuperCraftingInputHatchME> removed) {
@@ -727,23 +717,33 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
     }
 
     public void refreshLastNonNullIndex() {
-        lastNonNullIndex = -1;
-        if (internalInventory == null || internalInventory.length == 0) return;
+        lastNonNullIndex = internalInventory.length - 1;
+        while (lastNonNullIndex >= 0 && internalInventory[lastNonNullIndex] == null) lastNonNullIndex--;
+    }
 
-        for (int i = internalInventory.length - 1; i >= 0; i--) {
-            if (internalInventory[i] != null) {
-                lastNonNullIndex = i;
-                break;
-            }
+    // Keep the slot order, including duplicate patterns. The buffers themselves stay live.
+    private List<PatternSlot<SuperCraftingInputHatchME>> installedPatterns() {
+        if (installedPatterns == null) {
+            installedPatterns = Arrays.stream(internalInventory)
+                .filter(Objects::nonNull)
+                .toList();
         }
+        return installedPatterns;
     }
 
     @Override
     public ItemStack[] getSharedItems() {
-        ItemStack[] sharedItems = new ItemStack[SLOT_MANUAL_SIZE + 1];
-        sharedItems[0] = mInventory[SLOT_CIRCUIT];
-        System.arraycopy(mInventory, SLOT_MANUAL_START, sharedItems, 1, SLOT_MANUAL_SIZE);
-        return ArrayExt.withoutNulls(sharedItems, ItemStack[]::new);
+        int count = 0;
+        for (int i = SLOT_CIRCUIT; i < MAX_INV_COUNT; i++) {
+            if (mInventory[i] != null) count++;
+        }
+        if (count == 0) return GTValues.emptyItemStackArray;
+        ItemStack[] sharedItems = new ItemStack[count];
+        int index = 0;
+        for (int i = SLOT_CIRCUIT; i < MAX_INV_COUNT; i++) {
+            if (mInventory[i] != null) sharedItems[index++] = mInventory[i];
+        }
+        return sharedItems;
     }
 
     public void setProcessingLogic(ProcessingLogic pl) {
@@ -754,8 +754,7 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
 
     public void resetCraftingInputRecipeMap() {
         for (ProcessingLogic pl : processingLogics) {
-            for (PatternSlot<SuperCraftingInputHatchME> sl : internalInventory) {
-                if (sl == null) continue;
+            for (PatternSlot<SuperCraftingInputHatchME> sl : installedPatterns()) {
                 pl.removeInventoryRecipeCache(sl);
             }
         }
@@ -886,8 +885,7 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
     public void provideCrafting(ICraftingProviderHelper craftingTracker) {
         if (!isActive()) return;
 
-        for (PatternSlot<SuperCraftingInputHatchME> slot : internalInventory) {
-            if (slot == null) continue;
+        for (PatternSlot<SuperCraftingInputHatchME> slot : installedPatterns()) {
             ICraftingPatternDetails details = slot.getPatternDetails();
             if (details == null) {
                 ScienceNotLeisure.LOG.warn(
@@ -907,14 +905,6 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
 
         if (!(table instanceof MEInventoryCrafting meInventoryCrafting)) return false;
 
-        if (!supportFluids) {
-            for (int i = 0; i < meInventoryCrafting.getSizeInventory(); ++i) {
-                IAEStack<?> stack = meInventoryCrafting.getAEStackInSlot(i);
-                if (stack instanceof IAEFluidStack) return false;
-                ItemStack itemStack = meInventoryCrafting.getStackInSlot(i);
-                if (itemStack != null && itemStack.getItem() instanceof ItemFluidPacket) return false;
-            }
-        }
         PatternSlot<SuperCraftingInputHatchME> patternSlot = patternDetailsPatternSlotMap.get(patternDetails);
         if (patternSlot == null || !patternSlot.insertItemsAndFluids(meInventoryCrafting)) {
             return false;
@@ -930,9 +920,7 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
 
     @Override
     public Iterator<PatternSlot<SuperCraftingInputHatchME>> inventories() {
-        return Arrays.stream(internalInventory)
-            .filter(Objects::nonNull)
-            .iterator();
+        return installedPatterns().iterator();
     }
 
     @Override
@@ -942,11 +930,8 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
     }
 
     public void refundAll(boolean shouldDrop) {
-        for (PatternSlot<SuperCraftingInputHatchME> slot : internalInventory) {
-            if (slot == null) continue;
-            try {
-                slot.refund(getProxy(), getRequest(), shouldDrop);
-            } catch (GridAccessException ignored) {}
+        for (PatternSlot<SuperCraftingInputHatchME> slot : installedPatterns()) {
+            slot.refund(getProxy(), getRequest(), shouldDrop);
         }
     }
 
@@ -987,7 +972,6 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
                 te.getZCoord());
             return true;
         }
-        refreshLastNonNullIndex();
         return super.onRightclick(aBaseMetaTileEntity, aPlayer, side, aX, aY, aZ);
     }
 
@@ -1019,7 +1003,6 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
         super.setInventorySlotContents(aIndex, aStack);
         if (aIndex >= MAX_PATTERN_COUNT) return;
         onPatternChange(aIndex, aStack);
-        needPatternSync = true;
     }
 
     @Override
@@ -1039,8 +1022,8 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
 
     @Override
     public Optional<IDualInputInventory> getFirstNonEmptyInventory() {
-        for (PatternSlot<SuperCraftingInputHatchME> slot : internalInventory) {
-            if (slot != null && !slot.isEmpty()) return Optional.of(slot);
+        for (PatternSlot<SuperCraftingInputHatchME> slot : installedPatterns()) {
+            if (!slot.isEmpty()) return Optional.of(slot);
         }
         return Optional.empty();
     }
@@ -1061,12 +1044,11 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
     @Override
     public List<ItemStack> getItemsForHoloGlasses() {
         List<ItemStack> list = new ObjectArrayList<>();
-        for (PatternSlot<SuperCraftingInputHatchME> slot : internalInventory) {
-            if (slot == null) continue;
-
+        for (PatternSlot<SuperCraftingInputHatchME> slot : installedPatterns()) {
+            if (slot.patternDetails == null) continue;
             IAEItemStack[] outputs = slot.getPatternDetails()
                 .getCondensedOutputs();
-            list.add(outputs[0].getItemStack());
+            if (outputs.length > 0) list.add(outputs[0].getItemStack());
         }
         return list;
     }
@@ -1076,26 +1058,19 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
         boolean backwards = (val & 2) != 0;
         CraftingGridCache.pauseRebuilds();
         try {
-            IInventory patterns = this.getPatterns();
-            TileEntity te = this.getTileEntity();
-            for (int i = 0; i < patterns.getSizeInventory(); i++) {
-                ItemStack stack = patterns.getStackInSlot(i);
-                if (stack != null && stack.getItem() instanceof ICraftingPatternItem cpi) {
-                    ICraftingPatternDetails details = cpi.getPatternForItem(stack, te.getWorldObj());
-                    if (details != null && !details.isCraftable()) {
-                        int max = backwards ? PatternMultiplierHelper.getMaxBitDivider(details)
-                            : PatternMultiplierHelper.getMaxBitMultiplier(details);
-                        if (max > 0) {
-                            ItemStack copy = stack.copy();
-                            PatternMultiplierHelper
-                                .applyModification(copy, (fast ? Math.min(3, max) : 1) * (backwards ? -1 : 1));
-                            patterns.setInventorySlotContents(i, copy);
-                        }
-                    }
-                }
+            for (PatternSlot<SuperCraftingInputHatchME> slot : installedPatterns()) {
+                ICraftingPatternDetails details = slot.patternDetails;
+                if (details == null || details.isCraftable()) continue;
+                int max = backwards ? PatternMultiplierHelper.getMaxBitDivider(details)
+                    : PatternMultiplierHelper.getMaxBitMultiplier(details);
+                if (max <= 0) continue;
+                ItemStack copy = slot.pattern.copy();
+                PatternMultiplierHelper.applyModification(copy, (fast ? Math.min(3, max) : 1) * (backwards ? -1 : 1));
+                setInventorySlotContents(slot.slotIndex, copy);
             }
-        } catch (Throwable ignored) {}
-        CraftingGridCache.unpauseRebuilds();
+        } finally {
+            CraftingGridCache.unpauseRebuilds();
+        }
     }
 
     // Each pattern slot in the crafting input hatch has its own internal inventory
@@ -1159,34 +1134,26 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
         }
 
         public ItemStack[] getNonNullManualInventory() {
-            int base = MAX_INV_COUNT + this.slotIndex * 9;
-
-            int nonNullCount = 0;
-            for (int i = 0; i < 9; i++) {
-                ItemStack stack = parentMTE.getRealInventory()[base + i];
-                if (stack != null && stack.stackSize > 0) {
-                    nonNullCount++;
-                }
-            }
-
-            if (nonNullCount == 0) return GTValues.emptyItemStackArray;
-
-            ItemStack[] res = new ItemStack[nonNullCount];
-            int current = 0;
-            for (int i = 0; i < 9; i++) {
-                ItemStack stack = parentMTE.getRealInventory()[base + i];
-                if (stack != null && stack.stackSize > 0) {
-                    res[current++] = stack;
-                }
-            }
-            return res;
+            return collectItemInputs(Collections.emptyList());
         }
 
-        public boolean hasChanged(ItemStack newPattern, World world) {
-            return newPattern == null || patternDetails == null
-                || (!ItemStack.areItemStacksEqual(pattern, newPattern) && !this.patternDetails.equals(
-                    ((ICraftingPatternItem) Objects.requireNonNull(pattern.getItem()))
-                        .getPatternForItem(newPattern, world)));
+        private ItemStack[] collectItemInputs(List<ItemStack> buffered) {
+            ItemStack[] inventory = parentMTE.getRealInventory();
+            int base = MAX_INV_COUNT + slotIndex * 9;
+            int count = buffered.size();
+            for (int i = base; i < base + 9; i++) {
+                if (inventory[i] != null && inventory[i].stackSize > 0) count++;
+            }
+            if (count == 0) return GTValues.emptyItemStackArray;
+
+            ItemStack[] inputs = buffered.toArray(new ItemStack[count]);
+            int index = buffered.size();
+            if (index < count) {
+                for (int i = base; i < base + 9; i++) {
+                    if (inventory[i] != null && inventory[i].stackSize > 0) inputs[index++] = inventory[i];
+                }
+            }
+            return inputs;
         }
 
         public void updateSlotItems() {
@@ -1208,12 +1175,10 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
         }
 
         public boolean isManualItemEmpty() {
-            int base = MAX_INV_COUNT + this.slotIndex * 9;
-
-            for (int i = 0; i < 9; i++) {
-                if (parentMTE.getRealInventory()[base + i] != null) {
-                    return false;
-                }
+            ItemStack[] inventory = parentMTE.getRealInventory();
+            int base = MAX_INV_COUNT + slotIndex * 9;
+            for (int i = base; i < base + 9; i++) {
+                if (inventory[i] != null && inventory[i].stackSize > 0) return false;
             }
             return true;
         }
@@ -1235,23 +1200,14 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
 
         @Override
         public ItemStack[] getItemInputs() {
-            if (isItemEmpty()) return GTValues.emptyItemStackArray;
-            ItemStack[] manualInventory = getNonNullManualInventory();
-            ItemStack[] itemInputs = new ItemStack[itemInventory.size() + manualInventory.length];
-            int current = 0;
-            for (ItemStack itemStack : itemInventory) {
-                itemInputs[current++] = itemStack;
-            }
-            for (ItemStack itemStack : manualInventory) {
-                itemInputs[current++] = itemStack;
-            }
-            return itemInputs;
+            updateSlotItems();
+            return collectItemInputs(itemInventory);
         }
 
         @Override
         public FluidStack[] getFluidInputs() {
-            if (isEmpty()) return GTValues.emptyFluidStackArray;
-            return fluidInventory.toArray(new FluidStack[0]);
+            if (isFluidEmpty()) return GTValues.emptyFluidStackArray;
+            return fluidInventory.toArray(new FluidStack[fluidInventory.size()]);
         }
 
         @Override
@@ -1315,140 +1271,130 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
          * dropped to the world (the fluids are dropped as AE2FC fluid drop). Otherwise, they are still left in the
          * inventory.
          */
-        public void refund(AENetworkProxy proxy, BaseActionSource src, boolean shouldDrop) throws GridAccessException {
-            IMEMonitor<IAEItemStack> sg = proxy.getStorage()
-                .getItemInventory();
-            for (ItemStack itemStack : itemInventory) {
-                if (itemStack == null || itemStack.stackSize == 0) continue;
-                IAEItemStack rest = Platform.poweredInsert(
-                    proxy.getEnergy(),
-                    sg,
-                    AEApi.instance()
-                        .storage()
-                        .createItemStack(itemStack),
-                    src);
-                itemStack.stackSize = rest != null && rest.getStackSize() > 0 ? (int) rest.getStackSize() : 0;
+        public void refund(AENetworkProxy proxy, BaseActionSource src, boolean shouldDrop) {
+            updateSlotItems();
+            updateSlotFluids();
+            if (itemInventory.isEmpty() && fluidInventory.isEmpty()) return;
 
-                if (Gregtech.machines.allowCribDropItems && shouldDrop && itemStack.stackSize > 0) {
-                    World world = parentMTE.getBaseMetaTileEntity()
-                        .getWorld();
-                    EntityItem entityItem = new EntityItem(
-                        world,
-                        parentMTE.getBaseMetaTileEntity()
-                            .getXCoord() + XSTR.XSTR_INSTANCE.nextFloat() * 0.8F
-                            + 0.1F,
-                        parentMTE.getBaseMetaTileEntity()
-                            .getYCoord() + XSTR.XSTR_INSTANCE.nextFloat() * 0.8F
-                            + 0.1F,
-                        parentMTE.getBaseMetaTileEntity()
-                            .getZCoord() + XSTR.XSTR_INSTANCE.nextFloat() * 0.8F
-                            + 0.1F,
-                        GTUtility.copy(itemStack));
-                    entityItem.motionX = XSTR.XSTR_INSTANCE.nextGaussian() * 0.05;
-                    entityItem.motionY = XSTR.XSTR_INSTANCE.nextGaussian() * 0.25;
-                    entityItem.motionZ = XSTR.XSTR_INSTANCE.nextGaussian() * 0.05;
-                    world.spawnEntityInWorld(entityItem);
-
-                    itemStack.stackSize = 0;
+            try {
+                var storage = proxy.getStorage();
+                var energy = proxy.getEnergy();
+                if (!itemInventory.isEmpty()) {
+                    IMEMonitor<IAEItemStack> items = storage.getItemInventory();
+                    for (ItemStack item : itemInventory) {
+                        IAEItemStack rest = Platform.poweredInsert(
+                            energy,
+                            items,
+                            AEApi.instance()
+                                .storage()
+                                .createItemStack(item),
+                            src);
+                        item.stackSize = rest == null ? 0 : (int) rest.getStackSize();
+                    }
+                    updateSlotItems();
                 }
-            }
-            IMEMonitor<IAEFluidStack> fsg = proxy.getStorage()
-                .getFluidInventory();
-            for (FluidStack fluidStack : fluidInventory) {
-                if (fluidStack == null || fluidStack.amount == 0) continue;
-                IAEFluidStack rest = Platform.poweredInsert(
-                    proxy.getEnergy(),
-                    fsg,
-                    AEApi.instance()
-                        .storage()
-                        .createFluidStack(fluidStack),
-                    src);
-                fluidStack.amount = rest != null && rest.getStackSize() > 0 ? (int) rest.getStackSize() : 0;
-
-                if (Gregtech.machines.allowCribDropItems && shouldDrop && fluidStack.amount > 0) {
-                    World world = parentMTE.getBaseMetaTileEntity()
-                        .getWorld();
-
-                    ItemStack fluidPacketItemStack = ItemFluidPacket.newStack(fluidStack);
-                    if (fluidPacketItemStack == null) continue;
-
-                    EntityItem entityItem = new EntityItem(
-                        world,
-                        parentMTE.getBaseMetaTileEntity()
-                            .getXCoord() + XSTR.XSTR_INSTANCE.nextFloat() * 0.8F
-                            + 0.1F,
-                        parentMTE.getBaseMetaTileEntity()
-                            .getYCoord() + XSTR.XSTR_INSTANCE.nextFloat() * 0.8F
-                            + 0.1F,
-                        parentMTE.getBaseMetaTileEntity()
-                            .getZCoord() + XSTR.XSTR_INSTANCE.nextFloat() * 0.8F
-                            + 0.1F,
-                        fluidPacketItemStack);
-                    entityItem.motionX = XSTR.XSTR_INSTANCE.nextGaussian() * 0.05;
-                    entityItem.motionY = XSTR.XSTR_INSTANCE.nextGaussian() * 0.25;
-                    entityItem.motionZ = XSTR.XSTR_INSTANCE.nextGaussian() * 0.05;
-                    world.spawnEntityInWorld(entityItem);
-
-                    fluidStack.amount = 0;
+                if (!fluidInventory.isEmpty()) {
+                    IMEMonitor<IAEFluidStack> fluids = storage.getFluidInventory();
+                    for (FluidStack fluid : fluidInventory) {
+                        IAEFluidStack rest = Platform.poweredInsert(
+                            energy,
+                            fluids,
+                            AEApi.instance()
+                                .storage()
+                                .createFluidStack(fluid),
+                            src);
+                        fluid.amount = rest == null ? 0 : (int) rest.getStackSize();
+                    }
+                    updateSlotFluids();
                 }
+            } catch (GridAccessException ignored) {
+                // A disconnected grid leaves the entire buffer for the same remainder handling.
             }
+
+            if (!shouldDrop || !Gregtech.machines.allowCribDropItems) return;
+            IGregTechTileEntity base = parentMTE.getBaseMetaTileEntity();
+            for (ItemStack item : itemInventory) {
+                drop(base, item.copy());
+                item.stackSize = 0;
+            }
+            fluidInventory.removeIf(fluid -> {
+                ItemStack packet = ItemFluidPacket.newStack(fluid);
+                if (packet == null) return false;
+                drop(base, packet);
+                fluid.amount = 0;
+                return true;
+            });
+            itemInventory.clear();
+        }
+
+        private static void drop(IGregTechTileEntity base, ItemStack stack) {
+            GTUtility.dropItemToBlockPos(
+                base.getWorld(),
+                base.getXCoord(),
+                base.getYCoord(),
+                base.getZCoord(),
+                stack,
+                true,
+                false);
         }
 
         private void insertItem(IAEItemStack inserted) {
-            List<ItemStack> splitStacks = new ObjectArrayList<>();
-            ItemStack compareStack = inserted.getItemStack();
-            for (ItemStack itemStack : itemInventory) {
-                if (itemStack.stackSize == Integer.MAX_VALUE) continue;
-                if (GTUtility.areStacksEqual(compareStack, itemStack)) {
-                    if (inserted.getStackSize() > Integer.MAX_VALUE
-                        || itemStack.stackSize > Integer.MAX_VALUE - inserted.getStackSize()) {
-                        inserted.decStackSize(Integer.MAX_VALUE - itemStack.stackSize);
-                        itemStack.stackSize = Integer.MAX_VALUE;
-                    } else {
-                        itemStack.stackSize += (int) inserted.getStackSize();
-                        return;
-                    }
-                }
+            long remaining = inserted.getStackSize();
+            ItemStack stack = inserted.getItemStack();
+            for (ItemStack item : itemInventory) {
+                if (item.stackSize == Integer.MAX_VALUE || !GTUtility.areStacksEqual(stack, item)) continue;
+                int added = (int) Math.min(remaining, Integer.MAX_VALUE - item.stackSize);
+                item.stackSize += added;
+                remaining -= added;
+                if (remaining == 0) return;
             }
-
-            while (inserted.getStackSize() > Integer.MAX_VALUE) {
-                splitStacks.add(inserted.getItemStack());
-                inserted.decStackSize(Integer.MAX_VALUE);
+            while (remaining > Integer.MAX_VALUE) {
+                itemInventory.add(inserted.getItemStack());
+                remaining -= Integer.MAX_VALUE;
             }
-            if (inserted.getStackSize() > 0) {
-                splitStacks.add(inserted.getItemStack());
+            if (remaining > 0) {
+                stack.stackSize = (int) remaining;
+                itemInventory.add(stack);
             }
-            itemInventory.addAll(splitStacks);
         }
 
         private void insertFluid(IAEFluidStack inserted) {
-            List<FluidStack> splitStacks = new ObjectArrayList<>();
-            FluidStack compareStack = inserted.getFluidStack();
-            for (FluidStack fluidStack : fluidInventory) {
-                if (fluidStack.amount == Integer.MAX_VALUE) continue;
-                if (GTUtility.areFluidsEqual(compareStack, fluidStack)) {
-                    if (inserted.getStackSize() > Integer.MAX_VALUE
-                        || fluidStack.amount > Integer.MAX_VALUE - inserted.getStackSize()) {
-                        inserted.decStackSize(Integer.MAX_VALUE - fluidStack.amount);
-                        fluidStack.amount = Integer.MAX_VALUE;
-                    } else {
-                        fluidStack.amount += (int) inserted.getStackSize();
-                        return;
-                    }
-                }
+            long remaining = inserted.getStackSize();
+            FluidStack stack = inserted.getFluidStack();
+            for (FluidStack fluid : fluidInventory) {
+                if (fluid.amount == Integer.MAX_VALUE || !GTUtility.areFluidsEqual(stack, fluid)) continue;
+                int added = (int) Math.min(remaining, Integer.MAX_VALUE - fluid.amount);
+                fluid.amount += added;
+                remaining -= added;
+                if (remaining == 0) return;
             }
-
-            while (inserted.getStackSize() > Integer.MAX_VALUE) {
-                splitStacks.add(inserted.getFluidStack());
-                inserted.decStackSize(Integer.MAX_VALUE);
+            while (remaining > Integer.MAX_VALUE) {
+                fluidInventory.add(inserted.getFluidStack());
+                remaining -= Integer.MAX_VALUE;
             }
-            if (inserted.getStackSize() > 0) {
-                splitStacks.add(inserted.getFluidStack());
+            if (remaining > 0) {
+                stack.amount = (int) remaining;
+                fluidInventory.add(stack);
             }
-            fluidInventory.addAll(splitStacks);
         }
 
         public boolean insertItemsAndFluids(MEInventoryCrafting inventoryCrafting) {
+            // AE retains the entire crafting table on rejection. Validate it before changing any buffer.
+            boolean fluids = parentMTE.supportsFluids();
+            long stacks = 0;
+            for (int i = 0; i < inventoryCrafting.getSizeInventory(); ++i) {
+                IAEStack<?> stack = inventoryCrafting.getAEStackInSlot(i);
+                if (stack == null) continue;
+                if (stack instanceof IAEItemStack item) {
+                    if (!fluids && item.getItem() instanceof ItemFluidPacket) return false;
+                } else if (!fluids || !(stack instanceof IAEFluidStack)) {
+                    return false;
+                }
+                long amount = stack.getStackSize();
+                if (amount < 0) return false;
+                if (amount > 0) stacks += 1 + (amount - 1) / Integer.MAX_VALUE;
+                if (stacks > SuperDualInputHatchME.MAX_INT_STACKS) return false;
+            }
             for (int i = 0; i < inventoryCrafting.getSizeInventory(); ++i) {
                 IAEStack<?> stack = inventoryCrafting.getAEStackInSlot(i);
                 if (stack instanceof IAEFluidStack fluidStack) {

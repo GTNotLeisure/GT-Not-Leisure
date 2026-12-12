@@ -20,6 +20,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 import com.science.gtnl.common.me.InterfaceNameLocalization;
 
 import appeng.api.util.IInterfaceViewable;
+import gregtech.api.enums.GTValues;
 import gregtech.api.enums.ItemList;
 import gregtech.api.enums.Textures;
 import gregtech.api.interfaces.IDataCopyable;
@@ -44,14 +45,10 @@ import mcp.mobius.waila.api.IWailaDataAccessor;
 @IMetaTileEntity.SkipGenerateDescription
 public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualInputHatch, IDataCopyable, IHatchWatcher {
 
-    private SuperCraftingInputHatchME masterSuper;
-    private int masterSuperX, masterSuperY, masterSuperZ;
-    private boolean masterSuperSet = false;
-
-    private MTEHatchCraftingInputME craftingMaster;
-    private int craftingMasterX, craftingMasterY, craftingMasterZ;
-    private boolean craftingMasterSet = false;
-    private boolean registeredWithMaster = false;
+    // The saved target survives chunk unloads. Only the live hatch holds a watcher registration.
+    private Class<? extends IDualInputHatch> masterType;
+    private int masterX, masterY, masterZ;
+    private IDualInputHatch master;
 
     public SuperCraftingInputProxy(int aID, String aName, String aNameRegional) {
         super(
@@ -97,72 +94,52 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
     @Override
     public void onPostTick(IGregTechTileEntity aBaseMetaTileEntity, long aTimer) {
         super.onPostTick(aBaseMetaTileEntity, aTimer);
-        if (aTimer % 100 == 0) {
-            if (masterSuperSet && getMasterSuper() == null) {
-                trySetSuperMasterFromCoord(masterSuperX, masterSuperY, masterSuperZ);
-            }
-            if (craftingMasterSet && getCraftingMaster() == null) {
-                trySetCraftingMasterFromCoord(craftingMasterX, craftingMasterY, craftingMasterZ);
-            }
+        if (!aBaseMetaTileEntity.isServerSide() || aTimer % 100 != 0 || masterType == null || linkedMaster() != null)
+            return;
+        if (aBaseMetaTileEntity.getWorld().blockExists(masterX, masterY, masterZ)) {
+            trySetMaster(masterX, masterY, masterZ, masterType);
         }
+    }
+
+    @Override
+    public void onUnload() {
+        disconnect();
+        super.onUnload();
+    }
+
+    @Override
+    public void onRemoval() {
+        disconnect();
+        super.onRemoval();
     }
 
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
-
-        if (aNBT.hasKey("masterSuper")) {
-            loadSuperMasterData(aNBT.getCompoundTag("masterSuper"));
-            aNBT.removeTag("craftingMaster");
-        } else if (aNBT.hasKey("craftingMaster")) {
-            loadCraftingMasterData(aNBT.getCompoundTag("craftingMaster"));
-            aNBT.removeTag("masterSuper");
+        disconnect();
+        boolean isSuper = aNBT.hasKey("masterSuper");
+        if (!isSuper && !aNBT.hasKey("craftingMaster")) {
+            masterType = null;
+            return;
         }
-    }
-
-    private void loadSuperMasterData(NBTTagCompound masterNBT) {
-        masterSuperX = masterNBT.getInteger("xSuper");
-        masterSuperY = masterNBT.getInteger("ySuper");
-        masterSuperZ = masterNBT.getInteger("zSuper");
-        masterSuperSet = true;
-        clearCraftingMaster();
-    }
-
-    private void loadCraftingMasterData(NBTTagCompound masterNBT) {
-        craftingMasterX = masterNBT.getInteger("x");
-        craftingMasterY = masterNBT.getInteger("y");
-        craftingMasterZ = masterNBT.getInteger("z");
-        craftingMasterSet = true;
-        clearSuperMaster();
+        masterType = isSuper ? SuperCraftingInputHatchME.class : MTEHatchCraftingInputME.class;
+        NBTTagCompound target = aNBT.getCompoundTag(isSuper ? "masterSuper" : "craftingMaster");
+        masterX = target.getInteger(isSuper ? "xSuper" : "x");
+        masterY = target.getInteger(isSuper ? "ySuper" : "y");
+        masterZ = target.getInteger(isSuper ? "zSuper" : "z");
     }
 
     @Override
     public void saveNBTData(NBTTagCompound aNBT) {
         super.saveNBTData(aNBT);
-
-        if (masterSuperSet) {
-            saveSuperMasterData(aNBT);
-        } else if (craftingMasterSet) {
-            saveCraftingMasterData(aNBT);
-        }
-    }
-
-    private void saveSuperMasterData(NBTTagCompound aNBT) {
-        NBTTagCompound masterNBT = new NBTTagCompound();
-        masterNBT.setInteger("xSuper", masterSuperX);
-        masterNBT.setInteger("ySuper", masterSuperY);
-        masterNBT.setInteger("zSuper", masterSuperZ);
-        aNBT.setTag("masterSuper", masterNBT);
-        aNBT.removeTag("craftingMaster");
-    }
-
-    private void saveCraftingMasterData(NBTTagCompound aNBT) {
-        NBTTagCompound masterNBT = new NBTTagCompound();
-        masterNBT.setInteger("x", craftingMasterX);
-        masterNBT.setInteger("y", craftingMasterY);
-        masterNBT.setInteger("z", craftingMasterZ);
-        aNBT.setTag("craftingMaster", masterNBT);
-        aNBT.removeTag("masterSuper");
+        if (masterType == null) return;
+        boolean isSuper = masterType == SuperCraftingInputHatchME.class;
+        NBTTagCompound target = new NBTTagCompound();
+        target.setInteger(isSuper ? "xSuper" : "x", masterX);
+        target.setInteger(isSuper ? "ySuper" : "y", masterY);
+        target.setInteger(isSuper ? "zSuper" : "z", masterZ);
+        aNBT.setTag(isSuper ? "masterSuper" : "craftingMaster", target);
+        aNBT.removeTag(isSuper ? "craftingMaster" : "masterSuper");
     }
 
     @Override
@@ -172,34 +149,25 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
 
     @Override
     public String[] getInfoData() {
-        var ret = new ObjectArrayList<String>();
-        if (getMasterSuper() != null) {
-            ret.add(
-                IGregTechDeviceInformation.encode(
-                    "gtnl.hatch.super_crafting_input_proxy.master_super",
-                    masterSuperX,
-                    masterSuperY,
-                    masterSuperZ));
-            ret.addAll(Arrays.asList(getMasterSuper().getInfoData()));
-        } else if (getCraftingMaster() != null) {
-            ret.add(
-                IGregTechDeviceInformation.encode(
-                    "gtnl.hatch.super_crafting_input_proxy.crafting_master",
-                    craftingMasterX,
-                    craftingMasterY,
-                    craftingMasterZ));
-            ret.addAll(Arrays.asList(getCraftingMaster().getInfoData()));
-        } else {
-            ret.add("gtnl.hatch.super_crafting_input_proxy.unlinked");
+        if (!(linkedMaster() instanceof MTEHatchInputBus hatch)) {
+            return new String[] { "gtnl.hatch.super_crafting_input_proxy.unlinked" };
         }
+        var ret = new ObjectArrayList<String>();
+        ret.add(
+            IGregTechDeviceInformation.encode(
+                hatch instanceof SuperCraftingInputHatchME ? "gtnl.hatch.super_crafting_input_proxy.master_super"
+                    : "gtnl.hatch.super_crafting_input_proxy.crafting_master",
+                masterX,
+                masterY,
+                masterZ));
+        ret.addAll(Arrays.asList(hatch.getInfoData()));
         return ret.toArray(new String[0]);
     }
 
     @Override
     public byte getTierForStructure() {
-        if (getMasterSuper() != null) return getMasterSuper().getTierForStructure();
-        if (getCraftingMaster() != null) return getCraftingMaster().getTierForStructure();
-        return super.getTierForStructure();
+        return linkedMaster() instanceof MTEHatchInputBus hatch ? hatch.getTierForStructure()
+            : super.getTierForStructure();
     }
 
     @Override
@@ -216,16 +184,14 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
 
     @Override
     public void addWatcher(IHatchWatcher watcher) {
-        watchers.add(watcher);
-        registerWithMaster();
+        super.addWatcher(watcher);
+        if (watchers.size() == 1 && linkedMaster() != null) master.addWatcher(this);
     }
 
     @Override
     public void removeWatcher(IHatchWatcher watcher) {
-        watchers.remove(watcher);
-        if (watchers.isEmpty()) {
-            unregisterFromMaster();
-        }
+        super.removeWatcher(watcher);
+        if (watchers.isEmpty() && master != null) master.removeWatcher(this);
     }
 
     @Override
@@ -237,34 +203,26 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
 
     @Override
     public Iterator<? extends IDualInputInventory> inventories() {
-        if (getMasterSuper() != null) return getMasterSuper().inventories();
-        if (getCraftingMaster() != null) return getCraftingMaster().inventories();
-        return Collections.emptyIterator();
+        IDualInputHatch hatch = linkedMaster();
+        return hatch != null ? hatch.inventories() : Collections.emptyIterator();
     }
 
     @Override
     public Optional<IDualInputInventory> getFirstNonEmptyInventory() {
-        if (getMasterSuper() != null) return getMasterSuper().getFirstNonEmptyInventory();
-        if (getCraftingMaster() != null) return getCraftingMaster().getFirstNonEmptyInventory();
-        return Optional.empty();
+        IDualInputHatch hatch = linkedMaster();
+        return hatch != null ? hatch.getFirstNonEmptyInventory() : Optional.empty();
     }
 
     @Override
     public boolean supportsFluids() {
-        if (getMasterSuper() != null) return getMasterSuper().supportsFluids();
-        if (getCraftingMaster() != null) return getCraftingMaster().supportsFluids();
-        return false;
+        IDualInputHatch hatch = linkedMaster();
+        return hatch != null && hatch.supportsFluids();
     }
 
     @Override
     public ItemStack[] getSharedItems() {
-        if (getMasterSuper() != null) {
-            return getMasterSuper().getSharedItems();
-        } else if (getCraftingMaster() != null) {
-            return getCraftingMaster().getSharedItems();
-        } else {
-            return new ItemStack[0];
-        }
+        IDualInputHatch hatch = linkedMaster();
+        return hatch != null ? hatch.getSharedItems() : GTValues.emptyItemStackArray;
     }
 
     @Override
@@ -278,40 +236,31 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
     }
 
     public SuperCraftingInputHatchME trySetSuperMasterFromCoord(int x, int y, int z) {
-        unregisterFromMaster();
-        clearCraftingMaster();
-        TileEntity te = getBaseMetaTileEntity().getWorld()
-            .getTileEntity(x, y, z);
-        if (te instanceof IGregTechTileEntity gtTe
-            && gtTe.getMetaTileEntity() instanceof SuperCraftingInputHatchME mte) {
-            masterSuperX = x;
-            masterSuperY = y;
-            masterSuperZ = z;
-            masterSuperSet = true;
-            masterSuper = mte;
-            registerWithMaster();
-            return mte;
-        }
-        registerWithMaster();
-        return null;
+        return trySetMaster(x, y, z, SuperCraftingInputHatchME.class);
     }
 
     public MTEHatchCraftingInputME trySetCraftingMasterFromCoord(int x, int y, int z) {
-        unregisterFromMaster();
-        clearSuperMaster();
-        TileEntity te = getBaseMetaTileEntity().getWorld()
+        return trySetMaster(x, y, z, MTEHatchCraftingInputME.class);
+    }
+
+    private <T extends IDualInputHatch> T trySetMaster(int x, int y, int z, Class<T> type) {
+        TileEntity tile = getBaseMetaTileEntity().getWorld()
             .getTileEntity(x, y, z);
-        if (te instanceof IGregTechTileEntity gtTe && gtTe.getMetaTileEntity() instanceof MTEHatchCraftingInputME mte) {
-            craftingMasterX = x;
-            craftingMasterY = y;
-            craftingMasterZ = z;
-            craftingMasterSet = true;
-            craftingMaster = mte;
-            registerWithMaster();
-            return mte;
+        if (!(tile instanceof IGregTechTileEntity gt) || !type.isInstance(gt.getMetaTileEntity())) return null;
+        T target = type.cast(gt.getMetaTileEntity());
+        if (target == master) return target;
+
+        disconnect();
+        masterType = type;
+        masterX = x;
+        masterY = y;
+        masterZ = z;
+        master = target;
+        if (!watchers.isEmpty()) {
+            master.addWatcher(this);
+            notifyWatchers();
         }
-        registerWithMaster();
-        return null;
+        return target;
     }
 
     private boolean tryLinkDataStick(EntityPlayer aPlayer) {
@@ -352,13 +301,8 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
         if (!(aPlayer instanceof EntityPlayerMP)) return false;
         if (tryLinkDataStick(aPlayer)) return true;
 
-        if (getMasterSuper() != null) {
-            return getMasterSuper().onRightclick(getMasterSuper().getBaseMetaTileEntity(), aPlayer);
-        }
-        if (getCraftingMaster() != null) {
-            return getCraftingMaster().onRightclick(getCraftingMaster().getBaseMetaTileEntity(), aPlayer);
-        }
-        return false;
+        return linkedMaster() instanceof MTEHatchInputBus hatch
+            && hatch.onRightclick(hatch.getBaseMetaTileEntity(), aPlayer);
     }
 
     @Override
@@ -390,19 +334,12 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
     public NBTTagCompound getCopiedData(EntityPlayer player) {
         NBTTagCompound tag = new NBTTagCompound();
 
-        if (masterSuperSet) {
-            tag.setString("dataType", "SUPER");
+        if (masterType != null) {
+            tag.setString("dataType", masterType == SuperCraftingInputHatchME.class ? "SUPER" : "CRAFTING");
             NBTTagCompound data = new NBTTagCompound();
-            data.setInteger("x", masterSuperX);
-            data.setInteger("y", masterSuperY);
-            data.setInteger("z", masterSuperZ);
-            tag.setTag("dataPayload", data);
-        } else if (craftingMasterSet) {
-            tag.setString("dataType", "CRAFTING");
-            NBTTagCompound data = new NBTTagCompound();
-            data.setInteger("x", craftingMasterX);
-            data.setInteger("y", craftingMasterY);
-            data.setInteger("z", craftingMasterZ);
+            data.setInteger("x", masterX);
+            data.setInteger("y", masterY);
+            data.setInteger("z", masterZ);
             tag.setTag("dataPayload", data);
         }
         return tag;
@@ -448,22 +385,16 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
     @Override
     public void getWailaNBTData(EntityPlayerMP player, TileEntity tile, NBTTagCompound tag, World world, int x, int y,
         int z) {
-        tag.setBoolean("superLinked", getMasterSuper() != null);
-        tag.setBoolean("craftingLinked", getCraftingMaster() != null);
-
-        if (masterSuperSet) {
-            tag.setInteger("superMasterX", masterSuperX);
-            tag.setInteger("superMasterY", masterSuperY);
-            tag.setInteger("superMasterZ", masterSuperZ);
+        IDualInputHatch hatch = linkedMaster();
+        tag.setBoolean("superLinked", hatch instanceof SuperCraftingInputHatchME);
+        tag.setBoolean("craftingLinked", hatch instanceof MTEHatchCraftingInputME);
+        if (hatch instanceof IInterfaceViewable viewable) {
+            String key = hatch instanceof SuperCraftingInputHatchME ? "superMaster" : "craftingMaster";
+            tag.setInteger(key + "X", masterX);
+            tag.setInteger(key + "Y", masterY);
+            tag.setInteger(key + "Z", masterZ);
+            gtnl$writeMasterName(tag, key, viewable);
         }
-        if (craftingMasterSet) {
-            tag.setInteger("craftingMasterX", craftingMasterX);
-            tag.setInteger("craftingMasterY", craftingMasterY);
-            tag.setInteger("craftingMasterZ", craftingMasterZ);
-        }
-
-        if (getMasterSuper() != null) gtnl$writeMasterName(tag, "superMaster", getMasterSuper());
-        if (getCraftingMaster() != null) gtnl$writeMasterName(tag, "craftingMaster", getCraftingMaster());
 
         super.getWailaNBTData(player, tile, tag, world, x, y, z);
     }
@@ -480,59 +411,25 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
 
     @Override
     public List<ItemStack> getItemsForHoloGlasses() {
-        if (getMasterSuper() != null) return getMasterSuper().getItemsForHoloGlasses();
-        if (getCraftingMaster() != null) return getCraftingMaster().getItemsForHoloGlasses();
-        return null;
+        IDualInputHatch hatch = linkedMaster();
+        return hatch != null ? hatch.getItemsForHoloGlasses() : null;
     }
 
     public SuperCraftingInputHatchME getMasterSuper() {
-        if (masterSuper == null) return null;
-        if (masterSuper.getBaseMetaTileEntity() == null) {
-            unregisterFromMaster();
-            masterSuper = null;
-        }
-        return masterSuper;
+        return linkedMaster() instanceof SuperCraftingInputHatchME hatch ? hatch : null;
     }
 
     public MTEHatchCraftingInputME getCraftingMaster() {
-        if (craftingMaster == null) return null;
-        if (craftingMaster.getBaseMetaTileEntity() == null) {
-            unregisterFromMaster();
-            craftingMaster = null;
-        }
-        return craftingMaster;
+        return linkedMaster() instanceof MTEHatchCraftingInputME hatch ? hatch : null;
     }
 
-    private void clearSuperMaster() {
-        masterSuper = null;
-        masterSuperSet = false;
-        masterSuperX = masterSuperY = masterSuperZ = 0;
+    private IDualInputHatch linkedMaster() {
+        if (master instanceof MetaTileEntity hatch && !hatch.isValid()) disconnect();
+        return master;
     }
 
-    private void clearCraftingMaster() {
-        craftingMaster = null;
-        craftingMasterSet = false;
-        craftingMasterX = craftingMasterY = craftingMasterZ = 0;
-    }
-
-    private void registerWithMaster() {
-        if (watchers.isEmpty() || registeredWithMaster) return;
-        if (masterSuper != null) {
-            masterSuper.addWatcher(this);
-            registeredWithMaster = true;
-        } else if (craftingMaster != null) {
-            craftingMaster.addWatcher(this);
-            registeredWithMaster = true;
-        }
-    }
-
-    private void unregisterFromMaster() {
-        if (!registeredWithMaster) return;
-        if (masterSuper != null) {
-            masterSuper.removeWatcher(this);
-        } else if (craftingMaster != null) {
-            craftingMaster.removeWatcher(this);
-        }
-        registeredWithMaster = false;
+    private void disconnect() {
+        if (master != null && !watchers.isEmpty()) master.removeWatcher(this);
+        master = null;
     }
 }

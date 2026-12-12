@@ -12,7 +12,6 @@ import java.math.BigInteger;
 import java.text.MessageFormat;
 import java.text.NumberFormat;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -79,6 +78,7 @@ import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import gregtech.common.tileentities.machines.MTEHatchInputBusME;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import lombok.Getter;
 import lombok.Setter;
@@ -117,7 +117,9 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
     private static final String STORE_STACKS_KEY = "STORE_STACKS";
     private static final char GUI_PAYLOAD_SEPARATOR = '\t';
 
-    public Map<IAEStackType<?>, IItemList<?>> STORE_STACKS = new Reference2ObjectOpenHashMap<>();
+    private final Map<IAEStackType<?>, IItemList<?>> stores = new Reference2ObjectOpenHashMap<>();
+    // AE's lists retain zero-sized entries until an iterator visits them.
+    private final Reference2IntOpenHashMap<IAEStackType<?>> storedTypes = new Reference2IntOpenHashMap<>();
     private String typeCountPayloadForGui = "";
 
     public SingularityDataHub(int aID, String aName, String aNameRegional) {
@@ -128,19 +130,9 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
         super(aName);
     }
 
-    private <T extends IAEStack<T>> IItemList<T> registerStore(IAEStackType<T> type) {
-        IItemList<T> list = type.createList();
-        STORE_STACKS.put(type, list);
-        return list;
-    }
-
     @SuppressWarnings("unchecked")
     private <T extends IAEStack<T>> IItemList<T> getOrCreateStore(IAEStackType<T> type) {
-        IItemList<T> store = (IItemList<T>) STORE_STACKS.get(type);
-        if (store == null) {
-            store = registerStore(type);
-        }
-        return store;
+        return (IItemList<T>) stores.computeIfAbsent(type, IAEStackType::createList);
     }
 
     @Override
@@ -205,13 +197,13 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
     @Override
     public <T extends IAEStack<T>> T getStoredStack(T stack) {
         if (stack == null || !supportsStackType(stack.getStackType())) return null;
-        return getOrCreateStore(stack.getStackType()).findPrecise(stack);
+        T stored = getOrCreateStore(stack.getStackType()).findPrecise(stack);
+        return stored == null || stored.getStackSize() <= 0 ? null : stored;
     }
 
     @Override
     public long stackTypesCount(IAEStackType<?> type) {
-        IItemList<?> store = STORE_STACKS.get(type);
-        return store == null ? 0 : store.size();
+        return storedTypes.getInt(type);
     }
 
     @Override
@@ -240,7 +232,7 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
 
     @Override
     public void onBlockDestroyed() {
-        if (portHatch != null) {
+        if (portHatch != null && portHatch.controller == this) {
             portHatch.unbind();
         }
         super.onBlockDestroyed();
@@ -274,16 +266,21 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
     public void setupParameters() {
         super.setupParameters();
         wirelessMode = mEnergyHatches.isEmpty() && mExoticEnergyHatches.isEmpty();
-        if (portHatch != null && portHatch.controller == null) portHatch.bind(this);
     }
 
     @Override
     public void clearHatches() {
         super.clearHatches();
         wirelessMode = false;
-        if (portHatch != null) {
-            portHatch = null;
-        }
+        portHatch = null;
+    }
+
+    @Override
+    public boolean checkStructure(boolean force, IGregTechTileEntity tile) {
+        VaultPortHatch previous = portHatch;
+        boolean formed = super.checkStructure(force, tile);
+        if (tile.isServerSide()) VaultPortHatch.updateBinding(this, previous, formed ? portHatch : null);
+        return formed;
     }
 
     @Override
@@ -319,34 +316,28 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
 
     @Override
     public @NotNull CheckRecipeResult checkProcessing() {
+        if (wirelessMode && !addEUToGlobalEnergyMap(ownerUUID, -TierEU.RECIPE_MAX)) {
+            return CheckRecipeResultRegistry.insufficientPower(TierEU.RECIPE_MAX);
+        }
         mEfficiency = 10000;
         mEfficiencyIncrease = 10000;
-        lEUt = GTValues.VP[9] / 20L;
+        lEUt = wirelessMode ? 0 : -GTValues.VP[9] / 20L;
         mMaxProgresstime = 20;
 
-        ArrayList<ItemStack> inputItems = getStoredInputs();
-        ArrayList<FluidStack> inputFluids = getStoredFluids();
-
-        if (!inputItems.isEmpty()) {
-            for (ItemStack aItem : inputItems) {
-                ItemStack toDeplete = aItem.copy();
-                toDeplete.stackSize = toIntAmount(injectStack(AEItemStack.create(aItem), true));
-                depleteInput(toDeplete);
+        if (!locked) {
+            // GT supplies mutable slot references for both local and ME inputs during a recipe check.
+            boolean changed = false;
+            for (ItemStack item : getStoredInputs()) {
+                int accepted = (int) injectStack(AEItemStack.create(item), true);
+                item.stackSize -= accepted;
+                changed |= accepted > 0;
             }
-        }
-
-        if (!inputFluids.isEmpty()) {
-            for (FluidStack aFluid : inputFluids) {
-                FluidStack toDeplete = aFluid.copy();
-                toDeplete.amount = toIntAmount(injectStack(AEFluidStack.create(aFluid), true));
-                depleteInput(toDeplete, false);
+            for (FluidStack fluid : getStoredFluids()) {
+                int accepted = (int) injectStack(AEFluidStack.create(fluid), true);
+                fluid.amount -= accepted;
+                changed |= accepted > 0;
             }
-        }
-
-        if (wirelessMode && addEUToGlobalEnergyMap(ownerUUID, -TierEU.RECIPE_MAX)) {
-            lEUt = 0;
-        } else if (lEUt > 0) {
-            lEUt = -lEUt;
+            if (changed) updateSlots();
         }
 
         return CheckRecipeResultRegistry.SUCCESSFUL;
@@ -367,7 +358,7 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
             boolean isMEBus = tHatch instanceof MTEHatchInputBusME;
             for (int i = tileEntity.getSizeInventory() - 1; i >= 0; i--) {
                 ItemStack itemStack = tileEntity.getStackInSlot(i);
-                if (itemStack != null) {
+                if (itemStack != null && itemStack.stackSize > 0) {
                     if (isMEBus) {
                         // Prevent the same item from different ME buses from being recognized
                         inputsFromME.put(ItemId.createNoCopy(itemStack), itemStack);
@@ -434,9 +425,7 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
     public String[] getInfoData() {
         List<String> ll = new ObjectArrayList<>();
         for (IAEStackType<?> type : AEStackTypeRegistry.getAllTypes()) {
-            IItemList<?> store = STORE_STACKS.get(type);
-            if (store == null || store.isEmpty()) continue;
-            addStoredTypeInfo(ll, type, store);
+            if (stackTypesCount(type) > 0) addStoredTypeInfo(ll, type);
         }
 
         ll.add(
@@ -458,24 +447,21 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
         return ll.toArray(new String[0]);
     }
 
-    private <T extends IAEStack<T>> void addStoredTypeInfo(List<String> info, IAEStackType<T> type,
-        IItemList<?> store) {
+    private <T extends IAEStack<T>> void addStoredTypeInfo(List<String> info, IAEStackType<T> type) {
         info.add(
             EnumChatFormatting.YELLOW
                 + IGregTechDeviceInformation.encode("gtnl.waila.singularity_data_hub.stored_stacks", getTypeName(type))
                 + EnumChatFormatting.RESET);
 
         int index = 0;
-        IItemList<T> typedStore = getOrCreateStore(type);
-        for (T stack : typedStore) {
+        long capacity = capacityPerStack(type);
+        for (T stack : getOrCreateStore(type)) {
             if (stack == null) continue;
-            long capacity = capacityPerStack(type);
             String amount = formatStackAmount(type, stack.getStackSize());
             String percentage = capacity > 0 && capacity < Long.MAX_VALUE
-                ? String.valueOf(stack.getStackSize() * 100 / capacity)
+                ? " (" + (long) (stack.getStackSize() * 100.0 / capacity) + "%)"
                 : "";
-            info.add(
-                MessageFormat.format("{0} - {1}: {2} ({3}%)", index++, stack.getDisplayName(), amount, percentage));
+            info.add(MessageFormat.format("{0} - {1}: {2}{3}", index++, stack.getDisplayName(), amount, percentage));
             if (index >= 32) break;
         }
     }
@@ -519,7 +505,7 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
             aNBT.setBoolean("locked", false);
         }
 
-        if (!hasStoredStacks()) return;
+        if (storedTypes.isEmpty()) return;
         String uuid = GameUtils.ensureUUID(aNBT);
         NBTTagCompound storeRoot = new NBTTagCompound();
         writeStoredStacks(storeRoot);
@@ -554,6 +540,8 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
 
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
+        stores.clear();
+        storedTypes.clear();
         if (aNBT.hasKey("doVoidExcess")) {
             this.setDoVoidExcess(aNBT.getBoolean("doVoidExcess"));
         }
@@ -583,6 +571,7 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
             }
         }
         readStoredStacks(aNBT);
+        stores.forEach((type, store) -> storedTypes.put(type, store.size()));
         super.loadNBTData(aNBT);
     }
 
@@ -597,12 +586,11 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
     }
 
     private <T extends IAEStack<T>> void writeStore(NBTTagList genericStores, IAEStackType<T> type) {
-        IItemList<T> store = getOrCreateStore(type);
-        if (store.isEmpty()) return;
+        if (stackTypesCount(type) == 0) return;
 
         NBTTagCompound storeTag = new NBTTagCompound();
         NBTTagList stackTags = new NBTTagList();
-        for (T stack : store) {
+        for (T stack : getOrCreateStore(type)) {
             if (stack == null) continue;
             NBTTagCompound stackTag = new NBTTagCompound();
             stack.writeToNBTGeneric(stackTag);
@@ -627,7 +615,7 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
             NBTTagList stacks = storeTag.getTagList("Stacks", 10);
             for (int j = 0; j < stacks.tagCount(); j++) {
                 IAEStack<?> stack = IAEStack.fromNBTGeneric(stacks.getCompoundTagAt(j));
-                if (stack != null) {
+                if (stack != null && stack.getStackSize() > 0) {
                     addStoredStack(stack);
                 }
             }
@@ -638,7 +626,7 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
         NBTTagList itemNbt = tag.getTagList("STORE_ITEM", 10);
         for (int i = 0; i < itemNbt.tagCount(); i++) {
             IAEItemStack stack = AEItemStack.loadItemStackFromNBT(itemNbt.getCompoundTagAt(i));
-            if (stack != null) {
+            if (stack != null && stack.getStackSize() > 0) {
                 getOrCreateStore(ITEM_STACK_TYPE).add(stack);
             }
         }
@@ -646,7 +634,7 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
         NBTTagList fluidNbt = tag.getTagList("STORE_FLUID", 10);
         for (int i = 0; i < fluidNbt.tagCount(); i++) {
             IAEFluidStack stack = AEFluidStack.loadFluidStackFromNBT(fluidNbt.getCompoundTagAt(i));
-            if (stack != null) {
+            if (stack != null && stack.getStackSize() > 0) {
                 getOrCreateStore(FLUID_STACK_TYPE).add(stack);
             }
         }
@@ -661,67 +649,65 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
 
     @Override
     public <T extends IAEStack<T>> long injectStack(T stack, boolean doInput) {
-        if (locked || stack == null || !supportsStackType(stack.getStackType())) return 0;
-        IItemList<T> store = getOrCreateStore(stack.getStackType());
+        if (locked || stack == null || stack.getStackSize() <= 0 || !supportsStackType(stack.getStackType())) return 0;
+        IAEStackType<T> type = stack.getStackType();
+        IItemList<T> store = getOrCreateStore(type);
         T stored = store.findPrecise(stack);
         long storedSize = stored == null ? 0 : stored.getStackSize();
-        long capacity = capacityPerStack(stack.getStackType());
+        long capacity = capacityPerStack(type);
         long inputSize = stack.getStackSize();
         if (storedSize >= capacity) return doVoidExcess ? inputSize : 0;
-        if (stored == null && store.size() >= maxStackTypes(stack.getStackType())) return 0;
+        if (storedSize == 0 && stackTypesCount(type) >= maxStackTypes(type)) return 0;
 
         long inserted = Math.min(inputSize, capacity - storedSize);
         if (doInput && inserted > 0) {
             if (stored == null) {
-                store.addStorage(
-                    stack.copy()
-                        .setStackSize(inserted));
+                store.addStorage(inserted == inputSize ? stack : stack.copy().setStackSize(inserted));
             } else {
                 stored.setStackSize(storedSize + inserted);
             }
-            if (portHatch != null) {
-                portHatch.postUpdate(stack, inserted);
-            }
+            if (storedSize == 0) storedTypes.addTo(type, 1);
+            onStorageChange(stack, inserted);
         }
         return doVoidExcess ? inputSize : inserted;
     }
 
     @Override
     public <T extends IAEStack<T>> long extractStack(T stack, boolean doOutput) {
-        if (locked || stack == null || !supportsStackType(stack.getStackType())) return 0;
+        if (locked || stack == null || stack.getStackSize() <= 0) return 0;
         T stored = getStoredStack(stack);
         if (stored == null) return 0;
 
         long extracted = Math.min(stored.getStackSize(), stack.getStackSize());
         if (doOutput && extracted > 0) {
             stored.setStackSize(stored.getStackSize() - extracted);
-            if (portHatch != null) {
-                portHatch.postUpdate(stack, -extracted);
+            IAEStackType<T> type = stack.getStackType();
+            if (stored.getStackSize() == 0 && storedTypes.addTo(type, -1) == 1) {
+                storedTypes.removeInt(type);
+                stores.remove(type);
             }
+            onStorageChange(stack, -extracted);
         }
         return extracted;
     }
 
-    private int toIntAmount(long amount) {
-        return amount > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) amount;
-    }
-
-    private boolean hasStoredStacks() {
-        Collection<IItemList<?>> stores = STORE_STACKS.values();
-        for (IItemList<?> store : stores) {
-            if (store != null && !store.isEmpty()) return true;
-        }
-        return false;
+    private void onStorageChange(IAEStack<?> stack, long delta) {
+        markDirty();
+        if (portHatch != null && portHatch.controller == this) portHatch.postUpdate(stack, delta);
     }
 
     private BigInteger getStoredAmount(IAEStackType<?> type) {
-        IItemList<?> store = STORE_STACKS.get(type);
-        if (store == null || store.isEmpty()) return BigInteger.ZERO;
+        if (stackTypesCount(type) == 0) return BigInteger.ZERO;
         BigInteger amount = BigInteger.ZERO;
-        for (IAEStack<?> stack : store) {
-            amount = amount.add(BigInteger.valueOf(stack.getStackSize()));
+        long subtotal = 0;
+        for (IAEStack<?> stack : stores.get(type)) {
+            if (stack.getStackSize() > Long.MAX_VALUE - subtotal) {
+                amount = amount.add(BigInteger.valueOf(subtotal));
+                subtotal = 0;
+            }
+            subtotal += stack.getStackSize();
         }
-        return amount;
+        return amount.add(BigInteger.valueOf(subtotal));
     }
 
     private BigInteger maxTotalCapacity(IAEStackType<?> type) {

@@ -20,7 +20,7 @@ import appeng.util.prioitylist.IPartitionList;
 public class ItemFilteredList implements IPartitionList<IAEItemStack> {
 
     private static final Pattern REGEX_SPECIAL_CHARACTERS = Pattern
-        .compile(".*[\\^\\$\\.\\*\\+\\?\\{\\}\\[\\]\\|\\(\\)].*");
+        .compile(".*[\\^\\$\\.\\\\\\+\\?\\{\\}\\[\\]\\|\\(\\)].*");
     private static final Cache<String, Predicate<String>> NAME_MATCHERS = CacheBuilder.newBuilder()
         .maximumSize(256)
         .build();
@@ -47,61 +47,28 @@ public class ItemFilteredList implements IPartitionList<IAEItemStack> {
     }
 
     public static Predicate<IAEItemStack> makeFilter(String filter) {
-        try {
-            Predicate<ItemStack> matcher = makeMatcher(filter);
-            if (matcher == null) return null;
-            return new ItemListMatcher(matcher);
-        } catch (Exception e) {
-            AELog.debug(e);
-            return null;
-        }
+        ItemMatcher matcher = compile(filter);
+        return matcher == null ? null
+            : stack -> stack != null && matcher.matches(stack.getItem(), stack.getItemDamage());
     }
 
     public static Predicate<ItemStack> makeMatcher(String filter) {
+        ItemMatcher matcher = compile(filter);
+        return matcher == null ? null
+            : stack -> !ItemUtil.isStackInvalid(stack) && matcher.matches(stack.getItem(), stack.getItemDamage());
+    }
+
+    private static ItemMatcher compile(String filter) {
         if (filter.isEmpty()) return null;
-
-        Integer meta = null;
+        int metaIndex = filter.indexOf('@');
+        String beforeMeta = metaIndex < 0 ? filter : filter.substring(0, metaIndex);
+        int separator = beforeMeta.indexOf(':');
+        String modid = separator < 0 ? "" : beforeMeta.substring(0, separator).trim();
+        String name = beforeMeta.substring(separator + 1).trim();
         try {
-            int metaIndex = filter.indexOf('@');
-            String beforeMeta = metaIndex < 0 ? filter : filter.substring(0, metaIndex);
-            if (metaIndex >= 0) {
-                try {
-                    meta = Integer.parseInt(filter.substring(metaIndex + 1));
-                } catch (NumberFormatException ignored) {}
-            }
-
-            int separator = beforeMeta.indexOf(':');
-            String modid = separator < 0 ? ""
-                : beforeMeta.substring(0, separator)
-                    .trim();
-            String name = beforeMeta.substring(separator + 1)
-                .trim();
-            Predicate<String> modMatcher = modid.isEmpty() ? value -> true : makeNameMatcher(modid);
-            Predicate<String> nameMatcher = name.isEmpty() ? value -> true : makeNameMatcher(name);
-            final Integer fMeta = meta;
-
-            return (stack) -> {
-                if (ItemUtil.isStackInvalid(stack)) return false;
-                if (fMeta != null && stack.getItemDamage() != fMeta) return false;
-
-                String rl = Item.itemRegistry.getNameForObject(stack.getItem());
-                if (rl == null || rl.isEmpty()) return false;
-
-                String modIDPart;
-                String namePart;
-                int colonIndex = rl.indexOf(':');
-                if (colonIndex >= 0) {
-                    modIDPart = rl.substring(0, colonIndex);
-                    namePart = rl.substring(colonIndex + 1);
-                } else {
-                    modIDPart = "minecraft";
-                    namePart = rl;
-                }
-
-                return modMatcher.test(modIDPart) && nameMatcher.test(namePart);
-            };
-
-        } catch (PatternSyntaxException e) {
+            Integer meta = metaIndex < 0 ? null : Integer.valueOf(filter.substring(metaIndex + 1));
+            return new ItemMatcher(modid, name, meta);
+        } catch (PatternSyntaxException | NumberFormatException e) {
             AELog.debug("Failed to parse item filter: " + filter, e);
             return null;
         }
@@ -132,49 +99,31 @@ public class ItemFilteredList implements IPartitionList<IAEItemStack> {
         return matcher;
     }
 
-    public static class ItemListMatcher implements Predicate<IAEItemStack> {
+    private static final class ItemMatcher {
 
-        public final Map<ItemRef, Boolean> cache = new ConcurrentHashMap<>();
-        public final Predicate<ItemStack> matcher;
+        private final Integer meta;
+        private final Predicate<String> modMatcher;
+        private final Predicate<String> nameMatcher;
+        private final Map<Item, Boolean> names = new ConcurrentHashMap<>();
 
-        public ItemListMatcher(Predicate<ItemStack> matcher) {
-            this.matcher = matcher;
+        ItemMatcher(String modid, String name, Integer meta) {
+            this.meta = meta;
+            modMatcher = makeNameMatcher(modid.isEmpty() ? "*" : modid);
+            nameMatcher = makeNameMatcher(name.isEmpty() ? "*" : name);
         }
 
-        @Override
-        public boolean test(IAEItemStack t) {
-            if (t == null) return false;
-            ItemRef key = new ItemRef(t);
-            Boolean result = cache.get(key);
-            if (result != null) return result;
-            boolean matched = matcher.test(t.getItemStack());
-            Boolean previous = cache.putIfAbsent(key, matched);
-            return previous == null ? matched : previous;
-        }
-    }
-
-    public static class ItemRef {
-
-        public final Item item;
-        public final int meta;
-        public final int hash;
-
-        public ItemRef(IAEItemStack stack) {
-            this.item = stack.getItem();
-            this.meta = stack.getItemDamage();
-            this.hash = item.hashCode() ^ meta;
-        }
-
-        @Override
-        public int hashCode() {
-            return hash;
-        }
-
-        @Override
-        public boolean equals(Object obj) {
-            if (obj == this) return true;
-            if (!(obj instanceof ItemRef other)) return false;
-            return other.item == this.item && other.meta == this.meta;
+        // Registry names depend only on the item. Check metadata directly without copying stacks or their NBT.
+        boolean matches(Item item, int damage) {
+            if (meta != null && meta != damage) return false;
+            Boolean known = names.get(item);
+            if (known != null) return known;
+            String id = Item.itemRegistry.getNameForObject(item);
+            if (id == null || id.isEmpty()) return false;
+            int colon = id.indexOf(':');
+            boolean matched = modMatcher.test(colon < 0 ? "minecraft" : id.substring(0, colon))
+                && nameMatcher.test(id.substring(colon + 1));
+            names.put(item, matched);
+            return matched;
         }
     }
 }

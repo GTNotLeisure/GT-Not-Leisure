@@ -64,21 +64,21 @@ public class OutputHatchMEProxy extends MTEHatchOutputME {
 
     @Override
     public void onPostTick(IGregTechTileEntity aBaseMetaTileEntity, long aTimer) {
-        if (aTimer % 100 == 0 && masterSet && getMaster() == null) {
+        super.onPostTick(aBaseMetaTileEntity, aTimer);
+        if (!aBaseMetaTileEntity.isServerSide() || !masterSet) return;
+        if (aTimer % 100 == 0 && getMaster() == null) {
             trySetMasterFromCoord(masterX, masterY, masterZ, masterDim);
         }
-        super.onPostTick(aBaseMetaTileEntity, aTimer);
-        if (aBaseMetaTileEntity.isServerSide() && aTimer > lastProxyFlushTick + 40) {
+        if (aTimer > lastProxyFlushTick + 40) {
             flushCachedStack();
             lastProxyFlushTick = aTimer;
         }
     }
 
     public void flushCachedStack() {
+        if (getProvider().getCachedAmount() == 0) return;
         MTEHatchOutputME outputHatch = getMaster();
-        if (outputHatch == null) {
-            return;
-        }
+        if (outputHatch == null || !outputHatch.getProvider().hasPhysicalSpace()) return;
         @SuppressWarnings("unchecked")
         IOutputMEProviderTransfer<IAEFluidStack> transferProvider = (IOutputMEProviderTransfer<IAEFluidStack>) getProvider();
         if (transferProvider.gtnl$transferCacheTo(outputHatch.getProvider())) {
@@ -206,7 +206,9 @@ public class OutputHatchMEProxy extends MTEHatchOutputME {
         int y = masterNBT.getInteger("masterY");
         int z = masterNBT.getInteger("masterZ");
         int dim = masterNBT.getInteger("masterDim");
-        return trySetMasterFromCoord(x, y, z, dim) != null;
+        if (trySetMasterFromCoord(x, y, z, dim) == null) return false;
+        markDirty();
+        return true;
     }
 
     @Override
@@ -224,10 +226,7 @@ public class OutputHatchMEProxy extends MTEHatchOutputME {
     }
 
     public MTEHatchOutputME getMaster() {
-        if (master == null) return null;
-        if (master.getBaseMetaTileEntity() == null) {
-            master = null;
-        }
+        if (master != null && !master.isValid()) master = null;
         return master;
     }
 
@@ -236,14 +235,11 @@ public class OutputHatchMEProxy extends MTEHatchOutputME {
         if (world == null) return null;
 
         TileEntity tileEntity = GTUtil.getTileEntity(world, x, y, z, false);
-        if (tileEntity == null) return null;
         if (!(tileEntity instanceof IGregTechTileEntity gregTechTileEntity)) return null;
         if (!(gregTechTileEntity.getMetaTileEntity() instanceof MTEHatchOutputME newMaster)) return null;
         if (newMaster instanceof OutputHatchMEProxy) return null;
 
-        if (master != newMaster) {
-            master = newMaster;
-        }
+        master = newMaster;
         masterX = x;
         masterY = y;
         masterZ = z;

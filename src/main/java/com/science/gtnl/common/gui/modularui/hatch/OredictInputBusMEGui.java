@@ -445,10 +445,8 @@ public class OredictInputBusMEGui extends MTEHatchInputBusMEGui {
                 if (slotIndex < 0 || slotIndex >= oredictHatch.getFilterSlotCountForGui()) {
                     return;
                 }
-                machine.setSlotConfig(slotIndex, GTUtility.copyAmount(1, stack));
-                if (baseMetaTileEntity.isServerSide()) {
-                    oredictHatch.updateInformationSlotForGui(slotIndex, machine.getSlotConfig(slotIndex));
-                }
+                if (baseMetaTileEntity.isServerSide()) oredictHatch.setSlotConfigAndUpdate(slotIndex, stack);
+                else oredictHatch.setSlotConfig(slotIndex, stack);
             }
         };
     }

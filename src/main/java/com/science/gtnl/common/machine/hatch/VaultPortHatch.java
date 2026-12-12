@@ -4,10 +4,13 @@ import static appeng.util.item.AEFluidStackType.FLUID_STACK_TYPE;
 import static appeng.util.item.AEItemStackType.ITEM_STACK_TYPE;
 import static com.science.gtnl.utils.enums.BlockIcons.OVERLAY_FRONT_ITEMVAULTPORTHATCH;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Predicate;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -32,6 +35,7 @@ import appeng.api.networking.events.MENetworkPowerStatusChange;
 import appeng.api.networking.security.BaseActionSource;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.MachineSource;
+import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.ICellContainer;
 import appeng.api.storage.IMEInventory;
 import appeng.api.storage.IMEInventoryHandler;
@@ -64,6 +68,7 @@ public class VaultPortHatch extends MTEHatch
     public AENetworkProxy gridProxy = null;
     public BaseActionSource machineSource = new MachineSource(this);
     private final Map<IAEStackType<?>, List<IMEInventoryHandler>> handlers = new Reference2ObjectOpenHashMap<>();
+    private boolean wasActive;
 
     public VaultPortHatch(int aID, String aName, String aNameRegional) {
         super(
@@ -123,6 +128,7 @@ public class VaultPortHatch extends MTEHatch
     public void onFirstTick(IGregTechTileEntity baseMetaTileEntity) {
         super.onFirstTick(baseMetaTileEntity);
         getProxy().onReady();
+        wasActive = isActive();
     }
 
     @Override
@@ -139,30 +145,40 @@ public class VaultPortHatch extends MTEHatch
         updateValidGridProxySides();
     }
 
-    public void bind(IStackVault controller) {
-        if (this.controller != null && this.controller == controller) return;
-        unbind();
-        this.controller = controller;
-        for (IAEStackType<?> type : this.controller.getSupportedStackTypes()) {
-            postStoredStacks(type, 1);
-        }
+    // Structure checks clear and rebuild the hatch list. Only publish actual changes to the network.
+    public static void updateBinding(IStackVault vault, VaultPortHatch previous, VaultPortHatch current) {
+        if (previous != null && previous != current && previous.controller == vault) previous.unbind();
+        if (current != null && current.controller == null) current.bind(vault);
     }
 
-    private <T extends IAEStack<T>> void postStoredStacks(IAEStackType<T> type, long multiplier) {
-        IItemList<T> stacks = this.controller.getStoredStacks(type);
-        for (T stack : stacks) {
-            if (stack != null) {
-                postUpdate(stack, stack.getStackSize() * multiplier);
+    public void bind(IStackVault controller) {
+        if (this.controller == controller) return;
+        IStackVault previous = this.controller;
+        this.controller = controller;
+        if (gridProxy == null || !gridProxy.isActive()) return;
+
+        try {
+            gridProxy.getGrid().postEvent(new MENetworkCellArrayUpdate());
+            IStorageGrid storage = gridProxy.getStorage();
+            if (previous != null) postStoredStacks(storage, previous, -1);
+            if (controller != null) postStoredStacks(storage, controller, 1);
+        } catch (GridAccessException ignored) {}
+    }
+
+    private void postStoredStacks(IStorageGrid storage, IStackVault vault, long multiplier) {
+        for (IAEStackType<?> type : vault.getSupportedStackTypes()) {
+            if (vault.stackTypesCount(type) == 0) continue;
+            IItemList<?> stacks = vault.getStoredStacks(type);
+            List<IAEStack<?>> changes = new ArrayList<>(stacks.size());
+            for (IAEStack<?> stack : stacks) {
+                changes.add(stack.copy().setStackSize(stack.getStackSize() * multiplier));
             }
+            if (!changes.isEmpty()) storage.postAlterationOfStoredItems(type, changes, machineSource);
         }
     }
 
     public void unbind() {
-        if (this.controller == null) return;
-        for (IAEStackType<?> type : this.controller.getSupportedStackTypes()) {
-            postStoredStacks(type, -1);
-        }
-        this.controller = null;
+        bind(null);
     }
 
     @Override
@@ -179,8 +195,7 @@ public class VaultPortHatch extends MTEHatch
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
-        NBTTagCompound proxyTag = aNBT.getCompoundTag("gridProxy");
-        if (aNBT.hasKey("proxy")) getProxy().readFromNBT(proxyTag);
+        if (aNBT.hasKey("gridProxy")) getProxy().readFromNBT(aNBT.getCompoundTag("gridProxy"));
     }
 
     @Override
@@ -302,11 +317,11 @@ public class VaultPortHatch extends MTEHatch
     }
 
     public void postUpdate(IAEStack<?> stack, long amt) {
-        if (stack == null || amt == 0) return;
+        if (stack == null || amt == 0 || gridProxy == null || !gridProxy.isActive()) return;
         IAEStack<?> delta = stack.copy()
             .setStackSize(amt);
         try {
-            getProxy().getStorage()
+            gridProxy.getStorage()
                 .postAlterationOfStoredItems(
                     delta.getStackType(),
                     Collections.singletonList(delta),
@@ -318,28 +333,21 @@ public class VaultPortHatch extends MTEHatch
 
     @MENetworkEventSubscribe
     public void powerRender(final MENetworkPowerStatusChange c) {
-        try {
-            AENetworkProxy proxy = getProxy();
-            if (proxy != null && proxy.isActive()) {
-                proxy.getGrid()
-                    .postEvent(new MENetworkCellArrayUpdate());
-            }
-        } catch (GridAccessException e) {
-            // Ignore grid refresh failures when the network becomes unavailable.
-        }
+        updateActiveState();
     }
 
     @MENetworkEventSubscribe
     public void channelRender(final MENetworkChannelsChanged c) {
+        updateActiveState();
+    }
+
+    private void updateActiveState() {
+        boolean active = isActive();
+        if (active == wasActive) return;
+        wasActive = active;
         try {
-            AENetworkProxy proxy = getProxy();
-            if (proxy != null && proxy.isActive()) {
-                proxy.getGrid()
-                    .postEvent(new MENetworkCellArrayUpdate());
-            }
-        } catch (GridAccessException e) {
-            // Ignore grid refresh failures when the network becomes unavailable.
-        }
+            gridProxy.getGrid().postEvent(new MENetworkCellArrayUpdate());
+        } catch (GridAccessException ignored) {}
     }
 
     public class StackMEInventory<T extends IAEStack<T>> implements IMEInventoryHandler<T> {
@@ -355,7 +363,6 @@ public class VaultPortHatch extends MTEHatch
             if (input == null) return null;
             if (controller == null || getBaseMetaTileEntity() == null || !controller.supportsStackType(stackType))
                 return input;
-            if (mode != Actionable.SIMULATE) getBaseMetaTileEntity().markDirty();
             long amount = controller.injectStack(input, mode != Actionable.SIMULATE);
             if (amount == 0) return input;
             if (amount >= input.getStackSize()) return null;
@@ -368,7 +375,6 @@ public class VaultPortHatch extends MTEHatch
             if (request == null) return null;
             if (controller == null || getBaseMetaTileEntity() == null || !controller.supportsStackType(stackType))
                 return null;
-            if (mode != Actionable.SIMULATE) getBaseMetaTileEntity().markDirty();
             long amount = controller.extractStack(request, mode != Actionable.SIMULATE);
             if (amount == 0) return null;
             return request.copy()
@@ -400,8 +406,8 @@ public class VaultPortHatch extends MTEHatch
         @Override
         public boolean canAccept(T input) {
             if (controller == null || input == null || !controller.supportsStackType(stackType)) return false;
-            return controller.getStoredStack(input) != null
-                || controller.stackTypesCount(stackType) < controller.maxStackTypes(stackType);
+            T probe = input.getStackSize() > 0 ? input : input.copy().setStackSize(1);
+            return controller.injectStack(probe, false) > 0;
         }
 
         @Override
@@ -421,15 +427,22 @@ public class VaultPortHatch extends MTEHatch
 
         @Override
         public IItemList<T> getAvailableItems(IItemList<T> out, int iteration) {
+            return getAvailableItems(out, iteration, Optional.empty());
+        }
+
+        @Override
+        public IItemList<T> getAvailableItems(IItemList<T> out, int iteration, Optional<Predicate<T>> filter) {
             if (controller != null && controller.supportsStackType(stackType)) {
-                IItemList<T> storedStacks = controller.getStoredStacks(stackType);
-                for (T stack : storedStacks) {
-                    if (stack != null) {
-                        out.add(stack.copy());
-                    }
-                }
+                controller.getStoredStacks(stackType).getAvailableItems(out, iteration, filter);
             }
             return out;
+        }
+
+        @Override
+        public T getAvailableItem(@NotNull T request, int iteration) {
+            if (controller == null || !controller.supportsStackType(stackType)) return null;
+            T stored = controller.getStoredStack(request);
+            return stored == null ? null : stored.copy();
         }
     }
 }

@@ -19,7 +19,6 @@ import com.science.gtnl.common.machine.multiblock.QuantumComputer;
 import com.science.gtnl.mixins.late.appliedEnergistics.AccessorTaskProgress;
 import com.science.gtnl.utils.crafting.VariantBudgets;
 
-import appeng.api.AEApi;
 import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
 import appeng.api.networking.IGrid;
@@ -81,7 +80,7 @@ public class ECraftingCPUCluster extends CraftingCPUCluster {
     }
 
     public void markDestroyed() {
-        this.isDestroyed = true;
+        super.destroy();
         this.isComplete = true;
     }
 
@@ -279,8 +278,9 @@ public class ECraftingCPUCluster extends CraftingCPUCluster {
         this.variantBudgets.clear();
         this.dispatchOrder.clear();
         this.assemblerInputs.clear();
-        if (this.virtualCPUOwner == null) return;
-        if (isInventoryEmpty()) destroy();
+        if (this.virtualCPUOwner != null && !this.virtualCPUOwner.isVirtualCPU(this) && this.inventory.isEmpty()) {
+            destroy();
+        }
     }
 
     /**
@@ -294,59 +294,42 @@ public class ECraftingCPUCluster extends CraftingCPUCluster {
             return;
         }
 
-        if (this.myLastLink != null) {
-            if (this.myLastLink.isCanceled()) {
-                this.myLastLink = null;
-                this.cancel();
-            }
-        }
-
-        if (this.isComplete && !this.virtualCPUOwner.isVirtualCPU(this)) {
-            // Ensure inventory is empty
-            if (isInventoryEmpty()) {
-                destroy();
-                return;
-            }
-        }
-
-        if (!this.virtualCPUOwner.getProxy()
-            .isActive()) {
+        if (this.myLastLink != null && this.myLastLink.isCanceled()) {
+            this.myLastLink = null;
+            this.cancel();
             return;
         }
 
         if (this.isComplete) {
             if (this.inventory.isEmpty()) {
-                return;
+                if (!this.virtualCPUOwner.isVirtualCPU(this)) destroy();
+            } else if (isActive()) {
+                this.storeItems();
             }
-
-            this.storeItems();
             return;
         }
 
+        if (!isActive() || this.tasks.isEmpty()) return;
         this.waiting = false;
-        if (this.waiting || this.tasks.isEmpty()) // nothing to do here...
-        {
-            return;
-        }
-
-        this.remainingOperations = this.accelerator + 1 - (this.usedOps[0] + this.usedOps[1] + this.usedOps[2]);
+        // The machine can reach Integer.MAX_VALUE accelerators, plus AE's base operation.
+        long available = 1L + this.accelerator - this.usedOps[0] - this.usedOps[1] - this.usedOps[2];
+        this.remainingOperations = (int) Math.min(available, Integer.MAX_VALUE);
         final int started = this.remainingOperations;
 
-        // Shallow copy tasks so we may remove them after visiting
-        this.workableTasks.clear();
-        this.workableTasks.putAll(this.tasks);
-        this.knownBusyMediums.clear();
         if (this.remainingOperations > 0) {
+            // Only copy the task map on ticks with dispatch capacity.
+            this.workableTasks.clear();
+            this.workableTasks.putAll(this.tasks);
+            this.knownBusyMediums.clear();
             do {
                 this.somethingChanged = false;
                 this.executeCrafting(eg, cc);
             } while (this.somethingChanged && this.remainingOperations > 0);
+            this.knownBusyMediums.clear();
         }
         this.usedOps[2] = this.usedOps[1];
         this.usedOps[1] = this.usedOps[0];
         this.usedOps[0] = started - this.remainingOperations;
-
-        this.knownBusyMediums.clear();
 
         if (this.remainingOperations > 0 && !this.somethingChanged) {
             this.waiting = true;
@@ -371,8 +354,7 @@ public class ECraftingCPUCluster extends CraftingCPUCluster {
         if (this.virtualCPUOwner == null) {
             return super.isActive();
         }
-        return this.virtualCPUOwner.getProxy()
-            .isActive();
+        return !this.isDestroyed && this.virtualCPUOwner.isActive();
     }
 
     @Override
@@ -409,13 +391,5 @@ public class ECraftingCPUCluster extends CraftingCPUCluster {
             return;
         }
         this.virtualCPUOwner.markDirty();
-    }
-
-    private boolean isInventoryEmpty() {
-        IItemList<IAEItemStack> itemList = AEApi.instance()
-            .storage()
-            .createItemList();
-        this.inventory.getAvailableItems(itemList);
-        return itemList.isEmpty();
     }
 }

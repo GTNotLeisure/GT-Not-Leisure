@@ -25,7 +25,6 @@ import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.fluids.IFluidTank;
 
 import com.cleanroommc.modularui.factory.PosGuiData;
@@ -35,15 +34,12 @@ import com.cleanroommc.modularui.utils.fluid.FluidStackTank;
 import com.cleanroommc.modularui.utils.item.IItemHandlerModifiable;
 import com.cleanroommc.modularui.utils.item.ItemStackHandler;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
-import com.google.common.collect.ImmutableSet;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
-import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.IRecipeProcessingAwareDualHatch;
 import com.science.gtnl.common.gui.modularui.hatch.SuperDualInputHatchMEGui;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.machine.FluidTankG;
 import com.science.gtnl.utils.machine.ItemStackG;
-import com.science.gtnl.utils.machine.MachineUtils;
 
 import appeng.api.config.Actionable;
 import appeng.api.implementations.IPowerChannelState;
@@ -54,6 +50,7 @@ import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.MachineSource;
 import appeng.api.networking.storage.IStackWatcher;
 import appeng.api.networking.storage.IStackWatcherHost;
+import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IItemDisplayRegistry.ItemRenderHook;
 import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.StorageChannel;
@@ -106,23 +103,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
     IPowerChannelState, IGridProxyable, IStackWatcherHost {
 
     public static int SLOT_COUNT = 100;
+    static final int MAX_INT_STACKS = 10_000;
     public static final String COPIED_DATA_IDENTIFIER = "superStockingDualHatch";
-
-    public static MachineUtils.VargsFunction<Object[], FluidStack[]> asFluidStack = (s) -> Arrays.stream(s)
-        .flatMap(Arrays::stream)
-        .map(f -> {
-            if (f instanceof FluidTank tank) {
-                return tank.getFluid();
-            } else if (f instanceof FluidStack stack) {
-                return stack;
-            } else if (f == null) {
-                /* ignore */return null;
-            } else {
-                throw new RuntimeException("only FluidStack or FluidTank are accepted");
-            }
-        })
-        .filter(a -> a != null && a.amount > 0)
-        .toArray(FluidStack[]::new);
 
     public boolean allowAuto;
     public boolean autoPullItemList;
@@ -251,82 +233,52 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         watchers.remove(watcher);
     }
 
-    public ItemStack updateInformationSlot(int aIndex, ItemStack aStack) {
-
-        if (aStack == null) {
-            inventoryHandlerDisplay.setStackInSlot(aIndex, null);
-        } else {
-            AENetworkProxy proxy = getProxy();
-            if (!proxy.isActive()) {
-                inventoryHandlerDisplay.setStackInSlot(aIndex, null);
-                return null;
-            }
-
-            if (!isAllowedToWork()) {
-                this.i_shadow[aIndex] = null;
-                this.i_saved[aIndex] = 0;
-                this.i_client[aIndex] = 0;
-                super.setInventorySlotContents(aIndex + SLOT_COUNT, null);
-                return null;
-            }
-
-            try {
-                IMEMonitor<IAEItemStack> sg = proxy.getStorage()
-                    .getItemInventory();
-                IAEItemStack request = AEItemStack.create(i_mark[aIndex]);
-                request.setStackSize(i_stored[aIndex]);
-                IAEItemStack result = sg.extractItems(request, Actionable.SIMULATE, getRequestSource());
-                ItemStack s = (result != null) ? result.getItemStack() : null;
-                if (result != null) {
-                    ItemStackG g = ItemStackG.fromAE(result, intmaxs);
-                    result.setStackSize(g.stackSize());
-                }
-                i_client[aIndex] = result == null ? 0 : result.getStackSize();
-                inventoryHandlerDisplay.setStackInSlot(aIndex, s);
-                return s;
-            } catch (GridAccessException ignored) {}
+    private IStorageGrid getActiveStorage() {
+        if (!isAllowedToWork() || !isActive()) return null;
+        try {
+            return getProxy().getStorage();
+        } catch (GridAccessException e) {
+            return null;
         }
-
-        return null;
     }
 
-    public void updateInformationSlotF(int aIndex) {
+    private long stackLimit(long configured) {
+        return Math.min(configured, (long) intmaxs * Integer.MAX_VALUE);
+    }
 
-        FluidStack fluidStack = f_mark[aIndex];
-        if (fluidStack == null) {
-            f_display[aIndex] = null;
-            return;
+    private IAEItemStack readItem(IMEMonitor<IAEItemStack> inventory, int slot, ItemStack config) {
+        IAEItemStack result = null;
+        if (config != null && inventory != null) {
+            IAEItemStack request = AEItemStack.create(config)
+                .setStackSize(stackLimit(i_stored[slot]));
+            result = inventory.extractItems(request, Actionable.SIMULATE, getRequestSource());
         }
+        i_display[slot] = result == null ? null : result.getItemStack();
+        i_client[slot] = result == null ? 0 : result.getStackSize();
+        return result;
+    }
 
-        AENetworkProxy proxy = getProxy();
-        if (proxy == null || !proxy.isActive()) {
-            f_display[aIndex] = null;
-            return;
+    private IAEFluidStack readFluid(IMEMonitor<IAEFluidStack> inventory, int slot) {
+        IAEFluidStack result = null;
+        if (f_mark[slot] != null && inventory != null) {
+            IAEFluidStack request = AEFluidStack.create(f_mark[slot])
+                .setStackSize(stackLimit(f_stored[slot]));
+            result = inventory.extractItems(request, Actionable.SIMULATE, getRequestSource());
         }
+        f_display[slot] = result == null ? null : result.getFluidStack();
+        f_client[slot] = result == null ? 0 : result.getStackSize();
+        return result;
+    }
 
-        if (!isAllowedToWork()) {
-            this.f_shadow[aIndex] = null;
-            this.f_saved[aIndex] = 0;
-            this.f_client[aIndex] = 0;
-            return;
-        }
+    public ItemStack updateInformationSlot(int slot, ItemStack stack) {
+        IStorageGrid storage = getActiveStorage();
+        readItem(storage == null ? null : storage.getItemInventory(), slot, stack);
+        return i_display[slot];
+    }
 
-        try {
-            IMEMonitor<IAEFluidStack> sg = proxy.getStorage()
-                .getFluidInventory();
-            IAEFluidStack request = AEFluidStack.create(fluidStack);
-            request.setStackSize(f_stored[aIndex]);
-            IAEFluidStack result = sg.extractItems(request, Actionable.SIMULATE, getRequestSource());
-            if (result != null) {
-                FluidTankG g = new FluidTankG();
-                g.fromAE(result, intmaxs);
-                result.setStackSize(g.getFluidAmount());
-            }
-            FluidStack resultFluid = (result != null) ? result.getFluidStack() : null;
-            f_client[aIndex] = result == null ? 0 : result.getStackSize();
-            f_display[aIndex] = resultFluid;
-        } catch (GridAccessException ignored) {}
-
+    public void updateInformationSlotF(int slot) {
+        IStorageGrid storage = getActiveStorage();
+        readFluid(storage == null ? null : storage.getFluidInventory(), slot);
     }
 
     public FluidStackTank createTankForFluidStack(FluidStack[] fluidStacks, int slotIndex, int capacity) {
@@ -401,19 +353,16 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
     }
 
     public void setAutoPullItemList(boolean pullItemList) {
-
         autoPullItemList = pullItemList;
-        if (!autoPullItemList) {
-            for (int i = 0; i < SLOT_COUNT; i++) {
-                i_mark[i] = null;
-                f_mark[i] = null;
-            }
+        if (autoPullItemList) {
+            refreshAutoPull();
         } else {
-            refreshItemList();
-            refreshItemListF();
+            Arrays.fill(i_mark, null);
+            Arrays.fill(f_mark, null);
+            clearItemDisplayData();
+            clearFluidDisplayData();
+            configureWatchers();
         }
-        updateAllInformationSlots();
-        configureWatchers();
     }
 
     public int getDualSlotCountForGui() {
@@ -455,8 +404,9 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
     }
 
     public void setIntMaxScaleForGui(int value) {
-        intmaxs = Math.max(1, Math.min(10_000, value));
+        intmaxs = clampScale(value);
         updateAllInformationSlots();
+        scheduleRecipeCheck(RecipeCheckReason.THROTTLED);
     }
 
     public ItemStack getFilterItemForGui(int slot) {
@@ -509,7 +459,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         }
         i_stored[slot] = Math.max(1L, stackSize);
         updateInformationSlot(slot, i_mark[slot]);
-        configureWatchers();
+        scheduleRecipeCheck(RecipeCheckReason.THROTTLED);
     }
 
     public FluidStack getFilterFluidForGui(int slot) {
@@ -564,91 +514,69 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         }
         f_stored[slot] = Math.max(1L, stackSize);
         updateInformationSlotF(slot);
-        configureWatchers();
+        scheduleRecipeCheck(RecipeCheckReason.THROTTLED);
     }
 
-    public void refreshItemList() {
-        if (!isActive()) {
+    private void refreshAutoPull() {
+        IStorageGrid storage = getActiveStorage();
+        if (storage == null) {
             clearItemDisplayData();
-            return;
-        }
-        boolean inputChanged = false;
-        AENetworkProxy proxy = getProxy();
-        try {
-            IMEMonitor<IAEItemStack> sg = proxy.getStorage()
-                .getItemInventory();
-            Iterator<IAEItemStack> iterator = sg.getStorageList()
-                .iterator();
-            int index = 0;
-            while (iterator.hasNext() && index < SLOT_COUNT) {
-                IAEItemStack currItem = iterator.next();
-                if (currItem.getStackSize() >= minAutoPullItemAmount) {
-                    ItemStack itemstack = GTUtility.copyAmount(1, currItem.getItemStack());
-                    inputChanged |= !areItemStacksEqual(i_mark[index], itemstack);
-                    this.i_mark[index] = itemstack;
-                    index++;
-                }
-            }
-            for (int i = index; i < SLOT_COUNT; i++) {
-                inputChanged |= i_mark[i] != null;
-                i_mark[i] = null;
-                i_display[i] = null;
-                i_client[i] = 0;
-            }
-
-        } catch (GridAccessException ignored) {}
-        if (inputChanged) {
-            configureWatchers();
-        }
-    }
-
-    public void refreshItemListF() {
-        if (!isActive()) {
             clearFluidDisplayData();
             return;
         }
-        boolean inputChanged = false;
-        AENetworkProxy proxy = getProxy();
-        try {
-            IMEMonitor<IAEFluidStack> sg = proxy.getStorage()
-                .getFluidInventory();
-            Iterator<IAEFluidStack> iterator = sg.getStorageList()
-                .iterator();
-            int index = 0;
-            while (iterator.hasNext() && index < SLOT_COUNT) {
-                IAEFluidStack currItem = iterator.next();
-                if (currItem.getStackSize() >= minAutoPullFluidAmount) {
-                    FluidStack fluidstack = GTUtility.copyAmount(
-                        f_stored[index] == Long.MAX_VALUE ? 1 : (int) Math.min(Integer.MAX_VALUE, f_stored[index]),
-                        currItem.getFluidStack());
-                    inputChanged |= !areFluidStacksEqual(f_mark[index], fluidstack);
-                    this.f_mark[index] = fluidstack;
-                    index++;
-                }
-            }
 
-            for (int i = index; i < SLOT_COUNT; i++) {
-                inputChanged |= f_mark[i] != null;
-                f_mark[i] = null;
-                f_display[i] = null;
-                f_client[i] = 0;
+        boolean changed = false;
+        int index = 0;
+        for (IAEItemStack entry : storage.getItemInventory()
+            .getStorageList()) {
+            if (entry.getStackSize() < minAutoPullItemAmount) continue;
+            ItemStack item = entry.getItemStack();
+            if (!GTUtility.areStacksEqual(i_mark[index], item)) {
+                i_mark[index] = GTUtility.copyAmount(1, item);
+                changed = true;
             }
-        } catch (GridAccessException ignored) {}
-        if (inputChanged) {
-            configureWatchers();
+            i_client[index] = Math.min(stackLimit(i_stored[index]), entry.getStackSize());
+            item.stackSize = (int) Math.min(Integer.MAX_VALUE, i_client[index]);
+            i_display[index] = item;
+            if (++index == SLOT_COUNT) break;
         }
+        for (int i = index; i < SLOT_COUNT; i++) {
+            changed |= i_mark[i] != null;
+            i_mark[i] = null;
+            i_display[i] = null;
+            i_client[i] = 0;
+        }
+
+        index = 0;
+        for (IAEFluidStack entry : storage.getFluidInventory()
+            .getStorageList()) {
+            if (entry.getStackSize() < minAutoPullFluidAmount) continue;
+            FluidStack fluid = entry.getFluidStack();
+            if (!GTUtility.areFluidsEqual(f_mark[index], fluid)) {
+                f_mark[index] = GTUtility.copyAmount(1, fluid);
+                changed = true;
+            }
+            f_client[index] = Math.min(stackLimit(f_stored[index]), entry.getStackSize());
+            fluid.amount = (int) Math.min(Integer.MAX_VALUE, f_client[index]);
+            f_display[index] = fluid;
+            if (++index == SLOT_COUNT) break;
+        }
+        for (int i = index; i < SLOT_COUNT; i++) {
+            changed |= f_mark[i] != null;
+            f_mark[i] = null;
+            f_display[i] = null;
+            f_client[i] = 0;
+        }
+        if (changed) configureWatchers();
     }
 
+    @Override
     public void onPostTick(IGregTechTileEntity aBaseMetaTileEntity, long aTimer) {
         if (getBaseMetaTileEntity().isServerSide()) {
             boolean ready = isAllowedToWork() && isActive();
             if (ready && !wasReady) scheduleRecipeCheck(RecipeCheckReason.IMMEDIATE);
             wasReady = ready;
-            if (aTimer % autoPullRefreshTime == 0 && autoPullItemList) {
-                refreshItemList();
-                refreshItemListF();
-                updateAllInformationSlots();
-            }
+            if (autoPullItemList && aTimer % autoPullRefreshTime == 0) refreshAutoPull();
             if (aTimer % 20 == 0) {
                 getBaseMetaTileEntity().setActive(isActive());
             }
@@ -691,18 +619,6 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         scheduleRecipeCheck(RecipeCheckReason.THROTTLED);
     }
 
-    private boolean areItemStacksEqual(ItemStack first, ItemStack second) {
-        return first == second || first != null && second != null
-            && first.stackSize == second.stackSize
-            && GTUtility.areStacksEqual(first, second);
-    }
-
-    private boolean areFluidStacksEqual(FluidStack first, FluidStack second) {
-        return first == second || first != null && second != null
-            && first.amount == second.amount
-            && GTUtility.areFluidsEqual(first, second);
-    }
-
     private void scheduleRecipeCheck(RecipeCheckReason reason) {
         for (IHatchWatcher hatchWatcher : watchers) {
             hatchWatcher.scheduleRecipeCheck(reason);
@@ -711,148 +627,91 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
 
     @Override
     public void startRecipeProcessing() {
-        recipe = true;
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            i_shadow[i] = null;
-            i_saved[i] = 0;
-            if (i_mark[i] != null) {
+        if (recipe || off) return;
+        refreshInputs(true);
+    }
 
-                try {
-                    IAEItemStack possible = null;
-                    if (i_mark[i] != null) possible = getProxy().getStorage()
-                        .getItemInventory()
-                        .extractItems(
-                            AEItemStack.create(i_mark[i])
-                                .setStackSize(i_stored[i]),
-                            Actionable.SIMULATE,
-                            getRequestSource());
-                    i_shadow[i] = possible == null ? null : ItemStackG.fromAE(possible, intmaxs);
-                    if (i_shadow[i] != null) i_saved[i] = i_shadow[i].stackSize();
+    public void updateAllInformationSlots() {
+        refreshInputs(false);
+    }
 
-                } catch (GridAccessException ignored) {}
-            }
+    private void refreshInputs(boolean capture) {
+        IStorageGrid storage = getActiveStorage();
+        if (storage == null) {
+            clearItemDisplayData();
+            clearFluidDisplayData();
+            return;
         }
+
+        IMEMonitor<IAEItemStack> items = storage.getItemInventory();
+        IMEMonitor<IAEFluidStack> fluids = storage.getFluidInventory();
         for (int i = 0; i < SLOT_COUNT; i++) {
+            IAEItemStack item = readItem(items, i, i_mark[i]);
+            IAEFluidStack fluid = readFluid(fluids, i);
+            if (!capture) continue;
+
+            i_shadow[i] = item == null ? null : ItemStackG.fromAE(item, intmaxs);
+            i_saved[i] = item == null ? 0 : item.getStackSize();
             f_shadow[i].setFluid(null);
-            f_saved[i] = 0;
-            if (f_mark[i] != null) {
-
-                try {
-                    IAEFluidStack possible = null;
-                    if (f_mark[i] != null) {
-                        possible = getProxy().getStorage()
-                            .getFluidInventory()
-                            .extractItems(
-                                AEFluidStack.create(f_mark[i])
-                                    .setStackSize(f_stored[i]),
-                                Actionable.SIMULATE,
-                                getRequestSource());
-                    }
-                    if (possible != null) {
-                        f_shadow[i].fromAE(possible, intmaxs);
-                    }
-                    if (f_shadow[i] != null) f_saved[i] = f_shadow[i].getFluidAmount();
-
-                } catch (GridAccessException ignored) {}
-            }
+            if (fluid != null) f_shadow[i].fromAE(fluid, intmaxs);
+            f_saved[i] = fluid == null ? 0 : fluid.getStackSize();
         }
+        if (capture) recipe = true;
     }
 
     @Override
     public CheckRecipeResult endRecipeProcessing(MTEMultiBlockBase controller) {
+        if (!recipe) return CheckRecipeResultRegistry.SUCCESSFUL;
         recipe = false;
+
+        IStorageGrid storage = null;
+        IMEMonitor<IAEItemStack> items = null;
         for (int i = 0; i < SLOT_COUNT; i++) {
-            long current = i_shadow[i] == null ? 0 : i_shadow[i].stackSize();
-            long original = i_saved[i];
-            if (current > original) {
-                throw new AssertionError("?");
+            if (i_saved[i] == 0) continue;
+            long consumed = i_saved[i];
+            var stacks = i_shadow[i].arr;
+            for (int j = 0; j < stacks.size(); j++) consumed -= stacks.get(j).stackSize;
+            if (consumed == 0) continue;
+            if (storage == null) storage = getActiveStorage();
+            if (storage == null || consumed < 0 || consumed > i_saved[i]) {
+                return extractionFailed(controller, "gtnl.stocking_bus_fail_extraction");
             }
-            if (current < 0) {
-                throw new AssertionError("??");
+            if (items == null) items = storage.getItemInventory();
+            IAEItemStack request = AEItemStack.create(stacks.get(0))
+                .setStackSize(consumed);
+            IAEItemStack extracted = items.extractItems(request, Actionable.MODULATE, getRequestSource());
+            if (extracted == null || extracted.getStackSize() != consumed) {
+                return extractionFailed(controller, "gtnl.stocking_bus_fail_extraction");
             }
-            if (current < original) {
-                long delta = original - current;
-                if (i_mark[i] == null) {
-                    ScienceNotLeisure.LOG.fatal("marked item missing!");
-                    controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
-                }
-                IAEItemStack toextract = AEItemStack.create(i_mark[i])
-                    .setStackSize(delta);
-                try {
-                    IAEItemStack get = getProxy().getStorage()
-                        .getItemInventory()
-                        .extractItems(toextract, Actionable.MODULATE, getRequestSource());
-                    if (get == null || get.getStackSize() != get.getStackSize()) {
-                        IGregTechTileEntity te = controller.getBaseMetaTileEntity();
-                        ScienceNotLeisure.LOG.fatal(
-                            "Super Dual Input Hatch ME cannot extract! at {}, {}, {}",
-                            te.getXCoord(),
-                            te.getYCoord(),
-                            te.getZCoord());
-                        controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                        return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
-                    }
-                } catch (GridAccessException e) {
-                    e.printStackTrace();
-                    controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
-                }
-
-            }
-
+            readItem(items, i, i_mark[i]);
         }
 
+        IMEMonitor<IAEFluidStack> fluids = null;
         for (int i = 0; i < SLOT_COUNT; i++) {
-            long current = f_shadow[i] == null ? 0 : f_shadow[i].getFluidAmount();
-            long original = f_saved[i];
-            if (current > original) {
-                throw new AssertionError("?");
+            if (f_saved[i] == 0) continue;
+            long consumed = f_saved[i];
+            var stacks = f_shadow[i].arr;
+            for (int j = 0; j < stacks.size(); j++) consumed -= stacks.get(j).amount;
+            if (consumed == 0) continue;
+            if (storage == null) storage = getActiveStorage();
+            if (storage == null || consumed < 0 || consumed > f_saved[i]) {
+                return extractionFailed(controller, "gtnl.stocking_hatch_fail_extraction");
             }
-            if (current < 0) {
-                throw new AssertionError("??");
+            if (fluids == null) fluids = storage.getFluidInventory();
+            IAEFluidStack request = AEFluidStack.create(stacks.get(0))
+                .setStackSize(consumed);
+            IAEFluidStack extracted = fluids.extractItems(request, Actionable.MODULATE, getRequestSource());
+            if (extracted == null || extracted.getStackSize() != consumed) {
+                return extractionFailed(controller, "gtnl.stocking_hatch_fail_extraction");
             }
-            if (current < original) {
-                long delta = original - current;
-                if (f_mark[i] == null) {
-                    ScienceNotLeisure.LOG.fatal("marked fluid missing!");
-                    controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
-                }
-                IAEFluidStack toextract = AEFluidStack.create(f_mark[i])
-                    .setStackSize(delta);
-                try {
-                    IAEFluidStack get = getProxy().getStorage()
-                        .getFluidInventory()
-                        .extractItems(toextract, Actionable.MODULATE, getRequestSource());
-                    if (get == null || get.getStackSize() != get.getStackSize()) {
-                        ScienceNotLeisure.LOG.fatal("cannot extract!");
-                        controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                        return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
-                    }
-                } catch (GridAccessException e) {
-                    e.printStackTrace();
-                    controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                    return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
-                }
-
-            }
-
+            readFluid(fluids, i);
         }
-
-        updateAllInformationSlots();
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
-    public void updateAllInformationSlots() {
-        for (int index = 0; index < SLOT_COUNT; index++) {
-            updateInformationSlot(index, i_mark[index]);
-        }
-
-        for (int index = 0; index < SLOT_COUNT; index++) {
-            updateInformationSlotF(index/* , f_mark[index] */);
-        }
-
+    private CheckRecipeResult extractionFailed(MTEMultiBlockBase controller, String reason) {
+        controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
+        return SimpleCheckRecipeResult.ofFailurePersistOnShutdown(reason);
     }
 
     @Override
@@ -863,80 +722,80 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
 
     @Override
     public Iterator<? extends IDualInputInventoryWithPattern> inventories() {
-        if (off || !recipe || isEmpty()) {
-            return Collections.emptyIterator();
-        }
-
-        Iterator<? extends IDualInputInventoryWithPattern> itr = getItr();
-        return itr != null ? itr : Collections.emptyIterator();
+        return isEmpty() ? Collections.emptyIterator() : getItr();
     }
 
     public boolean isEmpty() {
-        for (ItemStackG i : i_shadow) {
-            if (i != null && i.stackSize() > 0) return false;
+        if (off || !recipe) return true;
+        for (ItemStackG items : i_shadow) {
+            if (items == null) continue;
+            for (int i = 0; i < items.arr.size(); i++) {
+                if (items.arr.get(i).stackSize > 0) return false;
+            }
         }
-        for (FluidTankG i : f_shadow) {
-            if (i != null && i.getFluidAmount() > 0) return false;
+        for (FluidTankG tank : f_shadow) {
+            for (int i = 0; i < tank.arr.size(); i++) {
+                if (tank.arr.get(i).amount > 0) return false;
+            }
         }
         return true;
     }
 
-    public interface NonCachedDualInputInventory extends IDualInputInventoryWithPattern {
+    private final IDualInputInventoryWithPattern inventory = new IDualInputInventoryWithPattern() {
 
         @Override
-        default boolean shouldBeCached() {
-
+        public boolean shouldBeCached() {
             return false;
         }
-    }
+
+        @Override
+        public boolean isEmpty() {
+            return SuperDualInputHatchME.this.isEmpty();
+        }
+
+        @Override
+        public ItemStack[] getItemInputs() {
+            ObjectArrayList<ItemStack> inputs = new ObjectArrayList<>();
+            for (ItemStackG items : i_shadow) {
+                if (items == null) continue;
+                items.adjust();
+                for (int i = 0; i < items.arr.size(); i++) {
+                    ItemStack stack = items.arr.get(i);
+                    if (stack.stackSize > 0) inputs.add(stack);
+                }
+            }
+            ItemStack circuit = getStackInSlot(getCircuitSlot());
+            if (circuit != null) inputs.add(circuit);
+            return inputs.toArray(new ItemStack[inputs.size()]);
+        }
+
+        @Override
+        public FluidStack[] getFluidInputs() {
+            ObjectArrayList<FluidStack> inputs = new ObjectArrayList<>();
+            for (FluidTankG tank : f_shadow) {
+                tank.adjust();
+                for (int i = 0; i < tank.arr.size(); i++) {
+                    FluidStack stack = tank.arr.get(i);
+                    if (stack.amount > 0) inputs.add(stack);
+                }
+            }
+            return inputs.toArray(new FluidStack[inputs.size()]);
+        }
+
+        @Override
+        public GTDualInputPattern getPatternInputs() {
+            return new GTDualInputPattern(getItemInputs(), getFluidInputs());
+        }
+    };
 
     public Iterator<? extends IDualInputInventoryWithPattern> getItr() {
-
-        IDualInputInventoryWithPattern inventory = new NonCachedDualInputInventory() {
-
-            @Override
-            public boolean isEmpty() {
-                return false;
-            }
-
-            @Override
-            public ItemStack[] getItemInputs() {
-                return MachineUtils.filterStack
-                    .apply(MachineUtils.flat(i_shadow), new ItemStack[] { getStackInSlot(0) });
-            }
-
-            @Override
-            public FluidStack[] getFluidInputs() {
-                return asFluidStack.apply(MachineUtils.flat(f_shadow));
-            }
-
-            @Override
-            public GTDualInputPattern getPatternInputs() {
-                return new GTDualInputPattern() {
-
-                    {
-                        inputItems = getItemInputs();
-                    }
-                    {
-                        inputFluid = getFluidInputs();
-                    }
-                };
-            }
-        };
-
-        return ImmutableSet.of(inventory)
+        return Collections.singleton(inventory)
             .iterator();
     }
 
     @Override
     public Optional<IDualInputInventory> getFirstNonEmptyInventory() {
-        if (off) return Optional.empty();
-        if (!recipe) {
-            return Optional.empty();// huh...
-        }
-        Iterator<? extends IDualInputInventory> x = inventories();
-
-        return x.hasNext() ? Optional.of(x.next()) : Optional.empty();
+        return isEmpty() ? Optional.empty() : Optional.of(inventory);
     }
 
     @Override
@@ -991,24 +850,51 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         }
     }
 
+    private static int clampScale(int value) {
+        return Math.max(1, Math.min(MAX_INT_STACKS, value));
+    }
+
+    // World saves and data sticks use the same sparse slot limits.
+    private void writeLimits(NBTTagCompound tag) {
+        tag.setInteger("intmaxs", intmaxs);
+        tag.setTag("i_stored", writeSlotLimits(i_stored));
+        tag.setTag("f_stored", writeSlotLimits(f_stored));
+    }
+
+    private static NBTTagList writeSlotLimits(long[] limits) {
+        NBTTagList list = new NBTTagList();
+        for (int i = 0; i < limits.length; i++) {
+            if (limits[i] == Long.MAX_VALUE) continue;
+            NBTTagCompound entry = new NBTTagCompound();
+            entry.setInteger("slot", i);
+            entry.setLong("size", limits[i]);
+            list.appendTag(entry);
+        }
+        return list;
+    }
+
+    private void readLimits(NBTTagCompound tag) {
+        if (tag.hasKey("intmaxs")) intmaxs = clampScale(tag.getInteger("intmaxs"));
+        readSlotLimits(tag.getTagList("i_stored", 10), i_stored);
+        readSlotLimits(tag.getTagList("f_stored", 10), f_stored);
+    }
+
+    private static void readSlotLimits(NBTTagList list, long[] limits) {
+        Arrays.fill(limits, Long.MAX_VALUE);
+        for (int i = 0; i < list.tagCount(); i++) {
+            NBTTagCompound entry = list.getCompoundTagAt(i);
+            int slot = entry.getInteger("slot");
+            if (slot >= 0 && slot < limits.length) limits[slot] = entry.getLong("size");
+        }
+    }
+
     @Override
     public void saveNBTData(NBTTagCompound aNBT) {
         aNBT.setBoolean("additionalConnection", additionalConnection);
         aNBT.setBoolean("allowAuto", allowAuto);
-        getProxy().writeToNBT(aNBT);
         super.saveNBTData(aNBT);
 
-        NBTTagList storedList = new NBTTagList();
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            long size = f_stored[i];
-            if (size == Long.MAX_VALUE) continue;
-            NBTTagCompound tag = new NBTTagCompound();
-            tag.setInteger("slot", i);
-            tag.setLong("size", size);
-            storedList.appendTag(tag);
-        }
-        aNBT.setTag("f_stored", storedList);
-
+        writeLimits(aNBT);
         NBTTagList nbtTagList = new NBTTagList();
         for (int i = 0; i < SLOT_COUNT; i++) {
             FluidStack fluidStack = f_mark[i];
@@ -1022,27 +908,9 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         }
         aNBT.setTag("storedFluids", nbtTagList);
 
-        storedList = new NBTTagList();
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            long size = i_stored[i];
-            if (size == Long.MAX_VALUE) continue;
-            NBTTagCompound tag = new NBTTagCompound();
-            tag.setInteger("slot", i);
-            tag.setLong("size", size);
-            storedList.appendTag(tag);
-        }
-        aNBT.setTag("i_stored", storedList);
-
         nbtTagList = new NBTTagList();
         for (int i = 0; i < SLOT_COUNT; i++) {
-            ItemStack fluidStack = i_mark[i];
-            if (fluidStack == null) {
-                nbtTagList.appendTag(new NBTTagCompound());
-                continue;
-            }
-            NBTTagCompound fluidTag = fluidStack.writeToNBT(new NBTTagCompound());
-            if (i_mark[i] != null) fluidTag.setInteger("informationAmount", i_mark[i].stackSize);
-            nbtTagList.appendTag(fluidTag);
+            nbtTagList.appendTag(GTUtility.saveItem(i_mark[i]));
         }
         aNBT.setTag("storedItems", nbtTagList);
 
@@ -1069,7 +937,6 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         aNBT.setLong("fluidMinAmount", minAutoPullFluidAmount);
         aNBT.setBoolean("autoPull", autoPullItemList);
 
-        aNBT.setInteger("intmaxs", intmaxs);
         aNBT.setInteger("refreshTime", autoPullRefreshTime);
 
         getProxy().writeToNBT(aNBT);
@@ -1079,27 +946,15 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
     public void loadNBTData(NBTTagCompound aNBT) {
         autoPullItemList = aNBT.getBoolean("autoPull");
         if (aNBT.hasKey("refreshTime")) {
-            autoPullRefreshTime = aNBT.getInteger("refreshTime");
+            setAutoPullRefreshTimeForGui(aNBT.getInteger("refreshTime"));
         }
-        intmaxs = aNBT.getInteger("intmaxs");
+        readLimits(aNBT);
         additionalConnection = aNBT.getBoolean("additionalConnection");
         allowAuto = aNBT.getBoolean("allowAuto");
         minAutoPullItemAmount = aNBT.getLong("itemMinAmount");
         minAutoPullFluidAmount = aNBT.getLong("fluidMinAmount");
         if (aNBT.hasKey("proxy")) getProxy().readFromNBT(aNBT);
         super.loadNBTData(aNBT);
-
-        if (aNBT.hasKey("f_stored")) {
-            NBTTagList list = aNBT.getTagList("f_stored", 10);
-            for (int i = 0; i < list.tagCount(); i++) {
-                NBTTagCompound tag = list.getCompoundTagAt(i);
-                int slot = tag.getInteger("slot");
-                long size = tag.getLong("size");
-                if (slot < SLOT_COUNT) {
-                    f_stored[slot] = size;
-                }
-            }
-        }
 
         if (aNBT.hasKey("storedFluids")) {
             NBTTagList nbtTagList = aNBT.getTagList("storedFluids", 10);
@@ -1112,18 +967,6 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
                 if (nbtTagCompound.hasKey("informationAmount")) {
                     int informationAmount = nbtTagCompound.getInteger("informationAmount");
                     f_mark[i] = GTUtility.copyAmount(informationAmount, fluidStack);
-                }
-            }
-        }
-
-        if (aNBT.hasKey("i_stored")) {
-            NBTTagList list = aNBT.getTagList("i_stored", 10);
-            for (int i = 0; i < list.tagCount(); i++) {
-                NBTTagCompound tag = list.getCompoundTagAt(i);
-                int slot = tag.getInteger("slot");
-                long size = tag.getLong("size");
-                if (slot < SLOT_COUNT) {
-                    i_stored[slot] = size;
                 }
             }
         }
@@ -1178,11 +1021,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         if (!getBaseMetaTileEntity().isServerSide()) {
             return;
         }
-        if (autoPullItemList) {
-            refreshItemList();
-            refreshItemListF();
-        }
-        updateAllInformationSlots();
+        if (autoPullItemList) refreshAutoPull();
+        else updateAllInformationSlots();
     }
 
     protected void clearItemDisplayData() {
@@ -1436,45 +1276,29 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         ItemStack circuit = GTUtility.loadItem(aNBT, "circuit");
         if (GTUtility.isStackInvalid(circuit)) circuit = null;
 
-        NBTTagList list = aNBT.getTagList("f_stored", 10);
-        for (int i = 0; i < list.tagCount(); i++) {
-            NBTTagCompound tag = list.getCompoundTagAt(i);
-            int slot = tag.getInteger("slot");
-            long size = tag.getLong("size");
-            if (slot < SLOT_COUNT) {
-                f_stored[slot] = size;
-            }
-        }
-        list = aNBT.getTagList("i_stored", 10);
-        for (int i = 0; i < list.tagCount(); i++) {
-            NBTTagCompound tag = list.getCompoundTagAt(i);
-            int slot = tag.getInteger("slot");
-            long size = tag.getLong("size");
-            if (slot < SLOT_COUNT) {
-                i_stored[slot] = size;
-            }
-        }
-
+        readLimits(aNBT);
         if (allowAuto) {
-            setAutoPullItemList(aNBT.getBoolean("autoPull"));
+            autoPullItemList = aNBT.getBoolean("autoPull");
             minAutoPullItemAmount = aNBT.getLong("itemMinStackSize");
             minAutoPullFluidAmount = aNBT.getLong("fluidMinStackSize");
             // Data sticks created before refreshTime was implemented should not cause stocking buses to
             // spam divide by zero errors
             if (aNBT.hasKey("refreshTime")) {
-                autoPullRefreshTime = aNBT.getInteger("refreshTime");
+                setAutoPullRefreshTimeForGui(aNBT.getInteger("refreshTime"));
             }
         }
 
         additionalConnection = aNBT.getBoolean("additionalConnection");
         if (!autoPullItemList) {
+            Arrays.fill(i_mark, null);
+            Arrays.fill(f_mark, null);
             NBTTagList stockingItems = aNBT.getTagList("itemsToStock", 10);
             for (int i = 0; i < Math.min(stockingItems.tagCount(), SLOT_COUNT); i++) {
                 mui2FilterItemHandler.setStackInSlot(i, GTUtility.loadItem(stockingItems.getCompoundTagAt(i)));
             }
 
             NBTTagList stockingFluids = aNBT.getTagList("fluidsToStock", 10);
-            for (int i = 0; i < stockingFluids.tagCount(); i++) {
+            for (int i = 0; i < Math.min(stockingFluids.tagCount(), SLOT_COUNT); i++) {
                 f_mark[i] = GTUtility.loadFluid(stockingFluids.getCompoundTagAt(i));
             }
         }
@@ -1483,7 +1307,9 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         byte color = aNBT.getByte("color");
         this.getBaseMetaTileEntity()
             .setColorization(color);
-
+        if (autoPullItemList) refreshAutoPull();
+        else updateAllInformationSlots();
+        configureWatchers();
         return true;
     }
 
@@ -1491,6 +1317,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
     public NBTTagCompound getCopiedData(EntityPlayer player) {
         NBTTagCompound aNBT = new NBTTagCompound();
         aNBT.setString("type", COPIED_DATA_IDENTIFIER);
+        writeLimits(aNBT);
         aNBT.setBoolean("autoPull", autoPullItemList);
         aNBT.setLong("itemMinStackSize", minAutoPullItemAmount);
         aNBT.setLong("fluidMinStackSize", minAutoPullFluidAmount);
@@ -1499,38 +1326,15 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         aNBT.setByte("color", this.getColor());
         aNBT.setTag("circuit", GTUtility.saveItem(getStackInSlot(getCircuitSlot())));
 
-        NBTTagList storedList = new NBTTagList();
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            long size = f_stored[i];
-            if (size == Long.MAX_VALUE) continue;
-            NBTTagCompound tag = new NBTTagCompound();
-            tag.setInteger("slot", i);
-            tag.setLong("size", size);
-            storedList.appendTag(tag);
-        }
-        aNBT.setTag("f_stored", storedList);
-
-        storedList = new NBTTagList();
-        for (int i = 0; i < SLOT_COUNT; i++) {
-            long size = i_stored[i];
-            if (size == Long.MAX_VALUE) continue;
-            NBTTagCompound tag = new NBTTagCompound();
-            tag.setInteger("slot", i);
-            tag.setLong("size", size);
-            storedList.appendTag(tag);
-        }
-        aNBT.setTag("i_stored", storedList);
-
         NBTTagList stockingItems = new NBTTagList();
         NBTTagList stockingFluids = new NBTTagList();
 
         if (!autoPullItemList) {
             for (int index = 0; index < SLOT_COUNT; index++) {
                 FluidStack fluidStack = f_mark[index];
-                if (fluidStack == null) {
-                    continue;
-                }
-                stockingFluids.appendTag(fluidStack.writeToNBT(new NBTTagCompound()));
+                NBTTagCompound tag = new NBTTagCompound();
+                if (fluidStack != null) fluidStack.writeToNBT(tag);
+                stockingFluids.appendTag(tag);
             }
             aNBT.setTag("fluidsToStock", stockingFluids);
 

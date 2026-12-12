@@ -76,8 +76,6 @@ public class SuperInputBusME extends MTEHatchInputBusME implements IConfiguratio
     public int[] savedStackSizes = new int[SIDE_SLOT_COUNT];
     private IStackWatcher watcher;
 
-    protected boolean justHadNewItems = false;
-
     public SuperInputBusME(int aID, boolean autoPullAvailable, String aName, String aNameRegional) {
         super(aID, autoPullAvailable, aName, aNameRegional);
         ((ICommonMetaTileEntityInventory) this).setMInventory(new ItemStack[ALL_SLOT_COUNT]);
@@ -169,15 +167,12 @@ public class SuperInputBusME extends MTEHatchInputBusME implements IConfiguratio
         }
 
         autoPullItemList = pullItemList;
-        if (!autoPullItemList) {
-            for (int i = 0; i < SIDE_SLOT_COUNT; i++) {
-                mInventory[i] = null;
-            }
-        } else {
+        if (autoPullItemList) {
             refreshItemList();
+            configureWatchers();
+        } else {
+            clearSlotConfigs();
         }
-        updateAllInformationSlots();
-        configureWatchers();
     }
 
     @Override
@@ -250,7 +245,7 @@ public class SuperInputBusME extends MTEHatchInputBusME implements IConfiguratio
         if (GTUtility.isStackInvalid(circuit)) circuit = null;
 
         if (autoPullAvailable) {
-            setAutoPullItemList(nbt.getBoolean("autoPull"));
+            autoPullItemList = nbt.getBoolean("autoPull");
             minAutoPullStackSize = nbt.getInteger("minStackSize");
             // Data sticks created before refreshTime was implemented should not cause stocking buses to
             // spam divide by zero errors
@@ -259,6 +254,7 @@ public class SuperInputBusME extends MTEHatchInputBusME implements IConfiguratio
             }
         }
 
+        Arrays.fill(storedStackSizes, Integer.MAX_VALUE);
         NBTTagList list = nbt.getTagList("storedStackSizes", 10);
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound tag = list.getCompoundTagAt(i);
@@ -271,19 +267,24 @@ public class SuperInputBusME extends MTEHatchInputBusME implements IConfiguratio
 
         additionalConnection = nbt.getBoolean("additionalConnection");
         if (!autoPullItemList) {
-            clearSlotConfigs();
+            Arrays.fill(mInventory, 0, SIDE_SLOT_COUNT, null);
             NBTTagList stockingItems = nbt.getTagList("itemsToStock", 10);
             for (int i = 0; i < stockingItems.tagCount() && i < SIDE_SLOT_COUNT; i++) {
-                setSlotConfig(i, GTUtility.loadItem(stockingItems.getCompoundTagAt(i)));
+                NBTTagCompound tag = stockingItems.getCompoundTagAt(i);
+                int slot = tag.hasKey("slot") ? tag.getInteger("slot") : i;
+                if (slot >= 0 && slot < SIDE_SLOT_COUNT) {
+                    mInventory[slot] = GTUtility.copyAmount(1, GTUtility.loadItem(tag));
+                }
             }
-            configureWatchers();
         }
         setInventorySlotContents(getCircuitSlot(), circuit);
         updateValidGridProxySides();
         byte color = nbt.getByte("color");
         this.getBaseMetaTileEntity()
             .setColorization(color);
-        updateAllInformationSlots();
+        if (autoPullItemList) refreshItemList();
+        else updateAllInformationSlots();
+        configureWatchers();
         return true;
     }
 
@@ -307,7 +308,9 @@ public class SuperInputBusME extends MTEHatchInputBusME implements IConfiguratio
             for (int index = 0; index < SIDE_SLOT_COUNT; index++) {
                 ItemStack config = getSlotConfig(index);
                 if (config == null) continue;
-                stockingItems.appendTag(GTUtility.saveItem(config));
+                NBTTagCompound tag = GTUtility.saveItem(config);
+                tag.setInteger("slot", index);
+                stockingItems.appendTag(tag);
             }
             nbt.setTag("itemsToStock", stockingItems);
         }
@@ -366,138 +369,124 @@ public class SuperInputBusME extends MTEHatchInputBusME implements IConfiguratio
 
     @Override
     public void refreshItemList() {
-        if (!isAllowedToWork()) return;
-
-        IMEMonitor<IAEItemStack> sg;
-        Iterator<IAEItemStack> iterator;
-        try {
-            sg = getProxy().getStorage()
-                .getItemInventory();
-            iterator = sg.getStorageList()
-                .iterator();
-        } catch (final GridAccessException ignored) {
+        if (processingRecipe) return;
+        IMEMonitor<IAEItemStack> inventory = getItemMonitor();
+        if (inventory == null) {
+            clearExtractedStacks();
             return;
         }
 
+        Iterator<IAEItemStack> iterator = inventory.getStorageList()
+            .iterator();
         int index = 0;
-        boolean configChanged = false;
-        while (iterator.hasNext() && index < SIDE_SLOT_COUNT) {
+        while (index < SIDE_SLOT_COUNT && iterator.hasNext()) {
             IAEItemStack curr = iterator.next();
             if (curr.getStackSize() < minAutoPullStackSize) continue;
 
-            ItemStack oldStack = shadowInventory[index] == null ? null : shadowInventory[index].copy();
-
-            mInventory[index] = GTUtility.copyAmount(1, curr.getItemStack());
-
-            ItemStack newStack = shadowInventory[index] = curr.getItemStack();
-            savedStackSizes[index] = newStack.stackSize;
-            displayStackSizes[index] = newStack.stackSize;
-
-            boolean sametype = GTUtility.areStacksEqual(oldStack, newStack);
-            if (newStack != null) {
-                if (sametype) {
-                    if (newStack.stackSize > oldStack.stackSize) justHadNewItems = true;
-                } else {
-                    justHadNewItems = true;
-                }
+            ItemStack available = curr.getItemStack();
+            available.stackSize = Math.min(available.stackSize, storedStackSizes[index]);
+            if (!GTUtility.areStacksEqual(mInventory[index], available)) {
+                mInventory[index] = GTUtility.copyAmount(1, available);
+                justHadNewItems = true;
+            } else if (available.stackSize > savedStackSizes[index]) {
+                justHadNewItems = true;
             }
-            if (!((oldStack == null && newStack == null) || sametype)) configChanged = true;
-            index++;
+            setSavedItem(index++, available);
         }
 
-        for (int i = index; i < SIDE_SLOT_COUNT; i++) {
-            configChanged |= mInventory[i] != null;
-            mInventory[i] = null;
-            shadowInventory[i] = null;
-            savedStackSizes[i] = 0;
-            displayStackSizes[i] = 0;
-        }
+        Arrays.fill(mInventory, index, SIDE_SLOT_COUNT, null);
+        Arrays.fill(shadowInventory, index, SIDE_SLOT_COUNT, null);
+        Arrays.fill(savedStackSizes, index, SIDE_SLOT_COUNT, 0);
+        Arrays.fill(displayStackSizes, index, SIDE_SLOT_COUNT, 0);
+    }
 
-        if (configChanged) configureWatchers();
+    private void setSavedItem(int index, ItemStack stack) {
+        shadowInventory[index] = stack;
+        savedStackSizes[index] = stack == null ? 0 : stack.stackSize;
+        displayStackSizes[index] = savedStackSizes[index];
     }
 
     @Override
-    public void updateAllInformationSlots() {
-        if (isAllowedToWork()) {
-            for (int index = 0; index < SIDE_SLOT_COUNT; index++) {
-                updateInformationSlot(index);
-            }
-        } else {
-            clearExtractedStacks();
-        }
+    public void startRecipeProcessing() {
+        if (!processingRecipe) super.startRecipeProcessing();
     }
 
     @Override
     public CheckRecipeResult endRecipeProcessing(MTEMultiBlockBase controller) {
-        CheckRecipeResult checkRecipeResult = CheckRecipeResultRegistry.SUCCESSFUL;
-
-        IMEMonitor<IAEItemStack> sg;
-        IEnergyGrid energy;
-        try {
-            // on some setup endRecipeProcessing() somehow runs before onFirstTick();
-            if (!getProxy().isReady()) getProxy().onReady();
-            sg = getProxy().getStorage()
-                .getItemInventory();
-            energy = getProxy().getEnergy();
-        } catch (GridAccessException e) {
-            processingRecipe = false;
-            controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-            return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
-        }
-
-        for (int i = 0; i < SIDE_SLOT_COUNT; i++) {
-            if (mInventory[i] == null || shadowInventory[i] == null || savedStackSizes[i] == 0) continue;
-
-            int toExtract = savedStackSizes[i] - shadowInventory[i].stackSize;
-            if (toExtract <= 0) continue;
-
-            savedStackSizes[i] = shadowInventory[i].stackSize;
-
-            IAEItemStack request = AEItemStack.create(shadowInventory[i]);
-            request.setStackSize(toExtract);
-            IAEItemStack result = Platform.poweredExtraction(energy, sg, request, getRequestSource());
-            if (result == null || result.getStackSize() != toExtract) {
-                controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
-                checkRecipeResult = SimpleCheckRecipeResult
-                    .ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
-            }
-        }
-
+        if (!processingRecipe) return CheckRecipeResultRegistry.SUCCESSFUL;
         processingRecipe = false;
-        return checkRecipeResult;
+
+        IMEMonitor<IAEItemStack> inventory = null;
+        IEnergyGrid energy = null;
+        for (int i = 0; i < SIDE_SLOT_COUNT; i++) {
+            ItemStack stack = shadowInventory[i];
+            if (stack == null) continue;
+            int consumed = savedStackSizes[i] - stack.stackSize;
+            if (consumed <= 0) continue;
+
+            if (inventory == null) {
+                try {
+                    AENetworkProxy proxy = getProxy();
+                    inventory = proxy.getStorage()
+                        .getItemInventory();
+                    energy = proxy.getEnergy();
+                } catch (GridAccessException e) {
+                    return extractionFailed(controller);
+                }
+            }
+
+            IAEItemStack request = AEItemStack.create(stack)
+                .setStackSize(consumed);
+            IAEItemStack extracted = Platform.poweredExtraction(energy, inventory, request, getRequestSource());
+            if (extracted == null || extracted.getStackSize() != consumed) return extractionFailed(controller);
+            savedStackSizes[i] = stack.stackSize;
+            displayStackSizes[i] = stack.stackSize;
+        }
+        return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
-    /**
-     * Update the right side of the GUI, which shows the amounts of items set on the left side
-     */
+    private CheckRecipeResult extractionFailed(MTEMultiBlockBase controller) {
+        controller.stopMachine(ShutDownReasonRegistry.CRITICAL_NONE);
+        return SimpleCheckRecipeResult.ofFailurePersistOnShutdown("gtnl.stocking_bus_fail_extraction");
+    }
+
+    private IMEMonitor<IAEItemStack> getItemMonitor() {
+        if (!isAllowedToWork()) return null;
+        try {
+            return getProxy().getStorage()
+                .getItemInventory();
+        } catch (GridAccessException e) {
+            return null;
+        }
+    }
+
+    @Override
+    public void updateAllInformationSlots() {
+        IMEMonitor<IAEItemStack> inventory = getItemMonitor();
+        if (inventory == null) {
+            clearExtractedStacks();
+            return;
+        }
+        for (int i = 0; i < SIDE_SLOT_COUNT; i++) {
+            updateInformationSlot(i, inventory);
+        }
+    }
+
     @Override
     public void updateInformationSlot(int index) {
-        if (index < 0 || index >= SIDE_SLOT_COUNT) return;
+        if (index < 0 || index >= SIDE_SLOT_COUNT || processingRecipe) return;
+        updateInformationSlot(index, getItemMonitor());
+    }
 
-        if (mInventory[index] == null || !isAllowedToWork()) {
-            shadowInventory[index] = null;
-            savedStackSizes[index] = 0;
-            return;
+    private void updateInformationSlot(int index, IMEMonitor<IAEItemStack> inventory) {
+        ItemStack config = mInventory[index];
+        IAEItemStack available = null;
+        if (config != null && inventory != null) {
+            IAEItemStack request = AEItemStack.create(config)
+                .setStackSize(storedStackSizes[index]);
+            available = inventory.extractItems(request, Actionable.SIMULATE, getRequestSource());
         }
-
-        AENetworkProxy proxy = getProxy();
-        if (proxy == null || !proxy.isActive()) {
-            shadowInventory[index] = null;
-            savedStackSizes[index] = 0;
-            return;
-        }
-
-        try {
-            IMEMonitor<IAEItemStack> sg = proxy.getStorage()
-                .getItemInventory();
-            IAEItemStack request = AEItemStack.create(mInventory[index]);
-            request.setStackSize(storedStackSizes[index]);
-            IAEItemStack result = sg.extractItems(request, Actionable.SIMULATE, getRequestSource());
-            ItemStack extracted = result != null ? result.getItemStack() : null;
-            shadowInventory[index] = extracted;
-            savedStackSizes[index] = extracted == null ? 0 : extracted.stackSize;
-            displayStackSizes[index] = savedStackSizes[index];
-        } catch (GridAccessException ignored) {}
+        setSavedItem(index, available == null ? null : available.getItemStack());
     }
 
     public ItemStack updateInformationSlot(int aIndex, ItemStack aStack) {
@@ -584,17 +573,15 @@ public class SuperInputBusME extends MTEHatchInputBusME implements IConfiguratio
         }
         storedStackSizes[slot] = Math.max(1, stackSize);
         updateInformationSlot(slot);
-        configureWatchers();
+        scheduleRecipeCheck(RecipeCheckReason.THROTTLED);
     }
 
     protected void refreshGuiStateOnOpen() {
         if (!getBaseMetaTileEntity().isServerSide()) {
             return;
         }
-        if (autoPullItemList) {
-            refreshItemList();
-        }
-        updateAllInformationSlots();
+        if (autoPullItemList) refreshItemList();
+        else updateAllInformationSlots();
     }
 
     protected void clearInformationSlots() {

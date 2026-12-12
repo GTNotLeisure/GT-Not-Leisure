@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableSet;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.mixinHelper.GTNLNBTTagList;
 import com.science.gtnl.api.mixinHelper.LargeInventoryCrafting;
+import com.science.gtnl.common.me.MEHandler;
 import com.science.gtnl.compat.chisel.ChiselCompat;
 import com.science.gtnl.utils.ChiselPatternDetails;
 
@@ -35,6 +36,7 @@ import appeng.api.networking.events.MENetworkPowerStatusChange;
 import appeng.api.networking.security.MachineSource;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.networking.ticking.IGridTickable;
+import appeng.api.networking.ticking.ITickManager;
 import appeng.api.networking.ticking.TickRateModulation;
 import appeng.api.networking.ticking.TickingRequest;
 import appeng.api.storage.data.IAEItemStack;
@@ -43,6 +45,7 @@ import appeng.api.storage.data.IItemList;
 import appeng.api.util.AECableType;
 import appeng.api.util.DimensionalCoord;
 import appeng.api.util.IConfigManager;
+import appeng.core.settings.TickRates;
 import appeng.helpers.DualityInterface;
 import appeng.helpers.IInterfaceHost;
 import appeng.tile.TileEvent;
@@ -50,7 +53,6 @@ import appeng.tile.events.TileEventType;
 import appeng.tile.grid.AENetworkInvTile;
 import appeng.tile.inventory.AppEngInternalInventory;
 import appeng.tile.inventory.InvOperation;
-import appeng.util.Platform;
 import appeng.util.item.AEItemStack;
 import appeng.util.item.ItemList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -65,6 +67,31 @@ public class TileEntityMEChisel extends AENetworkInvTile implements IInterfaceHo
     public final MachineSource source = new MachineSource(this);
     public final List<ChiselPatternDetails> patterns = new ObjectArrayList<>();
     public final IItemList<IAEItemStack> cache = new ItemList();
+    private final ExactStackCacheCommit.StackCache<IAEItemStack> outputCache = new ExactStackCacheCommit.StackCache<>() {
+
+        @Override
+        public long getStoredAmount(IAEItemStack candidate) {
+            IAEItemStack existing = cache.findPrecise(candidate);
+            return existing == null ? 0 : existing.getStackSize();
+        }
+
+        @Override
+        public long getCandidateAmount(IAEItemStack candidate) {
+            return candidate.getStackSize();
+        }
+
+        @Override
+        public void add(IAEItemStack candidate) {
+            boolean wake = cache.size() == 0;
+            cache.addStorage(candidate);
+            markDirty();
+            if (wake) {
+                IGridNode node = getProxy().getNode();
+                ITickManager ticks = node.getGrid().getCache(ITickManager.class);
+                ticks.alertDevice(node);
+            }
+        }
+    };
     @Getter
     private int parallel = 1;
 
@@ -199,6 +226,7 @@ public class TileEntityMEChisel extends AENetworkInvTile implements IInterfaceHo
 
     @Override
     public boolean pushPattern(ICraftingPatternDetails details, InventoryCrafting crafting) {
+        if (!getProxy().isActive()) return false;
         var inputs = details.getCondensedAEInputs();
         var outputs = details.getCondensedAEOutputs();
         if (inputs.length == 0 || outputs.length == 0
@@ -214,50 +242,27 @@ public class TileEntityMEChisel extends AENetworkInvTile implements IInterfaceHo
             return false;
         }
 
-        var inputD = patternInput.getItemStack();
         for (var i = 0; i < crafting.getSizeInventory(); i++) {
             var input = crafting.getStackInSlot(i);
-            if (input == null) continue;
-            if (inputD.isItemEqual(input)) {
-                long outputAmount;
-                try {
-                    outputAmount = Math.multiplyExact(patternOutput.getStackSize(), crafts);
-                } catch (ArithmeticException exception) {
-                    ScienceNotLeisure.LOG
-                        .error("ME Chisel output overflowed after an accepted AE batch plan", exception);
-                    return false;
-                }
-                var out = patternOutput.copy()
-                    .setStackSize(outputAmount);
-                ExactStackCacheCommit.Result result = CACHE_COMMIT
-                    .commit(out, new ExactStackCacheCommit.StackCache<>() {
-
-                        @Override
-                        public long getStoredAmount(IAEItemStack candidate) {
-                            IAEItemStack existing = cache.findPrecise(candidate);
-                            return existing == null ? 0 : existing.getStackSize();
-                        }
-
-                        @Override
-                        public long getCandidateAmount(IAEItemStack candidate) {
-                            return candidate.getStackSize();
-                        }
-
-                        @Override
-                        public void add(IAEItemStack candidate) {
-                            cache.addStorage(candidate);
-                        }
-                    });
-                if (!result.isCommitted()) {
-                    ScienceNotLeisure.LOG.error(
-                        "ME Chisel rejected an inexact cache commit: reason {}, existing {}, batch {}",
-                        result.getFailure(),
-                        result.getExistingAmount(),
-                        result.getCandidateAmount());
-                    return false;
-                }
-                return true;
+            if (!patternInput.isSameType(input)) continue;
+            long outputAmount;
+            try {
+                outputAmount = Math.multiplyExact(patternOutput.getStackSize(), crafts);
+            } catch (ArithmeticException exception) {
+                ScienceNotLeisure.LOG.error("ME Chisel output overflowed after an accepted AE batch plan", exception);
+                return false;
             }
+            var out = patternOutput.copy()
+                .setStackSize(outputAmount);
+            ExactStackCacheCommit.Result result = CACHE_COMMIT.commit(out, outputCache);
+            if (!result.isCommitted()) {
+                ScienceNotLeisure.LOG.error(
+                    "ME Chisel rejected an inexact cache commit: reason {}, existing {}, batch {}",
+                    result.getFailure(),
+                    result.getExistingAmount(),
+                    result.getCandidateAmount());
+            }
+            return result.isCommitted();
         }
         return false;
     }
@@ -299,32 +304,32 @@ public class TileEntityMEChisel extends AENetworkInvTile implements IInterfaceHo
 
     @Override
     public @NotNull TickingRequest getTickingRequest(@NotNull IGridNode node) {
-        return this.duality.getTickingRequest(node);
+        return new TickingRequest(TickRates.Interface.getMin(), TickRates.Interface.getMax(), cache.isEmpty(), true);
     }
 
     @Override
     public @NotNull TickRateModulation tickingRequest(@NotNull IGridNode node, int i) {
-        if (cache.isEmpty()) return TickRateModulation.SLOWER;
+        if (cache.size() == 0) return TickRateModulation.SLEEP;
+        if (!node.isActive()) return TickRateModulation.SLOWER;
         var grid = node.getGrid();
         IEnergyGrid energyGrid = grid.getCache(IEnergyGrid.class);
         IStorageGrid storageGrid = grid.getCache(IStorageGrid.class);
         var storage = storageGrid.getItemInventory();
-        ItemList o = null;
-        for (var stack : cache) {
-            if (stack == null || stack.getStackSize() == 0) continue;
-            var newItem = Platform.poweredInsert(energyGrid, storage, stack, source);
-            if (newItem != null && newItem.getStackSize() != 0) {
-                if (o == null) o = new ItemList();
-                o.addStorage(newItem);
+        boolean progressed = false;
+        for (var it = cache.iterator(); it.hasNext();) {
+            var stack = it.next();
+            var remainder = MEHandler.insertCraftingOutput(energyGrid, storage, stack, source);
+            if (remainder == null) {
+                it.remove();
+                progressed = true;
+            } else if (remainder.getStackSize() < stack.getStackSize()) {
+                stack.setStackSize(remainder.getStackSize());
+                progressed = true;
             }
         }
-        cache.resetStatus();
-        if (o != null) {
-            for (var stack : o) {
-                cache.addStorage(stack);
-            }
-        }
-        return TickRateModulation.URGENT;
+        if (progressed) markDirty();
+        if (cache.size() == 0) return TickRateModulation.SLEEP;
+        return progressed ? TickRateModulation.URGENT : TickRateModulation.SLOWER;
     }
 
     @Override
