@@ -19,7 +19,6 @@ import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 import static gregtech.api.util.GTStructureUtility.chainAllGlasses;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -57,6 +56,7 @@ import com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.enums.ModsItemlist;
+import com.science.gtnl.utils.machine.BreederOutputBuffer;
 import com.science.gtnl.utils.machine.bee.BeeBreedingHelper;
 import com.science.gtnl.utils.machine.bee.BeeBreedingHelper.BreedingStep;
 import com.science.gtnl.utils.machine.bee.BeeBreedingHelper.FoundationRequirement;
@@ -86,7 +86,6 @@ import gregtech.api.recipe.check.SimpleCheckRecipeResult;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTUtility;
-import gregtech.api.util.ItemEjectionHelper;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
@@ -117,7 +116,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
     private static final byte OPERATION_NONE = 0;
     private static final byte OPERATION_BREEDING = 1;
     private static final byte OPERATION_OUTPUT = 2;
-    private static final byte OPERATION_FLUSH = 3;
+    private static final byte LEGACY_OPERATION_FLUSH = 3;
     private static final byte OPERATION_SEED = 4;
 
     private static final String STRUCTURE_PIECE_MAIN = "main";
@@ -156,7 +155,8 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
 
     private byte activeOperation = OPERATION_NONE;
     private List<BreedingAttempt> activeBreedingBatch = new ArrayList<>();
-    private final List<ItemStack> pendingBeeOutputs = new ArrayList<>();
+    @Getter
+    private final BreederOutputBuffer pendingOutputs = new BreederOutputBuffer(this);
     private int legacyPrincessReturns;
     private Set<String> availableDroneSpecies = Set.of();
     private Set<String> availableFemaleSpecies = Set.of();
@@ -214,6 +214,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
             refreshBreedingPlan();
         }
         super.onPostTick(aBaseMetaTileEntity, aTick);
+        if (aBaseMetaTileEntity.isServerSide() && mMachine && aTick % 20 == 0) pendingOutputs.retry();
         if (aBaseMetaTileEntity.isServerSide() && aTick % INPUT_SCAN_INTERVAL == 0) {
             if (mMachine) {
                 startRecipeProcessing();
@@ -319,14 +320,14 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
     @Nonnull
     @Override
     public CheckRecipeResult checkProcessing() {
+        queueLegacyPrincessOutputs();
+        if (!pendingOutputs.isEmpty()) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
         List<ItemStack> inputs = getStoredInputs();
         BeeBreedingInputs parents = scanInputBuses(inputs);
         activeOperation = OPERATION_NONE;
         activeBreedingBatch.clear();
         activeFoundationsChecked = false;
         mOutputItems = null;
-        queueLegacyPrincessOutputs();
-        if (!pendingBeeOutputs.isEmpty()) return preparePendingBeeOutputs();
         refreshBreedingPlan();
         if (targetBeeSpecies.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
         if (getBreedingVoltageTier() < BASE_VOLTAGE_TIER) return insufficientBreedingVoltage(BASE_VOLTAGE_TIER);
@@ -412,7 +413,6 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
             return missingParent.isEmpty() ? CheckRecipeResultRegistry.NO_RECIPE : missingParents(missingParent);
         }
         ItemStack[] result = outputs.toArray(new ItemStack[0]);
-        if (result.length > 0 && !canOutputAll(result)) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
         parents.commit();
         seedBank.updateInputs();
         updateAvailableParents(parents);
@@ -451,7 +451,6 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
         if (getBreedingVoltageTier() < tier) return insufficientBreedingVoltage(tier);
         long eut = getSeedEnergyCostPerTick();
         if (getMaxInputPower() < eut) return CheckRecipeResultRegistry.insufficientPower(eut);
-        if (!internal && !canOutputAll(new ItemStack[] { seed })) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
         activeSeed = seed;
         activeSeedSpecies = species;
         seedForBreeding = internal;
@@ -522,7 +521,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
     }
 
     private void queueLegacyPrincessOutputs() {
-        if (legacyPrincessReturns <= 0 || !pendingBeeOutputs.isEmpty()) return;
+        if (legacyPrincessReturns <= 0 || !pendingOutputs.isEmpty()) return;
         String species = speciesArchive.hasSpecies(targetBeeSpecies) ? targetBeeSpecies
             : speciesArchive.getSpecies()
                 .stream()
@@ -531,34 +530,10 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
         ItemStack princess = BeeBreedingHelper.createPrincess(species);
         if (princess == null) return;
         princess.stackSize = Math.min(64, legacyPrincessReturns);
-        pendingBeeOutputs.add(princess);
+        pendingOutputs.add(princess);
         legacyPrincessReturns -= princess.stackSize;
         markBaseTileDirty();
         markBreedingChanged();
-    }
-
-    private CheckRecipeResult preparePendingBeeOutputs() {
-        ItemEjectionHelper capacity = new ItemEjectionHelper(this);
-        List<ItemStack> outputs = new ArrayList<>();
-        for (var iterator = pendingBeeOutputs.iterator(); iterator.hasNext();) {
-            ItemStack pending = iterator.next();
-            ItemStack output = pending.copy();
-            int amount = capacity.ejectStack(output);
-            if (amount == 0) continue;
-            output.stackSize = amount;
-            outputs.add(output);
-            pending.stackSize -= amount;
-            if (pending.stackSize == 0) iterator.remove();
-        }
-        if (outputs.isEmpty()) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
-        mOutputItems = outputs.toArray(new ItemStack[0]);
-        activeOperation = OPERATION_FLUSH;
-        mMaxProgresstime = 1;
-        mEfficiency = 10000;
-        lEUt = 0;
-        markBaseTileDirty();
-        markBreedingChanged();
-        return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
     private boolean isPendingBreedingStep(BreedingStep step) {
@@ -657,7 +632,6 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
 
     @Override
     public boolean onRunningTick(ItemStack stack) {
-        if (activeOperation == OPERATION_FLUSH) return true;
         if (getBreedingVoltageTier() < activeRequiredVoltageTier) {
             checkRecipeResult = insufficientBreedingVoltage(activeRequiredVoltageTier);
             return false;
@@ -723,6 +697,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
                 String resolvedUID = resolved.getUID();
                 if (!resolvedUID.equals(targetBeeSpecies)) {
                     this.targetBeeSpecies = resolvedUID;
+                    scheduleRecipeCheckImmediate();
                     invalidateBreedingPlan();
                     markBaseTileDirty();
                 }
@@ -734,6 +709,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
         targetInputValid = true;
         if (!targetBeeSpecies.isEmpty()) {
             this.targetBeeSpecies = "";
+            scheduleRecipeCheckImmediate();
             invalidateBreedingPlan();
             markBaseTileDirty();
         }
@@ -818,6 +794,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
         }
         if (changed) {
             invalidateBreedingPlan();
+            scheduleRecipeCheckImmediate();
             markBaseTileDirty();
         }
         if (isFoundationScanDue()) refreshFoundationInputs(inputs);
@@ -858,28 +835,19 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
 
     @Override
     public boolean addItemOutputs(ItemStack[] outputItems) {
-        ItemEjectionHelper ejection = new ItemEjectionHelper(this);
-        if (ejection.ejectItems(Arrays.asList(outputItems), 1) == 1) ejection.commit();
-        else for (ItemStack output : outputItems) {
-            if (output != null && output.stackSize > 0) pendingBeeOutputs.add(output.copy());
-        }
-        markBaseTileDirty();
+        pendingOutputs.deliver(outputItems);
         return true;
     }
 
     private void refundActiveParents() {
-        if (activeOperation == OPERATION_FLUSH) {
-            if (mOutputItems != null) for (ItemStack output : mOutputItems) {
-                if (output != null) pendingBeeOutputs.add(output.copy());
-            }
-        } else for (BreedingAttempt attempt : activeBreedingBatch) {
+        for (BreedingAttempt attempt : activeBreedingBatch) {
             if (attempt.consumedFemale) {
                 if (attempt.femaleInternal) seedBank.addBreedingInput(attempt.female);
-                else pendingBeeOutputs.add(attempt.female.copy());
+                else pendingOutputs.add(attempt.female);
             }
             if (attempt.consumedDrone != null) {
                 if (attempt.droneInternal) seedBank.addBreedingInput(attempt.consumedDrone);
-                else pendingBeeOutputs.add(attempt.consumedDrone.copy());
+                else pendingOutputs.add(attempt.consumedDrone);
             }
         }
         activeSeed = null;
@@ -898,8 +866,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
     }
 
     public int getPendingBeeOutputCount() {
-        long count = legacyPrincessReturns;
-        for (ItemStack output : pendingBeeOutputs) count += output.stackSize;
+        long count = legacyPrincessReturns + pendingOutputs.count();
         return (int) Math.min(Integer.MAX_VALUE, count);
     }
 
@@ -1118,24 +1085,19 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
         NBTTagList attempts = new NBTTagList();
         if (!item) for (BreedingAttempt attempt : activeBreedingBatch) attempts.appendTag(attempt.toNBT());
         tag.setTag("beeBreederActiveBatch", attempts);
-        List<ItemStack> outputs = new ArrayList<>(pendingBeeOutputs);
+        NBTTagList pending = pendingOutputs.save();
         if (item) {
-            if (activeOperation == OPERATION_FLUSH && mOutputItems != null) outputs.addAll(Arrays.asList(mOutputItems));
-            else for (BreedingAttempt attempt : activeBreedingBatch) {
+            for (BreedingAttempt attempt : activeBreedingBatch) {
                 NBTTagList held = bankTag.getTagList("inputs", 10);
                 if (attempt.consumedFemale) {
                     if (attempt.femaleInternal) held.appendTag(attempt.female.writeToNBT(new NBTTagCompound()));
-                    else outputs.add(attempt.female);
+                    else pending.appendTag(GTUtility.saveItem(attempt.female));
                 }
                 if (attempt.consumedDrone != null) {
                     if (attempt.droneInternal) held.appendTag(attempt.consumedDrone.writeToNBT(new NBTTagCompound()));
-                    else outputs.add(attempt.consumedDrone);
+                    else pending.appendTag(GTUtility.saveItem(attempt.consumedDrone));
                 }
             }
-        }
-        NBTTagList pending = new NBTTagList();
-        for (ItemStack output : outputs) {
-            if (output != null && output.stackSize > 0) pending.appendTag(output.writeToNBT(new NBTTagCompound()));
         }
         tag.setTag("beeBreederPendingOutputs", pending);
     }
@@ -1168,12 +1130,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
         activeSeed = ItemStack.loadItemStackFromNBT(tag.getCompoundTag("beeActiveSeed"));
         activeSeedSpecies = activeSeed == null ? "" : BeeBreedingHelper.getBeeUID(activeSeed);
         seedForBreeding = tag.getBoolean("beeSeedForBreeding");
-        pendingBeeOutputs.clear();
-        NBTTagList pending = tag.getTagList("beeBreederPendingOutputs", 10);
-        for (int i = 0; i < pending.tagCount(); i++) {
-            ItemStack output = ItemStack.loadItemStackFromNBT(pending.getCompoundTagAt(i));
-            if (output != null) pendingBeeOutputs.add(output);
-        }
+        pendingOutputs.load(tag.getTagList("beeBreederPendingOutputs", 10));
         activeOperation = tag.getByte("beeBreederActiveOperation");
         activeBreedingBatch = new ArrayList<>();
         NBTTagList attempts = tag.getTagList("beeBreederActiveBatch", 10);
@@ -1183,9 +1140,7 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
         }
         if (!currentVersion) {
             if (activeOperation == OPERATION_OUTPUT && mOutputItems != null) {
-                for (ItemStack output : mOutputItems) {
-                    if (output != null && output.stackSize > 0) pendingBeeOutputs.add(output);
-                }
+                for (ItemStack output : mOutputItems) pendingOutputs.add(output);
                 legacyPrincessReturns = Math.max(0, legacyPrincessReturns - 1);
             }
             activeOperation = OPERATION_NONE;
@@ -1216,8 +1171,9 @@ public class LargeBeeBreeder extends MultiMachineBase<LargeBeeBreeder> {
                 activeOperation = OPERATION_NONE;
                 clearLoadedOperation();
             }
-        } else if (activeOperation == OPERATION_FLUSH && mMaxProgresstime <= 0) {
-            refundActiveParents();
+        } else if (activeOperation == LEGACY_OPERATION_FLUSH) {
+            if (mOutputItems != null) for (ItemStack output : mOutputItems) pendingOutputs.add(output);
+            activeOperation = OPERATION_NONE;
             clearLoadedOperation();
         }
         updateActiveVoltageTier();

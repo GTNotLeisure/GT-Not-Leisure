@@ -1439,8 +1439,8 @@ public abstract class MultiMachineBase<T extends MultiMachineBase<T>> extends MT
             if (aTileEntity instanceof MTEHatchInputBus) {
                 resetRecipeMapForHatch((MTEHatch) aTileEntity, getRecipeMap());
             }
-        } catch (Throwable t) {
-            t.printStackTrace();
+        } catch (RuntimeException e) {
+            ScienceNotLeisure.LOG.warn("Could not reset the recipe map for {}", aTileEntity.getInventoryName(), e);
         }
 
         if (aList.isEmpty()) {

@@ -649,7 +649,8 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         World world = getBaseMetaTileEntity().getWorld();
         boolean changed = false;
         for (ItemStack input : getStoredInputs()) {
-            if (!(input.getItem() instanceof ICraftingPatternItem) || isBlockedAe2ThingsInfusionPattern(input)) continue;
+            if (!(input.getItem() instanceof ICraftingPatternItem) || isBlockedAe2ThingsInfusionPattern(input))
+                continue;
             var details = AssemblerMatrixPatternState.decodePattern(input, world, getPatternMultiply());
             if (details == null) continue;
 
@@ -1143,7 +1144,8 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         @Override
         public ItemStack getStackInSlot(int slot) {
             if (!occupied.get(slot)) return null;
-            return combinationInventory[slot / eachPatternCasingCapacity].getStackInSlot(slot % eachPatternCasingCapacity);
+            return combinationInventory[slot / eachPatternCasingCapacity]
+                .getStackInSlot(slot % eachPatternCasingCapacity);
         }
 
         @Override
@@ -1251,7 +1253,9 @@ public class AssemblerMatrix extends MultiMachineBase<AssemblerMatrix>
         }
 
         public int size() {
-            return occupied.length() <= mMaxSlots ? occupied.cardinality() : occupied.get(0, mMaxSlots).cardinality();
+            return occupied.length() <= mMaxSlots ? occupied.cardinality()
+                : occupied.get(0, mMaxSlots)
+                    .cardinality();
         }
 
         public boolean isEmpty() {

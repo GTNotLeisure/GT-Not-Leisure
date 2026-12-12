@@ -26,6 +26,7 @@ import com.science.gtnl.common.machine.hatch.ParallelControllerHatch;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.machine.tooltip.MultiblockTooltipReader;
 import com.science.gtnl.mixins.early.gregtech.AccessorProcessingLogic;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
@@ -68,6 +69,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
     public boolean wirelessUpgrade = false;
     public int totalOverclockedDuration = 0;
     private int remainingParallel;
+    private MachineOutput.Batch wirelessOutputs;
     public BigInteger costingEU = BigInteger.ZERO;
     public String costingEUText = MathUtils.ZERO_STRING;
     public int cycleNum = 100_000;
@@ -140,13 +142,20 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
         public @NotNull CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
             if (!wirelessMode) return super.onRecipeStart(recipe);
 
-            BigInteger cost = BigInteger.valueOf(calculatedEut).multiply(BigInteger.valueOf(duration));
-            if (!addEUToGlobalEnergyMap(ownerUUID, cost.negate())) {
-                return CheckRecipeResultRegistry.insufficientPower(cost.longValue());
-            }
-            costingEU = costingEU.add(cost);
-            return CheckRecipeResultRegistry.SUCCESSFUL;
+            if (duration > Integer.MAX_VALUE - totalOverclockedDuration)
+                return CheckRecipeResultRegistry.DURATION_OVERFLOW;
+            return chargeWirelessRecipe(calculatedEut, duration);
         }
+    }
+
+    protected CheckRecipeResult chargeWirelessRecipe(long eut, int duration) {
+        BigInteger cost = BigInteger.valueOf(eut)
+            .multiply(BigInteger.valueOf(duration));
+        if (!addEUToGlobalEnergyMap(ownerUUID, cost.negate())) {
+            return CheckRecipeResultRegistry.insufficientStartupPower(cost);
+        }
+        costingEU = costingEU.add(cost);
+        return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
     @Override
@@ -175,8 +184,16 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
 
         // GregTech opens and settles the input hatches once around the entire recipe check.
         remainingParallel = getTrueParallel();
-        CheckRecipeResult result = processWirelessRecipes();
-        if (!result.wasSuccessful()) return result;
+        wirelessOutputs = new MachineOutput.Batch();
+        CheckRecipeResult result;
+        try {
+            result = processWirelessRecipes();
+            if (!result.wasSuccessful()) return result;
+            mOutputItems = wirelessOutputs.itemStacks(1, 1);
+            mOutputFluids = wirelessOutputs.fluidStacks(1, 1);
+        } finally {
+            wirelessOutputs = null;
+        }
         updateSlots();
         costingEUText = NumberFormatUtil.formatNumber(costingEU);
         mEfficiency = 10000;
@@ -187,6 +204,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
     }
 
     protected CheckRecipeResult processWirelessRecipes() {
+        if (remainingParallel <= 0 || cycleNum <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
         for (int cycle = 0; cycle < cycleNum && remainingParallel > 0; cycle++) {
             setupProcessingLogic(processingLogic);
             CheckRecipeResult result = doCheckRecipe();
@@ -226,8 +244,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
     }
 
     protected void collectWirelessOutputs() {
-        mOutputItems = MathUtils.mergeArray(mOutputItems, processingLogic.getOutputItems());
-        mOutputFluids = MathUtils.mergeArray(mOutputFluids, processingLogic.getOutputFluids());
+        wirelessOutputs.add(processingLogic.getOutputItems(), processingLogic.getOutputFluids());
         totalOverclockedDuration += processingLogic.getDuration();
     }
 

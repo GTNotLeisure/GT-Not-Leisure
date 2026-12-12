@@ -1,5 +1,7 @@
 package com.science.gtnl.common.render.tile;
 
+import java.util.Locale;
+
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.ResourceLocation;
@@ -19,10 +21,10 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class AtomicEnergyExcitationPlantRenderer {
 
     public static ResourceLocation modelTexture = new ResourceLocation(
-        References.MODID.toLowerCase(),
+        References.MODID.toLowerCase(Locale.ROOT),
         "textures/models/stabilizer_sphere.png");
     public static IModelCustom stabilizerSphereModel = AdvancedModelLoader
-        .loadModel(new ResourceLocation(References.MODID.toLowerCase(), "models/stabilizer_sphere.obj"));
+        .loadModel(new ResourceLocation(References.MODID.toLowerCase(Locale.ROOT), "models/stabilizer_sphere.obj"));
 
     public static void renderTileEntity(AtomicEnergyExcitationPlant machine, double x, double y, double z,
         float partialTicks) {

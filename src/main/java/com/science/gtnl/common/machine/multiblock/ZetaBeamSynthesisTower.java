@@ -615,6 +615,7 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
             if (output != null && output.amount > 0) fluids.ejectStack(output);
         }
         fluids.commit();
+        guiOutputSnapshotTick = Long.MIN_VALUE;
         return !worker.hasPendingOutputs();
     }
 
@@ -860,11 +861,8 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
             entry.setLong("Computation", worker.getComputationPerSecond());
             if (worker.getOutputChanceBonus() != null)
                 RecipeOutputChance.writeWaila(entry, worker.getOutputChanceBonus());
-            MachineOutputWaila.write(
-                entry,
-                MachineOutput.items(worker.getItemOutputs()),
-                MachineOutput.fluids(worker.getFluidOutputs()),
-                WORKER_COUNT);
+            MachineOutputWaila
+                .write(entry, getGuiWorkerItemOutputs(slot), getGuiWorkerFluidOutputs(slot), WORKER_COUNT);
             entry.setString(
                 "State",
                 worker.getState()

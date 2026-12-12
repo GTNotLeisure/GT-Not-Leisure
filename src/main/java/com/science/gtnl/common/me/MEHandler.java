@@ -28,7 +28,8 @@ public class MEHandler {
         if (stack.getStackSize() < Long.MAX_VALUE) return Platform.poweredInsert(energy, storage, stack, source);
 
         // AE2 adds one before rounding the power cost. Leave one item queued at the signed long limit.
-        IAEItemStack offered = stack.copy().setStackSize(Long.MAX_VALUE - 1);
+        IAEItemStack offered = stack.copy()
+            .setStackSize(Long.MAX_VALUE - 1);
         IAEItemStack remainder = Platform.poweredInsert(energy, storage, offered, source);
         return offered.setStackSize(remainder == null ? 1 : remainder.getStackSize() + 1);
     }

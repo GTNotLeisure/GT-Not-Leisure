@@ -399,6 +399,7 @@ public class LargeCropBreederGui extends GTNLMultiBlockBaseGui<LargeCropBreeder>
     @Override
     public IWidget createInventoryRow(ModularPanel panel, PanelSyncManager sync) {
         return new ParentWidget<>().size(WIDTH, INVENTORY_HEIGHT)
+            .child(new BreederOutputSlot(sync, multiblock.getPendingOutputs()).pos(8, 0))
             .childIf(
                 multiblock.doesBindPlayerInventory(),
                 () -> SlotGroupWidget.playerInventory(false)

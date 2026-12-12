@@ -696,7 +696,7 @@ public class SteamGreenhouseModuleGui extends GTNLSteamMultiBlockBaseGui {
             Comparator.comparing(
                 entry -> entry.stack()
                     .toString()
-                    .toLowerCase()));
+                    .toLowerCase(Locale.ROOT)));
         return entries;
     }
 

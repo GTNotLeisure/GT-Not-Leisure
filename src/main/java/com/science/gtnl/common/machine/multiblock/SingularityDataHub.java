@@ -662,7 +662,10 @@ public class SingularityDataHub extends MultiMachineBase<SingularityDataHub>
         long inserted = Math.min(inputSize, capacity - storedSize);
         if (doInput && inserted > 0) {
             if (stored == null) {
-                store.addStorage(inserted == inputSize ? stack : stack.copy().setStackSize(inserted));
+                store.addStorage(
+                    inserted == inputSize ? stack
+                        : stack.copy()
+                            .setStackSize(inserted));
             } else {
                 stored.setStackSize(storedSize + inserted);
             }

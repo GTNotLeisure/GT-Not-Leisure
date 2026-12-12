@@ -710,7 +710,7 @@ public class EdenGardenGui extends GTNLMultiBlockBaseGui<EdenGarden> {
             Comparator.comparing(
                 entry -> entry.stack()
                     .toString()
-                    .toLowerCase()));
+                    .toLowerCase(Locale.ROOT)));
         return entries;
     }
 

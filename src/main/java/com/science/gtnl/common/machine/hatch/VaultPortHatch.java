@@ -158,7 +158,8 @@ public class VaultPortHatch extends MTEHatch
         if (gridProxy == null || !gridProxy.isActive()) return;
 
         try {
-            gridProxy.getGrid().postEvent(new MENetworkCellArrayUpdate());
+            gridProxy.getGrid()
+                .postEvent(new MENetworkCellArrayUpdate());
             IStorageGrid storage = gridProxy.getStorage();
             if (previous != null) postStoredStacks(storage, previous, -1);
             if (controller != null) postStoredStacks(storage, controller, 1);
@@ -171,7 +172,9 @@ public class VaultPortHatch extends MTEHatch
             IItemList<?> stacks = vault.getStoredStacks(type);
             List<IAEStack<?>> changes = new ArrayList<>(stacks.size());
             for (IAEStack<?> stack : stacks) {
-                changes.add(stack.copy().setStackSize(stack.getStackSize() * multiplier));
+                changes.add(
+                    stack.copy()
+                        .setStackSize(stack.getStackSize() * multiplier));
             }
             if (!changes.isEmpty()) storage.postAlterationOfStoredItems(type, changes, machineSource);
         }
@@ -346,7 +349,8 @@ public class VaultPortHatch extends MTEHatch
         if (active == wasActive) return;
         wasActive = active;
         try {
-            gridProxy.getGrid().postEvent(new MENetworkCellArrayUpdate());
+            gridProxy.getGrid()
+                .postEvent(new MENetworkCellArrayUpdate());
         } catch (GridAccessException ignored) {}
     }
 
@@ -406,7 +410,9 @@ public class VaultPortHatch extends MTEHatch
         @Override
         public boolean canAccept(T input) {
             if (controller == null || input == null || !controller.supportsStackType(stackType)) return false;
-            T probe = input.getStackSize() > 0 ? input : input.copy().setStackSize(1);
+            T probe = input.getStackSize() > 0 ? input
+                : input.copy()
+                    .setStackSize(1);
             return controller.injectStack(probe, false) > 0;
         }
 
@@ -433,7 +439,8 @@ public class VaultPortHatch extends MTEHatch
         @Override
         public IItemList<T> getAvailableItems(IItemList<T> out, int iteration, Optional<Predicate<T>> filter) {
             if (controller != null && controller.supportsStackType(stackType)) {
-                controller.getStoredStacks(stackType).getAvailableItems(out, iteration, filter);
+                controller.getStoredStacks(stackType)
+                    .getAvailableItems(out, iteration, filter);
             }
             return out;
         }

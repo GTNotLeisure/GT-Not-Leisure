@@ -1130,7 +1130,9 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
         if (above instanceof IGridHost host) {
             IGridNode node = host.getGridNode(ForgeDirection.UNKNOWN);
             if (node != null && node.getGrid() != null) {
-                returnCPUContents(node.getGrid().getCache(IStorageGrid.class));
+                returnCPUContents(
+                    node.getGrid()
+                        .getCache(IStorageGrid.class));
             }
         }
         clearAssignedCPUs();
@@ -1144,7 +1146,9 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     private void returnCPUContents(IStorageGrid storage) {
         var source = new MachineSource(this);
         for (var cpu : cpus) {
-            for (var entry : cpu.getInventory().getInventoryMap().entrySet()) {
+            for (var entry : cpu.getInventory()
+                .getInventoryMap()
+                .entrySet()) {
                 IMEMonitor<IAEStack> monitor = (IMEMonitor<IAEStack>) storage.getMEMonitor(entry.getKey());
                 if (monitor == null) continue;
                 for (var stack : entry.getValue()) {

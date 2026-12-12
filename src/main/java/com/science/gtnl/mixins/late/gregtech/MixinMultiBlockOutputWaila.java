@@ -52,8 +52,7 @@ public abstract class MixinMultiBlockOutputWaila {
         int y, int z, CallbackInfo ci) {
         if (!tag.getBoolean("isActive") || !MachineOutput.supports(this)) return;
         MTEMultiBlockBase machine = (MTEMultiBlockBase) (Object) this;
-        MachineOutputWaila
-            .write(tag, MachineOutput.items(machine.mOutputItems), MachineOutput.fluids(machine.mOutputFluids), 1);
+        MachineOutputWaila.write(tag, MachineOutput.itemSnapshot(machine), MachineOutput.fluidSnapshot(machine), 1);
     }
 
     @Inject(

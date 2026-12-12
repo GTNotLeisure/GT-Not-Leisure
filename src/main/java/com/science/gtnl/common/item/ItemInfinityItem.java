@@ -2,12 +2,11 @@ package com.science.gtnl.common.item;
 
 import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 
-import java.util.List;
+import java.util.ArrayDeque;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockLiquid;
@@ -18,14 +17,15 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.Facing;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fluids.BlockFluidBase;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidContainerItem;
 
-import com.gtnewhorizon.gtnhlib.blockpos.BlockPos;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.gtnhlib.eventbus.Phase;
 import com.science.gtnl.loader.ItemLoader;
@@ -34,10 +34,9 @@ import com.science.gtnl.utils.enums.GTNLItemList;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.registry.GameRegistry;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import vazkii.botania.common.Botania;
 
@@ -48,7 +47,9 @@ public class ItemInfinityItem extends Item implements IFluidContainerItem {
     public Block block;
     public Fluid fluid;
     public boolean isBlockItem;
-    public static final ExecutorService FLUID_CLEAR_EXECUTOR = Executors.newFixedThreadPool(1);
+    private static final int MAX_JOBS_PER_WORLD = 8;
+    private static final int BLOCK_CHECKS_PER_TICK = 1024;
+    private static final Map<World, Queue<FluidClearJob>> CLEAR_JOBS = new IdentityHashMap<>();
 
     public ItemInfinityItem(String name, Block block, Fluid fluid, GTNLItemList itemList) {
         this(name, block, fluid, true, itemList);
@@ -162,7 +163,7 @@ public class ItemInfinityItem extends Item implements IFluidContainerItem {
 
     @Override
     public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
-        if (!(stack.getItem() == ItemLoader.superstrongSponge)) {
+        if (world.isRemote || stack.getItem() != ItemLoader.superstrongSponge) {
             return stack;
         }
         MovingObjectPosition mop = this.getMovingObjectPositionFromPlayer(world, player, true);
@@ -178,9 +179,8 @@ public class ItemInfinityItem extends Item implements IFluidContainerItem {
         if (!(targetBlock instanceof BlockFluidBase || targetBlock instanceof BlockLiquid)) return stack;
 
         if (player.isSneaking()) {
-            FLUID_CLEAR_EXECUTOR.submit(() -> clearConnectedFluid(world, x, y, z, targetBlock, 327670));
-        } else {
-            world.setBlockToAir(x, y, z);
+            clearConnectedFluid(player, stack, mop, targetBlock, 327_670);
+        } else if (removeFluid(player, targetBlock, x, y, z)) {
             playSound(world, x, y, z, targetBlock);
         }
 
@@ -197,73 +197,99 @@ public class ItemInfinityItem extends Item implements IFluidContainerItem {
             block.stepSound.getPitch() * 0.8F);
     }
 
-    public void clearConnectedFluid(World world, int x, int y, int z, Block fluidBlock, int limit) {
-        FLUID_CLEAR_EXECUTOR.submit(() -> {
-            ObjectArrayFIFOQueue<BlockPos> queue = new ObjectArrayFIFOQueue<>();
-            LongSet visited = new LongOpenHashSet();
-            List<BlockPos> blocksToClear = new ObjectArrayList<>();
-
-            queue.enqueue(new BlockPos(x, y, z));
-
-            while (!queue.isEmpty() && blocksToClear.size() < limit) {
-                BlockPos pos = queue.dequeue();
-                int px = pos.x, py = pos.y, pz = pos.z;
-                long key = (((long) px) & 0x3FFFFFF) << 38 | (((long) py) & 0xFFF) << 26 | (((long) pz) & 0x3FFFFFF);
-                if (visited.contains(key)) continue;
-                visited.add(key);
-
-                if (!world.blockExists(px, py, pz)) continue;
-
-                Block block = world.getBlock(px, py, pz);
-                if (block == fluidBlock) {
-                    blocksToClear.add(new BlockPos(px, py, pz));
-                    for (int dx = -1; dx <= 1; dx++) {
-                        for (int dy = -1; dy <= 1; dy++) {
-                            for (int dz = -1; dz <= 1; dz++) {
-                                if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 1) {
-                                    queue.enqueue(new BlockPos(px + dx, py + dy, pz + dz));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            MainThreadTaskQueue.schedule(() -> {
-                for (BlockPos pos : blocksToClear) {
-                    int px = pos.x, py = pos.y, pz = pos.z;
-                    world.setBlockToAir(px, py, pz);
-                    playSound(world, px, py, pz, fluidBlock);
-                }
-            });
-        });
+    private static boolean removeFluid(EntityPlayer player, Block fluid, int x, int y, int z) {
+        World world = player.worldObj;
+        BlockEvent.BreakEvent event = new BlockEvent.BreakEvent(
+            x,
+            y,
+            z,
+            world,
+            fluid,
+            world.getBlockMetadata(x, y, z),
+            player);
+        return !MinecraftForge.EVENT_BUS.post(event) && world.getBlock(x, y, z) == fluid
+            && world.setBlockToAir(x, y, z);
     }
 
-    public static class MainThreadTaskQueue {
+    public void clearConnectedFluid(EntityPlayer player, ItemStack stack, MovingObjectPosition hit, Block fluidBlock,
+        int limit) {
+        World world = player.worldObj;
+        if (world.isRemote || limit <= 0) return;
+        Queue<FluidClearJob> jobs = CLEAR_JOBS.computeIfAbsent(world, ignored -> new ArrayDeque<>());
+        if (jobs.size() >= MAX_JOBS_PER_WORLD) return;
+        long origin = FluidClearJob.pack(hit.blockX, hit.blockY, hit.blockZ);
+        for (FluidClearJob job : jobs) {
+            if (job.fluid == fluidBlock && job.owner.equals(player.getUniqueID()) && job.visited.contains(origin))
+                return;
+        }
+        jobs.add(new FluidClearJob(player, stack, hit.sideHit, fluidBlock, origin, limit));
+        playSound(world, hit.blockX, hit.blockY, hit.blockZ, fluidBlock);
+    }
 
-        public static final Queue<Runnable> TASK_QUEUE = new ConcurrentLinkedQueue<>();
+    private static class FluidClearJob {
 
-        public static void schedule(Runnable task) {
-            TASK_QUEUE.add(task);
+        private final UUID owner;
+        private final ItemStack tool;
+        private final int hitSide;
+        private final Block fluid;
+        private final LongArrayFIFOQueue frontier = new LongArrayFIFOQueue();
+        private final LongSet visited = new LongOpenHashSet();
+        private int remaining;
+
+        private FluidClearJob(EntityPlayer player, ItemStack stack, int side, Block fluid, long origin, int limit) {
+            owner = player.getUniqueID();
+            tool = stack.copy();
+            hitSide = side;
+            this.fluid = fluid;
+            remaining = limit;
+            enqueue(origin);
         }
 
-        public static void runAllTasks() {
-            Runnable task;
-            while ((task = TASK_QUEUE.poll()) != null) {
-                try {
-                    task.run();
-                } catch (Throwable t) {
-                    t.printStackTrace();
+        private static long pack(int x, int y, int z) {
+            return ((long) x << 38) | ((z & 0x3FFFFFFL) << 12) | (y & 0xFFFL);
+        }
+
+        private void enqueue(long position) {
+            if (visited.add(position)) frontier.enqueue(position);
+        }
+
+        private boolean advance(World world) {
+            EntityPlayer player = world.func_152378_a(owner);
+            if (player == null || player.isDead || player.worldObj != world) return true;
+            for (int checks = 0; checks < BLOCK_CHECKS_PER_TICK && remaining > 0 && !frontier.isEmpty(); checks++) {
+                long position = frontier.dequeueLong();
+                int x = (int) (position >> 38);
+                int y = (int) (position & 0xFFF);
+                int z = (int) (position << 26 >> 38);
+                if (!world.blockExists(x, y, z) || world.getBlock(x, y, z) != fluid) continue;
+                if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, hitSide, tool)) continue;
+                if (!removeFluid(player, fluid, x, y, z)) continue;
+                remaining--;
+                for (int side = 0; side < 6; side++) {
+                    enqueue(
+                        pack(
+                            x + Facing.offsetsXForSide[side],
+                            y + Facing.offsetsYForSide[side],
+                            z + Facing.offsetsZForSide[side]));
                 }
             }
+            return remaining == 0 || frontier.isEmpty();
         }
     }
 
     @SubscribeEvent
     public static void onWorldTick(TickEvent.WorldTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) {
-            MainThreadTaskQueue.runAllTasks();
-        }
+        if (event.world.isRemote || event.phase != TickEvent.Phase.END) return;
+        Queue<FluidClearJob> jobs = CLEAR_JOBS.get(event.world);
+        if (jobs == null) return;
+        if (jobs.element()
+            .advance(event.world)) jobs.remove();
+        if (jobs.isEmpty()) CLEAR_JOBS.remove(event.world);
+    }
+
+    @SubscribeEvent
+    public static void onWorldUnload(WorldEvent.Unload event) {
+        if (!event.world.isRemote) CLEAR_JOBS.remove(event.world);
     }
 
     @SubscribeEvent
@@ -272,6 +298,8 @@ public class ItemInfinityItem extends Item implements IFluidContainerItem {
         if (player == null || player.worldObj.isRemote) return;
 
         ItemStack held = player.getHeldItem();
+        if (held != null && held.getItem() == ItemLoader.superstrongSponge
+            && (event.block instanceof BlockFluidBase || event.block instanceof BlockLiquid)) return;
         if (held != null && held.getItem() instanceof ItemInfinityItem) {
             event.setCanceled(true);
         }

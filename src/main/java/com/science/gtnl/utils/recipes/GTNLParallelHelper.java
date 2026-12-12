@@ -772,7 +772,7 @@ public class GTNLParallelHelper extends ParallelHelper {
 
     public static double calculateChancedOutputMultiplier(int chanceInt, int parallel) {
         // Multiply the integer part of the chance directly with parallel
-        double multiplier = Math.floorDiv(chanceInt, 10000) * parallel;
+        double multiplier = (long) Math.floorDiv(chanceInt, 10000) * parallel;
 
         int fractionalChance = chanceInt % 10000;
         if (fractionalChance == 0) return multiplier;

@@ -628,7 +628,8 @@ public class RealArtificialStar extends MultiMachineBase<RealArtificialStar> {
         tierStabilisationField = aNBT.getInteger("tierStabilisationField");
         outputMultiplier = aNBT.getDouble("outputMultiplier");
         rewardContinuous = aNBT.getByte("rewardContinuous");
-        currentOutputEU = new BigInteger(aNBT.getString("currentOutputEU"));
+        String storedOutput = aNBT.getString("currentOutputEU");
+        currentOutputEU = storedOutput.isEmpty() ? BigInteger.ZERO : new BigInteger(storedOutput);
         isRendering = aNBT.getBoolean("isRendering");
         if (aNBT.hasKey("enableRender")) enableRender = aNBT.getBoolean("enableRender");
     }

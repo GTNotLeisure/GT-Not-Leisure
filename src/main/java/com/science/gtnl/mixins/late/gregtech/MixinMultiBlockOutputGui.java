@@ -52,7 +52,7 @@ public abstract class MixinMultiBlockOutputGui {
         IByteBufSerializer<FluidStack> writer, IEquals<FluidStack> equals, ICopy<FluidStack> copy,
         Operation<GenericListSyncHandler<?>> original) {
         if (!MachineOutput.supports(multiblock)) return original.call(getter, setter, reader, writer, equals, copy);
-        return MachineOutputGui.fluids(() -> MachineOutput.fluids(multiblock.mOutputFluids));
+        return MachineOutputGui.fluids(() -> MachineOutput.fluidSnapshot(multiblock));
     }
 
     @WrapOperation(
@@ -66,7 +66,7 @@ public abstract class MixinMultiBlockOutputGui {
         Consumer<List<ItemStack>> setter, IByteBufDeserializer<ItemStack> reader, IByteBufSerializer<ItemStack> writer,
         IEquals<ItemStack> equals, ICopy<ItemStack> copy, Operation<GenericListSyncHandler<?>> original) {
         if (!MachineOutput.supports(multiblock)) return original.call(getter, setter, reader, writer, equals, copy);
-        return MachineOutputGui.items(() -> MachineOutput.items(multiblock.mOutputItems));
+        return MachineOutputGui.items(() -> MachineOutput.itemSnapshot(multiblock));
     }
 
     @Inject(method = "createRecipeInfoWidget", at = @At("HEAD"), cancellable = true, require = 1)

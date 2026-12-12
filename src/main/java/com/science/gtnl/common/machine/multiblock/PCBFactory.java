@@ -31,6 +31,7 @@ import com.science.gtnl.common.gui.modularui.multiblock.PCBFactoryGui;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 
@@ -240,23 +241,8 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
             depletePurifiedWater();
         }
 
-        List<ItemStack> expandedOutputs = new ObjectArrayList<>();
-
-        for (ItemStack is : mOutputItems) {
-            if (is == null) continue;
-
-            long doubledAmount = (long) is.stackSize * 2;
-            while (doubledAmount > 0) {
-                ItemStack copy = is.copy();
-                int currentTransfer = (int) Math.min(doubledAmount, Integer.MAX_VALUE);
-                copy.stackSize = currentTransfer;
-                expandedOutputs.add(copy);
-                doubledAmount -= currentTransfer;
-            }
-        }
-
-        mOutputItems = expandedOutputs.toArray(new ItemStack[0]);
-
+        mOutputItems = new MachineOutput.Batch().add(mOutputItems, null)
+            .itemStacks(2, 1);
         return result;
     }
 
@@ -313,8 +299,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
 
             @Override
             public @NotNull GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe)
-                    .setHeatOC(getHeatOC())
+                return super.createOverclockCalculator(recipe).setHeatOC(getHeatOC())
                     .setMachineHeat(getMachineHeat())
                     .setHeatDiscount(getHeatDiscount())
                     .setAmperageOC(getAmperageOC())

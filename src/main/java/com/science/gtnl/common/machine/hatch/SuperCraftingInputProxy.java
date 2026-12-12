@@ -96,7 +96,8 @@ public class SuperCraftingInputProxy extends MTEHatchInputBus implements IDualIn
         super.onPostTick(aBaseMetaTileEntity, aTimer);
         if (!aBaseMetaTileEntity.isServerSide() || aTimer % 100 != 0 || masterType == null || linkedMaster() != null)
             return;
-        if (aBaseMetaTileEntity.getWorld().blockExists(masterX, masterY, masterZ)) {
+        if (aBaseMetaTileEntity.getWorld()
+            .blockExists(masterX, masterY, masterZ)) {
             trySetMaster(masterX, masterY, masterZ, masterType);
         }
     }

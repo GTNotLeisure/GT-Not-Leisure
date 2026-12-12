@@ -68,6 +68,31 @@ public class MachineOutputWaila {
         }
     }
 
+    public static boolean hasPreview(NBTTagCompound tag) {
+        return tag != null && (tag.hasKey(TOTAL) || tag.hasKey("SynthesisWorkers"));
+    }
+
+    public static NBTTagCompound withoutPreviews(NBTTagCompound tag) {
+        NBTTagCompound reduced = (NBTTagCompound) tag.copy();
+        reduced.removeTag(OUTPUTS);
+        NBTTagList workers = reduced.getTagList("SynthesisWorkers", NBT.TAG_COMPOUND);
+        for (int i = 0; i < workers.tagCount(); i++) workers.getCompoundTagAt(i)
+            .removeTag(OUTPUTS);
+        return reduced;
+    }
+
+    public static NBTTagCompound progressOnly(NBTTagCompound tag) {
+        NBTTagCompound status = new NBTTagCompound();
+        for (String key : List.of("WailaX", "WailaY", "WailaZ", "progress", "maxProgress", TOTAL)) {
+            if (tag.hasKey(key)) status.setInteger(key, tag.getInteger(key));
+        }
+        status.setString("WailaID", tag.getString("WailaID"));
+        status.setBoolean("incompleteStructure", tag.getBoolean("incompleteStructure"));
+        status.setBoolean("isActive", tag.getBoolean("isActive"));
+        status.setBoolean("isAllowedToWork", tag.getBoolean("isAllowedToWork"));
+        return status;
+    }
+
     public static void appendRecipe(List<String> lines, NBTTagCompound tag) {
         if (!tag.hasKey(TOTAL) || tag.getBoolean("incompleteStructure")) return;
         lines.add(translateToLocal("GT5U.waila.producing"));

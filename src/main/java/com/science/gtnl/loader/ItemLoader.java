@@ -4,6 +4,7 @@ import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 import static com.science.gtnl.common.item.items.SuspiciousStew.registerFlower;
 
 import java.util.List;
+import java.util.Locale;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
@@ -399,7 +400,7 @@ public class ItemLoader {
         var subDyeFluid = new ItemInfinityCell.SubItem[colors.length];
         for (int i = 0; i < colors.length; i++) {
             String color = colors[i];
-            String fluidName = "dye.chemical.dye" + color.toLowerCase();
+            String fluidName = "dye.chemical.dye" + color.toLowerCase(Locale.ROOT);
             subDyeFluid[i] = ItemInfinityCell.SubItem.getInstance(FluidRegistry.getFluid(fluidName));
         }
         infinityDyeFluidCell = ItemInfinityCell.getSubItem(

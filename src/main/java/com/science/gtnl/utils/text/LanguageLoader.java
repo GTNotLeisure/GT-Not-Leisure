@@ -1,6 +1,7 @@
 package com.science.gtnl.utils.text;
 
 import java.io.File;
+import java.util.Locale;
 import java.util.Map;
 
 import net.minecraft.client.Minecraft;
@@ -181,7 +182,7 @@ public class LanguageLoader {
 
     public static void addWerkstoffLocalization(Werkstoff aWerkstoff, String localizedName, boolean isItemPipe) {
         String unlocalizedName = aWerkstoff.getDefaultName()
-            .toLowerCase();
+            .toLowerCase(Locale.ROOT);
         String mName = unlocalizedName.replace(" ", "");
 
         addStringLocalization("Material." + mName, localizedName);
@@ -242,7 +243,7 @@ public class LanguageLoader {
     }
 
     public static void addGTMaterialLocalization(Materials aMaterial, String localizedName, boolean isItemPipe) {
-        String mName = aMaterial.mName.toLowerCase();
+        String mName = aMaterial.mName.toLowerCase(Locale.ROOT);
         int mID = aMaterial.mMetaItemSubID;
 
         addStringLocalization("gt.blockframes." + mID + ".name", "%s框架");

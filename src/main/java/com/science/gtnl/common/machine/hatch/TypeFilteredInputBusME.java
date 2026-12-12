@@ -151,7 +151,8 @@ public class TypeFilteredInputBusME extends OredictInputBusME {
 
     public String buildFilterString() {
         StringBuilder sb = new StringBuilder();
-        if (modid != null && !modid.isEmpty()) sb.append(modid).append(':');
+        if (modid != null && !modid.isEmpty()) sb.append(modid)
+            .append(':');
         if (name != null) sb.append(name);
         if (meta != GTRecipeBuilder.WILDCARD) {
             sb.append("@")

@@ -237,6 +237,7 @@ public enum Mixins implements IMixins {
             "gregtech.MixinMTEMultiBlockBaseRecipeProcessing",
             "gregtech.MixinMultiBlockOutputGui",
             "gregtech.MixinMultiBlockOutputWaila",
+            "gregtech.MixinMachineOutputPacket",
             "gregtech.MixinMTETreeFarm",
             "gregtech.MixinProcessingLogic",
             "gregtech.MixinRecipeGenFluids",
