@@ -20,6 +20,7 @@ import com.cleanroommc.modularui.widgets.ItemDisplayWidget;
 import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.science.gtnl.common.gui.modularui.GTNLTTMultiBlockBaseGui;
+import com.science.gtnl.common.gui.modularui.MachineOutputGui;
 import com.science.gtnl.common.machine.multiblock.structuralReconstructionPlan.EnergyInfuser;
 
 import gregtech.api.util.GTUtility;
@@ -124,10 +125,6 @@ public class EnergyInfuserGui extends GTNLTTMultiBlockBaseGui<EnergyInfuser> {
             + multiblock.appendRateForGui(false, itemCount, true);
         String lineText = EnumChatFormatting.AQUA + GTUtility.truncateText(itemName, 40 - itemAmountString.length())
             + itemAmountString;
-        String lineTooltip = EnumChatFormatting.AQUA + itemName
-            + "\n"
-            + multiblock.appendRateForGui(false, itemCount, false);
-
         return Flow.row()
             .height(10)
             .fullWidth()
@@ -139,7 +136,14 @@ public class EnergyInfuserGui extends GTNLTTMultiBlockBaseGui<EnergyInfuser> {
                 IKey.str(lineText)
                     .asWidget()
                     .textAlign(Alignment.CenterLeft)
-                    .tooltipBuilder(tooltip -> tooltip.addLine(lineTooltip))
+                    .tooltipDynamic(
+                        tooltip -> MachineOutputGui.addOutputTooltip(
+                            tooltip,
+                            EnumChatFormatting.AQUA + itemName,
+                            false,
+                            itemCount,
+                            multiblock.mMaxProgresstime))
+                    .tooltipAutoUpdate(true)
                     .marginLeft(2)
                     .fullWidth());
     }

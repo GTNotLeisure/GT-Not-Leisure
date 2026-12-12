@@ -1,5 +1,7 @@
 package com.science.gtnl.common.material;
 
+import java.util.Locale;
+
 import com.science.gtnl.common.item.GTNLCreativeTabs;
 import com.science.gtnl.common.machine.MachineRegistry;
 import com.science.gtnl.utils.recipes.RecipeBuilder;
@@ -264,7 +266,7 @@ public class MaterialUtils {
     public static void registerWires(int ID, Materials material, int aAmperage, int aVoltage, int aLoss,
         boolean cover) {
         String unName = material.mDefaultLocalName.replace(" ", "_")
-            .toLowerCase();
+            .toLowerCase(Locale.ROOT);
         String Name = material.mDefaultLocalName;
         String aTextWire1 = "wire.";
         String aTextCable1 = "cable.";

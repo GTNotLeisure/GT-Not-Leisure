@@ -235,6 +235,9 @@ public enum Mixins implements IMixins {
             "gregtech.MixinMTEPlasmaForge",
             "gregtech.MixinMTEMultiBlockBaseInterfaceName",
             "gregtech.MixinMTEMultiBlockBaseRecipeProcessing",
+            "gregtech.MixinMultiBlockOutputGui",
+            "gregtech.MixinMultiBlockOutputWaila",
+            "gregtech.MixinMachineOutputPacket",
             "gregtech.MixinMTETreeFarm",
             "gregtech.MixinProcessingLogic",
             "gregtech.MixinRecipeGenFluids",
@@ -417,10 +420,6 @@ public enum Mixins implements IMixins {
         .addCommonMixins("stick.MixinTooltipHandlerWaila", "stick.MixinOreDictTooltipHandler")
         .setPhase(Phase.LATE)
         .setApplyIf(() -> ItemConfig.stick.enableStickItem)),
-
-    STRUCTURE_BOUNDS(
-        new MixinBuilder("Multiblock structure bounds").addCommonMixins("gregtech.MixinStructureCenterWalker")
-            .setPhase(Phase.LATE)),
 
     AUTO_STRUCTURE_TOOLTIP(new MixinBuilder("Automatic multiblock structure tooltips")
         .addCommonMixins(

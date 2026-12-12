@@ -199,7 +199,7 @@ public class GreenHouseDropTable {
     public ItemStack[] getDrops() {
         // doesn't need to filter for less than 0 so that the EIG displays the progress of incomplete items.
         return this.dropTable.entrySet()
-            .parallelStream()
+            .stream()
             .map(GreenHouseDropTable::computeDrops)
             .toArray(ItemStack[]::new);
     }

@@ -26,7 +26,6 @@ import com.gtnewhorizon.cropsnh.utility.CropsNHUtils;
 import com.gtnewhorizon.cropsnh.utility.IFDropTable;
 import com.science.gtnl.api.IGreenHouse;
 import com.science.gtnl.common.greenhouse.GreenHouseModes;
-import com.science.gtnl.common.greenhouse.GreenHouseRecipeInfo;
 import com.science.gtnl.common.gui.modularui.multiblock.SteamGreenhouseModuleGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.machine.greenHouseManager.GreenHouseMode;
@@ -247,12 +246,6 @@ public class SteamGreenhouseModule extends SteamElevatorModuleBase implements IG
         tt.addAutoTooltip(this)
             .toolTipFinisher();
         return tt;
-    }
-
-    @Override
-    public String generateCurrentRecipeInfoString() {
-        return GreenHouseRecipeInfo
-            .describe(mProgresstime, mMaxProgresstime, mOutputItems, industrialFarmGuiDropTracker.entrySet());
     }
 
     @Override

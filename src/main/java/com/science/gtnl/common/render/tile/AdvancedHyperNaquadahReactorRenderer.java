@@ -1,5 +1,7 @@
 package com.science.gtnl.common.render.tile;
 
+import java.util.Locale;
+
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.ResourceLocation;
@@ -19,7 +21,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class AdvancedHyperNaquadahReactorRenderer {
 
     public static IModelCustom reactorModel = AdvancedModelLoader
-        .loadModel(new ResourceLocation(References.MODID.toLowerCase(), "models/reactorCoreModel.obj"));
+        .loadModel(new ResourceLocation(References.MODID.toLowerCase(Locale.ROOT), "models/reactorCoreModel.obj"));
 
     public static void renderTileEntity(NaquadahReactor.AdvancedHyperNaquadahReactor machine, double x, double y,
         double z, float partialTicks) {

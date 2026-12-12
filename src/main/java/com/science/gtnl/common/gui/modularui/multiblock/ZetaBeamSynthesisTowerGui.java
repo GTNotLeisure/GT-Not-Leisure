@@ -3,15 +3,10 @@ package com.science.gtnl.common.gui.modularui.multiblock;
 import static gregtech.api.metatileentity.BaseTileEntity.TOOLTIP_DELAY;
 
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.function.LongSupplier;
 
-import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
-import net.minecraftforge.fluids.FluidStack;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.drawable.IDrawable.DrawableWidget;
@@ -23,17 +18,12 @@ import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.utils.Color;
 import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
-import com.cleanroommc.modularui.value.sync.DynamicLinkedSyncHandler;
-import com.cleanroommc.modularui.value.sync.GenericListSyncHandler;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.LongSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.sizer.Unit;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
-import com.cleanroommc.modularui.widgets.DynamicSyncedWidget;
-import com.cleanroommc.modularui.widgets.FluidDisplayWidget;
-import com.cleanroommc.modularui.widgets.ItemDisplayWidget;
 import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
@@ -41,17 +31,15 @@ import com.cleanroommc.modularui.widgets.layout.Grid;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.options.CompactOptions;
 import com.gtnewhorizons.modularui.api.NumberFormatMUI;
-import com.gtnewhorizons.modularui.common.internal.network.NetworkUtils;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
+import com.science.gtnl.common.gui.modularui.MachineOutputGui;
 import com.science.gtnl.common.machine.multiblock.ZetaBeamSynthesisTower;
 
 import gregtech.api.enums.GTValues;
-import gregtech.api.metatileentity.implementations.gui.ItemDisplayKey;
 import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.modularui2.GTGuis;
 import gregtech.api.modularui2.GTWidgetThemes;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
-import gregtech.api.util.GTUtility;
 import gregtech.api.util.shutdown.ShutDownReasonRegistry;
 import gtnhlanth.common.beamline.Particle;
 
@@ -395,30 +383,14 @@ public class ZetaBeamSynthesisTowerGui extends GTNLMultiBlockBaseGui<ZetaBeamSyn
     }
 
     private void registerWorkerOutputs(PanelSyncManager syncManager, int slot) {
-        GenericListSyncHandler<ItemStack> items = new GenericListSyncHandler<>(
-            () -> multiblock.getGuiWorkerItemOutputs(slot),
-            null,
-            NetworkUtils::readItemStack,
-            NetworkUtils::writeItemStack,
-            (a, b) -> a.isItemEqual(b) && a.stackSize == b.stackSize && ItemStack.areItemStackTagsEqual(a, b),
-            ItemStack::copy);
-        GenericListSyncHandler<FluidStack> fluids = new GenericListSyncHandler<>(
-            () -> multiblock.getGuiWorkerFluidOutputs(slot),
-            null,
-            NetworkUtils::readFluidStack,
-            NetworkUtils::writeFluidStack,
-            (a, b) -> a.isFluidEqual(b) && a.amount == b.amount,
-            FluidStack::copy);
-        syncManager.syncValue("synthesisItemOutputs" + slot, items);
-        syncManager.syncValue("synthesisFluidOutputs" + slot, fluids);
         syncManager.syncValue(
-            "synthesisItemOutputWidget" + slot,
-            new DynamicLinkedSyncHandler<>(items)
-                .widgetProvider((manager, value) -> itemOutputRows(slot, value.getValue())));
+            "synthesisItemOutputs",
+            slot,
+            MachineOutputGui.items(() -> multiblock.getGuiWorkerItemOutputs(slot)));
         syncManager.syncValue(
-            "synthesisFluidOutputWidget" + slot,
-            new DynamicLinkedSyncHandler<>(fluids)
-                .widgetProvider((manager, value) -> fluidOutputRows(slot, value.getValue())));
+            "synthesisFluidOutputs",
+            slot,
+            MachineOutputGui.fluids(() -> multiblock.getGuiWorkerFluidOutputs(slot)));
     }
 
     private Flow workerCard(PanelSyncManager syncManager, int slot) {
@@ -449,6 +421,7 @@ public class ZetaBeamSynthesisTowerGui extends GTNLMultiBlockBaseGui<ZetaBeamSyn
     }
 
     private Flow workerRecipeDetails(PanelSyncManager syncManager, int slot) {
+        MachineOutputGui outputs = new MachineOutputGui(() -> workerValues[slot][2], this::showOutputRates);
         return Flow.column()
             .fullWidth()
             .coverChildrenHeight(0)
@@ -527,14 +500,8 @@ public class ZetaBeamSynthesisTowerGui extends GTNLMultiBlockBaseGui<ZetaBeamSyn
             .child(
                 new ListWidget<>().fullWidth()
                     .height(22)
-                    .child(
-                        new DynamicSyncedWidget<>().fullWidth()
-                            .coverChildrenHeight(0)
-                            .syncHandler("synthesisItemOutputWidget" + slot))
-                    .child(
-                        new DynamicSyncedWidget<>().fullWidth()
-                            .coverChildrenHeight(0)
-                            .syncHandler("synthesisFluidOutputWidget" + slot)));
+                    .child(outputs.rows(syncManager, "synthesisItemOutputs", slot))
+                    .child(outputs.rows(syncManager, "synthesisFluidOutputs", slot)));
     }
 
     private IWidget requiredParticleRow(IntSyncValue particleId, LongSupplier remaining) {
@@ -551,112 +518,6 @@ public class ZetaBeamSynthesisTowerGui extends GTNLMultiBlockBaseGui<ZetaBeamSyn
             .textAlign(Alignment.CenterLeft)
             .fullWidth()
             .tooltip(tooltip -> tooltip.addLine(IKey.dynamic(() -> exact(remaining.getAsLong()))));
-    }
-
-    private Flow itemOutputRows(int slot, List<ItemStack> outputs) {
-        Flow rows = Flow.column()
-            .fullWidth()
-            .coverChildrenHeight(0);
-        Map<ItemDisplayKey, Long> amounts = new HashMap<>();
-        for (ItemStack item : outputs) {
-            amounts.merge(
-                new ItemDisplayKey(item.getItem(), item.getItemDamage(), item.getTagCompound()),
-                (long) item.stackSize,
-                Long::sum);
-        }
-        amounts.entrySet()
-            .stream()
-            .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
-            .forEach(entry -> {
-                ItemDisplayKey key = entry.getKey();
-                ItemStack item = new ItemStack(key.item(), 1, key.damage());
-                item.setTagCompound(key.nbt());
-                long amount = entry.getValue();
-                rows.child(
-                    Flow.row()
-                        .fullWidth()
-                        .height(15)
-                        .child(
-                            new ItemDisplayWidget().disableThemeBackground(true)
-                                .disableHoverThemeBackground(true)
-                                .displayAmount(false)
-                                .widgetTheme(GTWidgetThemes.BACKGROUND_TERMINAL)
-                                .item(item)
-                                .size(14)
-                                .marginRight(2))
-                        .child(outputText(slot, false, item.getDisplayName(), amount)));
-            });
-        return rows;
-    }
-
-    private Flow fluidOutputRows(int slot, List<FluidStack> outputs) {
-        Flow rows = Flow.column()
-            .fullWidth()
-            .coverChildrenHeight(0);
-        Map<FluidStack, Long> amounts = new HashMap<>();
-        for (FluidStack fluid : outputs) {
-            FluidStack key = fluid.copy();
-            key.amount = 1;
-            amounts.merge(key, (long) fluid.amount, Long::sum);
-        }
-        amounts.entrySet()
-            .stream()
-            .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
-            .forEach(entry -> {
-                FluidStack fluid = entry.getKey();
-                long amount = entry.getValue();
-                rows.child(
-                    Flow.row()
-                        .fullWidth()
-                        .height(15)
-                        .child(
-                            new FluidDisplayWidget().disableThemeBackground(true)
-                                .disableHoverThemeBackground(true)
-                                .displayAmount(false)
-                                .widgetTheme(GTWidgetThemes.BACKGROUND_TERMINAL)
-                                .value(fluid)
-                                .size(14)
-                                .marginRight(2))
-                        .child(outputText(slot, true, fluid.getLocalizedName(), amount)));
-            });
-        return rows;
-    }
-
-    private Flow outputText(int slot, boolean fluid, String name, long amount) {
-        return Flow.column()
-            .expanded()
-            .coverChildrenHeight(0)
-            .crossAxisAlignment(Alignment.CrossAxis.START)
-            .child(
-                IKey.str(EnumChatFormatting.AQUA + name)
-                    .asWidget()
-                    .height(8)
-                    .scale(0.75f)
-                    .fullWidth()
-                    .textAlign(Alignment.CenterLeft))
-            .child(
-                IKey.dynamic(
-                    () -> StatCollector.translateToLocalFormatted(
-                        fluid ? "GT5U.gui.text.fluid_amount_display" : "GT5U.gui.text.item_amount_display",
-                        "",
-                        GTUtility.formatShortenedLong(amount))
-                        + (showOutputRates()
-                            ? GTUtility.appendRate(fluid, amount, true, Math.max(1, workerValues[slot][2]))
-                            : ""))
-                    .asWidget()
-                    .height(6)
-                    .scale(0.6f)
-                    .fullWidth()
-                    .textAlign(Alignment.CenterLeft))
-            .tooltipBuilder(
-                tooltip -> { if (showOutputRates()) tooltip.addLine(outputDetails(slot, fluid, name, amount)); })
-            .tooltipAutoUpdate(true);
-    }
-
-    private String outputDetails(int slot, boolean fluid, String name, long amount) {
-        return EnumChatFormatting.AQUA + name
-            + "\n"
-            + GTUtility.appendRate(fluid, amount, false, Math.max(1, workerValues[slot][2]));
     }
 
     private String state(int slot) {

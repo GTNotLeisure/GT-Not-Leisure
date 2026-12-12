@@ -2,6 +2,8 @@ package com.science.gtnl.common.block.blocks;
 
 import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 
+import java.util.Locale;
+
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
@@ -56,11 +58,12 @@ public class BlockEnderElevator extends BlockContainer {
             case 2 -> "Carpet";
             default -> "Block";
         };
-        this.setBlockName("gtnl.ender_elevator." + suffix.toLowerCase());
+        this.setBlockName("gtnl.ender_elevator." + suffix.toLowerCase(Locale.ROOT));
         this.setBlockTextureName(RESOURCE_ROOT_ID + ":ender_elevator");
         this.setLightLevel(1.0f);
         this.setCreativeTab(GTNLCreativeTabs.GTNotLeisureBlock);
-        GameRegistry.registerBlock(this, ItemBlockEnderElevator.class, "ender_elevator_" + suffix.toLowerCase());
+        GameRegistry
+            .registerBlock(this, ItemBlockEnderElevator.class, "ender_elevator_" + suffix.toLowerCase(Locale.ROOT));
         if (type == 1) setBlockBounds(0.0F, 0.0F, 0.0F, 1.0F, 0.5F, 1.0F);
         else if (type == 2) setBlockBounds(0.0F, 0.0F, 0.0F, 1.0F, 0.0625F, 1.0F);
         else setBlockBounds(0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F);

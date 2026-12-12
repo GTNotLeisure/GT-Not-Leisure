@@ -217,7 +217,8 @@ public class OutputBusMEProxy extends MTEHatchOutputBusME {
     public void flushCachedStack() {
         if (getProvider().getCachedAmount() == 0) return;
         MTEHatchOutputBusME outputBus = getMaster();
-        if (outputBus == null || !outputBus.getProvider().hasPhysicalSpace()) return;
+        if (outputBus == null || !outputBus.getProvider()
+            .hasPhysicalSpace()) return;
         @SuppressWarnings("unchecked")
         IOutputMEProviderTransfer<IAEItemStack> transferProvider = (IOutputMEProviderTransfer<IAEItemStack>) getProvider();
         if (transferProvider.gtnl$transferCacheTo(outputBus.getProvider())) {

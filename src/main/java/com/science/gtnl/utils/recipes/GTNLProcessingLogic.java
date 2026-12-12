@@ -1,8 +1,10 @@
 package com.science.gtnl.utils.recipes;
 
+import java.util.AbstractList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -31,6 +33,7 @@ import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.recipe.check.SingleRecipeCheck;
 import gregtech.api.util.GTRecipe;
+import gregtech.api.util.GTUtility;
 import gregtech.common.tileentities.machines.IDualInputInventoryWithPattern;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -46,6 +49,28 @@ public class GTNLProcessingLogic extends ProcessingLogic {
     public double extraSpeedBoost = 1.0;
     public int maxOverclocks = Integer.MAX_VALUE;
     protected GTRecipe appliedRecipe;
+    private boolean distinctItems;
+    private boolean distinctFluids;
+
+    /** Keeps the original array only while a machine passes the inventory inputs through unchanged. */
+    public static class DistinctInputs<T> extends AbstractList<T> {
+
+        private final T[] stacks;
+
+        public DistinctInputs(T[] stacks) {
+            this.stacks = stacks;
+        }
+
+        @Override
+        public T get(int index) {
+            return stacks[index];
+        }
+
+        @Override
+        public int size() {
+            return stacks.length;
+        }
+    }
 
     public GTNLProcessingLogic() {}
 
@@ -112,6 +137,7 @@ public class GTNLProcessingLogic extends ProcessingLogic {
     @NotNull
     @Override
     public GTNLProcessingLogic setInputItems(ItemStack... itemInputs) {
+        distinctItems = false;
         this.inputItems = itemInputs;
         return this;
     }
@@ -119,13 +145,20 @@ public class GTNLProcessingLogic extends ProcessingLogic {
     @NotNull
     @Override
     public GTNLProcessingLogic setInputItems(List<ItemStack> itemInputs) {
-        this.inputItems = itemInputs.toArray(new ItemStack[0]);
+        if (itemInputs instanceof DistinctInputs<ItemStack>distinct) {
+            this.inputItems = distinct.stacks;
+            distinctItems = true;
+        } else {
+            this.inputItems = itemInputs.toArray(GTValues.emptyItemStackArray);
+            distinctItems = false;
+        }
         return this;
     }
 
     @NotNull
     @Override
     public GTNLProcessingLogic setInputFluids(FluidStack... fluidInputs) {
+        distinctFluids = false;
         this.inputFluids = fluidInputs;
         return this;
     }
@@ -133,7 +166,13 @@ public class GTNLProcessingLogic extends ProcessingLogic {
     @NotNull
     @Override
     public GTNLProcessingLogic setInputFluids(List<FluidStack> fluidInputs) {
-        this.inputFluids = fluidInputs.toArray(new FluidStack[0]);
+        if (fluidInputs instanceof DistinctInputs<FluidStack>distinct) {
+            this.inputFluids = distinct.stacks;
+            distinctFluids = true;
+        } else {
+            this.inputFluids = fluidInputs.toArray(GTValues.emptyFluidStackArray);
+            distinctFluids = false;
+        }
         return this;
     }
 
@@ -390,6 +429,8 @@ public class GTNLProcessingLogic extends ProcessingLogic {
      */
     @Override
     public GTNLProcessingLogic clear() {
+        distinctItems = false;
+        distinctFluids = false;
         this.inputItems = null;
         this.inputFluids = null;
         this.specialSlotItem = null;
@@ -454,8 +495,10 @@ public class GTNLProcessingLogic extends ProcessingLogic {
         if (inputFluids == null) {
             inputFluids = GTValues.emptyFluidStackArray;
         }
-        inputItems = deduplicateInputItems(inputItems);
-        inputFluids = deduplicateInputFluids(inputFluids);
+        if (!distinctItems) inputItems = deduplicateInputItems(inputItems);
+        if (!distinctFluids) inputFluids = deduplicateInputFluids(inputFluids);
+        distinctItems = false;
+        distinctFluids = false;
         inputItems = prepareCatalyst(inputItems);
         if (activeDualInv != null) {
             Set<GTRecipe> matchedRecipes = dualInvWithPatternToRecipeCache.get(activeDualInv);
@@ -631,7 +674,7 @@ public class GTNLProcessingLogic extends ProcessingLogic {
         return new GTNLParallelHelper().setRecipe(recipe)
             .setItemInputs(inputItems)
             .setFluidInputs(inputFluids)
-            .setAvailableEUt(availableVoltage * availableAmperage)
+            .setAvailableEUt(GTUtility.mulSafe(availableVoltage, availableAmperage))
             .setMachine(machine, protectItems, protectFluids)
             .setRecipeLocked(recipeLockableMachine, isRecipeLocked)
             .setMaxParallel(maxParallel)
@@ -685,107 +728,41 @@ public class GTNLProcessingLogic extends ProcessingLogic {
     }
 
     public ItemStack[] deduplicateInputItems(ItemStack[] inputs) {
-        if (inputs.length <= 1) {
-            return inputs;
-        }
-
-        if (inputs.length <= LINEAR_DEDUPLICATION_THRESHOLD) {
-            return deduplicateSmallItemInputs(inputs);
-        }
-        return deduplicateItemInputsWithIdentityMap(inputs);
+        return deduplicateInputs(inputs, ItemStack[]::new);
     }
 
     public FluidStack[] deduplicateInputFluids(FluidStack[] inputs) {
-        if (inputs.length <= 1) {
-            return inputs;
-        }
-
-        if (inputs.length <= LINEAR_DEDUPLICATION_THRESHOLD) {
-            return deduplicateSmallFluidInputs(inputs);
-        }
-        return deduplicateFluidInputsWithIdentityMap(inputs);
+        return deduplicateInputs(inputs, FluidStack[]::new);
     }
 
-    private ItemStack[] deduplicateSmallItemInputs(ItemStack[] inputs) {
+    private static <T> T[] deduplicateInputs(T[] inputs, IntFunction<T[]> allocate) {
+        if (inputs.length <= 1) return inputs;
+        ReferenceOpenHashSet<T> seen = inputs.length > LINEAR_DEDUPLICATION_THRESHOLD
+            ? new ReferenceOpenHashSet<>(inputs.length)
+            : null;
+        T[] unique = null;
+        int size = 0;
         for (int i = 0; i < inputs.length; i++) {
-            ItemStack current = inputs[i];
-            if (current == null) {
-                continue;
-            }
-            for (int j = i + 1; j < inputs.length; j++) {
-                if (current == inputs[j]) {
-                    return copyUniqueItemInputs(inputs, new ReferenceOpenHashSet<>(inputs.length));
+            T input = inputs[i];
+            if (input == null) continue;
+            boolean duplicate = seen == null ? seenEarlier(inputs, i) : !seen.add(input);
+            if (duplicate) {
+                if (unique == null) {
+                    // Preserve null slots unless a repeated reference actually requires compaction.
+                    unique = allocate.apply(inputs.length - 1);
+                    for (int j = 0; j < i; j++) {
+                        if (inputs[j] != null) unique[size++] = inputs[j];
+                    }
                 }
-            }
+            } else if (unique != null) unique[size++] = input;
         }
-        return inputs;
+        if (unique == null) return inputs;
+        return size == unique.length ? unique : Arrays.copyOf(unique, size);
     }
 
-    private ItemStack[] deduplicateItemInputsWithIdentityMap(ItemStack[] inputs) {
-        ReferenceOpenHashSet<ItemStack> seenItems = new ReferenceOpenHashSet<>(inputs.length);
-        for (ItemStack input : inputs) {
-            if (input == null) {
-                continue;
-            }
-            if (!seenItems.add(input)) {
-                return copyUniqueItemInputs(inputs, seenItems);
-            }
-        }
-        return inputs;
-    }
-
-    private ItemStack[] copyUniqueItemInputs(ItemStack[] inputs, ReferenceOpenHashSet<ItemStack> seenItems) {
-        ItemStack[] uniqueItems = new ItemStack[inputs.length];
-        int uniqueCount = 0;
-        seenItems.clear();
-        for (ItemStack input : inputs) {
-            if (input == null || !seenItems.add(input)) {
-                continue;
-            }
-            uniqueItems[uniqueCount++] = input;
-        }
-        return uniqueCount == uniqueItems.length ? uniqueItems : Arrays.copyOf(uniqueItems, uniqueCount);
-    }
-
-    private FluidStack[] deduplicateSmallFluidInputs(FluidStack[] inputs) {
-        for (int i = 0; i < inputs.length; i++) {
-            FluidStack current = inputs[i];
-            if (current == null) {
-                continue;
-            }
-            for (int j = i + 1; j < inputs.length; j++) {
-                if (current == inputs[j]) {
-                    return copyUniqueFluidInputs(inputs, new ReferenceOpenHashSet<>(inputs.length));
-                }
-            }
-        }
-        return inputs;
-    }
-
-    private FluidStack[] deduplicateFluidInputsWithIdentityMap(FluidStack[] inputs) {
-        ReferenceOpenHashSet<FluidStack> seenFluids = new ReferenceOpenHashSet<>(inputs.length);
-        for (FluidStack input : inputs) {
-            if (input == null) {
-                continue;
-            }
-            if (!seenFluids.add(input)) {
-                return copyUniqueFluidInputs(inputs, seenFluids);
-            }
-        }
-        return inputs;
-    }
-
-    private FluidStack[] copyUniqueFluidInputs(FluidStack[] inputs, ReferenceOpenHashSet<FluidStack> seenFluids) {
-        FluidStack[] uniqueFluids = new FluidStack[inputs.length];
-        int uniqueCount = 0;
-        seenFluids.clear();
-        for (FluidStack input : inputs) {
-            if (input == null || !seenFluids.add(input)) {
-                continue;
-            }
-            uniqueFluids[uniqueCount++] = input;
-        }
-        return uniqueCount == uniqueFluids.length ? uniqueFluids : Arrays.copyOf(uniqueFluids, uniqueCount);
+    private static boolean seenEarlier(Object[] inputs, int index) {
+        for (int i = 0; i < index; i++) if (inputs[i] == inputs[index]) return true;
+        return false;
     }
 
     // endregion

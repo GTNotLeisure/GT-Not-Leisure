@@ -3,6 +3,7 @@ package com.science.gtnl.common.item.items;
 import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -524,7 +525,7 @@ public class PortableItem extends Item {
         private String getTextureName() {
             return "portable_" + NAME_BOUNDARY.matcher(baseName)
                 .replaceAll("$1_$2")
-                .toLowerCase();
+                .toLowerCase(Locale.ROOT);
         }
 
         public static PortableType byMeta(int meta) {

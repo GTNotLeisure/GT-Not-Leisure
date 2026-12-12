@@ -60,6 +60,7 @@ public class WorldEvents {
             PlayerDollRenderManager.BLACKLISTED_SKIN_URLS.clear();
             PlayerDollRenderManager.BLACKLISTED_CAPE_URLS.clear();
             PlayerDollRenderManager.UUID_CACHE.clear();
+            PlayerDollRenderManager.AsyncDownloader.clear();
             return;
         }
         // Other dimensions unload during play; only the overworld unloading ends the server session.
