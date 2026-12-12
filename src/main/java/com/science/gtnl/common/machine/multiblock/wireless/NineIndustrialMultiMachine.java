@@ -326,7 +326,7 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         boolean succeeded = false;
         CheckRecipeResult finalResult = CheckRecipeResultRegistry.SUCCESSFUL;
         for (int i = 0; i < cycleNum; i++) {
-            CheckRecipeResult r = wirelessModeProcessOnce(null);
+            CheckRecipeResult r = wirelessModeProcessOnce();
             if (!r.wasSuccessful()) {
                 finalResult = r;
                 break;
@@ -346,9 +346,7 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
-    @Override
-    public CheckRecipeResult wirelessModeProcessOnce(ItemStack stack) {
-        if (!isRecipeProcessing) startRecipeProcessing();
+    private CheckRecipeResult wirelessModeProcessOnce() {
         setupProcessingLogic(processingLogic);
 
         CheckRecipeResult result = doCheckRecipe();
@@ -389,7 +387,6 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         }
         mOutputFluids = MathUtils.mergeArray(mOutputFluids, outputFluids);
 
-        endRecipeProcessing();
         return result;
     }
 

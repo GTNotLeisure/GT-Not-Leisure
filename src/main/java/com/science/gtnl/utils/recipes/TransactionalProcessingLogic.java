@@ -10,8 +10,14 @@ import gregtech.api.util.GTRecipe;
 
 public class TransactionalProcessingLogic extends GTNLProcessingLogic {
 
+    protected boolean requiresInputRollback() {
+        return true;
+    }
+
     @Override
     public CalculationResult validateAndCalculateRecipe(@NotNull GTRecipe recipe) {
+        if (!requiresInputRollback()) return super.validateAndCalculateRecipe(recipe);
+
         ItemStack[] items = inputItems;
         FluidStack[] fluids = inputFluids;
         int[] itemAmounts = new int[items.length];

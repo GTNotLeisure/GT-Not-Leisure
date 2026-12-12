@@ -166,9 +166,7 @@ public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopyin
 
     @Override
     public @NotNull CheckRecipeResult checkProcessing() {
-        maxParallelStored = -1;
         resetParallelTier();
-        maxParallelStored = getTrueParallel();
         costingEU = BigInteger.ZERO;
         costingEUText = MathUtils.ZERO_STRING;
 
@@ -187,10 +185,10 @@ public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopyin
         int parallelByEU = (int) Math.min(Integer.MAX_VALUE, maxInputEU / needEUtPerUnit);
         if (parallelByEU <= 0) return CheckRecipeResultRegistry.insufficientPower(parallelByEU);
 
-        maxParallelStored = Math.min(maxParallelStored, Math.min(parallelByUUM, parallelByEU));
-        if (maxParallelStored <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
+        int parallel = Math.min(getTrueParallel(), Math.min(parallelByUUM, parallelByEU));
+        if (parallel <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
 
-        long totalUUMNeeded = needUUMPerUnit * maxParallelStored;
+        long totalUUMNeeded = needUUMPerUnit * parallel;
 
         List<FluidStack> matter = new ObjectArrayList<>();
         while (totalUUMNeeded > 0) {
@@ -203,12 +201,12 @@ public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopyin
         mOutputItems = itemEntry.stream()
             .map(
                 entry -> entry.itemId()
-                    .toStack(maxParallelStored))
+                    .toStack(parallel))
             .toArray(ItemStack[]::new);
 
         List<FluidStack> outputFluidList = new ObjectArrayList<>();
         for (FluidCopyingEntry entry : fluidEntry) {
-            long totalAmount = (long) maxParallelStored * 1000L;
+            long totalAmount = (long) parallel * 1000L;
             while (totalAmount > 0) {
                 int amount = (int) Math.min(Integer.MAX_VALUE, totalAmount);
                 outputFluidList.add(

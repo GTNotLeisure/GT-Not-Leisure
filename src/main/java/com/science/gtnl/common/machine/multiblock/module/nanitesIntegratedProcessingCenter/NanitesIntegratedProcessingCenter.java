@@ -21,7 +21,6 @@ import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachi
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 import com.science.gtnl.utils.recipes.data.NanitesIntegratedProcessingRecipesData;
 import com.science.gtnl.utils.recipes.metadata.NanitesIntegratedProcessingMetadata;
 
@@ -274,7 +273,7 @@ public class NanitesIntegratedProcessingCenter
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @Override
             public @NotNull CheckRecipeResult validateRecipe(@NotNull GTRecipe recipe) {
@@ -306,14 +305,11 @@ public class NanitesIntegratedProcessingCenter
             @NotNull
             @Override
             public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
+                return super.createOverclockCalculator(recipe)
                     .setRecipeHeat(recipe.mSpecialValue)
-                    .setMachineHeat(mHeatingCapacity)
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier());
+                    .setMachineHeat(mHeatingCapacity);
             }
-
-        }.setMaxParallelSupplier(this::getTrueParallel);
+        };
     }
 
     @Override

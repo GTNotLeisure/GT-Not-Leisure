@@ -651,7 +651,6 @@ public class TreeDiagram extends WirelessEnergyMultiMachineBase<TreeDiagram>
         workStatus = CircuitWorkStatus.IDLE;
         missingMaintenance = "";
         preparedWork = null;
-        maxParallelStored = -1;
         resetParallelTier();
         refreshNaniteProfiles();
         updateComputationReading();

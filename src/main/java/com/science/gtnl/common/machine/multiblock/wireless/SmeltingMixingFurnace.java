@@ -35,7 +35,6 @@ import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 
 import bartworks.common.loaders.ItemRegistry;
 import gregtech.api.casing.Casings;
@@ -193,7 +192,7 @@ public class SmeltingMixingFurnace extends WirelessEnergyMultiMachineBase<Smelti
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @NotNull
             @Override
@@ -241,13 +240,9 @@ public class SmeltingMixingFurnace extends WirelessEnergyMultiMachineBase<Smelti
             @NotNull
             @Override
             public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipeAfterAdjustments(recipe))
-                    .setExtraDurationModifier(mConfigSpeedBoost)
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier())
-                    .enablePerfectOC();
+                return super.createOverclockCalculator(recipeAfterAdjustments(recipe)).enablePerfectOC();
             }
-        }.setMaxParallelSupplier(this::getTrueParallel);
+        };
     }
 
     public GTRecipe recipeAfterAdjustments(@NotNull GTRecipe recipe) {

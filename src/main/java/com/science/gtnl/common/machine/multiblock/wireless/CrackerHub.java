@@ -31,7 +31,6 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.RecipeMaps;
 import gregtech.api.recipe.check.CheckRecipeResult;
-import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTStructureUtility;
@@ -168,26 +167,23 @@ public class CrackerHub extends WirelessEnergyMultiMachineBase<CrackerHub> {
     @NotNull
     @Override
     public CheckRecipeResult checkProcessing() {
-        super.checkProcessing();
+        CheckRecipeResult result = super.checkProcessing();
+        if (!result.wasSuccessful()) return result;
 
         int tier = getMCoilLevel().getTier() + 1;
         double factor = (Math.floor(tier / 2.0) * 0.1);
 
-        ItemStack[] outputItems = processingLogic.getOutputItems();
-        if (outputItems != null) {
-            for (ItemStack itemStack : outputItems) {
+        if (mOutputItems != null) {
+            for (ItemStack itemStack : mOutputItems) {
                 if (itemStack != null) {
                     itemStack.stackSize *= (int) (1 + factor);
                 }
             }
         }
-        mOutputItems = outputItems;
 
-        FluidStack[] outputFluids = processingLogic.getOutputFluids();
-        mOutputFluids = outputFluids;
-        if (outputFluids != null) {
+        if (mOutputFluids != null) {
             List<FluidStack> expandedFluids = new ObjectArrayList<>();
-            for (FluidStack fluidStack : outputFluids) {
+            for (FluidStack fluidStack : mOutputFluids) {
                 if (fluidStack != null) {
                     long totalAmount = (long) (fluidStack.amount * (1 + factor));
 
@@ -201,7 +197,7 @@ public class CrackerHub extends WirelessEnergyMultiMachineBase<CrackerHub> {
             mOutputFluids = expandedFluids.toArray(new FluidStack[0]);
         }
 
-        return CheckRecipeResultRegistry.SUCCESSFUL;
+        return result;
     }
 
     @Override

@@ -271,7 +271,11 @@ public class OredictInputBusME extends MTEHatchInputBusME
             super.updateInformationSlot(index);
             return;
         }
-        updateInformationSlot(index, mInventory[index]);
+        ItemStack available = updateInformationSlot(index, mInventory[index]);
+        if (processingRecipe) {
+            shadowInventory[index] = available;
+            savedStackSizes[index] = available == null ? 0 : available.stackSize;
+        }
     }
 
     /**
@@ -556,51 +560,9 @@ public class OredictInputBusME extends MTEHatchInputBusME
             return mInventory[aIndex];
         }
 
-        if (!processingRecipe) return null;
-
-        // Display slots
-        if (aIndex >= SIDE_SLOT_COUNT && aIndex < SIDE_SLOT_COUNT * 2) return null;
-
-        if (mInventory[aIndex] != null) {
-
-            AENetworkProxy proxy = getProxy();
-            if (proxy == null || !proxy.isActive()) {
-                return null;
-            }
-
-            if (!isAllowedToWork()) {
-                this.shadowInventory[aIndex] = null;
-                this.savedStackSizes[aIndex] = 0;
-                super.setInventorySlotContents(aIndex + SIDE_SLOT_COUNT, null);
-                return null;
-            }
-
-            try {
-                IMEMonitor<IAEItemStack> sg = proxy.getStorage()
-                    .getItemInventory();
-
-                IAEItemStack request = AEItemStack.create(mInventory[aIndex]);
-                request.setStackSize(Integer.MAX_VALUE);
-
-                IAEItemStack result = sg.extractItems(request, Actionable.SIMULATE, getRequestSource());
-
-                if (result != null) {
-                    this.shadowInventory[aIndex] = result.getItemStack();
-                    this.savedStackSizes[aIndex] = this.shadowInventory[aIndex].stackSize;
-                    this.setInventorySlotContents(aIndex + SIDE_SLOT_COUNT, this.shadowInventory[aIndex]);
-                    return this.shadowInventory[aIndex];
-                } else {
-                    // Request failed
-                    this.setInventorySlotContents(aIndex + SIDE_SLOT_COUNT, null);
-                    return null;
-                }
-            } catch (final GridAccessException ignored) {}
-            return null;
-        } else {
-            // AE available but no items requested
-            this.setInventorySlotContents(aIndex + SIDE_SLOT_COUNT, null);
-        }
-        return mInventory[aIndex];
+        // All searches in one recipe check consume the same stack until endRecipeProcessing settles it.
+        if (!processingRecipe || aIndex >= SIDE_SLOT_COUNT) return null;
+        return shadowInventory[aIndex];
     }
 
     @Override

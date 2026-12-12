@@ -261,16 +261,14 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
     }
 
     @Override
-    public CheckRecipeResult wirelessModeProcessOnce(ItemStack stack) {
-        CheckRecipeResult result = super.wirelessModeProcessOnce(null);
-        if (!result.wasSuccessful()) return result;
+    protected void collectWirelessOutputs() {
         depletePurifiedWater();
-        return result;
+        super.collectWirelessOutputs();
     }
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @Override
             public @NotNull CheckRecipeResult validateRecipe(@NotNull GTRecipe recipe) {
@@ -306,7 +304,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
                     }
                 }
 
-                maxParallel = (int) GTUtility.min(parallel, getTrueParallel());
+                maxParallel = (int) Math.min(parallel, maxParallelSupplier.get());
 
                 if (maxParallel <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
 
@@ -315,19 +313,16 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
 
             @Override
             public @NotNull GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
+                return super.createOverclockCalculator(recipe)
                     .setHeatOC(getHeatOC())
                     .setMachineHeat(getMachineHeat())
                     .setHeatDiscount(getHeatDiscount())
                     .setAmperageOC(getAmperageOC())
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier())
                     .setPerfectOC(getPerfectOC())
                     .setMaxTierSkips(getMaxTierSkip())
                     .setMaxOverclocks(getMaxOverclocks());
             }
-
-        }.setMaxParallelSupplier(this::getTrueParallel);
+        };
     }
 
     @Override
@@ -541,7 +536,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
     }
 
     public void depletePurifiedWater() {
-        int tier = ((GTNLProcessingLogic) processingLogic).getLastRecipe()
+        int tier = ((GTNLProcessingLogic) processingLogic).getAppliedRecipe()
             .getMetadataOrDefault(PCBFactoryTierKey.INSTANCE, 1);
         int parallel = processingLogic.getCurrentParallels();
 

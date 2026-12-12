@@ -23,9 +23,7 @@ import com.science.gtnl.common.machine.multiblock.LargeIncubator;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.StructureUtils;
-import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.casing.Casings;
@@ -171,7 +169,7 @@ public class MicroorganismMaster extends WirelessEnergyMultiMachineBase<Microorg
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @NotNull
             @Override
@@ -185,20 +183,12 @@ public class MicroorganismMaster extends WirelessEnergyMultiMachineBase<Microorg
 
             @NotNull
             @Override
-            public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier());
-            }
-
-            @NotNull
-            @Override
             public GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
                 return super.createParallelHelper(
                     LargeIncubator
-                        .recipeWithMultiplier(recipe, inputFluids, getPrimaryOutputHatch(), getTrueParallel()));
+                        .recipeWithMultiplier(recipe, inputFluids, getPrimaryOutputHatch(), maxParallel));
             }
-        }.setMaxParallelSupplier(this::getTrueParallel);
+        };
     }
 
     @Override
