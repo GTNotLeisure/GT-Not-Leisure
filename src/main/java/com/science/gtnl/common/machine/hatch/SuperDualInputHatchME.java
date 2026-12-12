@@ -35,6 +35,7 @@ import com.cleanroommc.modularui.utils.item.IItemHandlerModifiable;
 import com.cleanroommc.modularui.utils.item.ItemStackHandler;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.science.gtnl.api.IDistinctDualInputInventory;
 import com.science.gtnl.api.IRecipeProcessingAwareDualHatch;
 import com.science.gtnl.common.gui.modularui.hatch.SuperDualInputHatchMEGui;
 import com.science.gtnl.utils.enums.GTNLItemList;
@@ -741,7 +742,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         return true;
     }
 
-    private final IDualInputInventoryWithPattern inventory = new IDualInputInventoryWithPattern() {
+    // AE creates a separate stack for every split. The circuit is a separate physical slot.
+    private final IDistinctDualInputInventory inventory = new IDistinctDualInputInventory() {
 
         @Override
         public boolean shouldBeCached() {
@@ -755,31 +757,47 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
 
         @Override
         public ItemStack[] getItemInputs() {
-            ObjectArrayList<ItemStack> inputs = new ObjectArrayList<>();
+            int capacity = 0;
             for (ItemStackG items : i_shadow) {
                 if (items == null) continue;
                 items.adjust();
-                for (int i = 0; i < items.arr.size(); i++) {
-                    ItemStack stack = items.arr.get(i);
-                    if (stack.stackSize > 0) inputs.add(stack);
-                }
+                capacity += items.arr.size();
             }
             ItemStack circuit = getStackInSlot(getCircuitSlot());
-            if (circuit != null) inputs.add(circuit);
-            return inputs.toArray(new ItemStack[inputs.size()]);
+            if (circuit != null) capacity++;
+            if (capacity == 0) return GTValues.emptyItemStackArray;
+
+            ItemStack[] inputs = new ItemStack[capacity];
+            int size = 0;
+            for (ItemStackG items : i_shadow) {
+                if (items == null) continue;
+                for (int i = 0; i < items.arr.size(); i++) {
+                    ItemStack stack = items.arr.get(i);
+                    if (stack.stackSize > 0) inputs[size++] = stack;
+                }
+            }
+            if (circuit != null) inputs[size++] = circuit;
+            return size == capacity ? inputs : Arrays.copyOf(inputs, size);
         }
 
         @Override
         public FluidStack[] getFluidInputs() {
-            ObjectArrayList<FluidStack> inputs = new ObjectArrayList<>();
+            int capacity = 0;
             for (FluidTankG tank : f_shadow) {
                 tank.adjust();
+                capacity += tank.arr.size();
+            }
+            if (capacity == 0) return GTValues.emptyFluidStackArray;
+
+            FluidStack[] inputs = new FluidStack[capacity];
+            int size = 0;
+            for (FluidTankG tank : f_shadow) {
                 for (int i = 0; i < tank.arr.size(); i++) {
                     FluidStack stack = tank.arr.get(i);
-                    if (stack.amount > 0) inputs.add(stack);
+                    if (stack.amount > 0) inputs[size++] = stack;
                 }
             }
-            return inputs.toArray(new FluidStack[inputs.size()]);
+            return size == capacity ? inputs : Arrays.copyOf(inputs, size);
         }
 
         @Override
@@ -805,7 +823,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
 
     @Override
     public ItemStack[] getSharedItems() {
-        return new ItemStack[0];
+        return GTValues.emptyItemStackArray;
     }
 
     public void setProcessingLogic(ProcessingLogic pl) {}

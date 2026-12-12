@@ -1,7 +1,5 @@
 package com.science.gtnl.common.machine.multiblock.structuralReconstructionPlan;
 
-import static gregtech.common.misc.WirelessNetworkManager.addEUToGlobalEnergyMap;
-
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
@@ -44,6 +42,7 @@ import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 import com.science.gtnl.utils.recipes.TransactionalProcessingLogic;
+import com.science.gtnl.utils.recipes.WirelessRecipeBatch;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -793,6 +792,7 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
     public static class UEVTier extends KuangBiaoOneGiantNuclearFusionReactor {
 
         public int totalOverclockedDuration = 0;
+        private WirelessRecipeBatch wirelessBatch;
         public int maxParallelStored = -1;
 
         public UUID ownerUUID;
@@ -975,22 +975,13 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
                 @Override
                 public @NotNull GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
                     GTNLParallelHelper helper = super.createParallelHelper(recipe);
-                    if (wirelessMode && !isAlwaysMaxParallel() && maxParallelStored >= 0)
-                        helper.setMaxTotalParallel(maxParallelStored);
-                    return helper;
+                    return wirelessMode ? wirelessBatch.limit(helper, maxParallelStored) : helper;
                 }
 
                 @Override
                 public @NotNull CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
-                    if (!wirelessMode) return super.onRecipeStart(recipe);
-                    if (duration > Integer.MAX_VALUE - totalOverclockedDuration)
-                        return CheckRecipeResultRegistry.DURATION_OVERFLOW;
-                    BigInteger cost = BigInteger.valueOf(calculatedEut)
-                        .multiply(BigInteger.valueOf(duration));
-                    if (!addEUToGlobalEnergyMap(ownerUUID, cost.negate()))
-                        return CheckRecipeResultRegistry.insufficientStartupPower(cost);
-                    costingEU = costingEU.add(cost);
-                    return CheckRecipeResultRegistry.SUCCESSFUL;
+                    return wirelessMode ? wirelessBatch.start(ownerUUID, recipe, calculatedEut, duration)
+                        : super.onRecipeStart(recipe);
                 }
 
                 @NotNull
@@ -1146,16 +1137,29 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
 
             maxParallelStored = getTrueParallel();
 
-            MachineOutput.Batch outputs = new MachineOutput.Batch();
-            CheckRecipeResult result = CheckRecipeResultRegistry.NO_RECIPE;
-            for (cycleNow = 0; cycleNow < cycleNum && maxParallelStored > 0; cycleNow++) {
-                result = processWirelessRun(outputs);
-                if (!result.wasSuccessful()) break;
+            wirelessBatch = new WirelessRecipeBatch();
+            try {
+                if (cycleNum <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
+                while (cycleNow < cycleNum && maxParallelStored > 0) {
+                    setupProcessingLogic(processingLogic);
+                    CheckRecipeResult result = doCheckRecipe();
+                    if (!result.wasSuccessful()) {
+                        if (cycleNow == 0) return result;
+                        break;
+                    }
+                    wirelessBatch.collect(processingLogic);
+                    maxParallelStored -= processingLogic.getCurrentParallels();
+                    cycleNow++;
+                    if (wirelessBatch.reachedParallelLimit()) break;
+                }
+                mOutputItems = wirelessBatch.items();
+                mOutputFluids = wirelessBatch.fluids();
+                totalOverclockedDuration = wirelessBatch.duration();
+                costingEU = wirelessBatch.cost();
+            } finally {
+                wirelessBatch = null;
+                maxParallelStored = -1;
             }
-            maxParallelStored = -1;
-            if (cycleNow == 0) return result;
-            mOutputItems = outputs.itemStacks(1, 1);
-            mOutputFluids = outputs.fluidStacks(1, 1);
             updateSlots();
             costingEUText = NumberFormatUtil.formatNumber(costingEU);
 
@@ -1164,17 +1168,6 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
             mMaxProgresstime = totalOverclockedDuration;
             lEUt = 0;
             return CheckRecipeResultRegistry.SUCCESSFUL;
-        }
-
-        private CheckRecipeResult processWirelessRun(MachineOutput.Batch outputs) {
-            setupProcessingLogic(processingLogic);
-            CheckRecipeResult result = doCheckRecipe();
-            if (result.wasSuccessful()) {
-                outputs.add(processingLogic.getOutputItems(), processingLogic.getOutputFluids());
-                totalOverclockedDuration += processingLogic.getDuration();
-                maxParallelStored -= processingLogic.getCurrentParallels();
-            }
-            return result;
         }
     }
 }

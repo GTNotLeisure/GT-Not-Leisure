@@ -13,6 +13,7 @@ import net.minecraftforge.fluids.FluidStack;
 import org.jetbrains.annotations.NotNull;
 
 import com.science.gtnl.compat.overpowered.RecipeOutputChance;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.RecipeItemTransformer.Binding;
 
 import gregtech.api.enums.GTValues;
@@ -70,6 +71,10 @@ public class GTNLParallelHelper extends ParallelHelper {
     public int maxParallel = 1;
     /** Total recipe runs allowed, including sub-tick overclocking and batch mode. */
     private int maxTotalParallel = Integer.MAX_VALUE;
+    private boolean aggregateOutputs;
+    private MachineOutput.Batch outputBatch;
+    private int[] adjustedItemChances;
+    private int[] adjustedFluidChances;
     /**
      * The Batch Modifier applied when batch mode is enabled. 1 does nothing. 2 doubles max possible
      * parallel, but also duration
@@ -420,15 +425,7 @@ public class GTNLParallelHelper extends ParallelHelper {
     @Override
     public void determineParallel() {
         GTRecipe recipeToLock = recipe;
-        if (RecipeOutputChance.enabled()) {
-            // Compute optional bonus based on machine and current EU/t
-            OptionalDouble bonusOptional = ChanceBonusManager
-                .getChanceBonusOptional(machine, GTUtility.getTier(recipe.mEUt), chanceMultiplier, recipe);
-            // If present, apply bonus by copying the recipe with increased chances
-            if (bonusOptional.isPresent()) {
-                recipe = ChanceBonusManager.copyAndBonusChance(recipe, bonusOptional.getAsDouble());
-            }
-        }
+        if (RecipeOutputChance.enabled()) applyOutputChanceBonus();
 
         if (maxParallel <= 0) {
             return;
@@ -486,28 +483,29 @@ public class GTNLParallelHelper extends ParallelHelper {
         int originalMaxParallel = maxParallel;
         calculator.setParallel(originalMaxParallel);
 
-        // If the machine has custom supplier, use old method for giving parallels for overclocking too much, otherwise
-        // use multiplier
-        if (calculator.hasDurationUnderOneTickSupplier()) {
-            if (calculator.getDurationUnderOneTickSupplier() < 1) {
-                maxParallel = GTUtility.safeInt((long) (maxParallel / calculator.getDurationUnderOneTickSupplier()), 0);
+        // A hard run limit already filled by normal parallels leaves no room for sub-tick or batch expansion.
+        if (maxParallel < maxTotalParallel) {
+            if (calculator.hasDurationUnderOneTickSupplier()) {
+                double ticks = calculator.getDurationUnderOneTickSupplier();
+                if (ticks < 1) maxParallel = GTUtility.safeInt((long) (maxParallel / ticks), 0);
+            } else {
+                maxParallel = GTUtility.safeInt((long) (maxParallel * calculator.calculateMultiplierUnderOneTick()), 0);
             }
-        } else {
-            maxParallel = GTUtility.safeInt((long) (maxParallel * calculator.calculateMultiplierUnderOneTick()), 0);
         }
         int maxParallelBeforeBatchMode = maxParallel;
-        if (batchMode) {
+        if (batchMode && maxParallel < maxTotalParallel) {
             maxParallel = GTUtility.safeInt((long) maxParallel * batchModifier, 0);
         }
-        // Apply external resource budgets before either locked or ordinary recipes consume inputs.
         maxParallel = Math.min(maxParallel, maxTotalParallel);
 
-        final ItemStack[] truncatedItemOutputs = recipe.mOutputs != null
-            ? Arrays.copyOfRange(recipe.mOutputs, 0, Math.min(machine.getItemOutputLimit(), recipe.mOutputs.length))
-            : GTValues.emptyItemStackArray;
-        final FluidStack[] truncatedFluidOutputs = recipe.mFluidOutputs != null ? Arrays
-            .copyOfRange(recipe.mFluidOutputs, 0, Math.min(machine.getFluidOutputLimit(), recipe.mFluidOutputs.length))
-            : GTValues.emptyFluidStackArray;
+        final ItemStack[] truncatedItemOutputs = limitOutputs(
+            recipe.mOutputs,
+            machine.getItemOutputLimit(),
+            GTValues.emptyItemStackArray);
+        final FluidStack[] truncatedFluidOutputs = limitOutputs(
+            recipe.mFluidOutputs,
+            machine.getFluidOutputLimit(),
+            GTValues.emptyFluidStackArray);
 
         maxParallel = Math
             .min(maxParallel, getOutputParallelLimit(maxParallel, truncatedItemOutputs, truncatedFluidOutputs));
@@ -625,11 +623,11 @@ public class GTNLParallelHelper extends ParallelHelper {
                 .setItemOutputs(voidProtectionItemOutputs)
                 .setFluidOutputs(voidProtectionFluidOutputs)
                 .setOutputChanceGetter(
-                    finalItemOutputIndexes == null ? recipe::getOutputChance
-                        : index -> recipe.getOutputChance(finalItemOutputIndexes[index]))
+                    finalItemOutputIndexes == null ? this::itemChance
+                        : index -> itemChance(finalItemOutputIndexes[index]))
                 .setFluidOutputChanceGetter(
-                    finalFluidOutputIndexes == null ? recipe::getFluidOutputChance
-                        : index -> recipe.getFluidOutputChance(finalFluidOutputIndexes[index]))
+                    finalFluidOutputIndexes == null ? this::fluidChance
+                        : index -> fluidChance(finalFluidOutputIndexes[index]))
                 .setOutputChanceMultiplier(chanceMultiplier)
                 .setMaxParallel(maxParallel)
                 .build();
@@ -680,8 +678,12 @@ public class GTNLParallelHelper extends ParallelHelper {
         calculator.setCurrentParallel(currentParallel)
             .calculate();
 
-        // If Batch Mode is enabled determine how many extra parallels we can get
-        if (batchMode && currentParallel > 0 && calculator.getDuration() < MAX_BATCH_MODE_TICK_TIME) {
+        // A deterministic input shortage cannot yield more runs from the same inventory.
+        if (batchMode && currentParallel < maxParallel
+            && calculator.getDuration() < MAX_BATCH_MODE_TICK_TIME
+            && (currentParallel == actualMaxParallel || recipe.mInputChances != null
+                || recipe.mFluidInputChances != null
+                || recipe.mAltFluidInputs != null)) {
             int tExtraParallels;
             double batchMultiplierMax = MAX_BATCH_MODE_TICK_TIME / calculator.getDuration();
             final int maxExtraParallels = (int) Math.floor(
@@ -723,6 +725,53 @@ public class GTNLParallelHelper extends ParallelHelper {
         fluidInputs = fluidInputsToUse;
     }
 
+    private void applyOutputChanceBonus() {
+        OptionalDouble bonus = ChanceBonusManager
+            .getChanceBonusOptional(machine, GTUtility.getTier(recipe.mEUt), chanceMultiplier, recipe);
+        if (!bonus.isPresent()) return;
+
+        // Keep the copy semantics of locked recipes, custom recipes and input-dependent outputs.
+        if (!aggregateOutputs || isRecipeLocked
+            || recipe.getClass() != GTRecipe.class
+            || recipe.mAltFluidInputs != null
+            || recipe.getMetadata(RecipeItemTransformer.METADATA_KEY) != null) {
+            recipe = ChanceBonusManager.copyAndBonusChance(recipe, bonus.getAsDouble());
+            return;
+        }
+        if (ChanceBonusManager.isBlacklisted(recipe)) return;
+        adjustedItemChances = ChanceBonusManager.applyBonusChance(recipe.mOutputChances, bonus.getAsDouble());
+        adjustedFluidChances = ChanceBonusManager.applyBonusChance(recipe.mFluidOutputChances, bonus.getAsDouble());
+    }
+
+    private int itemChance(int index) {
+        return adjustedItemChances != null && index < adjustedItemChances.length ? adjustedItemChances[index]
+            : recipe.getOutputChance(index);
+    }
+
+    private int fluidChance(int index) {
+        return adjustedFluidChances != null && index < adjustedFluidChances.length ? adjustedFluidChances[index]
+            : recipe.getFluidOutputChance(index);
+    }
+
+    public GTNLParallelHelper aggregateOutputs() {
+        aggregateOutputs = true;
+        return this;
+    }
+
+    public MachineOutput.Batch getOutputBatch() {
+        return outputBatch;
+    }
+
+    private MachineOutput.Batch outputBatch() {
+        if (outputBatch == null) outputBatch = new MachineOutput.Batch();
+        return outputBatch;
+    }
+
+    private static <T> T[] limitOutputs(T[] outputs, int limit, T[] empty) {
+        if (outputs == null || outputs.length == 0) return empty;
+        return outputs.length <= limit ? outputs : Arrays.copyOf(outputs, limit);
+    }
+
     protected int getOutputParallelLimit(int candidate, ItemStack[] items, FluidStack[] fluids) {
         return candidate;
     }
@@ -734,19 +783,19 @@ public class GTNLParallelHelper extends ParallelHelper {
             return;
         }
         if (truncatedItemOutputs.length == 0) return;
-        List<ItemStack> itemOutputsList = new ObjectArrayList<>();
+        List<ItemStack> itemOutputsList = aggregateOutputs ? null : new ObjectArrayList<>(truncatedItemOutputs.length);
         for (int i = 0; i < truncatedItemOutputs.length; i++) {
-            if (recipe.getOutput(i) == null) continue;
-            ItemStack origin = recipe.getOutput(i)
-                .copy();
-            final long itemStackSize = origin.stackSize;
-            long chancedOutputMultiplier = calculateIntegralChancedOutputMultiplier(
-                (int) (recipe.getOutputChance(i) * chanceMultiplier),
-                currentParallel);
-            long items = itemStackSize * chancedOutputMultiplier;
-            addItemsLong(itemOutputsList, origin, items);
+            ItemStack origin = recipe.getClass() == GTRecipe.class ? truncatedItemOutputs[i] : recipe.getOutput(i);
+            if (origin == null) continue;
+            long amount = (long) origin.stackSize
+                * calculateIntegralChancedOutputMultiplier((int) (itemChance(i) * chanceMultiplier), currentParallel);
+            if (amount <= 0) continue;
+            if (!aggregateOutputs) addItemsLong(itemOutputsList, origin, amount);
+            else if (truncatedItemOutputs.length == 1 && amount <= Integer.MAX_VALUE)
+                itemOutputs = new ItemStack[] { GTUtility.copyAmountUnsafe((int) amount, origin) };
+            else outputBatch().addItem(origin, amount);
         }
-        itemOutputs = itemOutputsList.toArray(new ItemStack[0]);
+        if (!aggregateOutputs) itemOutputs = itemOutputsList.toArray(new ItemStack[0]);
     }
 
     @Override
@@ -756,18 +805,21 @@ public class GTNLParallelHelper extends ParallelHelper {
             return;
         }
         if (truncatedFluidOutputs.length == 0) return;
-        List<FluidStack> fluidOutputsList = new ObjectArrayList<>();
+        List<FluidStack> fluidOutputsList = aggregateOutputs ? null
+            : new ObjectArrayList<>(truncatedFluidOutputs.length);
         for (int i = 0; i < truncatedFluidOutputs.length; i++) {
-            if (recipe.getFluidOutput(i) == null) continue;
-            FluidStack origin = recipe.getFluidOutput(i)
-                .copy();
-            final long chancedFluidMultiplier = calculateIntegralChancedOutputMultiplier(
-                (int) (recipe.getFluidOutputChance(i) * chanceMultiplier),
-                currentParallel);
-            long fluids = (long) origin.amount * chancedFluidMultiplier;
-            addFluidsLong(fluidOutputsList, origin, fluids);
+            FluidStack origin = recipe.getClass() == GTRecipe.class ? truncatedFluidOutputs[i]
+                : recipe.getFluidOutput(i);
+            if (origin == null) continue;
+            long amount = (long) origin.amount
+                * calculateIntegralChancedOutputMultiplier((int) (fluidChance(i) * chanceMultiplier), currentParallel);
+            if (amount <= 0) continue;
+            if (!aggregateOutputs) addFluidsLong(fluidOutputsList, origin, amount);
+            else if (truncatedFluidOutputs.length == 1 && amount <= Integer.MAX_VALUE)
+                fluidOutputs = new FluidStack[] { GTUtility.copyAmount((int) amount, origin) };
+            else outputBatch().addFluid(origin, amount);
         }
-        fluidOutputs = fluidOutputsList.toArray(new FluidStack[0]);
+        if (!aggregateOutputs) fluidOutputs = fluidOutputsList.toArray(new FluidStack[0]);
     }
 
     public static double calculateChancedOutputMultiplier(int chanceInt, int parallel) {

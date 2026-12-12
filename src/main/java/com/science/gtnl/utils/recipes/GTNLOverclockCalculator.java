@@ -433,7 +433,8 @@ public class GTNLOverclockCalculator extends OverclockCalculator {
 
         // Treat ULV (tier 0) as LV (tier 1) for overclocking calculations.
         double recipePower = recipeEUt * parallel * eutModifier * calculateHeatDiscountMultiplier();
-        double machinePower = machineVoltage * (amperageOC ? machineAmperage : Math.min(machineAmperage, parallel));
+        double machinePower = (double) machineVoltage
+            * (amperageOC ? machineAmperage : Math.min(machineAmperage, parallel));
         int tiersAbove = getTiersAbove(machinePower, recipePower);
 
         // If overclocking is disabled, use the base values and return.
@@ -491,7 +492,7 @@ public class GTNLOverclockCalculator extends OverclockCalculator {
 
         // Treat ULV (tier 0) as LV (tier 1) for overclocking calculations.
         final double recipePower = recipeEUt * parallel * eutModifier * calculateHeatDiscountMultiplier();
-        final double machinePower = machineVoltage
+        final double machinePower = (double) machineVoltage
             * (amperageOC ? machineAmperage : Math.min(machineAmperage, parallel));
 
         final int voltageTierRecipe = (int) Math.max(GTUtility.log4ceil(recipeEUt / 8), 1);

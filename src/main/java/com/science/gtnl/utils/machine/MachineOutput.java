@@ -10,7 +10,6 @@ import net.minecraftforge.fluids.FluidStack;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.gtnewhorizon.gtnhlib.util.data.ItemId;
-import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.util.GTUtility;
@@ -82,6 +81,11 @@ public record MachineOutput<T> (T stack, long amount) {
 
     public static List<MachineOutput<ItemStack>> items(ItemStack[] stacks) {
         if (stacks == null || stacks.length == 0) return List.of();
+        if (stacks.length == 1) {
+            ItemStack stack = stacks[0];
+            if (stack == null || stack.stackSize <= 0) return List.of();
+            return List.of(new MachineOutput<>(GTUtility.copyAmountUnsafe(1, stack), stack.stackSize));
+        }
         return collect(
             addItems(new Object2LongLinkedOpenCustomHashMap<>(ItemId.STACK_ITEM_META_NBT_STRATEGY), stacks),
             stack -> GTUtility.copyAmountUnsafe(1, stack));
@@ -89,6 +93,17 @@ public record MachineOutput<T> (T stack, long amount) {
 
     public static List<MachineOutput<FluidStack>> fluids(FluidStack[] stacks) {
         if (stacks == null || stacks.length == 0) return List.of();
+        if (stacks.length == 1) {
+            FluidStack stack = stacks[0];
+            if (stack == null) return List.of();
+            long amount = fluidAmount(stack);
+            if (amount <= 0) return List.of();
+            return List.of(
+                new MachineOutput<>(
+                    FluidId.createNoCopy(stack.getFluid(), null, stack.tag)
+                        .getFluidStack(),
+                    amount));
+        }
         return collect(addFluids(new Object2LongLinkedOpenHashMap<>(), stacks), FluidId::getFluidStack);
     }
 
@@ -102,13 +117,21 @@ public record MachineOutput<T> (T stack, long amount) {
 
     private static Object2LongMap<FluidId> addFluids(Object2LongLinkedOpenHashMap<FluidId> totals,
         FluidStack[] stacks) {
+        // GT emits consecutive int-sized chunks for a single large fluid output.
+        FluidId current = null;
+        long sum = 0;
         for (FluidStack stack : stacks) {
             if (stack == null) continue;
             long amount = fluidAmount(stack);
-            if (amount > 0) {
-                totals.addTo(FluidId.createNoCopy(stack.getFluid(), null, stack.tag), amount);
+            if (amount <= 0) continue;
+            if (current == null || !current.matches(stack)) {
+                if (current != null) totals.addTo(current, sum);
+                current = FluidId.createNoCopy(stack.getFluid(), null, stack.tag);
+                sum = 0;
             }
+            sum += amount;
         }
+        if (current != null) totals.addTo(current, sum);
         return totals;
     }
 
@@ -124,57 +147,96 @@ public record MachineOutput<T> (T stack, long amount) {
     /** Collect complete recipe runs before rounding bonuses and splitting into GregTech stacks. */
     public static class Batch implements Source {
 
-        private final Object2LongLinkedOpenCustomHashMap<ItemStack> items = new Object2LongLinkedOpenCustomHashMap<>(
-            ItemId.STACK_ITEM_META_NBT_STRATEGY);
-        private final Object2LongLinkedOpenHashMap<FluidId> fluids = new Object2LongLinkedOpenHashMap<>();
+        private Object2LongLinkedOpenCustomHashMap<ItemStack> items;
+        private Object2LongLinkedOpenHashMap<FluidId> fluids;
+
+        private Object2LongLinkedOpenCustomHashMap<ItemStack> itemMap() {
+            if (items == null) items = new Object2LongLinkedOpenCustomHashMap<>(ItemId.STACK_ITEM_META_NBT_STRATEGY);
+            return items;
+        }
+
+        private Object2LongLinkedOpenHashMap<FluidId> fluidMap() {
+            if (fluids == null) fluids = new Object2LongLinkedOpenHashMap<>();
+            return fluids;
+        }
 
         public Batch add(ItemStack[] itemStacks, FluidStack[] fluidStacks) {
-            if (itemStacks != null) addItems(items, itemStacks);
-            if (fluidStacks != null) addFluids(fluids, fluidStacks);
+            if (itemStacks != null && itemStacks.length > 0) addItems(itemMap(), itemStacks);
+            if (fluidStacks != null && fluidStacks.length > 0) addFluids(fluidMap(), fluidStacks);
             return this;
         }
 
+        public void add(Batch other) {
+            if (other.items != null) Object2LongMaps
+                .fastForEach(other.items, entry -> itemMap().addTo(entry.getKey(), entry.getLongValue()));
+            if (other.fluids != null) Object2LongMaps
+                .fastForEach(other.fluids, entry -> fluidMap().addTo(entry.getKey(), entry.getLongValue()));
+        }
+
         public void addItem(ItemStack stack, long amount) {
-            if (amount > 0) items.addTo(stack, amount);
+            if (amount > 0) itemMap().addTo(stack, amount);
         }
 
         public void addFluid(FluidStack stack, long amount) {
-            if (amount > 0) fluids.addTo(FluidId.createNoCopy(stack.getFluid(), null, stack.tag), amount);
+            if (amount > 0) fluidMap().addTo(FluidId.createNoCopy(stack.getFluid(), null, stack.tag), amount);
         }
 
         @Override
         public List<MachineOutput<ItemStack>> itemTotals() {
+            if (items == null) return List.of();
             return collect(items, stack -> GTUtility.copyAmountUnsafe(1, stack));
         }
 
         @Override
         public List<MachineOutput<FluidStack>> fluidTotals() {
+            if (fluids == null) return List.of();
             return collect(fluids, FluidId::getFluidStack);
         }
 
         private static long scale(long amount, int numerator, int denominator) {
+            if (denominator == 1) return amount * numerator;
             return amount / denominator * numerator + amount % denominator * numerator / denominator;
         }
 
+        private static int stackCount(Object2LongMap<?> totals, int numerator, int denominator) {
+            long count = 0;
+            for (var amounts = totals.values()
+                .iterator(); amounts.hasNext();) {
+                long amount = scale(amounts.nextLong(), numerator, denominator);
+                if (amount > 0) count += 1 + (amount - 1) / Integer.MAX_VALUE;
+            }
+            return Math.toIntExact(count);
+        }
+
         public ItemStack[] itemStacks(int numerator, int denominator) {
-            List<ItemStack> result = new ObjectArrayList<>(items.size());
-            Object2LongMaps.fastForEach(
-                items,
-                entry -> GTNLParallelHelper
-                    .addItemsLong(result, entry.getKey(), scale(entry.getLongValue(), numerator, denominator)));
-            return result.toArray(new ItemStack[0]);
+            if (items == null) return new ItemStack[0];
+            ItemStack[] result = new ItemStack[stackCount(items, numerator, denominator)];
+            int index = 0;
+            for (var entry : Object2LongMaps.fastIterable(items)) {
+                long amount = scale(entry.getLongValue(), numerator, denominator);
+                while (amount > 0) {
+                    int size = (int) Math.min(amount, Integer.MAX_VALUE);
+                    result[index++] = GTUtility.copyAmountUnsafe(size, entry.getKey());
+                    amount -= size;
+                }
+            }
+            return result;
         }
 
         public FluidStack[] fluidStacks(int numerator, int denominator) {
-            List<FluidStack> result = new ObjectArrayList<>(fluids.size());
-            Object2LongMaps.fastForEach(
-                fluids,
-                entry -> GTNLParallelHelper.addFluidsLong(
-                    result,
-                    entry.getKey()
-                        .getFluidStack(),
-                    scale(entry.getLongValue(), numerator, denominator)));
-            return result.toArray(new FluidStack[0]);
+            if (fluids == null) return new FluidStack[0];
+            FluidStack[] result = new FluidStack[stackCount(fluids, numerator, denominator)];
+            int index = 0;
+            for (var entry : Object2LongMaps.fastIterable(fluids)) {
+                long amount = scale(entry.getLongValue(), numerator, denominator);
+                while (amount > 0) {
+                    int size = (int) Math.min(amount, Integer.MAX_VALUE);
+                    result[index++] = entry.getKey()
+                        .getFluidStack(size);
+                    amount -= size;
+                }
+            }
+            return result;
         }
     }
 

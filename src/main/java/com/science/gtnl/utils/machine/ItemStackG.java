@@ -1,7 +1,5 @@
 package com.science.gtnl.utils.machine;
 
-import java.util.Iterator;
-
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -179,15 +177,15 @@ public class ItemStackG {
         }
 
         if (dirty) {
-            Iterator<ItemStack> it = arr.iterator();
-            it.next();
-            while (it.hasNext()) {
-                if (it.next().stackSize <= 0) {
-                    it.remove();
-                }
-
+            // Keep the first stack as the extraction template even when it is empty.
+            int kept = 1;
+            for (int i = 1; i < arr.size(); i++) {
+                ItemStack stack = arr.get(i);
+                if (stack.stackSize <= 0) continue;
+                if (kept != i) arr.set(kept, stack);
+                kept++;
             }
-
+            arr.removeElements(kept, arr.size());
         }
     }
 
@@ -199,6 +197,7 @@ public class ItemStackG {
 
         long maxs = all / (1L * Integer.MAX_VALUE);
         long remain = all - maxs * Integer.MAX_VALUE;
+        ret.arr.ensureCapacity((int) maxs + (remain > 0 ? 1 : 0));
         for (int i = 0; i < maxs; i++) {
             ItemStack is = possible.getItemStack();
             is.stackSize = Integer.MAX_VALUE;

@@ -10,6 +10,8 @@ import gregtech.api.util.GTRecipe;
 
 public class TransactionalProcessingLogic extends GTNLProcessingLogic {
 
+    private int[] inputAmounts = new int[0];
+
     protected boolean requiresInputRollback() {
         return true;
     }
@@ -20,13 +22,13 @@ public class TransactionalProcessingLogic extends GTNLProcessingLogic {
 
         ItemStack[] items = inputItems;
         FluidStack[] fluids = inputFluids;
-        int[] itemAmounts = new int[items.length];
-        int[] fluidAmounts = new int[fluids.length];
+        int size = items.length + fluids.length;
+        if (inputAmounts.length < size) inputAmounts = new int[size];
         for (int i = 0; i < items.length; i++) {
-            if (items[i] != null) itemAmounts[i] = items[i].stackSize;
+            if (items[i] != null) inputAmounts[i] = items[i].stackSize;
         }
         for (int i = 0; i < fluids.length; i++) {
-            if (fluids[i] != null) fluidAmounts[i] = fluids[i].amount;
+            if (fluids[i] != null) inputAmounts[items.length + i] = fluids[i].amount;
         }
         SingleRecipeCheck previousLock = recipeLockableMachine == null ? null
             : recipeLockableMachine.getSingleRecipeCheck();
@@ -38,10 +40,10 @@ public class TransactionalProcessingLogic extends GTNLProcessingLogic {
         } finally {
             if (!committed) {
                 for (int i = 0; i < items.length; i++) {
-                    if (items[i] != null) items[i].stackSize = itemAmounts[i];
+                    if (items[i] != null) items[i].stackSize = inputAmounts[i];
                 }
                 for (int i = 0; i < fluids.length; i++) {
-                    if (fluids[i] != null) fluids[i].amount = fluidAmounts[i];
+                    if (fluids[i] != null) fluids[i].amount = inputAmounts[items.length + i];
                 }
                 if (recipeLockableMachine != null) recipeLockableMachine.setSingleRecipeCheck(previousLock);
             }
