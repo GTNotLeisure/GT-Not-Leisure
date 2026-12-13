@@ -330,7 +330,7 @@ public class GTNLRecipeMaps {
         .build();
 
     public static RecipeMap<RecipeMapBackend> SpaceMinerRecipes = RecipeMapBuilder.of("gtnl.recipe.space_miner")
-        .maxIO(2, 9, 1, 0)
+        .maxIO(2, 9, 2, 0)
         .progressBar(GTUITextures.PROGRESSBAR_ARROW_MULTIPLE)
         .frontend(SpaceMinerFrontend::new)
         .neiHandlerInfo(builder -> builder.setDisplayStack(GTNLItemList.ResourceCollectionModule.get(1)))
@@ -345,7 +345,7 @@ public class GTNLRecipeMaps {
         .build();
 
     public static RecipeMap<RecipeMapBackend> SpaceDrillRecipes = RecipeMapBuilder.of("gtnl.recipe.space_drill")
-        .maxIO(2, 0, 1, 1)
+        .maxIO(2, 0, 2, 1)
         .progressBar(GTUITextures.PROGRESSBAR_ARROW_MULTIPLE)
         .frontend(GTNLRecipeFrontend::new)
         .neiHandlerInfo(builder -> builder.setDisplayStack(GTNLItemList.ResourceCollectionModule.get(1)))

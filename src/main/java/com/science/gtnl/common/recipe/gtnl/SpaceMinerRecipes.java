@@ -1,7 +1,10 @@
 package com.science.gtnl.common.recipe.gtnl;
 
-import java.util.Arrays;
-import java.util.List;
+import static com.science.gtnl.common.recipe.gtnl.ResourceCollectionTier.T1;
+import static com.science.gtnl.common.recipe.gtnl.ResourceCollectionTier.T2;
+import static com.science.gtnl.common.recipe.gtnl.ResourceCollectionTier.T3;
+import static com.science.gtnl.common.recipe.gtnl.ResourceCollectionTier.T4;
+import static com.science.gtnl.common.recipe.gtnl.ResourceCollectionTier.T5;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -16,13 +19,12 @@ import com.science.gtnl.utils.recipes.RecipeBuilder;
 import com.science.gtnl.utils.recipes.metadata.ResourceCollectionModuleMetadata;
 
 import appeng.api.AEApi;
+import bartworks.system.material.Werkstoff;
 import bartworks.system.material.WerkstoffLoader;
 import goodgenerator.items.GGMaterial;
-import gregtech.api.enums.ItemList;
 import gregtech.api.enums.Materials;
 import gregtech.api.enums.OrePrefixes;
 import gregtech.api.enums.TierEU;
-import gregtech.api.recipe.RecipeMap;
 import gregtech.api.util.GTOreDictUnificator;
 import gregtech.api.util.GTUtility;
 import gtPlusPlus.core.fluids.GTPPFluids;
@@ -32,509 +34,499 @@ import gtPlusPlus.core.material.MaterialsOres;
 
 public class SpaceMinerRecipes implements IRecipePool {
 
-    private static final ResourceCollectionModuleMetadata MINER_TIER = ResourceCollectionModuleMetadata.INSTANCE;
-    private static final RecipeMap<?> SMR = GTNLRecipeMaps.SpaceMinerRecipes;
-
     @Desugar
-    private record FuelVariant(FluidStack fuel, int duration) {}
+    private record OreOutput(ItemStack stack, int chance) {}
 
-    @Desugar
-    private record MinerTier(int tier, int specialValue, ItemStack drone, long eut) {}
-
-    @Desugar
-    private record OreGroup(int tier, int circuitNumber, ItemStack circuitStack, ItemStack[] outputs) {
-
-        private OreGroup(int tier, int circuitNumber, ItemStack[] outputs) {
-            this(tier, circuitNumber, null, outputs);
-        }
-
-        private OreGroup(int tier, ItemStack circuitStack, ItemStack[] outputs) {
-            this(tier, -1, circuitStack, outputs);
-        }
+    private static OreOutput ore(Materials material, int amount, int chance) {
+        return ore(GTOreDictUnificator.get(OrePrefixes.ore, material, 1), amount, chance);
     }
 
-    private static ItemStack[] outputs(ItemStack... stacks) {
-        return stacks;
+    private static OreOutput ore(Werkstoff material, int amount, int chance) {
+        return ore(material.get(OrePrefixes.ore, 1), amount, chance);
     }
 
-    private void addSpaceMinerRecipe(OreGroup group, MinerTier tier, FuelVariant fuel) {
-        RecipeBuilder builder = RecipeBuilder.builder();
-        if (group.circuitNumber() >= 0) {
-            builder.itemInputs(tier.drone())
-                .circuit(group.circuitNumber());
-        } else {
-            builder.itemInputs(group.circuitStack(), tier.drone());
+    private static OreOutput ore(ItemStack stack, int amount, int chance) {
+        return new OreOutput(GTUtility.copyAmountUnsafe(amount, stack), chance);
+    }
+
+    private static void addGroup(ItemStack circuit, ResourceCollectionTier tier, long eut, OreOutput... outputs) {
+        // Filter optional ores before splitting stacks and chances into parallel arrays.
+        int count = 0;
+        int guaranteed = 0;
+        for (OreOutput output : outputs) {
+            if (!GTUtility.isStackValid(output.stack())) continue;
+            outputs[count++] = output;
+            if (output.chance() == 10_000) guaranteed++;
         }
-        builder.itemOutputs(group.outputs())
-            .fluidInputs(fuel.fuel())
-            .specialValue(tier.specialValue())
-            .metadata(MINER_TIER, tier.tier())
-            .duration(fuel.duration())
-            .eut(tier.eut())
-            .addTo(SMR);
+        if (guaranteed == 0) return;
+
+        ItemStack[] stacks = new ItemStack[count];
+        int[] chances = new int[count];
+        for (int i = 0; i < count; i++) {
+            stacks[i] = outputs[i].stack();
+            chances[i] = outputs[i].chance();
+        }
+        addRecipe(circuit, tier, eut, stacks, chances, Materials.GasolinePremium.getFluid(100_000), 600);
+        addRecipe(circuit, tier, eut, stacks, chances, new FluidStack(GTPPFluids.RP1RocketFuel, 60_000), 400);
+    }
+
+    private static void addRecipe(ItemStack circuit, ResourceCollectionTier tier, long eut, ItemStack[] stacks,
+        int[] chances, FluidStack fuel, int duration) {
+        FluidStack coolant = tier.coolant();
+        if (!GTUtility.isStackValid(fuel) || !GTUtility.isStackValid(coolant)) return;
+
+        RecipeBuilder.builder()
+            .itemInputs(tier.drone().get(0), circuit)
+            .itemOutputs(stacks, chances)
+            .fluidInputs(fuel, coolant)
+            .specialValue(1)
+            .metadata(ResourceCollectionModuleMetadata.INSTANCE, tier.tier())
+            .duration(duration)
+            .eut(eut)
+            .addTo(GTNLRecipeMaps.SpaceMinerRecipes);
     }
 
     @Override
     public void loadRecipes() {
-        List<FuelVariant> fuels = Arrays.asList(
-            new FuelVariant(Materials.GasolinePremium.getFluid(100000), 600),
-            new FuelVariant(new FluidStack(GTPPFluids.RP1RocketFuel, 60000), 400));
-
-        List<MinerTier> tiers = Arrays.asList(
-            new MinerTier(1, 1, ItemList.MiningDroneUV.get(0), TierEU.RECIPE_UV),
-            new MinerTier(2, 1, ItemList.MiningDroneUHV.get(0), TierEU.RECIPE_UHV),
-            new MinerTier(3, 1, ItemList.MiningDroneUEV.get(0), TierEU.RECIPE_UEV),
-            new MinerTier(4, 1, ItemList.MiningDroneUIV.get(0), TierEU.RECIPE_UIV),
-            new MinerTier(5, 1, ItemList.MiningDroneUMV.get(0), TierEU.RECIPE_UMV),
-            new MinerTier(6, 1, ItemList.MiningDroneUXV.get(0), TierEU.RECIPE_UXV));
-
-        var aeBlocks = AEApi.instance()
+        ItemStack skyStone = AEApi.instance()
             .definitions()
-            .blocks();
-        List<OreGroup> oreGroups = Arrays.asList(
-            new OreGroup(
-                1,
-                24,
-                outputs(
-                    GTUtility.copyAmountUnsafe(180, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Naquadah, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Chromite, 1)),
-                    GTOreDictUnificator.get(OrePrefixes.ore, Materials.Plutonium, 60),
-                    GTOreDictUnificator.get(OrePrefixes.ore, Materials.NaquadahEnriched, 30),
-                    GTUtility.copyAmountUnsafe(90, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Trinium, 1)),
-                    GTOreDictUnificator.get(OrePrefixes.ore, Materials.Indium, 30),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Draconium, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.DraconiumAwakened, 1)),
-                    GTOreDictUnificator.get(OrePrefixes.ore, Materials.ElectrumFlux, 50))),
-            new OreGroup(
-                1,
-                23,
-                outputs(
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Scheelite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tungstate, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lithium, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tellurium, 1)),
-                    GTUtility.copyAmountUnsafe(30, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tungsten, 1)),
-                    GTUtility.copyAmountUnsafe(180, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Pitchblende, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Bismuth, 1)),
-                    GTUtility.copyAmountUnsafe(90, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Antimony, 1)),
-                    GTUtility.copyAmountUnsafe(70, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Gallium, 1)))),
-            new OreGroup(
-                3,
-                22,
-                outputs(
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Garnierite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Nickel, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Cobaltite, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Pentlandite, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Platinum, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Palladium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Rutile, 1)),
-                    GTUtility.copyAmountUnsafe(300, new ItemStack(Blocks.clay, 1)),
-                    GTUtility.copyAmountUnsafe(60, MaterialsOres.CROCROITE.getOre(1)))),
-            new OreGroup(
-                1,
-                21,
-                outputs(
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Bornite.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(40, WerkstoffLoader.PTMetallicPowder.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Graphite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Diamond, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Coal, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Titanium, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Ardite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Manyullyn, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Opal, 1)))),
-            new OreGroup(
-                3,
-                20,
-                outputs(
-                    GTUtility.copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Oilsands, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Gold, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.InfusedGold, 1)),
-                    GTUtility.copyAmountUnsafe(160, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Bauxite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Ilmenite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Aluminium, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.BlueTopaz, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Osmium, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Iridium, 1)))),
-            new OreGroup(
-                1,
-                19,
-                outputs(
-                    GTUtility.copyAmountUnsafe(180, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Magnetite, 1)),
-                    GTUtility.copyAmountUnsafe(
-                        120,
-                        GTOreDictUnificator.get(OrePrefixes.ore, Materials.VanadiumMagnetite, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.CassiteriteSand, 1)),
-                    GTUtility.copyAmountUnsafe(160, GTOreDictUnificator.get(OrePrefixes.ore, Materials.GarnetSand, 1)),
-                    GTUtility.copyAmountUnsafe(160, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Asbestos, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Diatomite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Shadow, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.NetherStar, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Quantium, 1)))),
-            new OreGroup(
-                1,
-                18,
-                outputs(
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Apatite, 1)),
-                    GTUtility.copyAmountUnsafe(
-                        80,
-                        GTOreDictUnificator.get(OrePrefixes.ore, Materials.TricalciumPhosphate, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Pyrochlore, 1)),
-                    GTUtility.copyAmountUnsafe(300, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Sulfur, 1)),
-                    GTUtility.copyAmountUnsafe(200, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Pyrite, 1)),
-                    GTUtility.copyAmountUnsafe(100, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Sphalerite, 1)),
-                    GTUtility.copyAmountUnsafe(150, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lignite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Cadmium, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Zinc, 1)))),
-            new OreGroup(
-                1,
-                17,
-                outputs(
-                    GTUtility.copyAmountUnsafe(180, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Redstone, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Ruby, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Cinnabar, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.NetherQuartz, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Quartzite, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lanthanum, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Niobium, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Ytterbium, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Yttrium, 1)))),
-            new OreGroup(
-                1,
-                16,
-                outputs(
-                    GTUtility.copyAmountUnsafe(150, GTOreDictUnificator.get(OrePrefixes.ore, Materials.RockSalt, 1)),
-                    GTUtility.copyAmountUnsafe(10, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Salt, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lepidolite, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Spodumene, 1)),
-                    GTUtility.copyAmountUnsafe(140, WerkstoffLoader.Djurleit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(70, WerkstoffLoader.Bornite.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Silicon, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.SiliconSG, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Saltpeter, 1)))),
-            new OreGroup(
-                1,
-                15,
-                outputs(
-                    GTUtility.copyAmountUnsafe(210, GTOreDictUnificator.get(OrePrefixes.ore, Materials.BlueTopaz, 1)),
-                    GTUtility.copyAmountUnsafe(140, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Topaz, 1)),
-                    GTUtility.copyAmountUnsafe(
-                        240,
-                        GTOreDictUnificator.get(OrePrefixes.ore, Materials.BasalticMineralSand, 1)),
-                    GTUtility.copyAmountUnsafe(
-                        160,
-                        GTOreDictUnificator.get(OrePrefixes.ore, Materials.GraniticMineralSand, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(160, GTOreDictUnificator.get(OrePrefixes.ore, Materials.FullersEarth, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Gypsum, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Phosphate, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.dust, Materials.Void, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.dust, Materials.Thaumium, 1)))),
-            new OreGroup(
-                3,
-                14,
-                outputs(
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Barite, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.GarnetRed, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.GarnetYellow, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Amethyst, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.GreenSapphire, 1)),
-                    GTUtility.copyAmountUnsafe(20, WerkstoffLoader.Roquesit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Naquadria, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.MysteriousCrystal, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Oriharukon, 1)))),
-            new OreGroup(
-                4,
-                13,
-                outputs(
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Desh, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.CertusQuartz, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(90, GTOreDictUnificator.get(OrePrefixes.ore, Materials.BrownLimonite, 1)),
-                    GTUtility.copyAmountUnsafe(160, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Cassiterite, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.BandedIron, 1)),
-                    GTUtility.copyAmountUnsafe(30, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Gold, 1)),
-                    GTUtility.copyAmountUnsafe(40, GGMaterial.orundum.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(90, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Uranium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Uranium235, 1)))),
-            new OreGroup(
-                1,
-                12,
-                outputs(
-                    GTUtility.copyAmountUnsafe(140, MaterialsOres.ZIRCON.getOre(1)),
-                    GTUtility
-                        .copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.YellowLimonite, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Kyanite, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Mica, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Bauxite, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Almandine, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Plutonium241, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Tiberium.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(40, WerkstoffLoader.Thorianit.get(OrePrefixes.ore, 1)))),
-            new OreGroup(
-                1,
-                11,
-                outputs(
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Galena, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Silver, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lead, 1)),
-                    GTUtility.copyAmountUnsafe(100, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Molybdenite, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Molybdenum, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Magnesium, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Manganese, 1)),
-                    GTUtility.copyAmountUnsafe(50, WerkstoffLoader.Fluorspar.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Vanadium, 1)))),
-            new OreGroup(
-                3,
-                10,
-                outputs(
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lazurite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Sodalite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lapis, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Calcite, 1)),
-                    GTUtility.copyAmountUnsafe(150, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Wulfenite, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Quantium, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Europium, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Samarium, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Strontium, 1)))),
-            new OreGroup(
-                3,
-                9,
-                outputs(
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Grossular, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Pyrolusite, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tantalite, 1)),
-                    GTUtility.copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Magnetite, 1)),
-                    GTUtility.copyAmountUnsafe(
-                        160,
-                        GTOreDictUnificator.get(OrePrefixes.ore, Materials.VanadiumMagnetite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Gold, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Endium, 1)),
-                    GTUtility.copyAmountUnsafe(60, ModsItemlist.HardcoreEnderExpansionEndPowderOre.get(1)),
-                    GTUtility.copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Cheese, 1)))),
-            new OreGroup(
-                1,
-                8,
-                outputs(
-                    GTUtility.copyAmountUnsafe(90, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Beryllium, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Emerald, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Chalcopyrite, 1)),
-                    GTUtility.copyAmountUnsafe(160, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Iron, 1)),
-                    GTUtility.copyAmountUnsafe(160, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Pyrite, 1)),
-                    GTUtility.copyAmountUnsafe(160, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Copper, 1)),
-                    GTUtility.copyAmountUnsafe(90, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Arsenic, 1)),
-                    GTUtility.copyAmountUnsafe(90, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Barium, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lepidolite, 1)))),
-            new OreGroup(
-                3,
-                7,
-                outputs(
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Saltpeter, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Diatomite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Electrotine, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Alunite, 1)),
-                    GTUtility.copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Coal, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Rubidium, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Ledox, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.CallistoIce, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Borax, 1)))),
-            new OreGroup(
-                4,
-                6,
-                outputs(
-                    GTUtility
-                        .copyAmountUnsafe(250, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Chalcopyrite, 1)),
-                    GTUtility.copyAmountUnsafe(10, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Zeolite, 1)),
-                    GTUtility.copyAmountUnsafe(10, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Cassiterite, 1)),
-                    GTUtility.copyAmountUnsafe(50, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Realgar, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Mytryl, 1)),
-                    GTUtility.copyAmountUnsafe(
-                        80,
-                        aeBlocks.skyStone()
-                            .maybeStack(1)
-                            .orNull()),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Americium, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Dilithium, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.MeteoricIron, 1)))),
-            new OreGroup(
-                1,
-                5,
-                outputs(
-                    GTUtility.copyAmountUnsafe(180, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Redstone, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Ruby, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Grossular, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Spessartine, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Draconium, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tantalite, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Thulium, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tantalum, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Lutetium, 1)))),
-            new OreGroup(
-                1,
-                4,
-                outputs(
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Soapstone, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Talc, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Glauconite, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Pentlandite, 1)),
-                    GTUtility.copyAmountUnsafe(30, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Neodymium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Monazite, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Adamantium, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Vinteum, 1)),
-                    GTUtility.copyAmountUnsafe(60, MaterialsAlloy.KOBOLDITE.getOre(1)))),
-            new OreGroup(
-                4,
-                3,
-                outputs(
-                    GTUtility.copyAmountUnsafe(90, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Bastnasite, 1)),
-                    GTUtility.copyAmountUnsafe(30, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Molybdenum, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.BrownLimonite, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.YellowLimonite, 1)),
-                    GTUtility.copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.BandedIron, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Malachite, 1)),
-                    GTUtility.copyAmountUnsafe(30, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Holmium, 1)),
-                    GTUtility.copyAmountUnsafe(30, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Ichorium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.ShadowIron, 1)))),
-            new OreGroup(
-                1,
-                2,
-                outputs(
-                    GTUtility.copyAmountUnsafe(180, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Almandine, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Pyrope, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Sapphire, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.GreenSapphire, 1)),
-                    GTUtility.copyAmountUnsafe(70, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Stibnite, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Uraninite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.InfusedAir, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.InfusedEarth, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.InfusedFire, 1)))),
-            new OreGroup(
-                1,
-                1,
-                outputs(
-                    GTUtility
-                        .copyAmountUnsafe(280, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tetrahedrite, 1)),
-                    GTUtility.copyAmountUnsafe(140, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Copper, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Bentonite, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Magnetite, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Olivine, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.GlauconiteSand, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.InfusedWater, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.InfusedEntropy, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.InfusedOrder, 1)))),
-            new OreGroup(
-                1,
-                ItemUtils.getIntegratedCircuitPlus(1),
-                outputs(
-                    GTUtility.copyAmountUnsafe(280, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tin, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Cerium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Promethium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Praseodymium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Scandium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Dysprosium, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Jasper, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tanzanite, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Vulcanite, 1)))),
-            new OreGroup(
-                1,
-                ItemUtils.getIntegratedCircuitPlus(2),
-                outputs(
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Jade, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Mithril, 1)),
-                    GTUtility.copyAmountUnsafe(40, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tritanium, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.DarkIron, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Firestone, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Spinel, 1)),
-                    GTUtility.copyAmountUnsafe(100, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Duralumin, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Forcicium, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Forcillium, 1)))),
-            new OreGroup(
-                1,
-                ItemUtils.getIntegratedCircuitPlus(3),
-                outputs(
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Orichalcum, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Olivine, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Vyroxeres, 1)),
-                    GTUtility.copyAmountUnsafe(240, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Perlite, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Chrysotile, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Trona, 1)),
-                    GTUtility.copyAmountUnsafe(120, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Mirabilite, 1)),
-                    GTUtility.copyAmountUnsafe(60, GTOreDictUnificator.get(OrePrefixes.ore, Materials.DeepIron, 1)),
-                    GTUtility.copyAmountUnsafe(80, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Electrum, 1)))),
-            new OreGroup(
-                1,
-                ItemUtils.getIntegratedCircuitPlus(4),
-                outputs(
-                    GTUtility.copyAmountUnsafe(60, MaterialsOres.LAUTARITE.getOre(1)),
-                    GTUtility.copyAmountUnsafe(60, MaterialsOres.LEPERSONNITE.getOre(1)),
-                    GTUtility.copyAmountUnsafe(60, MaterialsOres.GADOLINITE_Y.getOre(1)),
-                    GTUtility.copyAmountUnsafe(40, MaterialsOres.ZIRCON.getOre(1)),
-                    GTUtility.copyAmountUnsafe(60, MaterialsOres.HONEAITE.getOre(1)),
-                    GTUtility.copyAmountUnsafe(40, MaterialsOres.ALBURNITE.getOre(1)),
-                    GTUtility.copyAmountUnsafe(50, MaterialMisc.RARE_EARTH_LOW.getOre(1)),
-                    GTUtility.copyAmountUnsafe(50, MaterialMisc.RARE_EARTH_MID.getOre(1)),
-                    GTUtility.copyAmountUnsafe(50, MaterialMisc.RARE_EARTH_HIGH.getOre(1)))),
-            new OreGroup(
-                1,
-                ItemUtils.getIntegratedCircuitPlus(5),
-                outputs(
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Bismutite.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.FluorBuergerit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.DescloiziteCUVO4.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.DescloiziteZNVO4.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Fayalit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Forsterit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.FuchsitCR.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.FuchsitAL.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Djurleit.get(OrePrefixes.ore, 1)))),
-            new OreGroup(
-                1,
-                ItemUtils.getIntegratedCircuitPlus(6),
-                outputs(
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Bornite.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Wittichenit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.ChromoAluminoPovondrait.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.VanadioOxyDravit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Olenit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.RedZircon.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Hedenbergit.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(60, WerkstoffLoader.Prasiolite.get(OrePrefixes.ore, 1)),
-                    GTUtility.copyAmountUnsafe(40, WerkstoffLoader.BArTiMaEuSNeK.get(OrePrefixes.ore, 1)))),
-            new OreGroup(
-                4,
-                ItemUtils.getIntegratedCircuitPlus(7),
-                outputs(
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Tartarite, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Neutronium, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.CosmicNeutronium, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.BlackPlutonium, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Bedrockium, 1)),
-                    GTUtility
-                        .copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.InfinityCatalyst, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Ichorium, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.Flerovium, 1)),
-                    GTUtility.copyAmountUnsafe(20, GTOreDictUnificator.get(OrePrefixes.ore, Materials.TengamRaw, 1)))));
+            .blocks()
+            .skyStone()
+            .maybeStack(1)
+            .orNull();
 
-        for (OreGroup group : oreGroups) {
-            for (FuelVariant fuel : fuels) {
-                addSpaceMinerRecipe(group, tiers.get(group.tier() - 1), fuel);
-            }
-        }
+        addGroup(
+            GTUtility.getIntegratedCircuit(24),
+            T3,
+            TierEU.RECIPE_UEV,
+            ore(Materials.Naquadah, 180, 10_000),
+            ore(Materials.Draconium, 120, 10_000),
+            ore(Materials.Chromite, 120, 9_000),
+            ore(Materials.Trinium, 90, 8_000),
+            ore(Materials.Indium, 30, 7_000),
+            ore(Materials.ElectrumFlux, 50, 5_500),
+            ore(Materials.Plutonium, 60, 4_500),
+            ore(Materials.NaquadahEnriched, 30, 3_500),
+            ore(Materials.DraconiumAwakened, 80, 2_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(23),
+            T1,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Scheelite, 120, 10_000),
+            ore(Materials.Tungstate, 80, 10_000),
+            ore(Materials.Bismuth, 120, 10_000),
+            ore(Materials.Antimony, 90, 9_000),
+            ore(Materials.Tungsten, 30, 8_500),
+            ore(Materials.Lithium, 40, 8_000),
+            ore(Materials.Gallium, 70, 7_000),
+            ore(Materials.Tellurium, 20, 6_000),
+            ore(Materials.Pitchblende, 180, 4_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(22),
+            T2,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Garnierite, 120, 10_000),
+            ore(Materials.Nickel, 80, 10_000),
+            ore(Materials.Pentlandite, 40, 10_000),
+            ore(Materials.Cobaltite, 80, 9_000),
+            ore(Materials.Rutile, 60, 8_000),
+            ore(MaterialsOres.CROCROITE.getOre(1), 60, 7_500),
+            ore(WerkstoffLoader.PTMetallicPowder, 40, 6_000),
+            ore(Materials.Platinum, 40, 5_000),
+            ore(Materials.Palladium, 20, 4_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(21),
+            T2,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Graphite, 120, 10_000),
+            ore(Materials.Coal, 40, 10_000),
+            ore(new ItemStack(Blocks.clay, 1), 300, 10_000),
+            ore(WerkstoffLoader.Bornite, 60, 9_000),
+            ore(Materials.Opal, 120, 8_000),
+            ore(Materials.Diamond, 80, 7_000),
+            ore(Materials.Titanium, 40, 6_500),
+            ore(Materials.Ardite, 80, 5_500),
+            ore(Materials.Manyullyn, 80, 4_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(20),
+            T2,
+            TierEU.RECIPE_UEV,
+            ore(Materials.Bauxite, 160, 10_000),
+            ore(Materials.Ilmenite, 80, 10_000),
+            ore(Materials.Aluminium, 80, 10_000),
+            ore(Materials.Oilsands, 240, 9_000),
+            ore(Materials.Gold, 60, 8_500),
+            ore(Materials.BlueTopaz, 120, 7_500),
+            ore(Materials.InfusedGold, 80, 5_500),
+            ore(Materials.Osmium, 20, 4_000),
+            ore(Materials.Iridium, 20, 3_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(19),
+            T2,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Magnetite, 180, 10_000),
+            ore(Materials.VanadiumMagnetite, 120, 10_000),
+            ore(Materials.CassiteriteSand, 240, 10_000),
+            ore(Materials.GarnetSand, 160, 9_000),
+            ore(Materials.Asbestos, 160, 8_500),
+            ore(Materials.Diatomite, 80, 8_000),
+            ore(Materials.Shadow, 80, 6_500),
+            ore(Materials.Quantium, 60, 5_000),
+            ore(Materials.NetherStar, 40, 3_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(18),
+            T1,
+            TierEU.RECIPE_UV,
+            ore(Materials.Apatite, 120, 10_000),
+            ore(Materials.Sulfur, 300, 10_000),
+            ore(Materials.Pyrite, 200, 10_000),
+            ore(Materials.Sphalerite, 100, 9_500),
+            ore(Materials.Zinc, 120, 9_000),
+            ore(Materials.TricalciumPhosphate, 80, 9_000),
+            ore(Materials.Phosphate, 120, 8_500),
+            ore(Materials.Cadmium, 80, 7_000),
+            ore(Materials.Pyrochlore, 40, 6_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(17),
+            T1,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Redstone, 180, 10_000),
+            ore(Materials.NetherQuartz, 240, 10_000),
+            ore(Materials.Quartzite, 80, 10_000),
+            ore(Materials.Ruby, 120, 8_500),
+            ore(Materials.Cinnabar, 60, 8_000),
+            ore(Materials.Niobium, 50, 7_500),
+            ore(Materials.Lanthanum, 50, 7_000),
+            ore(Materials.Yttrium, 50, 6_000),
+            ore(Materials.Ytterbium, 50, 5_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(16),
+            T1,
+            TierEU.RECIPE_UV,
+            ore(Materials.RockSalt, 150, 10_000),
+            ore(Materials.Salt, 10, 10_000),
+            ore(Materials.Saltpeter, 120, 10_000),
+            ore(Materials.Silicon, 80, 10_000),
+            ore(Materials.Lepidolite, 50, 9_000),
+            ore(Materials.Spodumene, 50, 8_500),
+            ore(Materials.Barium, 90, 8_000),
+            ore(Materials.SiliconSG, 50, 7_000),
+            ore(WerkstoffLoader.Bornite, 70, 6_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(15),
+            T1,
+            TierEU.RECIPE_UHV,
+            ore(Materials.BasalticMineralSand, 240, 10_000),
+            ore(Materials.GraniticMineralSand, 160, 10_000),
+            ore(Materials.FullersEarth, 160, 10_000),
+            ore(Materials.Gypsum, 80, 9_000),
+            ore(Materials.Lignite, 150, 8_500),
+            ore(Materials.BlueTopaz, 210, 8_000),
+            ore(Materials.Topaz, 140, 7_500),
+            ore(Materials.Thaumium, 80, 5_500),
+            ore(Materials.Void, 80, 4_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(14),
+            T3,
+            TierEU.RECIPE_UEV,
+            ore(Materials.GarnetRed, 120, 10_000),
+            ore(Materials.GarnetYellow, 80, 10_000),
+            ore(Materials.Amethyst, 80, 10_000),
+            ore(Materials.Barite, 40, 8_500),
+            ore(Materials.GreenSapphire, 40, 8_000),
+            ore(WerkstoffLoader.Roquesit, 20, 7_000),
+            ore(Materials.Oriharukon, 40, 5_500),
+            ore(Materials.MysteriousCrystal, 40, 4_500),
+            ore(Materials.Naquadria, 40, 3_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(13),
+            T2,
+            TierEU.RECIPE_UEV,
+            ore(Materials.Cassiterite, 160, 10_000),
+            ore(Materials.BrownLimonite, 90, 10_000),
+            ore(Materials.BandedIron, 60, 10_000),
+            ore(Materials.Desh, 60, 8_500),
+            ore(Materials.Uranium, 90, 7_500),
+            ore(Materials.Gold, 30, 7_000),
+            ore(WerkstoffLoader.Thorianit, 40, 6_000),
+            ore(GGMaterial.orundum, 40, 5_500),
+            ore(Materials.Uranium235, 60, 3_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(12),
+            T2,
+            TierEU.RECIPE_UEV,
+            ore(MaterialsOres.ZIRCON.getOre(1), 140, 10_000),
+            ore(Materials.Kyanite, 60, 10_000),
+            ore(Materials.Mica, 40, 10_000),
+            ore(Materials.Bauxite, 40, 9_000),
+            ore(Materials.YellowLimonite, 60, 8_500),
+            ore(Materials.CertusQuartz, 80, 8_000),
+            ore(Materials.Almandine, 20, 7_500),
+            ore(WerkstoffLoader.Tiberium, 60, 4_500),
+            ore(Materials.Plutonium241, 80, 3_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(11),
+            T1,
+            TierEU.RECIPE_UV,
+            ore(Materials.Galena, 120, 10_000),
+            ore(Materials.Lead, 40, 10_000),
+            ore(Materials.Molybdenite, 100, 10_000),
+            ore(Materials.Silver, 80, 9_000),
+            ore(Materials.Molybdenum, 50, 8_500),
+            ore(Materials.Manganese, 80, 8_000),
+            ore(Materials.Magnesium, 50, 8_000),
+            ore(Materials.Vanadium, 80, 7_500),
+            ore(WerkstoffLoader.Fluorspar, 50, 7_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(10),
+            T2,
+            TierEU.RECIPE_UEV,
+            ore(Materials.Lazurite, 120, 10_000),
+            ore(Materials.Sodalite, 80, 10_000),
+            ore(Materials.Lapis, 80, 10_000),
+            ore(Materials.Calcite, 40, 9_000),
+            ore(Materials.Wulfenite, 150, 8_500),
+            ore(Materials.Strontium, 40, 7_000),
+            ore(Materials.Quantium, 40, 6_000),
+            ore(Materials.Samarium, 40, 5_000),
+            ore(Materials.Europium, 40, 4_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(9),
+            T2,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Magnetite, 240, 10_000),
+            ore(Materials.VanadiumMagnetite, 160, 10_000),
+            ore(Materials.Gold, 80, 10_000),
+            ore(Materials.Pyrolusite, 40, 9_000),
+            ore(Materials.Grossular, 60, 8_500),
+            ore(Materials.Tantalite, 20, 7_000),
+            ore(Materials.Cheese, 240, 6_500),
+            ore(ModsItemlist.HardcoreEnderExpansionEndPowderOre.get(1), 60, 5_500),
+            ore(Materials.Endium, 60, 4_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(8),
+            T1,
+            TierEU.RECIPE_UV,
+            ore(Materials.Iron, 160, 10_000),
+            ore(Materials.Copper, 160, 10_000),
+            ore(Materials.Chalcopyrite, 40, 10_000),
+            ore(Materials.Pyrite, 160, 9_500),
+            ore(WerkstoffLoader.Djurleit, 140, 9_000),
+            ore(Materials.Beryllium, 90, 8_500),
+            ore(Materials.Lepidolite, 50, 8_000),
+            ore(Materials.Arsenic, 90, 7_500),
+            ore(Materials.Emerald, 120, 6_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(7),
+            T2,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Ledox, 80, 10_000),
+            ore(Materials.CallistoIce, 80, 10_000),
+            ore(Materials.Coal, 240, 10_000),
+            ore(Materials.Saltpeter, 120, 9_000),
+            ore(Materials.Diatomite, 80, 8_500),
+            ore(Materials.Borax, 80, 8_000),
+            ore(Materials.Alunite, 40, 7_500),
+            ore(Materials.Electrotine, 80, 7_000),
+            ore(Materials.Rubidium, 40, 5_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(6),
+            T3,
+            TierEU.RECIPE_UEV,
+            ore(Materials.Chalcopyrite, 250, 10_000),
+            ore(skyStone, 80, 10_000),
+            ore(Materials.MeteoricIron, 60, 10_000),
+            ore(Materials.Mytryl, 60, 8_500),
+            ore(Materials.Cassiterite, 10, 8_000),
+            ore(Materials.Zeolite, 10, 7_500),
+            ore(Materials.Realgar, 50, 7_000),
+            ore(Materials.Dilithium, 80, 5_000),
+            ore(Materials.Americium, 40, 3_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(5),
+            T2,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Redstone, 180, 10_000),
+            ore(Materials.Ruby, 120, 10_000),
+            ore(Materials.Grossular, 60, 10_000),
+            ore(Materials.Spessartine, 40, 9_000),
+            ore(Materials.Tantalite, 20, 8_500),
+            ore(Materials.Tantalum, 40, 7_500),
+            ore(Materials.Draconium, 40, 6_500),
+            ore(Materials.Thulium, 60, 6_000),
+            ore(Materials.Lutetium, 40, 5_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(4),
+            T1,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Soapstone, 120, 10_000),
+            ore(Materials.Talc, 80, 10_000),
+            ore(Materials.Glauconite, 80, 10_000),
+            ore(Materials.Monazite, 60, 9_000),
+            ore(Materials.Pentlandite, 40, 8_500),
+            ore(Materials.Neodymium, 30, 7_000),
+            ore(Materials.Vinteum, 40, 6_500),
+            ore(MaterialsAlloy.KOBOLDITE.getOre(1), 60, 5_500),
+            ore(Materials.Adamantium, 40, 4_500));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(3),
+            T4,
+            TierEU.RECIPE_UIV,
+            ore(Materials.BandedIron, 240, 10_000),
+            ore(Materials.YellowLimonite, 240, 10_000),
+            ore(Materials.Bastnasite, 90, 10_000),
+            ore(Materials.Malachite, 120, 9_000),
+            ore(Materials.BrownLimonite, 60, 8_500),
+            ore(Materials.Molybdenum, 30, 7_500),
+            ore(Materials.ShadowIron, 60, 6_000),
+            ore(Materials.Holmium, 30, 5_000),
+            ore(Materials.Ichorium, 30, 3_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(2),
+            T1,
+            TierEU.RECIPE_UV,
+            ore(Materials.InfusedAir, 80, 10_000),
+            ore(Materials.InfusedEarth, 80, 10_000),
+            ore(Materials.InfusedFire, 80, 10_000),
+            ore(Materials.Almandine, 180, 9_000),
+            ore(Materials.Pyrope, 120, 8_500),
+            ore(Materials.Sapphire, 60, 7_500),
+            ore(Materials.GreenSapphire, 60, 7_000),
+            ore(Materials.Stibnite, 70, 6_500),
+            ore(Materials.Uraninite, 120, 5_000));
+
+        addGroup(
+            GTUtility.getIntegratedCircuit(1),
+            T1,
+            TierEU.RECIPE_UV,
+            ore(Materials.InfusedWater, 80, 10_000),
+            ore(Materials.InfusedEntropy, 60, 10_000),
+            ore(Materials.InfusedOrder, 60, 10_000),
+            ore(Materials.Tetrahedrite, 280, 9_500),
+            ore(Materials.Copper, 140, 9_000),
+            ore(Materials.Magnetite, 40, 8_500),
+            ore(Materials.Bentonite, 60, 8_000),
+            ore(Materials.Olivine, 40, 7_500),
+            ore(Materials.GlauconiteSand, 20, 7_000));
+
+        addGroup(
+            ItemUtils.getIntegratedCircuitPlus(1),
+            T2,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Tin, 280, 10_000),
+            ore(Materials.Cerium, 60, 10_000),
+            ore(Materials.Praseodymium, 60, 10_000),
+            ore(Materials.Jasper, 120, 9_000),
+            ore(Materials.Tanzanite, 120, 8_500),
+            ore(Materials.Scandium, 60, 7_500),
+            ore(Materials.Vulcanite, 80, 6_500),
+            ore(Materials.Dysprosium, 60, 5_500),
+            ore(Materials.Promethium, 60, 4_000));
+
+        addGroup(
+            ItemUtils.getIntegratedCircuitPlus(2),
+            T2,
+            TierEU.RECIPE_UEV,
+            ore(Materials.Duralumin, 100, 10_000),
+            ore(Materials.Jade, 120, 10_000),
+            ore(Materials.Mithril, 60, 9_000),
+            ore(Materials.Spinel, 60, 8_500),
+            ore(Materials.DarkIron, 80, 7_500),
+            ore(Materials.Firestone, 80, 7_000),
+            ore(Materials.Forcicium, 60, 6_000),
+            ore(Materials.Forcillium, 60, 6_000),
+            ore(Materials.Tritanium, 40, 4_000));
+
+        addGroup(
+            ItemUtils.getIntegratedCircuitPlus(3),
+            T1,
+            TierEU.RECIPE_UHV,
+            ore(Materials.Perlite, 240, 10_000),
+            ore(Materials.Trona, 120, 10_000),
+            ore(Materials.Mirabilite, 120, 10_000),
+            ore(Materials.Chrysotile, 120, 9_000),
+            ore(Materials.Olivine, 80, 8_500),
+            ore(Materials.Vyroxeres, 80, 7_500),
+            ore(Materials.DeepIron, 60, 7_000),
+            ore(Materials.Electrum, 80, 6_000),
+            ore(Materials.Orichalcum, 20, 4_500));
+
+        addGroup(
+            ItemUtils.getIntegratedCircuitPlus(4),
+            T2,
+            TierEU.RECIPE_UHV,
+            ore(MaterialMisc.RARE_EARTH_LOW.getOre(1), 50, 10_000),
+            ore(MaterialsOres.GADOLINITE_Y.getOre(1), 60, 10_000),
+            ore(MaterialsOres.ZIRCON.getOre(1), 40, 10_000),
+            ore(MaterialMisc.RARE_EARTH_MID.getOre(1), 50, 8_500),
+            ore(MaterialsOres.LAUTARITE.getOre(1), 60, 8_000),
+            ore(MaterialsOres.LEPERSONNITE.getOre(1), 60, 7_500),
+            ore(MaterialsOres.HONEAITE.getOre(1), 60, 7_000),
+            ore(MaterialsOres.ALBURNITE.getOre(1), 40, 6_500),
+            ore(MaterialMisc.RARE_EARTH_HIGH.getOre(1), 50, 5_000));
+
+        addGroup(
+            ItemUtils.getIntegratedCircuitPlus(5),
+            T1,
+            TierEU.RECIPE_UV,
+            ore(WerkstoffLoader.Bismutite, 60, 10_000),
+            ore(WerkstoffLoader.Djurleit, 60, 10_000),
+            ore(WerkstoffLoader.DescloiziteCUVO4, 60, 9_000),
+            ore(WerkstoffLoader.DescloiziteZNVO4, 60, 9_000),
+            ore(WerkstoffLoader.Fayalit, 60, 8_500),
+            ore(WerkstoffLoader.Forsterit, 60, 8_500),
+            ore(WerkstoffLoader.FuchsitCR, 60, 7_500),
+            ore(WerkstoffLoader.FuchsitAL, 60, 7_500),
+            ore(WerkstoffLoader.FluorBuergerit, 60, 6_000));
+
+        addGroup(
+            ItemUtils.getIntegratedCircuitPlus(6),
+            T1,
+            TierEU.RECIPE_UHV,
+            ore(WerkstoffLoader.Bornite, 60, 10_000),
+            ore(WerkstoffLoader.Wittichenit, 60, 10_000),
+            ore(WerkstoffLoader.Hedenbergit, 60, 9_000),
+            ore(WerkstoffLoader.ChromoAluminoPovondrait, 60, 8_500),
+            ore(WerkstoffLoader.VanadioOxyDravit, 60, 8_000),
+            ore(WerkstoffLoader.Olenit, 60, 7_500),
+            ore(WerkstoffLoader.RedZircon, 60, 6_500),
+            ore(WerkstoffLoader.Prasiolite, 60, 6_000),
+            ore(WerkstoffLoader.BArTiMaEuSNeK, 40, 3_500));
+
+        addGroup(
+            ItemUtils.getIntegratedCircuitPlus(7),
+            T5,
+            TierEU.RECIPE_UMV,
+            ore(Materials.Neutronium, 20, 10_000),
+            ore(Materials.Bedrockium, 20, 10_000),
+            ore(Materials.Tartarite, 20, 8_000),
+            ore(Materials.CosmicNeutronium, 20, 6_500),
+            ore(Materials.BlackPlutonium, 20, 5_500),
+            ore(Materials.TengamRaw, 20, 4_500),
+            ore(Materials.Ichorium, 20, 3_500),
+            ore(Materials.Flerovium, 20, 2_500),
+            ore(Materials.InfinityCatalyst, 20, 2_000));
     }
 }
