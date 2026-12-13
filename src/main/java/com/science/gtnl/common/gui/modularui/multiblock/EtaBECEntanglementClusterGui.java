@@ -63,7 +63,7 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
 
     @Override
     protected int getBasePanelWidth() {
-        return 340;
+        return 312;
     }
 
     @Override
@@ -78,7 +78,7 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
 
     @Override
     protected int getTerminalRowHeight() {
-        return 300;
+        return 248;
     }
 
     @Override

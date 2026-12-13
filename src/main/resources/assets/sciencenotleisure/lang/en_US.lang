@@ -1095,9 +1095,6 @@ gtnl.gui.beam_combiner.buffered_particles=Buffered particles: %s
 
 gtnl.machine.zeta_beam_synthesis_tower.name=ζ Faceted Beam Synthesis Tower
 gt.blockmachines.gtnl.eta_bec_entanglement_cluster.name=η Bose-Einstein Condensate Entanglement Cluster
-gtnl.machine.eta_bec_entanglement_cluster.duration=Uses the original structure and recipes. %s independent workers, fixed %s ticks per batch.
-gtnl.machine.eta_bec_entanglement_cluster.parallel=Requires one Parallel Controller Hatch. All workers share its parallel limit and the input power.
-gtnl.machine.eta_bec_entanglement_cluster.network=Workers retain any output the condensate network cannot accept and retry later.
 gtnl.machine.eta_bec_entanglement_cluster.status=Workers: %s/%s  Shared parallel limit: %s
 gtnl.machine.eta_bec_entanglement_cluster.blocked=Waiting for condensate network
 gtnl.gui.eta_bec_entanglement_cluster.parallel=Shared parallel: %s / %s

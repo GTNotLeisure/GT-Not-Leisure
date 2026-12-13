@@ -1,5 +1,6 @@
 package com.science.gtnl.common.machine.multiblock;
 
+import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 import static gregtech.api.casing.Casings.CoherencePreservingPlasmaConduit;
 import static gregtech.api.casing.Casings.CondensateTransformativeCoil;
 import static gregtech.api.casing.Casings.ConflictInducementCasing;
@@ -24,6 +25,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -163,7 +165,6 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator {
                     0,
                     1));
         }
-        // A blocked network or a changed controller setting may unblock without an input update.
         doPeriodicChecks = true;
     }
 
@@ -172,16 +173,16 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator {
         var tt = new StructureWrapperTooltipBuilder<MTEBECGenerator>(structure);
         String position = StatCollector.translateToLocal("GT5U.tooltip.bec-generator.hatch-pos");
         tt.addMachineType(StatCollector.translateToLocal("gt.mbtt.machine_type.bec_generator"))
-            .addInfo(StatCollector.translateToLocalFormatted(KEY + "duration", WORKERS, DURATION_TICKS))
-            .addInfo(StatCollector.translateToLocal(KEY + "parallel"))
-            .addInfo(StatCollector.translateToLocal(KEY + "network"))
+            .addMarkdown(
+                new ResourceLocation(RESOURCE_ROOT_ID, "eta-bec-entanglement-cluster"),
+                Map.of("workers", WORKERS, "ticks", DURATION_TICKS))
             .beginStructureBlock(19, 19, 34, true)
             .addController(StatCollector.translateToLocal("GT5U.tooltip.bec-generator.controller-pos"))
             .addEnergyHatch("1+", position, 1)
             .addInputHatch("1+", position, 1)
             .addMiscHatch("1", Parallel.INSTANCE.getDisplayName(), position, 1)
             .addMiscHatch(
-                "1+",
+                "1",
                 BECHatches.Hatch.getDisplayName(),
                 StatCollector.translateToLocal("GT5U.tooltip.bec-generator.bec-hatch-pos"),
                 2)
@@ -227,7 +228,6 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator {
         return WorkerView.IDLE;
     }
 
-    // Keep the other cards in place when a worker finishes out of order.
     private int freeSlot(int preferred) {
         int occupied = 0;
         for (Task task : tasks) occupied |= 1 << task.slot;
@@ -297,7 +297,6 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator {
             if (available > 0 && recipe.mEUt <= power) candidates.add(new Candidate(recipe, available));
         }
 
-        // Rotate across fluid types. Each worker reserves its share of both budgets until completion.
         int size = candidates.size();
         for (int i = 0; i < size && tasks.size() < WORKERS && free > 0; i++) {
             Candidate candidate = candidates.get((cursor + i) % size);
@@ -334,7 +333,6 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator {
         });
     }
 
-    // TecTech bills lEUt before incrementProgressTime. Show the next completion on the standard progress bar.
     private void refreshProgress() {
         lEUt = 0;
         mProgresstime = 0;
@@ -366,7 +364,6 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator {
         if (finished || mTotalRunTime % 20 == 0) flushCompleted();
         refreshProgress();
         if (lEUt == 0) {
-            // Let TecTech finish the cycle and perform the next recipe check with its usual hatch transaction.
             mProgresstime = mMaxProgresstime;
         } else if ((finished || mTotalRunTime % 5 == 0) && tasks.size() < WORKERS
             && getBaseMetaTileEntity().isAllowedToWork()) {

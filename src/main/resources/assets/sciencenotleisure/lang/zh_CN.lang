@@ -1095,9 +1095,6 @@ gtnl.gui.beam_combiner.buffered_particles=缓存粒子数量：%s
 
 gtnl.machine.zeta_beam_synthesis_tower.name=ζ环柱束流合成塔
 gt.blockmachines.gtnl.eta_bec_entanglement_cluster.name=η玻色-爱因斯坦凝聚态物质纠缠集群
-gtnl.machine.eta_bec_entanglement_cluster.duration=沿用原版纠缠装置结构与配方，%s 个独立线程，每批固定 %s tick
-gtnl.machine.eta_bec_entanglement_cluster.parallel=必须安装一个并行控制仓，全部线程共享其并行数和输入功率
-gtnl.machine.eta_bec_entanglement_cluster.network=产物送入凝聚态网络，未能送出的部分留在线程中等待重试
 gtnl.machine.eta_bec_entanglement_cluster.status=线程：%s/%s  共享并行上限：%s
 gtnl.machine.eta_bec_entanglement_cluster.blocked=等待凝聚态网络接收
 gtnl.gui.eta_bec_entanglement_cluster.parallel=共享并行：%s / %s
