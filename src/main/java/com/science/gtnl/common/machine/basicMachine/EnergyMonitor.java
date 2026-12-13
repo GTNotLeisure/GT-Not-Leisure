@@ -7,7 +7,6 @@ import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.cleanroommc.modularui.factory.PosGuiData;
@@ -21,6 +20,7 @@ import com.science.gtnl.common.machine.monitor.EnergyMonitorRegistry;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorRowSnapshot;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorSnapshot;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorSummarySnapshot;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 import com.science.gtnl.utils.enums.BlockIcons;
 
 import gregtech.api.enums.Textures;
@@ -57,14 +57,7 @@ public class EnergyMonitor extends MTEBasicTank {
     private long visibleRowsRevision;
 
     public EnergyMonitor(int aID, String aName, String aNameRegional, int aTier, ITexture... aTextures) {
-        super(
-            aID,
-            aName,
-            aNameRegional,
-            aTier,
-            1,
-            new String[] { StatCollector.translateToLocal("gtnl.machine.energy_monitor.tooltip.0") },
-            aTextures);
+        super(aID, aName, aNameRegional, aTier, 1, MachineTooltip.description("energy-monitor"), aTextures);
     }
 
     public EnergyMonitor(String aName, int aTier, int aInvSlotCount, String[] aDescription, ITexture[][][] aTextures) {

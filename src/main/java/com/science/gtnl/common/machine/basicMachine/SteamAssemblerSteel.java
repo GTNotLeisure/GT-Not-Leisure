@@ -1,6 +1,5 @@
 package com.science.gtnl.common.machine.basicMachine;
 
-import net.minecraft.util.StatCollector;
 import net.minecraftforge.fluids.FluidStack;
 
 import com.cleanroommc.modularui.factory.PosGuiData;
@@ -8,6 +7,7 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.common.gui.modularui.singleblock.GTNLSteamBasicMachineGui;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 
 import gregtech.api.enums.SoundResource;
 import gregtech.api.enums.Textures;
@@ -26,14 +26,7 @@ import gregtech.api.util.GTUtility;
 public class SteamAssemblerSteel extends MTEBasicMachineSteel {
 
     public SteamAssemblerSteel(int aID, String aName, String aNameRegional) {
-        super(
-            aID,
-            aName,
-            aNameRegional,
-            StatCollector.translateToLocal("gtnl.machine.steam_assembler.tooltip.0"),
-            6,
-            1,
-            true);
+        super(aID, aName, aNameRegional, String.join(" ", MachineTooltip.description("steam-assembler")), 6, 1, true);
     }
 
     public SteamAssemblerSteel(String aName, String[] aDescription, ITexture[][][] aTextures) {

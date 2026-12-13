@@ -1,6 +1,6 @@
 package com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop;
 
-import net.minecraft.util.StatCollector;
+import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -30,15 +30,13 @@ public class EGTWFusionModule extends EternalGregTechWorkshopModule {
     }
 
     @Override
+    public String getTooltipKeyPrefix() {
+        return "gtnl.machine.etgw_fusion_module";
+    }
+
+    @Override
     public MultiblockTooltipBuilder createTooltip() {
-        MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-        tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.etgw_fusion_module.recipe_type"))
-            .beginStructureBlock(9, 5, 7, true)
-            .addInputBus("0+", StatCollector.translateToLocal("gtnl.machine.egtw_fusion_module.casing"), 1)
-            .addOutputBus("0+", StatCollector.translateToLocal("gtnl.machine.egtw_fusion_module.casing"), 1)
-            .addInputHatch("0+", StatCollector.translateToLocal("gtnl.machine.egtw_fusion_module.casing"), 1)
-            .addOutputHatch("0+", StatCollector.translateToLocal("gtnl.machine.egtw_fusion_module.casing"), 1)
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 }

@@ -6,6 +6,7 @@ import static gregtech.api.enums.HatchElement.InputHatch;
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -13,7 +14,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MathHelper;
-import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
@@ -21,6 +21,7 @@ import net.minecraftforge.fluids.FluidStack;
 import org.jetbrains.annotations.NotNull;
 
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 
@@ -102,6 +103,7 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule implem
     public BigInteger outputEU_BigInt = BigInteger.ZERO;
     public long startEU = 0;
     public long currentCircuitMultiplier = 0;
+    private static final double BASE_SUCCESS_CHANCE = 0.8;
     private static final int PARALLELS = 2_097_152;
     private static final String RAW_STAR_MODE = EYE_OF_HARMONY + "rawStarMode";
     private boolean outputsPending;
@@ -160,27 +162,14 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule implem
     }
 
     @Override
+    public Map<String, Object> getTooltipVars() {
+        return Map.of("parallel_limit", PARALLELS, "base_chance", Math.round(BASE_SUCCESS_CHANCE * 100));
+    }
+
+    @Override
     public MultiblockTooltipBuilder createTooltip() {
-        MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-        tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.etgw_eye_of_harmony_module.recipe_type"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.0"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.1"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.3"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.4"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.5"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.6"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.7"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.8"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.9"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.info.10"))
-            .beginStructureBlock(9, 5, 7, true)
-            .addInputBus("0+", StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.casing"), 1)
-            .addOutputBus("0+", StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.casing"), 1)
-            .addInputHatch("0+", StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.casing"), 1)
-            .addOutputHatch("0+", StatCollector.translateToLocal("gtnl.machine.egtw_eye_of_harmony_module.casing"), 1)
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 
     @Override
@@ -352,7 +341,7 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule implem
     }
 
     private double recipeChanceCalculator() {
-        double chance = 0.8;
+        double chance = BASE_SUCCESS_CHANCE;
 
         if (enableRawStarMatter) {
             chance -= stellarPlasmaOverflowProbabilityAdjustment;

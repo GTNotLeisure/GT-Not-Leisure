@@ -1,6 +1,7 @@
 package com.science.gtnl.common.machine.basicMachine;
 
-import net.minecraft.util.StatCollector;
+import java.util.Map;
+
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -11,6 +12,7 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.science.gtnl.common.gui.GTNLMui2Textures;
 import com.science.gtnl.common.gui.modularui.singleblock.GTNLBasicGeneratorGui;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.Textures;
@@ -30,22 +32,17 @@ public class SteamTurbine extends MTEBasicGenerator {
             aName,
             aNameRegional,
             aTier,
-            new String[] { StatCollector.translateToLocal("gtnl.machine.steam_turbine.tooltip.0"),
-                StatCollector.translateToLocal("gtnl.machine.steam_turbine.tooltip.1"), "", "" });
-        mDescriptionArray[2] = StatCollector
-            .translateToLocalFormatted("gtnl.machine.steam_turbine.tooltip.2", 800 / getEfficiency());
-        mDescriptionArray[3] = StatCollector.translateToLocalFormatted(
-            "gtnl.machine.steam_turbine.tooltip.3",
-            NumberFormatUtil.formatNumber(getCapacity()));
+            MachineTooltip.description(
+                "steam-turbine",
+                Map.of(
+                    "efficiency",
+                    800 / efficiency(aTier),
+                    "capacity",
+                    NumberFormatUtil.formatNumber(capacity(aTier)))));
     }
 
     public SteamTurbine(String aName, int aTier, String[] aDescription, ITexture[][][] aTextures) {
         super(aName, aTier, aDescription, aTextures);
-        mDescriptionArray[2] = StatCollector
-            .translateToLocalFormatted("gtnl.machine.steam_turbine.tooltip.2", 800 / getEfficiency());
-        mDescriptionArray[3] = StatCollector.translateToLocalFormatted(
-            "gtnl.machine.steam_turbine.tooltip.3",
-            NumberFormatUtil.formatNumber(getCapacity()));
     }
 
     @Override
@@ -63,14 +60,22 @@ public class SteamTurbine extends MTEBasicGenerator {
         return null;
     }
 
+    private static int capacity(int tier) {
+        return 640000 * tier;
+    }
+
     @Override
     public int getCapacity() {
-        return 640000 * this.mTier;
+        return capacity(mTier);
+    }
+
+    private static int efficiency(int tier) {
+        return 7 + tier;
     }
 
     @Override
     public int getEfficiency() {
-        return 7 + this.mTier;
+        return efficiency(mTier);
     }
 
     @Override

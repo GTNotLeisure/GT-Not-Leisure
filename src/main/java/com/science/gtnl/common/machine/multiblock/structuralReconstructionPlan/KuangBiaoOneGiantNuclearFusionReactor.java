@@ -250,11 +250,14 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
     }
 
     @Override
+    public String getTooltipKeyPrefix() {
+        return "gtnl.machine.extreme_fusion_reactor";
+    }
+
+    @Override
     public MultiblockTooltipBuilder createTooltip() {
-        GTNLMultiblockTooltipBuilder tt = new GTNLMultiblockTooltipBuilder();
-        tt.addAutoTooltip(this, "gtnl.machine.extreme_fusion_reactor")
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 
     @Override
@@ -839,50 +842,19 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
         }
 
         @Override
-        public MultiblockTooltipBuilder createTooltip() {
-            MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-            tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.recipe_type"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.0"))
-                .addInfo(
-                    StatCollector.translateToLocalFormatted(
-                        "gtnl.machine.extreme_fusion_reactor.tooltip.1",
-                        (int) ((getMachineDurationModifier() - 1) * 100)))
-                .addInfo(
-                    StatCollector.translateToLocalFormatted(
-                        "gtnl.machine.extreme_fusion_reactor.tooltip.2",
-                        (int) (getMachineEUtDiscount() * 100)))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.3"))
-                .addInfo(
-                    StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.4")
-                        + NumberFormatUtil.formatNumber(maxEUStore())
-                        + " EU")
-                .addInfo(
-                    StatCollector.translateToLocalFormatted(
-                        "gtnl.machine.extreme_fusion_reactor.tooltip.5",
-                        GTValues.TIER_COLORS[getRecipeMaxTier()] + GTValues.VN[getRecipeMaxTier()]))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.2"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.3"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.4"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.5"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.6"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.7"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.8"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.9"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.10"))
-                .addSupportAny()
-                .beginStructureBlock(39, 17, 39, true)
-                .addInputBus("0+", StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.casing"))
-                .addOutputBus(
-                    "0+",
-                    StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.casing"))
-                .addEnergyHatch(
-                    "0+",
-                    StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.casing"))
-                .addMaintenanceHatch(
-                    "0+",
-                    StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.casing"))
-                .toolTipFinisher();
-            return tt;
+        protected TooltipStats readTooltipStats() {
+            return new TooltipStats(
+                getMaxParallelRecipes(),
+                getMachineDurationModifier() / Math.pow(0.75, mParallelTier),
+                getMachineEUtDiscount() - mParallelTier / 50.0,
+                false,
+                getPerfectOC());
+        }
+
+        @Override
+        public List<String> getTooltipWirelessModeLines() {
+            String mode = GTNLMultiblockTooltipBuilder.mechanicName(WIRELESS_MODE_NAME_KEY);
+            return wirelessModeLines(mode, null, WIRELESS_MODE_LINE_KEY + ".recipes");
         }
 
         @Override
@@ -990,8 +962,8 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
                     var calculator = super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
                         .setAmperageOC(true)
                         .setPerfectOC(getPerfectOC())
-                        .setEUtDiscount(0.4D - (mParallelTier / 50.0D))
-                        .setDurationModifier(1.0D / 10.0D * Math.pow(0.75D, mParallelTier));
+                        .setEUtDiscount(getMachineEUtDiscount() - mParallelTier / 50.0)
+                        .setDurationModifier(Math.pow(0.75, mParallelTier) / getMachineDurationModifier());
                     if (wirelessMode) {
                         calculator = calculator.setAmperage((8L << (2 * mParallelTier)) - 2L)
                             .setEUt(GTValues.V[Math.min(mParallelTier + 1, 14)]);

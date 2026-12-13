@@ -18,6 +18,7 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.science.gtnl.common.gui.modularui.singleblock.ManaTankGui;
 import com.science.gtnl.common.machine.hatch.ManaScan;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 import com.science.gtnl.common.material.GTNLMaterials;
 import com.science.gtnl.utils.text.LanguageLoader;
 
@@ -181,10 +182,7 @@ public class ManaTank extends MTEDigitalTankBase {
 
     @Override
     public void addAdditionalTooltipInformation(ItemStack stack, List<String> tooltip) {
-        tooltip.add(StatCollector.translateToLocal("gtnl.machine.mana_tank.tooltip.0"));
-        tooltip.add(StatCollector.translateToLocal("gtnl.machine.mana_tank.tooltip.1"));
-        tooltip.add(StatCollector.translateToLocal("gtnl.machine.mana_tank.tooltip.2"));
-        tooltip.add(StatCollector.translateToLocal("gtnl.machine.mana_tank.tooltip.3"));
+        for (String line : MachineTooltip.description("mana-tank")) tooltip.add(line);
         if (stack.hasTagCompound()
             && (stack.stackTagCompound.hasKey("mFluid") || stack.stackTagCompound.hasKey("lockedFluidName"))) {
             final FluidStack tContents = FluidStack

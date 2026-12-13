@@ -41,6 +41,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.util.Vec3Impl;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.gui.modularui.multiblock.ZetaBeamSynthesisTowerGui;
 import com.science.gtnl.common.machine.beam.BeamParticleStorage;
@@ -98,7 +99,8 @@ import tectech.thing.metaTileEntity.hatch.MTEHatchDataInput;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
-public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTower> implements ISurvivalConstructable {
+public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTower>
+    implements ISurvivalConstructable, IMultiblockTooltipRules {
 
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":multiblock/zeta_beam_synthesis_tower";

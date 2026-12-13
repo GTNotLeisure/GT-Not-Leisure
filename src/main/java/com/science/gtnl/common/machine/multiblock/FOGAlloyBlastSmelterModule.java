@@ -7,6 +7,7 @@ import net.minecraft.util.EnumChatFormatting;
 import org.jetbrains.annotations.NotNull;
 
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.gui.modularui.multiblock.FOGModuleGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 
@@ -27,7 +28,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import tectech.thing.metaTileEntity.multi.godforge.MTEBaseModule;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class FOGAlloyBlastSmelterModule extends MTEBaseModule {
+public class FOGAlloyBlastSmelterModule extends MTEBaseModule implements IMultiblockTooltipRules {
 
     public long EUt = 0;
     public int currentParallel = 0;

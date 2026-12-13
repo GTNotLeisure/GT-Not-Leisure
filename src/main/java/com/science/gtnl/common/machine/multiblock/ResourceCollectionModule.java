@@ -24,6 +24,7 @@ import org.jetbrains.annotations.NotNull;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.gui.modularui.multiblock.ResourceCollectionModuleGui;
 import com.science.gtnl.common.machine.hatch.ParallelControllerHatch;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -63,7 +64,7 @@ import tectech.thing.metaTileEntity.multi.base.render.TTRenderedExtendedFacingTe
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
-public class ResourceCollectionModule extends TileEntityModuleBase {
+public class ResourceCollectionModule extends TileEntityModuleBase implements IMultiblockTooltipRules {
 
     private static final int MACHINEMODE_MINER = 0;
     private static final int MACHINEMODE_DRILL = 1;
@@ -308,6 +309,19 @@ public class ResourceCollectionModule extends TileEntityModuleBase {
     @Override
     public boolean protectsExcessFluid() {
         return !eSafeVoid;
+    }
+
+    @Override
+    public TooltipStats getTooltipStats() {
+        return new TooltipStats(getMaxParallelRecipes(), Double.NaN, Double.NaN, false, false);
+    }
+
+    @Override
+    public List<String> getTooltipHatchLines(String hatchLangKey) {
+        if (!PARALLEL_CONTROLLER_NAME_KEY.equals(hatchLangKey)) return List.of();
+        return List.of(
+            StatCollector.translateToLocal("gtnl.machine.resource_collection_module.parallel_limit"),
+            StatCollector.translateToLocal("gtnl.machine.resource_collection_module.parallel_bonus"));
     }
 
     @Override

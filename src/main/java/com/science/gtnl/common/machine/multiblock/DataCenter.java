@@ -14,6 +14,7 @@ import static tectech.thing.metaTileEntity.multi.base.TTMultiblockBase.HatchElem
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -23,6 +24,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
 
+import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
@@ -61,6 +63,18 @@ import tectech.thing.metaTileEntity.multi.base.render.TTRenderedExtendedFacingTe
 @IMetaTileEntity.SkipGenerateDescription
 public class DataCenter extends TTMultiMachineBase implements ISurvivalConstructable {
 
+    private static final long ACCESS_EUT = 1024L;
+    private static final long OUTPUT_EUT = 30720L;
+
+    @Override
+    public Map<String, Object> getTooltipVars() {
+        return Map.of(
+            "access_eut",
+            NumberFormatUtil.formatNumber(ACCESS_EUT),
+            "output_eut",
+            NumberFormatUtil.formatNumber(OUTPUT_EUT));
+    }
+
     private static final int HORIZONTAL_OFF_SET = 1;
     private static final int VERTICAL_OFF_SET = 7;
     private static final int DEPTH_OFF_SET = 0;
@@ -93,8 +107,8 @@ public class DataCenter extends TTMultiMachineBase implements ISurvivalConstruct
     @NotNull
     public CheckRecipeResult checkProcessing_EM() {
         if (!mDataAccessHatches.isEmpty() && (!mStacksDataOutputs.isEmpty() || !mWirelessStacksDataOutputs.isEmpty())) {
-            lEUt = -(30720L * (mStacksDataOutputs.size() + mWirelessStacksDataOutputs.size())
-                + 1024L * mDataAccessHatches.size());
+            lEUt = -(OUTPUT_EUT * (mStacksDataOutputs.size() + mWirelessStacksDataOutputs.size())
+                + ACCESS_EUT * mDataAccessHatches.size());
             mMaxProgresstime = 20;
             mEfficiencyIncrease = 10000;
             return SimpleCheckRecipeResult.ofSuccess("gtnl.providing_data");

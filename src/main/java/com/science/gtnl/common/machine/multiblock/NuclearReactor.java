@@ -183,14 +183,6 @@ public class NuclearReactor extends MultiMachineBase<NuclearReactor>
         };
     }
 
-    public String getTooltipKey() {
-        return switch (mReactorTier) {
-            case 2 -> "gtnl.machine.nuclear_reactor_t2.tooltip.0";
-            case 3 -> "gtnl.machine.nuclear_reactor_t3.tooltip.0";
-            default -> "gtnl.machine.nuclear_reactor.tooltip.0";
-        };
-    }
-
     public static boolean isValidCoreCellForTier(int tier, int row, int col) {
         int n = getCoreSizeForTier(tier);
         if (row < 0 || row >= n || col < 0 || col >= n) return false;

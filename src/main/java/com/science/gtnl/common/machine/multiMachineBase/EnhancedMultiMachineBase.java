@@ -1,12 +1,13 @@
 package com.science.gtnl.common.machine.multiMachineBase;
 
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.util.MultiblockTooltipBuilder;
 
 public abstract class EnhancedMultiMachineBase<T extends EnhancedMultiMachineBase<T>>
-    extends MTEEnhancedMultiBlockBase<T> {
+    extends MTEEnhancedMultiBlockBase<T> implements IMultiblockTooltipRules {
 
     public EnhancedMultiMachineBase(int aID, String aName, String aNameRegional) {
         super(aID, aName, aNameRegional);

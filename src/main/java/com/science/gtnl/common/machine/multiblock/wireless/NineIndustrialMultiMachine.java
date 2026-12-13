@@ -1,8 +1,10 @@
 package com.science.gtnl.common.machine.multiblock.wireless;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.StringJoiner;
 import java.util.stream.Stream;
 
 import net.minecraft.item.ItemStack;
@@ -25,12 +27,12 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
+import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.TransactionalProcessingLogic;
-import com.science.gtnl.utils.text.LanguageLoader;
 
 import bartworks.common.loaders.ItemRegistry;
 import goodgenerator.loader.Loaders;
@@ -61,7 +63,6 @@ import kubatech.loaders.BlockLoader;
 public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<NineIndustrialMultiMachine> {
 
     public NineIndustrialMultiMachineManager modeManager = new NineIndustrialMultiMachineManager();
-    public static final String[] aToolTipNames = new String[108];
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String NIMM_STRUCTURE_FILE_PATH = ScienceNotLeisure.RESOURCE_ROOT_ID + ":"
         + "multiblock/nine_industrial_multi_machine";
@@ -75,16 +76,6 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         UITexture[] icons = new UITexture[MACHINE_MODE_ICON_COUNT];
         Arrays.fill(icons, GTGuiTextures.OVERLAY_BUTTON_MACHINEMODE_DEFAULT);
         return icons;
-    }
-
-    static {
-        for (int id = 0; id < 108; id++) {
-            RecipeMap<?> recipeMap = getRecipeMap(id);
-            if (recipeMap != null) {
-                String aNEI = LanguageLoader.gtTranslation(getRecipeMap(id).unlocalizedName);
-                aToolTipNames[id] = aNEI != null ? aNEI : "BAD NEI NAME";
-            }
-        }
     }
 
     public NineIndustrialMultiMachine(final int aID, final String aName, final String aNameRegional) {
@@ -400,46 +391,35 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
     }
 
     @Override
-    public MultiblockTooltipBuilder createTooltip() {
-        String[] aBuiltStrings = new String[36];
-        for (int i = 0; i < 36; i++) {
-            int baseIndex = i * 3;
-            if (baseIndex + 2 < aToolTipNames.length) {
-                aBuiltStrings[i] = String
-                    .join(", ", aToolTipNames[baseIndex], aToolTipNames[baseIndex + 1], aToolTipNames[baseIndex + 2]);
-            } else if (baseIndex + 1 < aToolTipNames.length) {
-                aBuiltStrings[i] = String.join(", ", aToolTipNames[baseIndex], aToolTipNames[baseIndex + 1]);
-            } else if (baseIndex < aToolTipNames.length) {
-                aBuiltStrings[i] = aToolTipNames[baseIndex];
-            } else {
-                aBuiltStrings[i] = "";
-            }
-        }
+    public TooltipStats getTooltipStats() {
+        return null;
+    }
 
-        MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-        tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.recipe_type"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.0"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.1"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.3"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.4"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.5"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.6"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.7"));
-        for (int i = 0; i < 36; i++) {
-            tt.addInfo(
-                StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.mode." + i) + " - "
-                    + EnumChatFormatting.YELLOW
-                    + aBuiltStrings[i]
-                    + EnumChatFormatting.RESET);
+    @Override
+    public List<String> getTooltipWirelessModeLines() {
+        String mode = GTNLMultiblockTooltipBuilder.mechanicName(WIRELESS_MODE_NAME_KEY);
+        return wirelessModeLines(mode, null, WIRELESS_MODE_LINE_KEY + ".recipes.multiple_types");
+    }
+
+    @Override
+    public List<String> getTooltipFeatureLines() {
+        List<String> lines = new ArrayList<>();
+        int modes = NineIndustrialMultiMachineManager.MACHINE_MODE_COUNT;
+        for (int first = 0; first < modes; first += 3) {
+            StringJoiner names = new StringJoiner(", ");
+            for (int id = first; id < Math.min(first + 3, modes); id++) {
+                RecipeMap<?> map = getRecipeMap(id);
+                if (map != null) names.add(StatCollector.translateToLocal(map.unlocalizedName));
+            }
+            String key = NineIndustrialMultiMachineManager.getModeLocalization(first / 3);
+            lines.add(StatCollector.translateToLocal(key) + " - " + EnumChatFormatting.YELLOW + names);
         }
-        tt.beginStructureBlock(29, 29, 29, true)
-            .addInputBus("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
-            .addOutputBus("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
-            .addInputHatch("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
-            .addOutputHatch("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
-            .addEnergyHatch("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
+        return lines;
+    }
+
+    @Override
+    public MultiblockTooltipBuilder createTooltip() {
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 }

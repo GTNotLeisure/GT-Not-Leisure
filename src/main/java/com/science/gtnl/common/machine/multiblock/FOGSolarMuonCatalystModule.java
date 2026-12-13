@@ -7,6 +7,7 @@ import net.minecraft.util.EnumChatFormatting;
 import org.jetbrains.annotations.NotNull;
 
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.api.mixinHelper.IFOGModule;
 import com.science.gtnl.common.gui.modularui.multiblock.FOGModuleGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -33,7 +34,7 @@ import tectech.thing.metaTileEntity.multi.godforge.MTEBaseModule;
 import tectech.thing.metaTileEntity.multi.godforge.MTEForgeOfGods;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class FOGSolarMuonCatalystModule extends MTEBaseModule implements IFOGModule {
+public class FOGSolarMuonCatalystModule extends MTEBaseModule implements IFOGModule, IMultiblockTooltipRules {
 
     public static final BigInteger BIG_LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
 

@@ -2,6 +2,7 @@ package com.science.gtnl.common.machine.multiMachineBase;
 
 import net.minecraft.entity.player.EntityPlayer;
 
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 
 import gregtech.api.util.GTUtility;
@@ -9,7 +10,7 @@ import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.WirelessComputationPacket;
 import tectech.thing.metaTileEntity.multi.base.TTMultiblockBase;
 
-public abstract class TTMultiMachineBase extends TTMultiblockBase {
+public abstract class TTMultiMachineBase extends TTMultiblockBase implements IMultiblockTooltipRules {
 
     public TTMultiMachineBase(int aID, String aName, String aNameRegional) {
         super(aID, aName, aNameRegional);

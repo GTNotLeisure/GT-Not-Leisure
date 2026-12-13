@@ -21,6 +21,7 @@ import com.cleanroommc.modularui.widget.ParentWidget;
 import com.science.gtnl.common.block.blocks.tile.TileEntityMultiEssentiaJar;
 import com.science.gtnl.common.gui.modularui.singleblock.EssentiaPreviewDrawable;
 import com.science.gtnl.common.gui.modularui.singleblock.GTNLBasicMachineGui;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 import com.science.gtnl.utils.AspectTooltipUtils;
 
 import gregtech.api.enums.Textures;
@@ -59,12 +60,7 @@ public class SmallEssentiaSmeltery extends MTEBasicMachine {
             nameRegional,
             tier,
             1,
-            new String[] { StatCollector.translateToLocal("gtnl.machine.small_essentia_smeltery.tooltip.0"),
-                StatCollector.translateToLocal("gtnl.machine.small_essentia_smeltery.tooltip.1"),
-                StatCollector.translateToLocal("gtnl.machine.small_essentia_smeltery.tooltip.2"),
-                StatCollector.translateToLocalFormatted(
-                    "gtnl.machine.small_essentia_smeltery.tooltip.3",
-                    getEssentiaBufferCapacity(tier)) },
+            MachineTooltip.description("small-essentia-smeltery", Map.of("capacity", getEssentiaBufferCapacity(tier))),
             1,
             0,
             null,

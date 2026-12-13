@@ -6,7 +6,6 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -53,8 +52,6 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
     extends MultiMachineBase<T> implements IWirelessEnergy {
 
     private static final double NORMAL_DURATION_DECREASE = 2.0, NORMAL_POWER_INCREASE = 4.0;
-    private static final String WIRELESS_MODE_LINE_KEY = "gtnl.machine.common.wireless.mode";
-    protected static final String WIRELESS_MODE_NAME_KEY = "gtnl.structure.tooltip.wireless_mode";
     private static final int WIRELESS_VOLTAGE_TIER_OFFSET = 1;
     protected static final int WIRELESS_RECIPE_AMPERAGE = 4;
     private static final long WIRELESS_BASE_AMPERAGE = 8;
@@ -376,16 +373,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
         String mode = GTNLMultiblockTooltipBuilder.mechanicName(WIRELESS_MODE_NAME_KEY);
         String hatch = GTNLMultiblockTooltipBuilder.hatchName(CustomHatchElement.ParallelCon.getDescriptionLangKey());
         String recipes = !getPerfectOC() && overclocksPerfectlyInWirelessMode() ? ".recipes.perfect_oc" : ".recipes";
-        List<String> lines = new ObjectArrayList<>(
-            Arrays.asList(
-                StatCollector.translateToLocalFormatted(
-                    WIRELESS_MODE_LINE_KEY + ".auto",
-                    GTNLMultiblockTooltipBuilder.mechanicName(WIRELESS_UPGRADE_TOOLTIP_KEY),
-                    mode),
-                wirelessPowerLine(mode, hatch),
-                StatCollector.translateToLocalFormatted(WIRELESS_MODE_LINE_KEY + recipes, mode)));
-        lines.removeIf(Objects::isNull);
-        return lines;
+        return wirelessModeLines(mode, wirelessPowerLine(mode, hatch), WIRELESS_MODE_LINE_KEY + recipes);
     }
 
     private String wirelessPowerLine(String mode, String hatch) {

@@ -697,7 +697,6 @@ tc.research_name.gtnl.majo_wand.journeys_end=Жезл ведьмы: Конец �
 tc.research_text.gtnl.majo_wand.journeys_end=История заканчивается, но магия остаётся
 tc.research_text.gtnl.majo_wand.journeys_end.0=Жезл проделал с вами долгий путь. Теперь, когда внутри достаточно места для магии, внимание обращается от сердцевины к ауре, постоянно текущей вокруг неё. Как соединить их мягче и на более долгий срок?<BR><BR>Следуя сбалансированным узорам прежних работ, вы открываете небольшой канал для каждого первичного аспекта. Последнее наполнение соединяет их с сердцевиной, позволяя медленно собирать магию. Даже когда жезл тихо лежит в сумке, вис внутри понемногу возвращается.<BR><BR>Вы озаглавливаете последнюю страницу «Конец пути» и закрываете записи. Ветер шевелит карту у окна; жезл всё ещё слабо светится на столе. Когда вы отдохнёте, возможно, найдётся новое место, куда стоит отправиться.
 
-
 tc.research_name.gtnl.timeStopPocketWatch=Карманные часы с остановкой времени
 tc.research_text.gtnl.timeStopPocketWatch=Овладение тайной времени
 tc.research_text.gtnl.timeStopPocketWatch.0=В древних рукописях Хрономантической школы записи о «Карманных часах с остановкой времени» немногочисленны. Говорят, что его впервые создал алхимик, уставший от войны и шума и жаждущий уловить вечность в потоке времени. Конструкция самих часов несложна: настоящая задача заключается в том, чтобы наполнить их сущностью тишины. Ходят слухи, что вливание должно происходить в самую темную ночь лунного цикла, в окружении безмолвных временных кристаллов и притихших металлов. Каждую мысль практикующего необходимо держать в идеальной концентрации, чтобы ритуал не пошел наперекосяк и само время не ударило вспять. Если ритуал удался, можно в этот самый момент ненадолго заморозить мировой поток, но будьте осторожны: временем по-настоящему управлять невозможно. Он просто ждет момента, чтобы нанести ответный удар.
@@ -891,7 +890,6 @@ gtnl.waila.output_me_proxy.unlinked=§cУстройство отключено§
 gtnl.waila.output_me_proxy.target=Связано с выводом на
 
 gtnl.machine.nuclear_reactor.name=Ядерный реактор
-gtnl.machine.nuclear_reactor.tooltip.0=Тепловой реактор
 gtnl.machine.nuclear_reactor.gui.steam_rate=Выход пара
 gtnl.machine.nuclear_reactor.structure.tiers=Все уровни: §65x5x5§7 / §67x5x7§7 / §69x5x9
 gtnl.machine.nuclear_reactor.structure.output_hatch=Требуется минимум 1 выходной люк
@@ -990,12 +988,11 @@ gtnl.structure.tooltip.wireless_upgrade=Беспроводное улучшен�
 gtnl.structure.tooltip.wireless_upgrade.bonus=С %s: %s
 gtnl.structure.tooltip.wireless_mode=Беспроводной режим
 gtnl.structure.hatch.parallel_controller=Люк контроля параллельности
+gtnl.structure.hatch.module=Модуль обработки
 gtnl.structure.hatch.exotic_dynamo=Многоамперный или лазерный динамо-люк
 gtnl.structure.hatch.water_input=Входной люк (вода)
 gtnl.machine.nuclear_reactor_t2.name=Ядерный реактор II
-gtnl.machine.nuclear_reactor_t2.tooltip.0=Модернизированный тепловой реактор с увеличенной активной зоной 5х5.
 gtnl.machine.nuclear_reactor_t3.name=Ядерный реактор III
-gtnl.machine.nuclear_reactor_t3.tooltip.0=Модернизированный тепловой реактор с закругленной активной зоной 7х7.
 
 gtnl.machine.siphon_turbine.name=Сифонная турбина
 gtnl.machine.siphon_turbine.recipe_type=Сифонная турбина
@@ -1094,17 +1091,6 @@ gtnl.gui.beam_combiner.buffered_types=Типов частиц в буфере: %
 gtnl.gui.beam_combiner.buffered_particles=Частиц в буфере: %s
 
 gtnl.machine.zeta_beam_synthesis_tower.name=ζ Башня синтеза пучков
-gt.blockmachines.gtnl.eta_bec_entanglement_cluster.name=η Кластер запутывания конденсата Бозе — Эйнштейна
-gtnl.machine.eta_bec_entanglement_cluster.status=Потоки: %s/%s  Общий лимит параллелей: %s
-gtnl.machine.eta_bec_entanglement_cluster.blocked=Ожидание сети конденсата
-gtnl.gui.eta_bec_entanglement_cluster.parallel=Параллель: %s / %s
-gtnl.gui.eta_bec_entanglement_cluster.worker=Поток %02d | %s
-gtnl.gui.eta_bec_entanglement_cluster.state.idle=Ожидание
-gtnl.gui.eta_bec_entanglement_cluster.state.running=Работает
-gtnl.gui.eta_bec_entanglement_cluster.state.output_blocked=Выход заполнен
-gtnl.gui.eta_bec_entanglement_cluster.power=Потребление / доступная мощность: %s / %s EU/t
-gtnl.gui.eta_bec_entanglement_cluster.resources=Параллелей: %s | %s EU/t
-gtnl.gui.eta_bec_entanglement_cluster.progress=Прогресс: %s / %s с (%s%%)
 gtnl.machine.zeta_beam_synthesis_tower.recipe_type=Синтез пучков
 gtnl.gui.zeta_beam_synthesis.parallel=Параллель: %s / %s
 gtnl.gui.zeta_beam_synthesis.computation=Вычисл. (нужно/есть): %s / %s C/s | расход %s
@@ -1119,6 +1105,18 @@ gtnl.gui.zeta_beam_synthesis.state.waiting_power=Нет энергии
 gtnl.gui.zeta_beam_synthesis.state.output_blocked=Выход заполнен
 gtnl.gui.zeta_beam_synthesis.state.paused=Пауза
 gtnl.waila.zeta_beam_synthesis.resources=%s параллелей | %s EU/t | %s вычислений/с
+
+gtnl.machine.eta_bec_entanglement_cluster.name=η Кластер запутывания конденсата Бозе — Эйнштейна
+gtnl.machine.eta_bec_entanglement_cluster.status=Потоки: %s/%s  Общий лимит параллелей: %s
+gtnl.machine.eta_bec_entanglement_cluster.blocked=Ожидание сети конденсата
+gtnl.gui.eta_bec_entanglement_cluster.parallel=Параллель: %s / %s
+gtnl.gui.eta_bec_entanglement_cluster.worker=Поток %02d | %s
+gtnl.gui.eta_bec_entanglement_cluster.state.idle=Ожидание
+gtnl.gui.eta_bec_entanglement_cluster.state.running=Работает
+gtnl.gui.eta_bec_entanglement_cluster.state.output_blocked=Выход заполнен
+gtnl.gui.eta_bec_entanglement_cluster.power=Потребление / доступная мощность: %s / %s EU/t
+gtnl.gui.eta_bec_entanglement_cluster.resources=Параллелей: %s | %s EU/t
+gtnl.gui.eta_bec_entanglement_cluster.progress=Прогресс: %s / %s с (%s%%)
 
 gtnl.machine.large_crop_breeder.name=Большой селектор растений
 gtnl.machine.large_crop_breeder.recipe_type=Селектор растений
@@ -1165,19 +1163,7 @@ gtnl.crop_breeder.alternatives=Любая из %s альтернатив; нео
 
 gtnl.machine.quantum_computer.name=Квантовый компьютер
 gtnl.machine.quantum_computer.recipe_type=Процессор
-gtnl.machine.quantum_computer.tooltip.0=Может выполнять крафтовые задачи, как обычный процессор
-gtnl.machine.quantum_computer.tooltip.1=Количество производственных задач, которые может выполнять квантовый компьютер одновременно, не ограничено, если позволяет мощность
-gtnl.machine.quantum_computer.tooltip.2=Параллельные потоки могут использоваться для разных задач
-gtnl.machine.quantum_computer.tooltip.3=При получении задания на создание квантовый компьютер автоматически «выделяет» небольшой процессор
-gtnl.machine.quantum_computer.tooltip.4=Емкость = количество, потребляемое этой крафтовой задачей, Параллельные потоки = количество потоков, доступных в этом квантовом компьютере
-gtnl.machine.quantum_computer.tooltip.5=Выделенный небольшой процессор потребляет оставшуюся мощность квантового компьютера. Он может продолжать выделение до тех пор, пока остается достаточная емкость
-gtnl.machine.quantum_computer.tooltip.6=Когда задача создания завершена, выделенный небольшой процессор «возвращается» обратно в квантовый компьютер в качестве свободной мощности
-gtnl.machine.quantum_computer.tooltip.7=Вы можете наблюдать, как квантовый компьютер создает новые процессоры с терминала AE
-gtnl.machine.quantum_computer.tooltip.8=Потребляемая мощность такая же, как у обычного процессора
-gtnl.machine.quantum_computer.tooltip.9=Нет необходимости включать; машина готова к использованию после сборки
-gtnl.machine.quantum_computer.tooltip.10=Все внутренние блоки должны быть хранилищами или параллельными процессорами!
-gtnl.machine.quantum_computer.tooltip.11=§cНикакие блоки, которые могут стать частью квантового компьютера, не могут быть размещены на внешней поверхности, иначе машина выйдет из строя
-gtnl.machine.quantum_computer.tooltip.12=§cКогда контроллер уничтожен, он попытается вернуть материалы из сети AE выше; если это не удается, ничего не сохраняется!
+gtnl.machine.quantum_computer.structure.interior=Все внутренние блоки должны быть хранилищами или параллельными процессорами!
 gtnl.machine.quantum_computer.info.0=Размер мультиблока: %sx%sx%s
 gtnl.machine.quantum_computer.info.1=Сопроцессоры: %s / Использовано: %s (%s)
 gtnl.machine.quantum_computer.info.2=Хранение: %s / Использовано: %s (%s)
@@ -1265,13 +1251,6 @@ gtnl.machine.blood_soul_sacrificial_array.mode.blood_demon=Инъекция Кр
 gtnl.machine.blood_soul_sacrificial_array.mode.falling_tower=GT Падающая Башня
 gtnl.machine.blood_soul_sacrificial_array.mode.alchemic=Алхимическая химия
 gtnl.machine.blood_soul_sacrificial_array.recipe_type=Инъекция кровавого демона / GT Падающая башня / Алхимическая химия
-gtnl.machine.blood_soul_sacrificial_array.tooltip.0=§4§oЖертвенный магический массив крови.
-gtnl.machine.blood_soul_sacrificial_array.tooltip.1=Люк параллельного управления обеспечивает 4-кратную параллель!
-gtnl.machine.blood_soul_sacrificial_array.tooltip.2=Снижение затрат на электроэнергию заменяется снижением потребления НД.
-gtnl.machine.blood_soul_sacrificial_array.tooltip.3=Напрямую извлекает LP из сети владельца машины.
-gtnl.machine.blood_soul_sacrificial_array.tooltip.4=Использование Amonk’s Blood Orb игнорирует весь расход LP.
-gtnl.machine.blood_soul_sacrificial_array.tooltip.5=Щелкните правой кнопкой мыши по машине, используя кусачки, чтобы включить или выключить рендеринг падающей башни
-gtnl.machine.blood_soul_sacrificial_array.tooltip.casing=Передний-левый-правый Корпус из черного плутония для добычи полезных ископаемых
 gtnl.machine.blood_soul_sacrificial_array.render.enabled=Включен рендеринг падающей башни
 gtnl.machine.blood_soul_sacrificial_array.render.disabled=Отключен рендеринг падающей башни
 
@@ -1661,6 +1640,8 @@ gtnl.recipe.metadata.resource_collection_module.3=Требуется 16 шахт
 gtnl.recipe.metadata.resource_collection_module.4=Требуется 16 шахтёрских дронов MK-XII
 gtnl.recipe.metadata.resource_collection_module.5=Требуется 16 шахтёрских дронов MK-XIII
 gtnl.machine.resource_collection_module.recipe_type=Космическая добыча/космическое бурение
+gtnl.machine.resource_collection_module.parallel_limit=Максимальная параллельность задаётся люком управления параллельностью.
+gtnl.machine.resource_collection_module.parallel_bonus=Каждый уровень люка снижает энергопотребление на 2%, а начиная со второго уровня сокращает время рецепта на 2%.
 gtnl.machine.resource_collection_module.mode.0=Космическая добыча
 gtnl.machine.resource_collection_module.mode.1=Космическое бурение
 GT5U.gui.text.recipe_result.gtnl.no_mining_drone=§7Шахтерские дроны не найдены
@@ -1671,13 +1652,6 @@ gtnl.machine.extreme_fusion_reactor_mk_iii.name=Экстремальный те�
 gtnl.machine.extreme_fusion_reactor_mk_iv.name=Экстремальный термоядерный реактор Mk IV
 gtnl.machine.extreme_fusion_reactor_mk_v.name=Экстремальный термоядерный реактор Mk V
 gtnl.machine.extreme_fusion_reactor.recipe_type=Термоядерный реактор
-gtnl.machine.extreme_fusion_reactor.tooltip.0=§rИмитирует силу звезды.
-gtnl.machine.extreme_fusion_reactor.tooltip.1=на %s%% быстрее, чем термоядерные реакторы того же уровня
-gtnl.machine.extreme_fusion_reactor.tooltip.2=Требуется всего %s%% требуемой мощности рецепта
-gtnl.machine.extreme_fusion_reactor.tooltip.3=Не потребляет энергию запуска рецепта, но для его включения вам все равно потребуется соответствующая энергия запуска
-gtnl.machine.extreme_fusion_reactor.tooltip.4=Предел накопления энергии:
-gtnl.machine.extreme_fusion_reactor.tooltip.5=Сварка не может быть выполнена, если рецептурное напряжение превышает %s
-gtnl.machine.extreme_fusion_reactor.tooltip.casing=Любой блок термоядерной машины
 
 gtnl.machine.large_steam_centrifuge.name=Большая паровая центрифуга
 gtnl.machine.large_steam_centrifuge.recipe_type=Центрифуга
@@ -1921,10 +1895,6 @@ gtnl.machine.nanites_integrated_processing_center.recipe_type=Нано-конв�
 gtnl.machine.nanites_integrated_processing_center.metadata.requires_bioengineering_module=Требуется модуль биоинженерии
 gtnl.machine.nanites_integrated_processing_center.metadata.requires_ore_extraction_module=Требуется модуль добычи руды
 gtnl.machine.nanites_integrated_processing_center.metadata.requires_polymer_twisting_module=Требуется модуль скручивания полимеров
-gtnl.machine.nanites_integrated_processing_center.tooltip.0=Передовой нанопроизводственный комплекс.
-gtnl.machine.nanites_integrated_processing_center.tooltip.1=Установите соответствующий модуль, чтобы разблокировать соответствующий рецепт
-gtnl.machine.nanites_integrated_processing_center.tooltip.2=Каждый уровень катушки обеспечивает дополнительное ускорение на 10% и снижение энергопотребления (умножение и суммирование)
-gtnl.machine.nanites_integrated_processing_center.tooltip.casing=Любой корпус машины из радиационного сплава наквада
 GT5U.gui.text.recipe_result.gtnl.machine.nanites_integrated_processing_center.error.missing_bioengineering_module=§dТребуется модуль «Биоинженерия»
 GT5U.gui.text.recipe_result.gtnl.machine.nanites_integrated_processing_center.error.missing_ore_extraction_module=§dТребуется модуль добычи руды
 GT5U.gui.text.recipe_result.gtnl.machine.nanites_integrated_processing_center.error.missing_polymer_twisting_module=§dТребуется модуль скручивания полимеров
@@ -1932,7 +1902,6 @@ GT5U.gui.text.recipe_result.gtnl.machine.nanites_integrated_processing_center.er
 gtnl.machine.bioengineering_module.name=Биоинженерный модуль
 gtnl.machine.polymer_twisting_module.name=Модуль скручивания полимеров
 gtnl.machine.ore_extraction_module.name=Модуль добычи руды
-gtnl.machine.nanites_module.tooltip.casing=Подсказка 1 точка
 
 gtnl.machine.super_space_elevator.name=Супер космический лифт
 gtnl.machine.super_space_elevator.recipe_type=Космический лифт
@@ -1949,7 +1918,6 @@ gtnl.machine.large_gas_collector.recipe_type=Газовый коллектор
 gtnl.machine.eternal_greg_tech_workshop.name=Вечная мастерская GregTech
 gtnl.recipe.eternal_greg_tech_workshop_upgrade=Обновление модуля мастерской Eternal GregTech
 gtnl.machine.eternal_greg_tech_workshop.recipe_type=Центральный центр управления Eternal GregTech Workshop
-gtnl.machine.eternal_gregtech_workshop.casing=Подсказка 1 точка
 gtnl.machine.eternal_greg_tech_workshop.update_structure_check=Обновить статус подключения модуля
 gtnl.machine.eternal_greg_tech_workshop.extra_module=Дополнительная структура:
 gtnl.machine.eternal_greg_tech_workshop.extra_module.on=Давать возможность
@@ -1962,7 +1930,6 @@ gtnl.machine.eternal_greg_tech_workshop.incomplete=§cМашина неполн�
 
 gtnl.machine.etgw_fusion_module.name=EGTW - Модуль термоядерного реактора
 gtnl.machine.etgw_fusion_module.recipe_type=Термоядерный реактор
-gtnl.machine.egtw_fusion_module.casing=Подсказка 1 точка
 
 gtnl.machine.space_assembler.name=Космический ассемблер
 gtnl.machine.space_assembler.recipe_type=Космический ассемблер
@@ -2030,18 +1997,6 @@ gtnl.machine.nanites_circuit_assembly_factory.recipe_type=Сборщик цеп�
 
 gtnl.machine.etgw_eye_of_harmony_module.name=EGTW — Модуль EOH
 gtnl.machine.etgw_eye_of_harmony_module.recipe_type=Глаз Гармонии
-gtnl.machine.egtw_eye_of_harmony_module.info.0=На 900% быстрее, чем Око Гармонии
-gtnl.machine.egtw_eye_of_harmony_module.info.1=Фиксированная базовая вероятность успеха 60%
-gtnl.machine.egtw_eye_of_harmony_module.info.2=Шанс успеха увеличивается еще на 10% после каждой неудачи
-gtnl.machine.egtw_eye_of_harmony_module.info.3=Дополнительный шанс успеха сбрасывается после успеха
-gtnl.machine.egtw_eye_of_harmony_module.info.4=Использует платы для лазерного разгона
-gtnl.machine.egtw_eye_of_harmony_module.info.5=Выход ЕС фиксирован в 100 раз больше отображаемого значения рецепта
-gtnl.machine.egtw_eye_of_harmony_module.info.6=Сохраняет штраф за коэффициент переполнения
-gtnl.machine.egtw_eye_of_harmony_module.info.7=Фиксированная параллель 50 000
-gtnl.machine.egtw_eye_of_harmony_module.info.8=По умолчанию используется конденсированная сырая звездная плазменная смесь, переключитесь обратно на водород-гелий, щелкнув правой кнопкой мыши отверткой
-gtnl.machine.egtw_eye_of_harmony_module.info.9=Проверка вывода такая же, как и у Глаза Гармонии
-gtnl.machine.egtw_eye_of_harmony_module.info.10=Позволяет выполнять все рецепты
-gtnl.machine.egtw_eye_of_harmony_module.casing=Подсказка 1 точка
 
 gtnl.machine.aetron_pressor.name=Аэтрон Прессор
 gtnl.machine.aetron_pressor.recipe_type=Экструдер
@@ -2363,14 +2318,6 @@ gtnl.machine.cheat_ore_processing_factory.recipe_type=Быстрая обраб�
 
 gtnl.machine.nine_industrial_multi_machine.name=Универсальная матрица обработки
 gtnl.machine.nine_industrial_multi_machine.recipe_type=Универсальная обработка
-gtnl.machine.nine_industrial_multi_machine.info.0=Всего на §b∞%§7 быстрее обычных машин
-gtnl.machine.nine_industrial_multi_machine.info.1=Использует только §b0%§7 необходимой для рецепта мощности
-gtnl.machine.nine_industrial_multi_machine.info.2=Только §b2147483647§7 параллельно
-gtnl.machine.nine_industrial_multi_machine.info.3=Время работы по умолчанию заблокировано на уровне §b6,4 секунды§7
-gtnl.machine.nine_industrial_multi_machine.info.4=Когда пакетная обработка включена, время выполнения фиксируется на значении §b1t§7, вывод рецепта всегда равен §b2147483647§7
-gtnl.machine.nine_industrial_multi_machine.info.5=Если энерголюк не установлен, он автоматически перейдет в §bБеспроводной режим§7
-gtnl.machine.nine_industrial_multi_machine.info.6=В §bБеспроводной режим§7 поддерживается параллельное соединение с перекрестными рецептами и с перекрестными рецептами
-gtnl.machine.nine_industrial_multi_machine.info.7=§cОтказ от ответственности: не гарантирует, что все рецепты будут работать
 gtnl.machine.nine_industrial_multi_machine.mode.0=Протокол 0: переопределение системы
 gtnl.machine.nine_industrial_multi_machine.mode.1=Протокол 1: Приобретение ресурсов
 gtnl.machine.nine_industrial_multi_machine.mode.2=Протокол 2: Тепловое уклонение
@@ -2407,7 +2354,6 @@ gtnl.machine.nine_industrial_multi_machine.mode.32=Протокол 32: Осад
 gtnl.machine.nine_industrial_multi_machine.mode.33=Протокол 33: Имперское поражение
 gtnl.machine.nine_industrial_multi_machine.mode.34=Протокол 34: Звездная конвергенция
 gtnl.machine.nine_industrial_multi_machine.mode.35=Протокол 35: Заключение саги
-gtnl.machine.nine_industrial_multi_machine.casing=Любой §3Многофункциональный машинный блок§7
 
 gtnl.hatch.fluid_mana_input.name=Люк для ввода маны
 
@@ -2520,16 +2466,8 @@ gtnl.hatch.configuration_maintenance.processing_time=Время обработк
 
 gtnl.machine.steam_assembler.bronze.name=Steam Ассемблер
 gtnl.machine.steam_assembler.steel.name=Монтажник пара высокого давления
-gtnl.machine.steam_assembler.tooltip.0=Сборка компонентов с использованием давления пара
 
 gtnl.machine.hydraulic_super_buffer.name=Гидравлический супербуфер
-gtnl.machine.hydraulic_super_buffer.tooltip.0=Может буферизовать до 256 стопок предметов
-gtnl.machine.hydraulic_super_buffer.tooltip.1=Используйте отвертку, щелкните правой кнопкой мыши, чтобы откалибровать выходную мощность
-gtnl.machine.hydraulic_super_buffer.tooltip.2=Выводит 16 стопок по 64 предмета каждые 1/20 секунды
-gtnl.machine.hydraulic_super_buffer.tooltip.3=§7Входное напряжение: §e0§7 (§eПар§7)
-gtnl.machine.hydraulic_super_buffer.tooltip.4=§7Выходное напряжение: §e0§7 (§eПар§7)
-gtnl.machine.hydraulic_super_buffer.tooltip.5=§7Сампераж: §b0§7
-gtnl.machine.hydraulic_super_buffer.tooltip.6=§7Емкость: §9Нет функции передачи мощности!§7
 
 gtnl.hatch.breel.input_bus.steam.name=Входная шина (брил)
 gtnl.hatch.breel.input_bus.steam.tooltip.0=Вход предметов для паровых многоблочных машин
@@ -2948,10 +2886,6 @@ gtnl.hatch.big_steam_input.name=Большой паровой люк
 gtnl.machine.steam.total_capacity=Вся паропроизводительность:
 
 gtnl.machine.mana_tank.name=Танк с маной
-gtnl.machine.mana_tank.tooltip.0=Извлекайте ману из близлежащих запасов маны
-gtnl.machine.mana_tank.tooltip.1=Если обнаружен Вечный запас маны, он будет заполнен напрямую
-gtnl.machine.mana_tank.tooltip.2=Коэффициент конвертации 1:1
-gtnl.machine.mana_tank.tooltip.3=Используйте отвертку, щелкните правой кнопкой мыши для переключения режимов
 gtnl.machine.mana_tank.mode.pool=Извлекайте ману из запасов маны в резервуар маны
 gtnl.machine.mana_tank.mode.tank=Извлекайте ману из резервуара маны в хранилища маны
 
@@ -3026,10 +2960,6 @@ gtnl.machine.gas_collector.uiv.name=Эпический сборщик газа I
 gtnl.machine.gas_collector.umv.name=Эпический сборщик газа IV
 gtnl.machine.gas_collector.uxv.name=Легендарный газосборщик
 gtnl.machine.gas_collector.recipe_type=Газовый коллектор
-gtnl.machine.gas_collector.tooltip.0=Собирает различные виды газов из воздуха
-gtnl.machine.gas_collector.tooltip.1=Собирает различные виды газов из атмосферы
-gtnl.machine.gas_collector.tooltip.2=Собирает различные типы газов Солнечной системы
-gtnl.machine.gas_collector.tooltip.3=Собирает различные типы газов из Вселенной
 
 gtnl.hatch.tap_dynamo.lv.name=Нажмите «Динамо-Люк» (LV)
 gtnl.hatch.tap_dynamo.tooltip.0=Деньги говорят!
@@ -3061,7 +2991,6 @@ gtnl.hatch.explosion_dynamo.name=Люк взрывной динамо-машин
 gtnl.hatch.explosion_dynamo.tooltip.0=Генерирует энергию от взрывов.
 
 gtnl.machine.debug_research_station.name=Отладка исследовательской станции
-gtnl.machine.debug_research_station.tooltip.0=Немедленно сканирует рецепты исследовательской станции, не требует энергии
 
 gtnl.hatch.super_input_bus_me.name=Входная шина Super Stocking (ME)
 gtnl.hatch.super_input_bus_me.advanced.name=Усовершенствованная входная шина Super Stocking (ME)
@@ -3113,7 +3042,6 @@ gtnl.hatch.oredict_input_bus_me.info.online=§aАвтобус онлайн§r
 gtnl.hatch.oredict_input_bus_me.info.offline=§cАвтобус не в сети: %s§r
 
 gtnl.machine.energy_monitor.name=Энергетический монитор
-gtnl.machine.energy_monitor.tooltip.0=Контролируйте общее количество и использование энергии
 
 gtnl.hatch.vault_port.name=Сборка порта хранилища
 gtnl.hatch.vault_port.tooltip.0=Полный доступ к Хранилищу
@@ -3151,16 +3079,10 @@ gtnl.hatch.debug_data_access.tooltip.1=Добавляет все данные р
 gtnl.machine.gas_turbine.lv.name=Базовая газовая турбина
 gtnl.machine.gas_turbine.mv.name=Усовершенствованная газовая турбина
 gtnl.machine.gas_turbine.hv.name=Усовершенствованная газовая турбина II
-gtnl.machine.gas_turbine.tooltip.0=Требуются горючие газы
-gtnl.machine.gas_turbine.tooltip.1=Топливная эффективность: %s%%
-gtnl.machine.gas_turbine.tooltip.2=Емкость жидкости: %sл
 
 gtnl.machine.diesel_generator.lv.name=Базовый генератор сгорания
 gtnl.machine.diesel_generator.mv.name=Усовершенствованный генератор сгорания
 gtnl.machine.diesel_generator.hv.name=Усовершенствованный генератор сгорания II
-gtnl.machine.diesel_generator.tooltip.0=Требуется жидкое топливо
-gtnl.machine.diesel_generator.tooltip.1=Топливная эффективность: %s%%
-gtnl.machine.diesel_generator.tooltip.2=Емкость жидкости: %sл
 
 gtnl.hatch.energy_transfer_node.name=Универсальный узел передачи потока
 gtnl.hatch.energy_transfer_node.tooltip.0=§9Отличный помощник для активных трансформеров!
@@ -3178,12 +3100,6 @@ gtnl.hatch.energy_transfer_node.info.mode.merge=Текущий режим: Об�
 gtnl.hatch.energy_transfer_node.info.mode.split=Текущий режим: Сплит
 
 gtnl.machine.loot_bag_redemption.name=Машина для выкупа мешков с добычей
-gtnl.machine.loot_bag_redemption.tooltip.0=§3Вам повезло!
-gtnl.machine.loot_bag_redemption.tooltip.1=Автоматически извлекать предметы из мешков с добычей
-gtnl.machine.loot_bag_redemption.tooltip.2=Включает встроенный фильтр мусора
-gtnl.machine.loot_bag_redemption.tooltip.3=Поместите предмет в специальный слот, чтобы гарантировать его выпадение
-gtnl.machine.loot_bag_redemption.tooltip.4=Расходует 4 монеты техников за операцию
-gtnl.machine.loot_bag_redemption.tooltip.5=Получите дополнительное количество гарантированного трофея из мешков с добычей более высокого уровня (умножается на 3 за каждый уровень выше)
 
 gtnl.hatch.type_filtered_input_bus_me.name=Входная шина фильтрованного запаса (ME)
 gtnl.hatch.type_filtered_input_bus_me.advanced.name=Входная шина суперфильтрованного чулка (ME)
@@ -3465,7 +3381,6 @@ gtnl.hatch.configuration_drone_downlink.tooltip.1=§mДействительно 
 gtnl.hatch.configuration_drone_downlink.tooltip.2=§bЯ тоже!
 
 gtnl.machine.stellar_iris_controller.name=Контроллер звездной диафрагмы
-gtnl.machine.stellar_iris_controller.tooltip.0=Открывает дерево улучшений команды Stellar Iris
 
 gtnl.hatch.wireless_vacuum_conveyor.input.name=Вход беспроводного вакуумного конвейера
 gtnl.hatch.wireless_vacuum_conveyor.input.tooltip.0=Получает§e Компоненты схемы §7 от связанного выхода беспроводного вакуумного конвейера
@@ -3475,10 +3390,6 @@ gtnl.hatch.wireless_vacuum_conveyor.input.tooltip.2=Не требует ваку
 gtnl.machine.steam_turbine.lv.name=Базовая паровая турбина
 gtnl.machine.steam_turbine.mv.name=Усовершенствованная паровая турбина
 gtnl.machine.steam_turbine.hv.name=Усовершенствованная паровая турбина II
-gtnl.machine.steam_turbine.tooltip.0=Преобразует пар в ЕС
-gtnl.machine.steam_turbine.tooltip.1=Базовая эффективность: 2 л пара/ЕС
-gtnl.machine.steam_turbine.tooltip.2=Топливная эффективность: %s%%
-gtnl.machine.steam_turbine.tooltip.3=Емкость жидкости: %sл
 
 gtnl.hatch.wireless_vacuum_conveyor.output.name=Беспроводной вакуумный конвейер
 gtnl.hatch.wireless_vacuum_conveyor.output.tooltip.0=Отправляет §e компоненты схемы §7 на один связанный вход беспроводного вакуумного конвейера
@@ -3495,16 +3406,9 @@ BW_ExtraGlass.7.name=Блок боросиликатного стекла, ар�
 gtnl.machine.small_essentia_smeltery.lv.name=Базовая электрическая алхимическая печь
 gtnl.machine.small_essentia_smeltery.mv.name=Усовершенствованная электрическая алхимическая печь
 gtnl.machine.small_essentia_smeltery.hv.name=Усовершенствованная электрическая алхимическая печь II
-gtnl.machine.small_essentia_smeltery.tooltip.0=Динамически решает аспекты предметов, используя поведение Большой плавильни эссенции
-gtnl.machine.small_essentia_smeltery.tooltip.1=Базовое использование составляет 30 EU/t и 32 тика на эссенцию, со стандартным разгоном
-gtnl.machine.small_essentia_smeltery.tooltip.2=Выводит эссенцию через настраиваемую выходную поверхность в соседний транспорт или контейнер; Рекомендуется буферная пробирка Multi Essentia
-gtnl.machine.small_essentia_smeltery.tooltip.3=Внутренний буфер эссенции: %s
 gtnl.gui.small_essentia_smeltery.output=Выходная эссенция:
 
 gtnl.machine.structure_compiler.name=Отладочный компилятор конструкций
-gtnl.machine.structure_compiler.tooltip.0=Экспортирует многоблочные конструкции в файлы .mbs и записывает объявления StructureLib в журнал
-gtnl.machine.structure_compiler.tooltip.1=Сканирует загруженные блоки пакетами; максимальное выделение: %s блоков
-gtnl.machine.structure_compiler.tooltip.2=A: слева направо, B: сверху вниз, C: спереди назад; смещения задают положение контроллера
 gtnl.machine.structure_compiler.gui.file=Файл:
 gtnl.machine.structure_compiler.gui.file.tooltip=Имя файла без .mbs; строчные латинские буквы, цифры, подчёркивания и дефисы, до 64 символов. Сохраняется в папке игры в gtnl/structures.
 gtnl.machine.structure_compiler.gui.export=Экспортировать .mbs в папку игры и записать импорты, смещения и объявления элементов в журнал клиента
@@ -4882,25 +4786,6 @@ gtnl.machine.tooltip.parallel=Параллельно: %s%s
 gtnl.machine.steam.high_pressure.tooltip=Режим высокого давления удваивает скорость обработки и расход пара
 gtnl.machine.steam.overclocking_count=Счетчик разгона
 
-gtnl.machine.common.gtm.tooltip.0=на 67% быстрее, чем машины того же напряжения
-gtnl.machine.common.gtm.tooltip.1=Требуется всего 80% мощности рецепта
-gtnl.machine.common.gtm.tooltip.2=Начальная параллель равна 8
-gtnl.machine.common.gtm.tooltip.3=Установите люк параллельного управления, чтобы увеличить максимальную параллель и снизить энергопотребление!
-
-gtnl.machine.common.component_assembly_line.tooltip.0=Каждый уровень класса стекла и корпуса линии сборки компонентов обеспечивает дополнительное ускорение на 5% и снижение энергопотребления (умножение и суперпозиция)
-gtnl.machine.common.component_assembly_line.tooltip.1=Уровень корпуса конвейера сборки компонентов определяет максимальный уровень энергосклада +3. Механические блоки UIV открывают все уровни.
-
-gtnl.machine.common.wireless.tooltip.0=на 400% быстрее, чем машины того же напряжения
-gtnl.machine.common.wireless.tooltip.1=Требуется всего 60% мощности рецепта
-gtnl.machine.common.wireless.tooltip.2=Начальная параллель равна 8
-gtnl.machine.common.wireless.tooltip.3=Установите люк параллельного управления, чтобы увеличить максимальную параллель и снизить энергопотребление!
-gtnl.machine.common.wireless.tooltip.4=Параллельное управление Люк обеспечивает дополнительную параллель в 16 раз!
-gtnl.machine.common.wireless.tooltip.5=Повышение скорости изменено с аддитивного на мультипликативное, каждый уровень обеспечивает повышение скорости на 75%
-gtnl.machine.common.wireless.tooltip.6=Поддерживает параллельное использование перекрестных рецептов в беспроводном режиме
-gtnl.machine.common.wireless.tooltip.7=Машина может выполнять §cИдеальный разгон§7
-gtnl.machine.common.wireless.tooltip.8=Обновление беспроводной сети дает +500% скорости и -20% энергопотребления
-gtnl.machine.common.wireless.tooltip.9=Автоматически переходит в беспроводной режим, если не установлено энергозащитное устройство и обновление беспроводной сети
-gtnl.machine.common.wireless.tooltip.10=В беспроводном режиме напряжение параллельного управления Hatch level + 1, сила тока 4 ^ (уровень + 1) - 2
 gtnl.machine.common.wireless.mode.auto=Автоматически включает %2$s при отсутствии энергетического люка и наличии %1$s
 gtnl.machine.common.wireless.mode.power=В %s, %s и %s
 gtnl.machine.common.wireless.mode.voltage.per_tier=напряжение равно уровню %s + %s
@@ -4910,6 +4795,7 @@ gtnl.machine.common.wireless.mode.current.per_tier=сила тока равна 
 gtnl.machine.common.wireless.mode.current.fixed=сила тока равна %s
 gtnl.machine.common.wireless.mode.current.scaled=сила тока равна %s × 4 ^ уровень
 gtnl.machine.common.wireless.mode.recipes=Поддерживает параллельное выполнение разных рецептов в %s
+gtnl.machine.common.wireless.mode.recipes.multiple_types=В %s одновременно выполняются разные рецепты из разных категорий
 gtnl.machine.common.wireless.mode.recipes.perfect_oc=Поддерживает параллельное выполнение разных рецептов без потери эффективности при разгоне в %s
 gtnl.waila.wireless.upgrade=Беспроводное обновление установлено
 gtnl.waila.wireless.mode=Беспроводной режим
@@ -4940,14 +4826,6 @@ gtnl.waila.wireless.current_steam_cost=Текущее потребление п�
 gtnl.machine.void_miner.info.1=Общий ток не должен превышать 256 А
 
 gtnl.machine.integrated_ore_factory.recipe_type=Интегрированный переработчик руды
-gtnl.machine.integrated_ore_factory.tooltip.1=Это ОП. Я имею в виду переработчик руды.
-gtnl.machine.integrated_ore_factory.tooltip.2=Выполняйте всю обработку руды за один шаг.
-gtnl.machine.integrated_ore_factory.tooltip.3=Может перерабатывать до (65536 * максимальное напряжение) руд уровня одновременно.
-gtnl.machine.integrated_ore_factory.tooltip.4=Каждая руда стоит 30 евро/т, 2 л смазки, 200 л дистиллированной воды.
-gtnl.machine.integrated_ore_factory.tooltip.5=Время обработки зависит от режима.
-gtnl.machine.integrated_ore_factory.tooltip.6=Для переключения режима используйте отвертку.
-gtnl.machine.integrated_ore_factory.tooltip.7=Слегка щелкните отверткой, чтобы удалить каменную пыль.
-gtnl.machine.integrated_ore_factory.tooltip.8=Третий слой
 gtnl.machine.integrated_ore_factory.casing.0=Усовершенствованный корпус машины с иридиевым покрытием
 gtnl.machine.integrated_ore_factory.casing.1=Чистый корпус машины из нержавеющей стали
 gtnl.machine.integrated_ore_factory.casing.2=Армированное стекло
@@ -4962,7 +4840,6 @@ gtnl.machine.integrated_ore_factory.casing.10=Люк глушителя (вых�
 gtnl.machine.integrated_ore_factory.casing.11=Выходная шина (выходные продукты)
 
 gtnl.recipe.plasma_centrifuge=Плазменная центрифуга
-
 
 gtnl.gui.assembler_matrix.upload_pattern=Загрузите шаблон в доступную §9Матрицу ассемблера§r в текущей сети.
 gtnl.gui.quantum_crafting.mode=Режим квантового крафта
@@ -5341,7 +5218,6 @@ gtnl.nei.nuclear_reactor.guide.name=§6§lРуководство по ядерн
 gtnl.nei.nuclear_reactor.guide.fuel_rod=§6§lУрановый топливный стержень§r\n§0Соседние топливные стержни создают возбуждение. Каждый ортогонально примыкающий стержень дает х1,5; каждый соседний по диагонали стержень дает х1,2; стержень на расстоянии одного люка для жидкости дает x1,1. Возбуждение мультипликативно.\n§0Потребляет 4 единицы прочности в секунду (1 в режиме ожидания); потребление умножается на квадрат возбуждения;
 gtnl.nei.nuclear_reactor.guide.reflector=§6§lОтражатель нейтронов§r\n§0Поместите его в шину ядерного топлива: он отражает возбуждение ортогонально соседних топливных стержней, как если бы эта ячейка содержала еще один топливный стержень.\n§0Его собственная долговечность составляет одну восьмую от топлива стержни;\n§0Иридиевый отражатель нейтронов обладает бесконечной прочностью.
 gtnl.nei.nuclear_reactor.guide.heat_plate=§6§lПлотная инварная пластина§r\n§0Поместите ее в шину ядерного топлива: она копирует получаемое ею тепло в четыре соседние ячейки.\n§0После поглощения в общей сложности 240 000 HU она расплавляется в 1008 л расплавленного инвара, который выводится через выходной люк.
-
 
 key.gtnl.wireless_card_visualisation=Просмотр сети карты частоты цикла
 key.gtnl.wireless_card_auto=Переключить автоматическое подключение частотной карты

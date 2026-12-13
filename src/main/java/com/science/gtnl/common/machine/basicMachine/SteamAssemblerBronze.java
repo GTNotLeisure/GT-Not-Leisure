@@ -1,6 +1,6 @@
 package com.science.gtnl.common.machine.basicMachine;
 
-import net.minecraft.util.StatCollector;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 
 import gregtech.api.enums.SoundResource;
 import gregtech.api.enums.Textures;
@@ -21,14 +21,7 @@ import gregtech.common.modularui2.util.SteamTexture;
 public class SteamAssemblerBronze extends MTEBasicMachineBronze {
 
     public SteamAssemblerBronze(int aID, String aName, String aNameRegional) {
-        super(
-            aID,
-            aName,
-            aNameRegional,
-            StatCollector.translateToLocal("gtnl.machine.steam_assembler.tooltip.0"),
-            6,
-            1,
-            false);
+        super(aID, aName, aNameRegional, String.join(" ", MachineTooltip.description("steam-assembler")), 6, 1, false);
     }
 
     public SteamAssemblerBronze(String aName, String[] aDescription, ITexture[][][] aTextures) {

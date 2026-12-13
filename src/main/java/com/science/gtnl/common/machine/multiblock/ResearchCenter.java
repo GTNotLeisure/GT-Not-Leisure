@@ -31,6 +31,7 @@ import com.cleanroommc.modularui.utils.item.IItemHandlerModifiable;
 import com.cleanroommc.modularui.utils.item.ItemStackHandler;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.api.mixinHelper.IResearchStationMarker;
 import com.science.gtnl.common.gui.modularui.multiblock.ResearchCenterGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -68,7 +69,7 @@ import tectech.thing.metaTileEntity.multi.base.TTMultiblockBase;
 import tectech.thing.metaTileEntity.multi.base.render.TTRenderedExtendedFacingTexture;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class ResearchCenter extends MTEResearchStation implements IResearchStationMarker {
+public class ResearchCenter extends MTEResearchStation implements IResearchStationMarker, IMultiblockTooltipRules {
 
     private static final int MAX_PARALLEL = 4;
     private static final int FILTER_SLOTS = 4;

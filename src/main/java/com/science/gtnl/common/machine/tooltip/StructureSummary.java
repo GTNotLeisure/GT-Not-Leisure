@@ -33,11 +33,16 @@ public record StructureSummary(Size firstTier, Size allTiers, boolean hollow, Co
 
     public record ControllerPosition(int layer, boolean frontCenter) {}
 
-    public record HatchLine(String count, List<String> names, List<String> locations) {
+    public record HatchLine(String count, List<String> names, List<String> locations, List<Integer> dots) {
+
+        public HatchLine(String count, List<String> names, List<String> locations) {
+            this(count, names, locations, List.of());
+        }
 
         public HatchLine {
             names = List.copyOf(names);
             locations = List.copyOf(locations);
+            dots = List.copyOf(dots);
         }
     }
 

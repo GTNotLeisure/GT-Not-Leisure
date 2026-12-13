@@ -18,6 +18,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.beamline.BeamBuffer;
 import com.science.gtnl.common.gui.modularui.multiblock.BeamCombinerGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -44,7 +45,8 @@ import gtnhlanth.common.hatch.MTEHatchOutputBeamline;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
-public class BeamCombiner extends MTEBeamMultiBase<BeamCombiner> implements ISurvivalConstructable {
+public class BeamCombiner extends MTEBeamMultiBase<BeamCombiner>
+    implements ISurvivalConstructable, IMultiblockTooltipRules {
 
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":multiblock/beam_combiner";

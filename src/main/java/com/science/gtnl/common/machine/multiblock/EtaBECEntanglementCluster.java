@@ -30,7 +30,6 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -42,9 +41,11 @@ import org.jetbrains.annotations.NotNull;
 
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.gui.modularui.multiblock.EtaBECEntanglementClusterGui;
 import com.science.gtnl.common.machine.hatch.MaintenanceHooks;
 import com.science.gtnl.common.machine.hatch.ParallelControllerHatch;
+import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.render.tile.EtaBECEntanglementClusterRenderer;
 import com.science.gtnl.compat.waila.MachineOutputWaila;
 import com.science.gtnl.utils.StructureUtils;
@@ -61,7 +62,6 @@ import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEHatchInput;
 import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
-import gregtech.api.structure.StructureWrapperTooltipBuilder;
 import gregtech.api.structure.error.ErrorType;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.structure.error.StructureErrors;
@@ -81,7 +81,8 @@ import mcp.mobius.waila.overlay.tooltiprenderers.TTRenderBar;
 import tectech.thing.metaTileEntity.multi.bec.MTEBECGenerator;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERenderer {
+@IMetaTileEntity.SkipGenerateName
+public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERenderer, IMultiblockTooltipRules {
 
     public static final int WORKERS = 8;
     public static final int BASE_DURATION_TICKS = 600;
@@ -101,6 +102,11 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
     public EtaBECEntanglementCluster(MTEBECGenerator prototype) {
         super(prototype);
         useLongPower = true;
+    }
+
+    @Override
+    public String getLocalNameKey() {
+        return KEY + "name";
     }
 
     @Override
@@ -192,24 +198,31 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
 
     @Override
     protected MultiblockTooltipBuilder createTooltip() {
-        var tt = new StructureWrapperTooltipBuilder<>(structure);
-        String position = StatCollector.translateToLocal("GT5U.tooltip.bec-generator.hatch-pos");
-        tt.addMachineType(StatCollector.translateToLocal("gt.mbtt.machine_type.bec_generator"))
-            .addMarkdown(
-                new ResourceLocation(RESOURCE_ROOT_ID, "eta-bec-entanglement-cluster"),
-                Map.of("workers", WORKERS, "seconds", BASE_DURATION_TICKS / 20));
-        tt.addHatchLocationOverride(
-            List.of(InputHatch, Energy.or(ExoticEnergy), Maintenance, Parallel.INSTANCE),
-            position)
-            .addHatchLocationOverride(
-                BECHatches.Hatch,
-                StatCollector.translateToLocal("GT5U.tooltip.bec-generator.bec-hatch-pos"))
-            .beginStructureBlock(true)
-            .addController(
-                StatCollector.translateToLocalFormatted("gtnl.structure.tooltip.controller.front_center", 13));
-        tt.addAllCasingInfo()
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
+    }
+
+    @Override
+    public String getTooltipMachineType() {
+        return StatCollector.translateToLocal("gt.mbtt.machine_type.bec_generator");
+    }
+
+    @Override
+    public Map<String, Object> getTooltipVars() {
+        return Map.of("workers", WORKERS, "seconds", BASE_DURATION_TICKS / 20);
+    }
+
+    @Override
+    public boolean isStructureTooltipHollow() {
+        return true;
+    }
+
+    @Override
+    public String getStructureTooltipHatchLocation(String hatchLangKey) {
+        return StatCollector.translateToLocal(
+            BECHatches.Hatch.getDescriptionLangKey()
+                .equals(hatchLangKey) ? "GT5U.tooltip.bec-generator.bec-hatch-pos"
+                    : "GT5U.tooltip.bec-generator.hatch-pos");
     }
 
     public int getEntanglementDuration() {

@@ -291,6 +291,11 @@ public abstract class EternalGregTechWorkshopModule extends MultiMachineBase<Ete
     }
 
     @Override
+    public TooltipStats getTooltipStats() {
+        return null;
+    }
+
+    @Override
     public double getEUtDiscount() {
         return mEUtDiscount;
     }

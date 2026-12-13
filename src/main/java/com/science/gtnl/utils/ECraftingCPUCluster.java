@@ -80,6 +80,9 @@ public class ECraftingCPUCluster extends CraftingCPUCluster {
     }
 
     public void markDestroyed() {
+        // AE can still route refunds to this CPU until the grid refreshes its crafting cache.
+        this.waitingFor.resetStatus();
+        this.waitingForMissing.resetStatus();
         super.destroy();
         this.isComplete = true;
     }

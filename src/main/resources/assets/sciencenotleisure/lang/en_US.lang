@@ -697,7 +697,6 @@ tc.research_name.gtnl.majo_wand.journeys_end=Witch's Wand: Journey's End
 tc.research_text.gtnl.majo_wand.journeys_end=The story ends, but the magic remains
 tc.research_text.gtnl.majo_wand.journeys_end.0=The wand has traveled far with you. With ample room for magic inside it, your attention turns from the core to the aura that always flows around it. How might the two be joined more gently, and for longer?<BR><BR>Following the balanced patterns left by your earlier work, you open a small channel for each primal aspect. The final infusion connects them to the core, allowing it to gather magic slowly. Even resting quietly in your pack, the Vis within begins to return little by little.<BR><BR>You title the final page "Journey's End" and close your notes. A breeze stirs the map by the window; the wand still glows faintly on the desk. Once you have rested, there may be another place worth setting out for.
 
-
 tc.research_name.gtnl.timeStopPocketWatch=Time Stop Pocket Watch
 tc.research_text.gtnl.timeStopPocketWatch=Mastering the Secret of Time
 tc.research_text.gtnl.timeStopPocketWatch.0=In the ancient manuscripts of the Chronomantic school, records of the “Time Stop Pocket Watch” are scarce. It is said to have been first crafted by an alchemist weary of war and noise, longing to capture eternity within the flow of time. The construction of the watch itself is not complex—the true challenge lies in imbuing it with the essence of stillness. Rumors tell that the infusion must take place on the darkest night of the lunar cycle, surrounded by silent temporal crystals and hushed metals. Every thought of the practitioner must be held in perfect focus, lest the ritual turn awry and time itself lash back. If the ritual succeeds, one may briefly freeze the world’s flow at this very moment—but beware: time is never truly mastered. It merely waits for the moment to retaliate.
@@ -891,7 +890,6 @@ gtnl.waila.output_me_proxy.unlinked=§cThe device is unlinked§r
 gtnl.waila.output_me_proxy.target=Linked to Output at
 
 gtnl.machine.nuclear_reactor.name=Nuclear Reactor
-gtnl.machine.nuclear_reactor.tooltip.0=Heat Reactor
 gtnl.machine.nuclear_reactor.gui.steam_rate=Steam output
 gtnl.machine.nuclear_reactor.structure.tiers=All tiers: §65x5x5§7 / §67x5x7§7 / §69x5x9
 gtnl.machine.nuclear_reactor.structure.output_hatch=At least 1 output hatch required
@@ -990,12 +988,11 @@ gtnl.structure.tooltip.wireless_upgrade=Wireless Upgrade
 gtnl.structure.tooltip.wireless_upgrade.bonus=With a %s: %s
 gtnl.structure.tooltip.wireless_mode=Wireless Mode
 gtnl.structure.hatch.parallel_controller=Parallel Controller Hatch
+gtnl.structure.hatch.module=Processing Module
 gtnl.structure.hatch.exotic_dynamo=Multi-Amp or Laser Dynamo Hatch
 gtnl.structure.hatch.water_input=Input Hatch (Water)
 gtnl.machine.nuclear_reactor_t2.name=Nuclear Reactor II
-gtnl.machine.nuclear_reactor_t2.tooltip.0=An upgraded heat reactor with a larger 5×5 core.
 gtnl.machine.nuclear_reactor_t3.name=Nuclear Reactor III
-gtnl.machine.nuclear_reactor_t3.tooltip.0=An upgraded heat reactor with a rounded 7×7 core.
 
 gtnl.machine.siphon_turbine.name=Siphon Turbine
 gtnl.machine.siphon_turbine.recipe_type=Siphon Turbine
@@ -1094,17 +1091,6 @@ gtnl.gui.beam_combiner.buffered_types=Buffered particle types: %s
 gtnl.gui.beam_combiner.buffered_particles=Buffered particles: %s
 
 gtnl.machine.zeta_beam_synthesis_tower.name=ζ Faceted Beam Synthesis Tower
-gt.blockmachines.gtnl.eta_bec_entanglement_cluster.name=η Bose-Einstein Condensate Entanglement Cluster
-gtnl.machine.eta_bec_entanglement_cluster.status=Workers: %s/%s  Shared parallel limit: %s
-gtnl.machine.eta_bec_entanglement_cluster.blocked=Waiting for condensate network
-gtnl.gui.eta_bec_entanglement_cluster.parallel=Shared parallel: %s / %s
-gtnl.gui.eta_bec_entanglement_cluster.worker=Worker %02d | %s
-gtnl.gui.eta_bec_entanglement_cluster.state.idle=Idle
-gtnl.gui.eta_bec_entanglement_cluster.state.running=Running
-gtnl.gui.eta_bec_entanglement_cluster.state.output_blocked=Output blocked
-gtnl.gui.eta_bec_entanglement_cluster.power=Power usage / input capacity: %s / %s EU/t
-gtnl.gui.eta_bec_entanglement_cluster.resources=%s parallel | %s EU/t
-gtnl.gui.eta_bec_entanglement_cluster.progress=Progress: %ss / %ss (%s%%)
 gtnl.machine.zeta_beam_synthesis_tower.recipe_type=Beam Synthesis
 gtnl.gui.zeta_beam_synthesis.parallel=Shared parallel: %s / %s
 gtnl.gui.zeta_beam_synthesis.computation=Compute (need/supply): %s / %s C/s | %s used
@@ -1119,6 +1105,18 @@ gtnl.gui.zeta_beam_synthesis.state.waiting_power=Low power
 gtnl.gui.zeta_beam_synthesis.state.output_blocked=Output blocked
 gtnl.gui.zeta_beam_synthesis.state.paused=Paused
 gtnl.waila.zeta_beam_synthesis.resources=%s parallel | %s EU/t | %s C/s
+
+gtnl.machine.eta_bec_entanglement_cluster.name=η Bose-Einstein Condensate Entanglement Cluster
+gtnl.machine.eta_bec_entanglement_cluster.status=Workers: %s/%s  Shared parallel limit: %s
+gtnl.machine.eta_bec_entanglement_cluster.blocked=Waiting for condensate network
+gtnl.gui.eta_bec_entanglement_cluster.parallel=Shared parallel: %s / %s
+gtnl.gui.eta_bec_entanglement_cluster.worker=Worker %02d | %s
+gtnl.gui.eta_bec_entanglement_cluster.state.idle=Idle
+gtnl.gui.eta_bec_entanglement_cluster.state.running=Running
+gtnl.gui.eta_bec_entanglement_cluster.state.output_blocked=Output blocked
+gtnl.gui.eta_bec_entanglement_cluster.power=Power usage / input capacity: %s / %s EU/t
+gtnl.gui.eta_bec_entanglement_cluster.resources=%s parallel | %s EU/t
+gtnl.gui.eta_bec_entanglement_cluster.progress=Progress: %ss / %ss (%s%%)
 
 gtnl.machine.large_crop_breeder.name=Large Crop Breeder
 gtnl.machine.large_crop_breeder.recipe_type=Crop Breeder
@@ -1165,19 +1163,7 @@ gtnl.crop_breeder.alternatives=Any one of %s alternatives; required count: %s
 
 gtnl.machine.quantum_computer.name=Quantum Computer
 gtnl.machine.quantum_computer.recipe_type=CPU
-gtnl.machine.quantum_computer.tooltip.0=Can perform crafting tasks like a conventional CPU
-gtnl.machine.quantum_computer.tooltip.1=The number of crafting tasks a Quantum Computer can execute simultaneously is unlimited, as long as capacity allows
-gtnl.machine.quantum_computer.tooltip.2=Parallel threads can be shared across different tasks
-gtnl.machine.quantum_computer.tooltip.3=When receiving a crafting task, the Quantum Computer automatically "allocates" a small CPU
-gtnl.machine.quantum_computer.tooltip.4=Capacity = the amount consumed by this crafting task, Parallel threads = the number of threads available in this Quantum Computer
-gtnl.machine.quantum_computer.tooltip.5=The allocated small CPU consumes the remaining capacity of the Quantum Computer. It can keep allocating as long as enough capacity remains
-gtnl.machine.quantum_computer.tooltip.6=When a crafting task is completed, the allocated small CPU is "reclaimed" back into the Quantum Computer as free capacity
-gtnl.machine.quantum_computer.tooltip.7=You can observe the Quantum Computer creating new CPUs from an AE terminal
-gtnl.machine.quantum_computer.tooltip.8=Power consumption is the same as a conventional CPU
-gtnl.machine.quantum_computer.tooltip.9=No need to turn on; the machine is ready to use once assembled
-gtnl.machine.quantum_computer.tooltip.10=All internal blocks must be crafting storage or parallel processing units!
-gtnl.machine.quantum_computer.tooltip.11=§cNo blocks that could form part of the Quantum Computer can be placed on the outer surface, or the machine will fail
-gtnl.machine.quantum_computer.tooltip.12=§cWhen controller destroyed, it will try to return materials from the AE network above; if it fails, nothing is kept!
+gtnl.machine.quantum_computer.structure.interior=All internal blocks must be crafting storage or parallel processing units!
 gtnl.machine.quantum_computer.info.0=Multiblock size: %sx%sx%s
 gtnl.machine.quantum_computer.info.1=Co-processors: %s / Used: %s (%s)
 gtnl.machine.quantum_computer.info.2=Storage: %s / Used: %s (%s)
@@ -1265,13 +1251,6 @@ gtnl.machine.blood_soul_sacrificial_array.mode.blood_demon=Blood Demon Injection
 gtnl.machine.blood_soul_sacrificial_array.mode.falling_tower=GT Falling Tower
 gtnl.machine.blood_soul_sacrificial_array.mode.alchemic=Alchemic Chemistry
 gtnl.machine.blood_soul_sacrificial_array.recipe_type=Blood Demon Injection / GT Falling Tower / Alchemic Chemistry
-gtnl.machine.blood_soul_sacrificial_array.tooltip.0=§4§oSacrifical blood magic array.
-gtnl.machine.blood_soul_sacrificial_array.tooltip.1=The Parallel Control Hatch provides 4x parallel!
-gtnl.machine.blood_soul_sacrificial_array.tooltip.2=Power cost reduction is replaced by LP consumption reduction.
-gtnl.machine.blood_soul_sacrificial_array.tooltip.3=Directly draws LP from the machine owner's network.
-gtnl.machine.blood_soul_sacrificial_array.tooltip.4=Using Amonk’s Blood Orb ignores all LP consumption.
-gtnl.machine.blood_soul_sacrificial_array.tooltip.5=Right click on the machine using a wire cutter to turn on and off the falling tower rendering
-gtnl.machine.blood_soul_sacrificial_array.tooltip.casing=Front-left-right Mining Black Plutonium Casing
 gtnl.machine.blood_soul_sacrificial_array.render.enabled=Enabled Falling Tower Render
 gtnl.machine.blood_soul_sacrificial_array.render.disabled=Disabled Falling Tower Render
 
@@ -1661,6 +1640,8 @@ gtnl.recipe.metadata.resource_collection_module.3=Requires MK-XI Mining Drones x
 gtnl.recipe.metadata.resource_collection_module.4=Requires MK-XII Mining Drones x 16
 gtnl.recipe.metadata.resource_collection_module.5=Requires MK-XIII Mining Drones x 16
 gtnl.machine.resource_collection_module.recipe_type=Space Mining / Space Drilling
+gtnl.machine.resource_collection_module.parallel_limit=With a Parallel Control Hatch, max parallel is the hatch's parallel
+gtnl.machine.resource_collection_module.parallel_bonus=Each Parallel Control Hatch tier reduces the power multiplier by 2%, and from tier 2 on each tier reduces recipe time by 2%
 gtnl.machine.resource_collection_module.mode.0=Space Mining
 gtnl.machine.resource_collection_module.mode.1=Space Drilling
 GT5U.gui.text.recipe_result.gtnl.no_mining_drone=§7No mining drones found
@@ -1671,13 +1652,6 @@ gtnl.machine.extreme_fusion_reactor_mk_iii.name=Extreme Fusion Reactor Mk III
 gtnl.machine.extreme_fusion_reactor_mk_iv.name=Extreme Fusion Reactor Mk IV
 gtnl.machine.extreme_fusion_reactor_mk_v.name=Extreme Fusion Reactor Mk V
 gtnl.machine.extreme_fusion_reactor.recipe_type=Fusion Reactor
-gtnl.machine.extreme_fusion_reactor.tooltip.0=§rSimulates the power of a star.
-gtnl.machine.extreme_fusion_reactor.tooltip.1=%s%% faster than fusion reactors of the same tier
-gtnl.machine.extreme_fusion_reactor.tooltip.2=Only requires %s%% of the recipe's power demand
-gtnl.machine.extreme_fusion_reactor.tooltip.3=Does not consume recipe startup energy, but you still need the corresponding startup energy to turn it on
-gtnl.machine.extreme_fusion_reactor.tooltip.4=Energy storage limit:
-gtnl.machine.extreme_fusion_reactor.tooltip.5=Fusion cannot be performed when the recipe voltage exceeds %s
-gtnl.machine.extreme_fusion_reactor.tooltip.casing=Any fusion machine block
 
 gtnl.machine.large_steam_centrifuge.name=Large Steam Centrifuge
 gtnl.machine.large_steam_centrifuge.recipe_type=Centrifuge
@@ -1921,10 +1895,6 @@ gtnl.machine.nanites_integrated_processing_center.recipe_type=Nano Convergence N
 gtnl.machine.nanites_integrated_processing_center.metadata.requires_bioengineering_module=Requires Bioengineering Module
 gtnl.machine.nanites_integrated_processing_center.metadata.requires_ore_extraction_module=Requires Ore Extraction Module
 gtnl.machine.nanites_integrated_processing_center.metadata.requires_polymer_twisting_module=Requires Polymer Twisting Module
-gtnl.machine.nanites_integrated_processing_center.tooltip.0=Advanced nano-manufacturing facility.
-gtnl.machine.nanites_integrated_processing_center.tooltip.1=Install the corresponding module to unlock the related recipe
-gtnl.machine.nanites_integrated_processing_center.tooltip.2=Each level of coil grade provides an additional 10% acceleration and power consumption reduction (multiplication and stacking)
-gtnl.machine.nanites_integrated_processing_center.tooltip.casing=Any Radiant Naquadah Alloy Machine Casing
 GT5U.gui.text.recipe_result.gtnl.machine.nanites_integrated_processing_center.error.missing_bioengineering_module=§dRequires Bioengineering Module
 GT5U.gui.text.recipe_result.gtnl.machine.nanites_integrated_processing_center.error.missing_ore_extraction_module=§dRequires Ore Extraction Module
 GT5U.gui.text.recipe_result.gtnl.machine.nanites_integrated_processing_center.error.missing_polymer_twisting_module=§dRequires Polymer Twisting Module
@@ -1932,7 +1902,6 @@ GT5U.gui.text.recipe_result.gtnl.machine.nanites_integrated_processing_center.er
 gtnl.machine.bioengineering_module.name=Bioengineering Module
 gtnl.machine.polymer_twisting_module.name=Polymer Twisting Module
 gtnl.machine.ore_extraction_module.name=Ore Extraction Module
-gtnl.machine.nanites_module.tooltip.casing=Hint 1 dots
 
 gtnl.machine.super_space_elevator.name=Super Space Elevator
 gtnl.machine.super_space_elevator.recipe_type=Space Elevator
@@ -1949,7 +1918,6 @@ gtnl.machine.large_gas_collector.recipe_type=Gas Collector
 gtnl.machine.eternal_greg_tech_workshop.name=Eternal GregTech Workshop
 gtnl.recipe.eternal_greg_tech_workshop_upgrade=Eternal GregTech Workshop Module Upgrade
 gtnl.machine.eternal_greg_tech_workshop.recipe_type=Eternal GregTech Workshop Central Control Center
-gtnl.machine.eternal_gregtech_workshop.casing=Hint 1 dots
 gtnl.machine.eternal_greg_tech_workshop.update_structure_check=Refresh module connection status
 gtnl.machine.eternal_greg_tech_workshop.extra_module=Extra Structure:
 gtnl.machine.eternal_greg_tech_workshop.extra_module.on=Enable
@@ -1962,7 +1930,6 @@ gtnl.machine.eternal_greg_tech_workshop.incomplete=§cMachine Incomplete
 
 gtnl.machine.etgw_fusion_module.name=EGTW - Fusion Reactor Module
 gtnl.machine.etgw_fusion_module.recipe_type=Fusion Reactor
-gtnl.machine.egtw_fusion_module.casing=Hint 1 dots
 
 gtnl.machine.space_assembler.name=Space Assembler
 gtnl.machine.space_assembler.recipe_type=Space Assembler
@@ -2030,18 +1997,6 @@ gtnl.machine.nanites_circuit_assembly_factory.recipe_type=Circuit Assembler
 
 gtnl.machine.etgw_eye_of_harmony_module.name=EGTW - EOH Module
 gtnl.machine.etgw_eye_of_harmony_module.recipe_type=Eye Of Harmony
-gtnl.machine.egtw_eye_of_harmony_module.info.0=900% faster than the Eye of Harmony
-gtnl.machine.egtw_eye_of_harmony_module.info.1=Fixed base success rate of 60%
-gtnl.machine.egtw_eye_of_harmony_module.info.2=Success rate increases by an additional 10% after each failure
-gtnl.machine.egtw_eye_of_harmony_module.info.3=Additional success rate resets after a success
-gtnl.machine.egtw_eye_of_harmony_module.info.4=Uses circuit boards for laser overclocking
-gtnl.machine.egtw_eye_of_harmony_module.info.5=EU output is fixed at 100 times the recipe’s displayed value
-gtnl.machine.egtw_eye_of_harmony_module.info.6=Keeps overflow ratio success rate penalty
-gtnl.machine.egtw_eye_of_harmony_module.info.7=Fixed parallel of 50,000
-gtnl.machine.egtw_eye_of_harmony_module.info.8=By default uses Condensed Raw Stellar Plasma Mixture, switch back to Hydrogen-Helium with screwdriver right-click
-gtnl.machine.egtw_eye_of_harmony_module.info.9=Hatch check same as Eye of Harmony
-gtnl.machine.egtw_eye_of_harmony_module.info.10=Allows execution of all recipes
-gtnl.machine.egtw_eye_of_harmony_module.casing=Hint 1 dots
 
 gtnl.machine.aetron_pressor.name=Aetron Pressor
 gtnl.machine.aetron_pressor.recipe_type=Extruder
@@ -2363,14 +2318,6 @@ gtnl.machine.cheat_ore_processing_factory.recipe_type=Fast Ore Processing for Ch
 
 gtnl.machine.nine_industrial_multi_machine.name=Universal Processing Matrix
 gtnl.machine.nine_industrial_multi_machine.recipe_type=Universal Processing
-gtnl.machine.nine_industrial_multi_machine.info.0=Only §b∞%§7 faster than normal machines
-gtnl.machine.nine_industrial_multi_machine.info.1=Only uses §b0%§7 of the required power for the recipe
-gtnl.machine.nine_industrial_multi_machine.info.2=Only §b2147483647§7 parallel
-gtnl.machine.nine_industrial_multi_machine.info.3=Default run time locked at §b6.4 seconds§7
-gtnl.machine.nine_industrial_multi_machine.info.4=When batch processing is enabled, run time is locked at §b1t§7, recipe output is always §b2147483647§7
-gtnl.machine.nine_industrial_multi_machine.info.5=If no energy hatch is installed, it will automatically enter §bWireless Mode§7
-gtnl.machine.nine_industrial_multi_machine.info.6=In §bWireless Mode§7, supports cross-recipe and cross-recipe-type parallel
-gtnl.machine.nine_industrial_multi_machine.info.7=§cDisclaimer: Does not guarantee that all recipes will work
 gtnl.machine.nine_industrial_multi_machine.mode.0=Protocol 0: System Override
 gtnl.machine.nine_industrial_multi_machine.mode.1=Protocol 1: Resource Acquisition
 gtnl.machine.nine_industrial_multi_machine.mode.2=Protocol 2: Thermal Evasion
@@ -2407,7 +2354,6 @@ gtnl.machine.nine_industrial_multi_machine.mode.32=Protocol 32: Siege Terror
 gtnl.machine.nine_industrial_multi_machine.mode.33=Protocol 33: Imperial Defeat
 gtnl.machine.nine_industrial_multi_machine.mode.34=Protocol 34: Stellar Convergence
 gtnl.machine.nine_industrial_multi_machine.mode.35=Protocol 35: Saga Conclusion
-gtnl.machine.nine_industrial_multi_machine.casing=Any §3Multi-Functional Mechanical Block§7
 
 gtnl.hatch.fluid_mana_input.name=Mana Input Hatch
 
@@ -2520,16 +2466,8 @@ gtnl.hatch.configuration_maintenance.processing_time=Configuration machine proce
 
 gtnl.machine.steam_assembler.bronze.name=Steam Assembler
 gtnl.machine.steam_assembler.steel.name=High-Pressure Steam Assembler
-gtnl.machine.steam_assembler.tooltip.0=Assembles components using steam pressure
 
 gtnl.machine.hydraulic_super_buffer.name=Hydraulic Super Buffer
-gtnl.machine.hydraulic_super_buffer.tooltip.0=Can buffer up to 256 item stacks
-gtnl.machine.hydraulic_super_buffer.tooltip.1=Use screwdriver right-click to calibrate output amount
-gtnl.machine.hydraulic_super_buffer.tooltip.2=Outputs 16 stacks of 64 items every 1/20 second
-gtnl.machine.hydraulic_super_buffer.tooltip.3=§7Voltage IN: §e0§7 (§eSteam§7)
-gtnl.machine.hydraulic_super_buffer.tooltip.4=§7Voltage OUT: §e0§7 (§eSteam§7)
-gtnl.machine.hydraulic_super_buffer.tooltip.5=§7Amperage: §b0§7
-gtnl.machine.hydraulic_super_buffer.tooltip.6=§7Capacity: §9No power transfer function!§7
 
 gtnl.hatch.breel.input_bus.steam.name=Input Bus (Breel)
 gtnl.hatch.breel.input_bus.steam.tooltip.0=Item Input for Steam Multiblocks
@@ -2948,10 +2886,6 @@ gtnl.hatch.big_steam_input.name=Large Steam Hatch
 gtnl.machine.steam.total_capacity=All Steam Capacity: 
 
 gtnl.machine.mana_tank.name=Mana Tank
-gtnl.machine.mana_tank.tooltip.0=Extract mana from nearby mana pools
-gtnl.machine.mana_tank.tooltip.1=If an Eternal Mana Pool is detected, it will be filled directly
-gtnl.machine.mana_tank.tooltip.2=Conversion ratio is 1:1
-gtnl.machine.mana_tank.tooltip.3=Use screwdriver right-click to toggle modes
 gtnl.machine.mana_tank.mode.pool=Extract mana from mana pools to Mana Tank
 gtnl.machine.mana_tank.mode.tank=Extract mana from Mana Tank to mana pools
 
@@ -3026,10 +2960,6 @@ gtnl.machine.gas_collector.uiv.name=Epic Gas Collector III
 gtnl.machine.gas_collector.umv.name=Epic Gas Collector IV
 gtnl.machine.gas_collector.uxv.name=Legendary Gas Collector
 gtnl.machine.gas_collector.recipe_type=Gas Collector
-gtnl.machine.gas_collector.tooltip.0=Collects various types of gases from the air
-gtnl.machine.gas_collector.tooltip.1=Collects various types of gases from the atmosphere
-gtnl.machine.gas_collector.tooltip.2=Collects various types of gases from the solar system
-gtnl.machine.gas_collector.tooltip.3=Collects various types of gases from the universe
 
 gtnl.hatch.tap_dynamo.lv.name=Tap Dynamo Hatch (LV)
 gtnl.hatch.tap_dynamo.tooltip.0=Money talks!
@@ -3061,7 +2991,6 @@ gtnl.hatch.explosion_dynamo.name=Explosion Dynamo Hatch
 gtnl.hatch.explosion_dynamo.tooltip.0=Generates energy from explosions.
 
 gtnl.machine.debug_research_station.name=Debug Research Station
-gtnl.machine.debug_research_station.tooltip.0=Immediately scans Research Station recipes, requires no energy
 
 gtnl.hatch.super_input_bus_me.name=Super Stocking Input Bus (ME)
 gtnl.hatch.super_input_bus_me.advanced.name=Advanced Super Stocking Input Bus (ME)
@@ -3113,7 +3042,6 @@ gtnl.hatch.oredict_input_bus_me.info.online=§aThe bus is online§r
 gtnl.hatch.oredict_input_bus_me.info.offline=§cThe bus is offline: %s§r
 
 gtnl.machine.energy_monitor.name=Energy Monitor
-gtnl.machine.energy_monitor.tooltip.0=Monitor the total amount and usage of energy
 
 gtnl.hatch.vault_port.name=Vault Port Assembly
 gtnl.hatch.vault_port.tooltip.0=All-in-one access for the Vault
@@ -3151,16 +3079,10 @@ gtnl.hatch.debug_data_access.tooltip.1=Adds all Assembly Line Recipes Data Stick
 gtnl.machine.gas_turbine.lv.name=Basic Gas Turbine
 gtnl.machine.gas_turbine.mv.name=Advanced Gas Turbine
 gtnl.machine.gas_turbine.hv.name=Advanced Gas Turbine II
-gtnl.machine.gas_turbine.tooltip.0=Requires flammable Gases
-gtnl.machine.gas_turbine.tooltip.1=Fuel efficiency: %s%%
-gtnl.machine.gas_turbine.tooltip.2=Fluid capacity: %sL
 
 gtnl.machine.diesel_generator.lv.name=Basic Combustion Generator
 gtnl.machine.diesel_generator.mv.name=Advanced Combustion Generator
 gtnl.machine.diesel_generator.hv.name=Advanced Combustion Generator II
-gtnl.machine.diesel_generator.tooltip.0=Requires liquid Fuel
-gtnl.machine.diesel_generator.tooltip.1=Fuel efficiency: %s%%
-gtnl.machine.diesel_generator.tooltip.2=Fluid capacity: %sL
 
 gtnl.hatch.energy_transfer_node.name=Universal Flux Transfer Node
 gtnl.hatch.energy_transfer_node.tooltip.0=§9A great helper for Active Transformers!
@@ -3178,12 +3100,6 @@ gtnl.hatch.energy_transfer_node.info.mode.merge=Current mode: Merge
 gtnl.hatch.energy_transfer_node.info.mode.split=Current mode: Split
 
 gtnl.machine.loot_bag_redemption.name=Loot Bag Redemption Machine
-gtnl.machine.loot_bag_redemption.tooltip.0=§3You're feeling lucky!
-gtnl.machine.loot_bag_redemption.tooltip.1=Automatically extract items from loot bags
-gtnl.machine.loot_bag_redemption.tooltip.2=Includes a built-in trash loot filter
-gtnl.machine.loot_bag_redemption.tooltip.3=Place an item in the special slot to guarantee it drops
-gtnl.machine.loot_bag_redemption.tooltip.4=Consumes 4 Technician Coins per operation
-gtnl.machine.loot_bag_redemption.tooltip.5=Gain extra amount of guaranteed drop from higher level loot bags (multiplied by 3 per level above)
 
 gtnl.hatch.type_filtered_input_bus_me.name=Filtered Stocking Input Bus (ME)
 gtnl.hatch.type_filtered_input_bus_me.advanced.name=Super Filtered Stocking Input Bus (ME)
@@ -3465,7 +3381,6 @@ gtnl.hatch.configuration_drone_downlink.tooltip.1=§mIndeed a bit greedy
 gtnl.hatch.configuration_drone_downlink.tooltip.2=§bMe too!
 
 gtnl.machine.stellar_iris_controller.name=Stellar Iris Controller
-gtnl.machine.stellar_iris_controller.tooltip.0=Opens the team Stellar Iris upgrade tree
 
 gtnl.hatch.wireless_vacuum_conveyor.input.name=Wireless Vacuum Conveyor Input
 gtnl.hatch.wireless_vacuum_conveyor.input.tooltip.0=Receives§e Circuit Components §7from a linked Wireless Vacuum Conveyor Output
@@ -3475,10 +3390,6 @@ gtnl.hatch.wireless_vacuum_conveyor.input.tooltip.2=Does not require Vacuum Conv
 gtnl.machine.steam_turbine.lv.name=Basic Steam Turbine
 gtnl.machine.steam_turbine.mv.name=Advanced Steam Turbine
 gtnl.machine.steam_turbine.hv.name=Advanced Steam Turbine II
-gtnl.machine.steam_turbine.tooltip.0=Converts steam into EU
-gtnl.machine.steam_turbine.tooltip.1=Base efficiency: 2L steam/EU
-gtnl.machine.steam_turbine.tooltip.2=Fuel efficiency: %s%%
-gtnl.machine.steam_turbine.tooltip.3=Fluid capacity: %sL
 
 gtnl.hatch.wireless_vacuum_conveyor.output.name=Wireless Vacuum Conveyor Output
 gtnl.hatch.wireless_vacuum_conveyor.output.tooltip.0=Sends§e Circuit Components §7to one linked Wireless Vacuum Conveyor Input
@@ -3495,16 +3406,9 @@ BW_ExtraGlass.7.name=Quark Gluon Plasma Reinforced Borosilicate Glass Block
 gtnl.machine.small_essentia_smeltery.lv.name=Basic Electric Alchemical Furnace
 gtnl.machine.small_essentia_smeltery.mv.name=Advanced Electric Alchemical Furnace
 gtnl.machine.small_essentia_smeltery.hv.name=Advanced Electric Alchemical Furnace II
-gtnl.machine.small_essentia_smeltery.tooltip.0=Dynamically resolves item aspects using the Large Essentia Smeltery behavior
-gtnl.machine.small_essentia_smeltery.tooltip.1=Base usage is 30 EU/t and 32 ticks per essentia, with standard overclocking
-gtnl.machine.small_essentia_smeltery.tooltip.2=Outputs essentia through the configurable output face into an adjacent transport or container; Multi Essentia Buffer Tube recommended
-gtnl.machine.small_essentia_smeltery.tooltip.3=Internal essentia buffer: %s
 gtnl.gui.small_essentia_smeltery.output=Output Essentia:
 
 gtnl.machine.structure_compiler.name=Debug Structure Compiler
-gtnl.machine.structure_compiler.tooltip.0=Exports multiblock structures as native .mbs files and logs StructureLib declarations
-gtnl.machine.structure_compiler.tooltip.1=Scans loaded blocks in batches; maximum selection: %s blocks
-gtnl.machine.structure_compiler.tooltip.2=A: left to right, B: top to bottom, C: front to back; offsets locate the controller
 gtnl.machine.structure_compiler.gui.file=File:
 gtnl.machine.structure_compiler.gui.file.tooltip=File name without .mbs; lowercase letters, digits, underscores and hyphens, up to 64 characters. Saved in your game directory under gtnl/structures.
 gtnl.machine.structure_compiler.gui.export=Export .mbs to your game directory and print imports, offsets and element declarations to your client log
@@ -4882,25 +4786,6 @@ gtnl.machine.tooltip.parallel=Parallel: %s%s
 gtnl.machine.steam.high_pressure.tooltip=High pressure mode doubles processing speed and steam consumption
 gtnl.machine.steam.overclocking_count=Overclocking count
 
-gtnl.machine.common.gtm.tooltip.0=67% faster than machines of the same voltage
-gtnl.machine.common.gtm.tooltip.1=Only requires 80% of the recipe's power
-gtnl.machine.common.gtm.tooltip.2=Initial parallel is 8
-gtnl.machine.common.gtm.tooltip.3=Install Parallel Control Hatch to increase max parallel and reduce power consumption!
-
-gtnl.machine.common.component_assembly_line.tooltip.0=Each level of Glass and Component Assembly Line Casing grade provides an additional 5% acceleration and power consumption reduction (multiplication and superposition)
-gtnl.machine.common.component_assembly_line.tooltip.1=The level of the Component Assembly Line Casing determines the maximum level of the energy warehouse + 3. UIV mechanical blocks unlock all levels.
-
-gtnl.machine.common.wireless.tooltip.0=400% faster than machines of the same voltage
-gtnl.machine.common.wireless.tooltip.1=Only requires 60% of the recipe's power
-gtnl.machine.common.wireless.tooltip.2=Initial parallel is 8
-gtnl.machine.common.wireless.tooltip.3=Install Parallel Control Hatch to increase max parallel and reduce power consumption!
-gtnl.machine.common.wireless.tooltip.4=Parallel control Hatch provide an additional 16x parallel!
-gtnl.machine.common.wireless.tooltip.5=Speed boost changed from additive to multiplicative, each level provides 75% speed boost
-gtnl.machine.common.wireless.tooltip.6=Supports cross-recipe parallel in wireless mode
-gtnl.machine.common.wireless.tooltip.7=Machine can perform §cPerfect Overclock§7
-gtnl.machine.common.wireless.tooltip.8=Wireless upgrade grants +500% speed and -20% power use
-gtnl.machine.common.wireless.tooltip.9=Automatically enters wireless mode if no energy hatch and wireless upgrade is installed
-gtnl.machine.common.wireless.tooltip.10=In wireless mode, the voltage is the parallel control Hatch level + 1, amperage is 4 ^ (level + 1) - 2
 gtnl.machine.common.wireless.mode.auto=Enters %2$s automatically when no energy hatch is present and a %1$s is installed
 gtnl.machine.common.wireless.mode.power=In %s, %s and %s
 gtnl.machine.common.wireless.mode.voltage.per_tier=voltage is %s tier + %s
@@ -4910,6 +4795,7 @@ gtnl.machine.common.wireless.mode.current.per_tier=amperage is %s × 4 ^ tier - 
 gtnl.machine.common.wireless.mode.current.fixed=amperage is %s
 gtnl.machine.common.wireless.mode.current.scaled=amperage is %s × 4 ^ tier
 gtnl.machine.common.wireless.mode.recipes=Supports cross-recipe parallels in %s
+gtnl.machine.common.wireless.mode.recipes.multiple_types=Supports parallel processing across recipes and recipe types in %s
 gtnl.machine.common.wireless.mode.recipes.perfect_oc=Supports cross-recipe parallels and loses no efficiency when overclocked in %s
 gtnl.waila.wireless.upgrade=Wireless Upgrade Installed
 gtnl.waila.wireless.mode=Wireless Mode
@@ -4940,14 +4826,6 @@ gtnl.waila.wireless.current_steam_cost=Current Steam Consumption
 gtnl.machine.void_miner.info.1=Total ampere must not exceed 256A
 
 gtnl.machine.integrated_ore_factory.recipe_type=Integrated Ore Processor
-gtnl.machine.integrated_ore_factory.tooltip.1=It is OP. I mean ore processor.
-gtnl.machine.integrated_ore_factory.tooltip.2=Do all ore processing in one step.
-gtnl.machine.integrated_ore_factory.tooltip.3=Can process up to (65536 * max voltage) tier ores at a time.
-gtnl.machine.integrated_ore_factory.tooltip.4=Every ore costs 30EU/t, 2L lubricant, 200L distilled water.
-gtnl.machine.integrated_ore_factory.tooltip.5=Processing time is dependent on mode.
-gtnl.machine.integrated_ore_factory.tooltip.6=Use a screwdriver to switch mode.
-gtnl.machine.integrated_ore_factory.tooltip.7=Sneak click with screwdriver to void the stone dust.
-gtnl.machine.integrated_ore_factory.tooltip.8=The third layer
 gtnl.machine.integrated_ore_factory.casing.0=Advanced Iridium Plated Machine Casing
 gtnl.machine.integrated_ore_factory.casing.1=Clean Stainless Steel Machine Casing
 gtnl.machine.integrated_ore_factory.casing.2=Reinforced Glass
@@ -4962,7 +4840,6 @@ gtnl.machine.integrated_ore_factory.casing.10=Muffler Hatch (Output Pollution)
 gtnl.machine.integrated_ore_factory.casing.11=Output Bus (Output products)
 
 gtnl.recipe.plasma_centrifuge=Plasma Centrifuge
-
 
 gtnl.gui.assembler_matrix.upload_pattern=Upload pattern to available §9Assembler Matrix§r in current network.
 gtnl.gui.quantum_crafting.mode=Quantum Crafting Mode
@@ -5341,7 +5218,6 @@ gtnl.nei.nuclear_reactor.guide.name=§6§lNuclear Reactor Guide§r
 gtnl.nei.nuclear_reactor.guide.fuel_rod=§6§lUranium Fuel Rod§r\n§0Adjacent fuel rods create excitation. Every orthogonally adjacent rod gives x1.5; every diagonally adjacent rod gives x1.2; a rod one fluid hatch away gives x1.1. Excitation is multiplicative.\n§0Consumes 4 durability per second (1 while idle); the consumption is multiplied by the square of the excitation;
 gtnl.nei.nuclear_reactor.guide.reflector=§6§lNeutron Reflector§r\n§0Put it in the Nuclear Fuel Item Bus: it bounces back the excitation of the orthogonally adjacent fuel rods, as if that cell held one more fuel rod.\n§0Its own durability use is one eighth of a fuel rod's;\n§0The Iridium Neutron Reflector has infinite durability.
 gtnl.nei.nuclear_reactor.guide.heat_plate=§6§lDense Invar Plate§r\n§0Put it in the Nuclear Fuel Item Bus: it copies the heat it receives to the four adjacent cells.\n§0After absorbing 240,000 HU in total it melts into 1008L of Molten Invar, which is output through the output hatch.
-
 
 key.gtnl.wireless_card_visualisation=Cycle Frequency Card Network View
 key.gtnl.wireless_card_auto=Toggle frequency card auto-connect

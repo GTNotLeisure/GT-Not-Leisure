@@ -40,7 +40,7 @@ public class MatterCluster extends ItemMatterCluster {
     public static final String COUNTTAG = "count";
     public static final String MAINCOUNTTAG = "total";
 
-    public static int CAPACITY = 64 * 1024;
+    public static final int CAPACITY = 64 * 1024;
 
     public IIcon iconFull;
     public IIcon cosmicIcon;
@@ -76,11 +76,10 @@ public class MatterCluster extends ItemMatterCluster {
         NBTTagCompound clustertag = stack.getTagCompound()
             .getCompoundTag(MAINTAG);
 
+        int size = clustertag.getInteger(MAINCOUNTTAG);
+        int capacity = size > CAPACITY ? MAX_SUPER_CRITICAL_CAPACITY : CAPACITY;
         tooltip.add(
-            clustertag.getInteger(MAINCOUNTTAG) + "/"
-                + CAPACITY
-                + " "
-                + StatCollector.translateToLocal("reavaritia.item.matter_cluster.counter"));
+            size + "/" + capacity + " " + StatCollector.translateToLocal("reavaritia.item.matter_cluster.counter"));
         tooltip.add("");
 
         if (GuiScreen.isShiftKeyDown()) {
@@ -236,7 +235,7 @@ public class MatterCluster extends ItemMatterCluster {
         int donorcount = getReAvaritiaClusterSize(donor);
         int recipientcount = getReAvaritiaClusterSize(recipient);
 
-        if (donorcount == 0 || donorcount == CAPACITY || recipientcount == CAPACITY) {
+        if (donorcount <= 0 || donorcount >= CAPACITY || recipientcount >= CAPACITY) {
             return;
         }
 
@@ -292,6 +291,8 @@ public class MatterCluster extends ItemMatterCluster {
 
     @Override
     public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
+        // Super-critical clusters must be unpacked by the Matter Cluster Decompressor.
+        if (getReAvaritiaClusterSize(stack) > CAPACITY) return stack;
         if (!world.isRemote) {
             List<ItemStack> drops = ToolHelper.collateMatterClusterContents(getReAvaritiaClusterData(stack));
 
@@ -313,7 +314,7 @@ public class MatterCluster extends ItemMatterCluster {
     @Optional.Method(modid = "Avaritia")
     public IIcon getMaskTexture(ItemStack stack, EntityPlayer player) {
         int count = getReAvaritiaClusterSize(stack);
-        if (count == CAPACITY) {
+        if (count >= CAPACITY) {
             return cosmicIconFull;
         }
         return cosmicIcon;
@@ -323,16 +324,16 @@ public class MatterCluster extends ItemMatterCluster {
     @Optional.Method(modid = "Avaritia")
     public float getMaskMultiplier(ItemStack stack, EntityPlayer player) {
         int count = getReAvaritiaClusterSize(stack);
-        return count / (float) CAPACITY;
+        return Math.min(1.0F, count / (float) CAPACITY);
     }
 
     @Override
     public IIcon getIcon(ItemStack stack, int pass) {
         int count = getReAvaritiaClusterSize(stack);
-        if (count == CAPACITY) {
+        if (count >= CAPACITY) {
             return iconFull;
         }
-        return super.getIcon(stack, pass);
+        return super.getIconFromDamage(stack.getItemDamage());
     }
 
     @Override
@@ -343,9 +344,9 @@ public class MatterCluster extends ItemMatterCluster {
     @Override
     public String getUnlocalizedName(ItemStack stack) {
         int count = getReAvaritiaClusterSize(stack);
-        if (count == CAPACITY) {
-            return super.getUnlocalizedName(stack) + ".full";
-        }
-        return super.getUnlocalizedName(stack);
+        String name = getUnlocalizedName();
+        if (count > CAPACITY) return name + ".veryfull.full";
+        if (count == CAPACITY) return name + ".veryfull";
+        return name;
     }
 }
