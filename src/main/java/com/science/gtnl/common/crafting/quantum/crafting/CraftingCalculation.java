@@ -65,7 +65,7 @@ import com.science.gtnl.common.crafting.quantum.hooks.ticking.TickHandler;
 import appeng.api.config.Actionable;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
@@ -95,6 +95,10 @@ public class CraftingCalculation {
     private final IntArrayList processHashPowers = new IntArrayList();
     private final Reference2LongOpenHashMap<IPatternDetails> minimumPatternCrafts = new Reference2LongOpenHashMap<>();
     private final AEKey2LongMap boundaryCapacities = new AEKey2LongMap.OpenHashMap();
+    private @Nullable Object2ObjectOpenHashMap<AEKey, CraftBranchFailure> unavailableReasons;
+    private @Nullable AEKey stalledMaterial;
+    private long localOperations;
+    private long localOperationLimit;
     private final Map<AEKey, ObjectList<IPatternDetails>> patternCache = new Object2ObjectOpenHashMap<>();
     private final Map<IPatternDetails, AEKey2LongMap> expandedPatternNetOutputCache = new Reference2ObjectOpenHashMap<>();
     private final Map<IPatternDetails, AEKey2LongMap> patternOutputCountCache = new Reference2ObjectOpenHashMap<>();
@@ -126,9 +130,8 @@ public class CraftingCalculation {
     private static final int MAX_GRAPH_REPLANS = 256;
     private static final int ALTERNATIVE_ROUNDS = 4;
     private static final int PARTIAL_ALTERNATIVE_ATTEMPTS = 16;
+    private static final int PARTIAL_ALTERNATIVE_MAX_NODES = 625;
     private static final int LEGACY_FALLBACK_STEPS = 20_000;
-    // The legacy tree takes at least this many steps per node of the graph
-    private static final int LEGACY_STEPS_PER_NODE = 32;
     private long fallbackDeadline = Long.MAX_VALUE;
     private int fallbackSteps;
     private long limitDeadline = Long.MAX_VALUE;
@@ -337,6 +340,19 @@ public class CraftingCalculation {
         return quotient + 1;
     }
 
+    void unavailable(AEKey what, long amount, @Nullable CraftBranchFailure reason) {
+        if (reason != null) {
+            if (unavailableReasons == null) unavailableReasons = new Object2ObjectOpenHashMap<>();
+            unavailableReasons.put(what, reason);
+        }
+        missing.add(what, amount);
+    }
+
+    @Nullable
+    CraftBranchFailure unavailableReason(AEKey what) {
+        return unavailableReasons == null ? null : unavailableReasons.get(what);
+    }
+
     public void addMissing(AEKey what, long amount) {
         if (this.realSeededRecursiveKeys.contains(what) || this.realRecursiveSeeds.contains(what)
             || hasRealSeededRecursiveRequestFor(what)) {
@@ -441,7 +457,11 @@ public class CraftingCalculation {
 
     public LocalPatternPlan previewLocalUnit(AEKey what, List<IPatternDetails> candidates, long requestedAmount,
         Set<AEKey> scope, CraftingSimulationState parent) throws InterruptedException, CraftBranchFailure {
-        if (candidates.isEmpty()) throw new CraftBranchFailure(what, requestedAmount);
+        if (candidates.isEmpty()) throw CraftBranchFailure.diagnosed(
+            what,
+            requestedAmount,
+            PlayerMessages.CraftingNoPatternCandidates,
+            "stage=previewLocalUnit, key=" + what.toTag());
         var fixed = previewFixedAlternatives(what, candidates, requestedAmount, parent);
         if (fixed != null) return fixed;
         var localInventory = new ChildCraftingSimulationState(parent);
@@ -508,9 +528,8 @@ public class CraftingCalculation {
             }
             if (index < count) {
                 for (var input : shape.inputs) {
-                    long capacity = Math.max(
-                        parent.getAvailableAmount(input.getKey()),
-                        boundaryCapacity(input.getKey(), new ObjectOpenHashSet<>()));
+                    long capacity = Math
+                        .max(parent.getAvailableAmount(input.getKey()), boundaryCapacity(input.getKey(), null));
                     crafts = Math.min(crafts, Math.max(0, capacity - used.get(input.getKey())) / input.getLongValue());
                 }
             }
@@ -538,37 +557,60 @@ public class CraftingCalculation {
             createCalculationDelta(marker));
     }
 
-    private long boundaryCapacity(AEKey key, Set<AEKey> visiting) throws InterruptedException {
-        if (this.boundaryCapacities.containsKey(key)) return this.boundaryCapacities.getLong(key);
+    private long boundaryCapacity(AEKey key, @Nullable Set<AEKey> visiting) throws InterruptedException {
+        long cached = this.boundaryCapacities.getLong(key);
+        if (cached != 0 || this.boundaryCapacities.containsKey(key)) return cached;
         handlePausing();
         long stocked = getNetworkAmount(key);
+        if (visiting == null) visiting = new ObjectOpenHashSet<>();
         if (!visiting.add(key)) return stocked;
         long capacity = stocked;
-        try {
-            if (canEmitFor(key)) return Long.MAX_VALUE;
-            for (var pattern : getCraftingFor(key)) {
-                var shape = patternStructure(pattern);
-                if (shape == null) return Long.MAX_VALUE;
-                long made = shape.produced.get(key);
-                long feedback = shape.inputs.get(key);
-                long crafts = Long.MAX_VALUE;
-                for (var input : shape.inputs) {
-                    if (!input.getKey()
-                        .equals(key)) {
-                        crafts = Math.min(crafts, boundaryCapacity(input.getKey(), visiting) / input.getLongValue());
+        if (canEmitFor(key)) {
+            capacity = Long.MAX_VALUE;
+        } else {
+            var patterns = getCraftingFor(key);
+            Object[] elements = patterns instanceof ObjectArrayList<?>list ? list.elements() : null;
+            for (int i = 0, size = patterns.size(); i < size; i++) {
+                var pattern = elements == null ? patterns.get(i) : (IPatternDetails) elements[i];
+                if (pattern instanceof IAssemblerPattern assembler
+                    && !assemblerSimulation(assembler).hasFixedResultWithoutRemainders()) {
+                    capacity = Long.MAX_VALUE;
+                    break;
+                }
+                if (CraftingTreeProcess.emptyInputSlot(pattern) >= 0) continue;
+                long made = getPatternOutputCount(pattern, key);
+                if (made <= 0) continue;
+                long times = Long.MAX_VALUE, feedback = 0;
+                for (var input : pattern.getInputs()) {
+                    var options = input.possibleInputs();
+                    long templates;
+                    if (options.length == 1) {
+                        var option = options[0];
+                        if (option.what()
+                            .equals(key)) {
+                            feedback = KeyAmounts
+                                .add(key, feedback, KeyAmounts.multiply(key, option.amount(), input.getMultiplier()));
+                            continue;
+                        }
+                        templates = boundaryCapacity(option.what(), visiting) / option.amount();
+                    } else {
+                        templates = 0;
+                        var seen = new ObjectOpenHashSet<AEKey>();
+                        for (var option : options) if (seen.add(option.what())) templates = LongMath
+                            .saturatedAdd(templates, boundaryCapacity(option.what(), visiting) / option.amount());
                     }
+                    times = Math.min(times, templates / input.getMultiplier());
                 }
                 if (feedback > 0) {
-                    if (stocked < feedback || made <= feedback) continue;
-                    made -= feedback;
+                    if (stocked < feedback || made <= feedback) times = 0;
+                    made = Math.max(0, made - feedback);
                 }
-                capacity = LongMath.saturatedAdd(capacity, LongMath.saturatedMultiply(crafts, made));
+                capacity = LongMath.saturatedAdd(capacity, LongMath.saturatedMultiply(times, made));
             }
-            this.boundaryCapacities.put(key, capacity);
-            return capacity;
-        } finally {
-            visiting.remove(key);
         }
+        visiting.remove(key);
+        this.boundaryCapacities.put(key, capacity);
+        return capacity;
     }
 
     public LocalComponentPlan previewLocalComponent(List<CraftingGraphNode> nodes, CraftingSimulationState parent)
@@ -673,6 +715,7 @@ public class CraftingCalculation {
                 .isCurrentSession(this.craftingSessionEpoch)) {
                 throw new InterruptedException("Crafting calculation session is closed");
             }
+            if (plan != null && unavailableReasons != null) plan.recordUnavailableReasons(unavailableReasons);
             this.logCraftingJob(plan);
             return plan;
         } catch (InterruptedException ex) {
@@ -689,6 +732,7 @@ public class CraftingCalculation {
                 Long.MAX_VALUE);
             throw new CraftingAmountOverflow(overflow);
         } catch (CraftingCalculationFailure ex) {
+            if (ex.getCause() != null) AELog.info(ex, "Failed to plan quantum crafting branch");
             throw ex;
         } catch (Exception ex) {
             AELog.info(ex, "Exception during crafting calculation.");
@@ -720,6 +764,15 @@ public class CraftingCalculation {
             plan = plan.withContents(boundedStock, plan.emittedItems(), shortages, plan.patternTimes());
         }
         validateAmounts(plan);
+        // The compactor may otherwise put a rejected producer back into an already executable
+        // partial plan, moving the shortage around a losing cycle and adding redundant crafts.
+        if (unavailableReasons != null && !plan.missingItems()
+            .isEmpty()
+            && CollectionLoops.anyMatch(
+                plan.missingItems()
+                    .keySet(),
+                unavailableReasons::containsKey)
+            && CraftingCpuReplay.runs(plan, this)) this.plansKnownToRun.add(plan);
         if (!this.plansKnownToRun.contains(plan) && this.graph != null
             && hasNativeRing(this.graph)
             && CraftingCpuReplay.runs(plan, this)) {
@@ -850,6 +903,7 @@ public class CraftingCalculation {
      * Starts an attempt over. The missing items are a new counter: a plan of an earlier attempt keeps its own.
      */
     private void resetAttemptState() {
+        this.stalledMaterial = null;
         this.simulate = false;
         this.allowMissing = true;
         this.boundaryCapacities.clear();
@@ -935,7 +989,7 @@ public class CraftingCalculation {
         var service = this.craftingService;
         long graphRevision = service.getGraphCacheRevision();
         var graph = service.takeCachedGraph(this.output);
-        if (graph == null) {
+        if (graph == null || !graph.fixedAssemblersStillValid(this)) {
             var graphBuilder = new GraphBuilder(this);
             graph = timed("buildGraph", () -> graphBuilder.buildGraph(this.output, productionAmount));
             graph.setCacheRevision(graphRevision);
@@ -980,15 +1034,184 @@ public class CraftingCalculation {
         }
         recordPerformanceCount("sccUnits", sccUnits);
 
-        var graphPlan = planGraph(graph, productionAmount);
-        if (graphPlan == null) {
-            return runCraftAttempt(productionAmount, productionAmount);
+        CraftingPlan graphPlan;
+        try {
+            graphPlan = planGraph(graph, productionAmount);
+            if (graphPlan == null) graphPlan = runCraftAttempt(productionAmount, productionAmount);
+        } catch (AmountOverflowException overflow) {
+            var alternative = tryAcyclicAlternative(graph, productionAmount);
+            if (alternative != null) return alternative;
+            throw overflow;
+        } catch (CraftingCalculationFailure failure) {
+            if (failure.getMessageKey() != PlayerMessages.CraftingNoNetOutput
+                && failure.getMessageKey() != PlayerMessages.CraftingLocalPlanningLimit) throw failure;
+            return recoverUnavailablePath(graph, productionAmount);
+        }
+        if (graphPlan == null) return recoverUnavailablePath(graph, productionAmount);
+        if (graphPlan.missingItems()
+            .get(this.output) > 0 && graph.hasAlternatives()) {
+            var alternative = tryAcyclicAlternative(graph, productionAmount);
+            if (alternative != null) return alternative;
         }
         if (graph.hasAlternatives() && !graphPlan.missingItems()
             .isEmpty() && !this.tryingAlternatives) {
             return tryAlternatives(graphPlan, productionAmount, graph.getNodeCount());
         }
         return graphPlan;
+    }
+
+    private CraftingPlan recoverUnavailablePath(CraftingGraph original, long amount) throws InterruptedException {
+        var stalled = this.stalledMaterial;
+        var alternative = tryAcyclicAlternative(original, amount);
+        if (alternative != null) return alternative;
+
+        if (stalled != null && !stalled.equals(this.output)) {
+            var isolated = new Object2ObjectOpenHashMap<AEKey, ObjectList<IPatternDetails>>(1);
+            isolated.put(stalled, ObjectList.of());
+            var partial = tryRestrictedGraph(original, amount, isolated);
+            if (partial != null) return partial;
+        }
+
+        // A losing feedback path may still have usable intermediate stock or an independent supplier.
+        // Remove producers requiring the final product only for this attempt, keeping all other choices.
+        var filtered = new Object2ObjectOpenHashMap<AEKey, ObjectList<IPatternDetails>>();
+        var nodes = original.getAllNodes();
+        for (int i = 0, size = nodes.size(); i < size; i++) {
+            var node = nodes.get(i);
+            var candidates = node.getPatternCandidates();
+            ObjectArrayList<IPatternDetails> keep = null;
+            for (int j = 0, count = candidates.size(); j < count; j++) {
+                var candidate = candidates.get(j);
+                if (requiresOutput(candidate)) {
+                    if (keep == null) keep = new ObjectArrayList<>(candidates);
+                    keep.remove(candidate);
+                }
+            }
+            if (keep != null) filtered.put(node.getWhat(), keep);
+        }
+        if (!filtered.isEmpty()) {
+            var partial = tryRestrictedGraph(original, amount, filtered);
+            if (partial != null) return partial;
+        }
+        resetAttemptState();
+        var previous = this.patternCache.put(this.output, ObjectList.of());
+        CraftingPlan candidate;
+        try {
+            this.graph = new GraphBuilder(this).buildGraph(this.output, amount);
+            candidate = planGraph(this.graph, amount);
+        } finally {
+            if (previous == null) this.patternCache.remove(this.output);
+            else this.patternCache.put(this.output, previous);
+        }
+        var converted = CraftingStockConversion.tryPartialPlan(candidate, this);
+        return converted != null ? converted : candidate;
+    }
+
+    /**
+     * A producer that feeds back into the request can prevent the first plan from reaching tryAlternatives.
+     * Make one bounded attempt using producers whose inputs already have a route from external materials.
+     * Never turn an unresolved dependency into an external shortage just to break a cycle.
+     */
+    private @Nullable CraftingPlan tryAcyclicAlternative(CraftingGraph original, long amount)
+        throws InterruptedException {
+        if (!original.hasAlternatives() || original.getNodeCount() > PARTIAL_ALTERNATIVE_MAX_NODES
+            || !original.getTopology()
+                .isCondensed())
+            return null;
+        var nodes = original.getAllNodes();
+        var ready = new Object2ObjectOpenHashMap<AEKey, IPatternDetails>();
+        int size = nodes.size();
+        while (!ready.containsKey(this.output)) {
+            int previous = ready.size();
+            for (int i = size - 1; i >= 0; i--) {
+                var node = nodes.get(i);
+                if (node.getPattern() == null || ready.containsKey(node.getWhat())) continue;
+                handlePausing();
+                var candidates = node.getPatternCandidates();
+                for (int j = 0, count = candidates.size(); j < count; j++) {
+                    var candidate = candidates.get(j);
+                    if (inputsReady(original, candidate, ready)) {
+                        ready.put(node.getWhat(), candidate);
+                        break;
+                    }
+                }
+            }
+            if (ready.size() == previous) return null;
+        }
+        var choices = new Object2ObjectOpenHashMap<AEKey, ObjectList<IPatternDetails>>();
+        for (var it = Object2ObjectMaps.fastIterator(ready); it.hasNext();) {
+            var entry = it.next();
+            if (original.getNodeFor(entry.getKey())
+                .getPatternCandidates()
+                .size() > 1) choices.put(entry.getKey(), ObjectList.of(entry.getValue()));
+        }
+        return tryRestrictedGraph(original, amount, choices);
+    }
+
+    private @Nullable CraftingPlan tryRestrictedGraph(CraftingGraph original, long amount,
+        Object2ObjectOpenHashMap<AEKey, ObjectList<IPatternDetails>> choices) throws InterruptedException {
+        var marker = createCalculationMarker();
+        var saved = new Object2ObjectOpenHashMap<AEKey, ObjectList<IPatternDetails>>(choices.size());
+        try {
+            for (var it = Object2ObjectMaps.fastIterator(choices); it.hasNext();) {
+                var entry = it.next();
+                saved.put(entry.getKey(), this.patternCache.put(entry.getKey(), entry.getValue()));
+            }
+            resetAttemptState();
+            this.graph = new GraphBuilder(this).buildGraph(this.output, amount);
+            var plan = planGraph(this.graph, amount);
+            boolean runs = plan != null && CraftingCpuReplay.runs(plan, this);
+            if (plan != null && !runs) {
+                plan = repairPlan(plan);
+                runs = CraftingCpuReplay.runs(plan, this);
+            }
+            if (runs && plan.missingItems()
+                .get(this.output) == 0) return plan;
+        } catch (CraftingCalculationFailure | AmountOverflowException failure) {
+            if (this.limitExceeded) throw failure;
+        } finally {
+            this.boundaryCapacities.clear();
+            for (var it = Object2ObjectMaps.fastIterator(saved); it.hasNext();) {
+                var entry = it.next();
+                if (entry.getValue() == null) this.patternCache.remove(entry.getKey());
+                else this.patternCache.put(entry.getKey(), entry.getValue());
+            }
+        }
+        resetAttemptState();
+        restoreCalculationMarker(marker);
+        this.graph = original;
+        return null;
+    }
+
+    private boolean requiresOutput(IPatternDetails pattern) {
+        for (var input : pattern.getInputs()) {
+            var options = input.possibleInputs();
+            if (options.length == 0) continue;
+            boolean required = true;
+            for (var option : options) {
+                if (!option.what()
+                    .equals(this.output)) {
+                    required = false;
+                    break;
+                }
+            }
+            if (required) return true;
+        }
+        return false;
+    }
+
+    private static boolean inputsReady(CraftingGraph graph, IPatternDetails pattern,
+        Map<AEKey, IPatternDetails> ready) {
+        for (var input : pattern.getInputs()) {
+            var options = input.possibleInputs();
+            if (options.length == 0) return false;
+            for (var option : options) {
+                var dependency = graph.getNodeFor(option.what());
+                if (dependency != null && dependency.getPattern() != null && !ready.containsKey(option.what()))
+                    return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -1000,6 +1223,8 @@ public class CraftingCalculation {
 
     private @Nullable CraftingPlan planGraph(CraftingGraph graph, long productionAmount) throws InterruptedException {
         var boundaries = new Reference2ObjectOpenHashMap<CraftingGraphNode, KeyCounter>();
+        CraftingPlan beforeIncrease = null;
+        KeyCounter previousDeficits = null;
         this.minimumPatternCrafts.clear();
         try {
             for (int pass = 0; pass < MAX_GRAPH_REPLANS; pass++) {
@@ -1026,36 +1251,46 @@ public class CraftingCalculation {
                             progress = true;
                         }
                     }
-                    if (!progress) break;
+                    if (!progress) {
+                        this.stalledMaterial = changed.consumer()
+                            .getWhat();
+                        break;
+                    }
                     recordPerformanceCount("localReplans", 1);
                     continue;
                 }
                 if (plan == null || plansKnownToRun.contains(plan)) return plan;
                 var deficits = CraftingCpuReplay.materialDeficits(plan);
                 if (deficits == null || deficits.isEmpty()) return plan;
+                // A secondary output can cost more of the same material upstream than it returns.
+                // Repeating a non-improving allocation can also grow several deficits at once.
+                if (beforeIncrease != null && coversMissing(deficits, previousDeficits)
+                    && coversMissing(plan.missingItems(), beforeIncrease.missingItems()))
+                    return withMaterialDeficits(beforeIncrease, previousDeficits);
+                beforeIncrease = plan;
+                previousDeficits = deficits;
                 if (scheduleDeficitProducers(graph, plan, deficits)) continue;
-                var missing = KeyCounter.checked();
-                missing.addAll(plan.missingItems());
-                missing.addAll(deficits);
-                return plan.withMissing(missing);
+                return withMaterialDeficits(plan, deficits);
             }
-            var missing = KeyCounter.checked();
-            missing.add(this.output, productionAmount);
-            var candidate = new CraftingPlan(
-                new GenericStack(this.output, productionAmount),
-                0,
-                true,
-                KeyCounter.checked(),
-                KeyCounter.checked(),
-                missing,
-                new Object2LongOpenHashMap<>(),
-                null);
-            var converted = CraftingStockConversion.tryPartialPlan(candidate, this);
-            if (converted != null) return converted;
             throw new CraftingCalculationFailure(PlayerMessages.CraftingLocalPlanningLimit);
         } finally {
             this.minimumPatternCrafts.clear();
         }
+    }
+
+    private static boolean coversMissing(KeyCounter current, KeyCounter previous) {
+        for (var entry : previous) if (current.get(entry.getKey()) < entry.getLongValue()) return false;
+        return true;
+    }
+
+    private CraftingPlan withMaterialDeficits(CraftingPlan plan, KeyCounter deficits) {
+        // This is a net shortfall after accounting for all supplies, including any legitimate starting seed.
+        if (deficits.get(this.output) >= plan.finalOutput()
+            .amount()) throw new CraftingCalculationFailure(PlayerMessages.CraftingNoNetOutput);
+        var missing = KeyCounter.checked();
+        missing.addAll(plan.missingItems());
+        missing.addAll(deficits);
+        return plan.withMissing(missing);
     }
 
     private boolean scheduleDeficitProducers(CraftingGraph graph, CraftingPlan plan, KeyCounter deficits)
@@ -1171,6 +1406,15 @@ public class CraftingCalculation {
         var scarcity = new Object2DoubleOpenHashMap<AEKey>();
         var tried = new ObjectOpenHashSet<Map<AEKey, IPatternDetails>>();
         var partialChoices = new ObjectArrayList<Map<AEKey, IPatternDetails>>();
+        if (graphNodes <= PARTIAL_ALTERNATIVE_MAX_NODES && priorityGraph != null) {
+            for (var node : priorityGraph.getAllNodes()) {
+                for (var candidate : node.getPatternCandidates()) {
+                    if (candidate == node.getPattern() || partialChoices.size() >= PARTIAL_ALTERNATIVE_ATTEMPTS)
+                        continue;
+                    partialChoices.add(Map.of(node.getWhat(), candidate));
+                }
+            }
+        }
         tried.add(Map.of());
         this.tryingAlternatives = true;
         try {
@@ -1181,7 +1425,7 @@ public class CraftingCalculation {
                 var choices = timed(
                     "choosePatterns",
                     () -> new GraphBuilder(this).choosePatterns(this.output, scarcity));
-                if ((long) graphNodes * LEGACY_STEPS_PER_NODE <= LEGACY_FALLBACK_STEPS) {
+                if (graphNodes <= PARTIAL_ALTERNATIVE_MAX_NODES) {
                     for (var choice : choices.entrySet()) {
                         if (partialChoices.size() >= PARTIAL_ALTERNATIVE_ATTEMPTS) break;
                         var partial = Map.of(choice.getKey(), choice.getValue());
@@ -1198,12 +1442,14 @@ public class CraftingCalculation {
                     this.graph = graph;
                     alternative = needsLegacyTree(graph) ? runLegacyWithChoices(choices, productionAmount)
                         : planGraph(graph, productionAmount);
-                } catch (CraftingCalculationFailure | IllegalArgumentException | IllegalStateException e) {
+                    if (alternative != null) alternative = repairPlan(alternative);
+                } catch (CraftingCalculationFailure | AmountOverflowException | IllegalArgumentException
+                    | IllegalStateException e) {
                     if (this.limitExceeded) throw e;
                     alternative = null;
                 }
                 if (alternative == null) break;
-                plan = detached(repairPlan(alternative));
+                plan = detached(alternative);
             }
             // Switching every consumer to the same scarce substitute can overshoot. Try switching one producer
             // independently, preserving the other branches' preferred inputs. Keep this bounded on small graphs.
@@ -1217,11 +1463,13 @@ public class CraftingCalculation {
                     this.graph = graph;
                     var alternative = needsLegacyTree(graph) ? runLegacyWithChoices(choices, productionAmount)
                         : planGraph(graph, productionAmount);
+                    if (alternative != null) alternative = repairPlan(alternative);
                     if (alternative != null && alternative.missingItems()
                         .isEmpty()) {
                         plan = detached(alternative);
                     }
-                } catch (CraftingCalculationFailure | IllegalArgumentException | IllegalStateException failedChoice) {
+                } catch (CraftingCalculationFailure | AmountOverflowException | IllegalArgumentException
+                    | IllegalStateException failedChoice) {
                     if (this.limitExceeded) throw failedChoice;
                 }
             }
@@ -1300,6 +1548,11 @@ public class CraftingCalculation {
     }
 
     public void handlePausing() throws InterruptedException {
+        if (this.localUnitMode && this.limitDeadline == Long.MAX_VALUE
+            && ++this.localOperations > this.localOperationLimit) {
+            this.stalledMaterial = getCurrentRequestKey();
+            throw new CraftingCalculationFailure(PlayerMessages.CraftingLocalPlanningLimit);
+        }
         if (this.fallbackDeadline != Long.MAX_VALUE
             && (--this.fallbackSteps < 0 || (this.fallbackSteps & 1023) == 0 && workerTime() > this.fallbackDeadline)) {
             throw new FallbackTimeout();
@@ -1376,6 +1629,14 @@ public class CraftingCalculation {
         return (this.simulate || this.allowMissing) && this.missingSuppression == 0;
     }
 
+    String describeMissingPolicy() {
+        return "simulate=" + this.simulate
+            + ", allowMissing="
+            + this.allowMissing
+            + ", missingSuppressionDepth="
+            + this.missingSuppression;
+    }
+
     public void pushMissingSuppression() {
         this.missingSuppression++;
     }
@@ -1441,14 +1702,19 @@ public class CraftingCalculation {
 
     // The failure the player is told about, with the cycle without net output it ran into
     private CraftingCalculationFailure reported(CraftBranchFailure failure) {
-        if (!failure.hasExplicitMessageKey()) {
-            return CraftingCalculationFailure.withDetails(
-                PlayerMessages.CraftingMissingIngredient,
+        CraftingCalculationFailure reported;
+        if (failure.hasExplicitMessageKey()) {
+            reported = new CraftingCalculationFailure(failure.getLocalizedMessageKey(), failure.getCycle());
+        } else {
+            var reason = failure.getDiagnosticReason();
+            reported = CraftingCalculationFailure.withDetails(
+                reason == null ? PlayerMessages.CraftingMissingIngredient : reason,
                 failure.getWhat()
                     .toString(),
                 Long.toString(failure.getMissingAmount()));
         }
-        return new CraftingCalculationFailure(failure.getLocalizedMessageKey(), failure.getCycle());
+        reported.initCause(failure);
+        return reported;
     }
 
     public boolean cycleHasNetOutput(AEKey what) {
@@ -1841,7 +2107,7 @@ public class CraftingCalculation {
     public void craftGraphSeed(AEKey what, long amount, IPatternDetails growingPattern,
         CraftingSimulationState inventory) throws InterruptedException {
         for (var pattern : getCraftingFor(what)) {
-            if (pattern == growingPattern) continue;
+            if (pattern == growingPattern || CraftingTreeProcess.emptyInputSlot(pattern) >= 0) continue;
             long output = getPatternOutputCount(pattern, what);
             if (output <= 0) continue;
             var marker = createCalculationMarker();
@@ -2127,6 +2393,8 @@ public class CraftingCalculation {
         if (this.localUnitMode) {
             throw new IllegalStateException("Nested local crafting units are not supported");
         }
+        this.localOperations = 0;
+        this.localOperationLimit = Math.max(100_000L, (long) scope.size() * 4096);
         this.localUnitMode = true;
         this.localUnitScope = Set.copyOf(scope);
         return new LocalUnitContext(this, createCalculationMarker());
@@ -2146,8 +2414,7 @@ public class CraftingCalculation {
 
     long localBoundaryAvailability(AEKey what, CraftingSimulationState inventory, long wanted, long unit)
         throws InterruptedException {
-        long available = Math
-            .max(inventory.getAvailableAmount(what), boundaryCapacity(what, new ObjectOpenHashSet<>()));
+        long available = Math.max(inventory.getAvailableAmount(what), boundaryCapacity(what, null));
         return Math.min(wanted, available / unit);
     }
 
@@ -2174,7 +2441,16 @@ public class CraftingCalculation {
         for (var boundary : boundaries) {
             long extracted = transaction.extract(boundary.getKey(), boundary.getLongValue(), Actionable.MODULATE);
             if (extracted < boundary.getLongValue()) {
-                throw new CraftBranchFailure(boundary.getKey(), boundary.getLongValue() - extracted);
+                throw CraftBranchFailure.diagnosed(
+                    boundary.getKey(),
+                    boundary.getLongValue() - extracted,
+                    PlayerMessages.CraftingBoundaryExtractionFailed,
+                    "required=" + boundary.getLongValue()
+                        + ", extracted="
+                        + extracted
+                        + ", key="
+                        + boundary.getKey()
+                            .toTag());
             }
             transaction.addStackBytes(boundary.getKey(), extracted, 1);
         }
@@ -2581,6 +2857,14 @@ public class CraftingCalculation {
                     plan.finalOutput()
                         .amount(),
                     plan.bytes()));
+
+            if (unavailableReasons != null) {
+                for (var entry : plan.missingItems()) {
+                    var reason = unavailableReason(entry.getKey());
+                    if (reason != null) message.append("\n - unavailable: ")
+                        .append(reason.getMessage());
+                }
+            }
 
             AELog.crafting(message.toString());
         }

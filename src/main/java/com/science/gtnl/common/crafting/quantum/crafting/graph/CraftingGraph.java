@@ -5,8 +5,10 @@ import java.util.Objects;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.science.gtnl.common.crafting.quantum.api.crafting.IAssemblerPattern;
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
+import com.science.gtnl.common.crafting.quantum.crafting.CraftingCalculation;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -35,6 +37,7 @@ public class CraftingGraph {
     private Object2ObjectMap<AEKey, CraftingGraphNode> nodeByWhat;
     private boolean requiresLegacyFallback;
     private boolean hasRecursion;
+    private @Nullable ObjectArrayList<IAssemblerPattern> fixedAssemblers;
     private boolean hasAlternatives;
     private long cacheRevision = Long.MIN_VALUE;
     private final ObjectOpenHashSet<AEKey> fuzzyKeys = new ObjectOpenHashSet<>();
@@ -67,10 +70,26 @@ public class CraftingGraph {
         }
         node.assignOrdinal(nodesInCreationOrder.size());
         nodes.put(key, node);
+        if (!node.isLocalUnit() && node.getPattern() instanceof IAssemblerPattern assembler) {
+            if (fixedAssemblers == null) fixedAssemblers = new ObjectArrayList<>();
+            fixedAssemblers.add(assembler);
+        }
         nodesInCreationOrder.add(node);
         invalidateTopology();
         cyclicKeys.clear();
         nodeByWhat = null;
+    }
+
+    /** A recipe callback can change without a provider revision, invalidating a native node's fixed flow. */
+    public boolean fixedAssemblersStillValid(CraftingCalculation calculation) throws InterruptedException {
+        if (fixedAssemblers == null) return true;
+        Object[] patterns = fixedAssemblers.elements();
+        for (int i = 0, size = fixedAssemblers.size(); i < size; i++) {
+            calculation.handlePausing();
+            if (!calculation.assemblerSimulation((IAssemblerPattern) patterns[i])
+                .hasFixedResultWithoutRemainders()) return false;
+        }
+        return true;
     }
 
     public List<CraftingGraphNode> getAllNodes() {
