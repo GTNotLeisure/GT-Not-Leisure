@@ -4,11 +4,13 @@ import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 
 import java.util.List;
 
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
@@ -147,6 +149,16 @@ public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements
 
         time = (long) (maxParallel / 5d + adjustmentFactor);
         if (time < 0) time = 0;
+        if (time >= 200) {
+            IGregTechTileEntity gtTE = getBaseMetaTileEntity();
+            int x = gtTE.getXCoord();
+            int y = gtTE.getYCoord();
+            int z = gtTE.getZCoord();
+            String name = gtTE.getOwnerName();
+            for (EntityPlayerMP player : server.getConfigurationManager().playerEntityList) {
+                player.addChatMessage(new ChatComponentTranslation("Info_FurnaceArray_00", x, y, z, name, time));
+            }
+        }
 
         CheckRecipeResult result = prepareSmeltingOutputs(tInput, maxParallel);
         if (!result.wasSuccessful()) return result;
