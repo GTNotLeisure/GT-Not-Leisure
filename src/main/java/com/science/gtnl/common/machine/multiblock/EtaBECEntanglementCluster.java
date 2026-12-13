@@ -64,7 +64,7 @@ import tectech.thing.metaTileEntity.multi.bec.MTEBECGenerator;
 public class EtaBECEntanglementCluster extends MTEBECGenerator {
 
     public static final int WORKERS = 8;
-    public static final int DURATION_TICKS = 200;
+    public static final int DURATION_TICKS = 128;
     private static final String KEY = "gtnl.machine.eta_bec_entanglement_cluster.";
     private final List<Task> tasks = new ArrayList<>(WORKERS);
     private ParallelControllerHatch controller;
