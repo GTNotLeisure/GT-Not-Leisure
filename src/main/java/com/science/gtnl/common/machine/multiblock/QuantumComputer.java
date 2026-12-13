@@ -9,17 +9,20 @@ import net.minecraft.block.Block;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.casing.GTNLCasings;
+import com.science.gtnl.common.crafting.quantum.ae2.QuantumCpuDrops;
 import com.science.gtnl.common.gui.modularui.multiblock.QuantumComputerGui;
 import com.science.gtnl.config.DebugConfig;
 import com.science.gtnl.config.MachineConfig;
@@ -42,6 +45,7 @@ import appeng.api.networking.security.MachineSource;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IAEStackType;
 import appeng.api.util.AECableType;
 import appeng.api.util.DimensionalCoord;
 import appeng.api.util.WorldCoord;
@@ -59,6 +63,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTETooltipMultiBlockBase;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
+import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
@@ -214,26 +219,14 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
 
     @Override
     public String[] getStructureDescription(ItemStack itemStack) {
-        return new String[] { StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.10") };
+        return new String[] { StatCollector.translateToLocal("gtnl.machine.quantum_computer.structure.interior") };
     }
 
     @Override
     public MultiblockTooltipBuilder createTooltip() {
         final MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
         tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.quantum_computer.recipe_type"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.0"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.1"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.3"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.4"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.5"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.6"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.7"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.8"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.9"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.10"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.11"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.12"))
+            .addMarkdown(new ResourceLocation(ScienceNotLeisure.RESOURCE_ROOT_ID, "quantum-computer"))
             .beginVariableStructureBlock(
                 3,
                 MachineConfig.quantum_computer.maxMultiblockSize,
@@ -1124,35 +1117,69 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     }
 
     public void clearCPUs() {
-        var t = getBaseMetaTileEntity();
-        var above = t.getWorld()
-            .getTileEntity(t.getXCoord(), t.getYCoord() + 1, t.getZCoord());
-        if (above instanceof IGridHost host) {
-            IGridNode node = host.getGridNode(ForgeDirection.UNKNOWN);
-            if (node != null && node.getGrid() != null) {
-                returnCPUContents(
-                    node.getGrid()
-                        .getCache(IStorageGrid.class));
-            }
-        }
+        var base = getBaseMetaTileEntity();
+        List<ECraftingCPUCluster> removed = new ReferenceArrayList<>(cpus);
         clearAssignedCPUs();
         if (virtualCPU != null) {
             virtualCPU.markDestroyed();
+            if (!virtualCPU.getInventory()
+                .isEmpty()) removed.add(virtualCPU);
             virtualCPU = null;
+        }
+        if (removed.isEmpty() || base.getWorld().isRemote) return;
+
+        var drops = new QuantumCpuDrops(
+            stack -> GTUtility
+                .dropItemToBlockPos(base.getWorld(), base.getXCoord(), base.getYCoord(), base.getZCoord(), stack));
+        returnCPUContents(removed, getStorageAbove(base), drops);
+        drops.flush();
+    }
+
+    private static @Nullable IStorageGrid getStorageAbove(IGregTechTileEntity base) {
+        try {
+            var above = base.getWorld()
+                .getTileEntity(base.getXCoord(), base.getYCoord() + 1, base.getZCoord());
+            if (!(above instanceof IGridHost host)) return null;
+            IGridNode node = host.getGridNode(ForgeDirection.DOWN);
+            if (node == null) node = host.getGridNode(ForgeDirection.UNKNOWN);
+            var grid = node == null ? null : node.getGrid();
+            return grid == null ? null : grid.getCache(IStorageGrid.class);
+        } catch (RuntimeException e) {
+            ScienceNotLeisure.LOG.warn("Cannot access AE storage above the quantum computer", e);
+            return null;
         }
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
-    private void returnCPUContents(IStorageGrid storage) {
+    private static @Nullable IMEMonitor<IAEStack> getMonitor(@Nullable IStorageGrid storage, IAEStackType<?> type) {
+        if (storage == null) return null;
+        try {
+            return (IMEMonitor<IAEStack>) storage.getMEMonitor(type);
+        } catch (RuntimeException e) {
+            ScienceNotLeisure.LOG.warn("Cannot access AE storage channel {}", type, e);
+            return null;
+        }
+    }
+
+    private void returnCPUContents(List<ECraftingCPUCluster> removed, @Nullable IStorageGrid storage,
+        QuantumCpuDrops drops) {
         var source = new MachineSource(this);
-        for (var cpu : cpus) {
+        for (var cpu : removed) {
             for (var entry : cpu.getInventory()
                 .getInventoryMap()
                 .entrySet()) {
-                IMEMonitor<IAEStack> monitor = (IMEMonitor<IAEStack>) storage.getMEMonitor(entry.getKey());
-                if (monitor == null) continue;
+                var monitor = getMonitor(storage, entry.getKey());
                 for (var stack : entry.getValue()) {
-                    monitor.injectItems(stack.copy(), Actionable.MODULATE, source);
+                    if (stack.getStackSize() <= 0) continue;
+                    IAEStack<?> remainder = stack;
+                    if (monitor != null) {
+                        try {
+                            remainder = monitor.injectItems(stack.copy(), Actionable.MODULATE, source);
+                        } catch (RuntimeException e) {
+                            ScienceNotLeisure.LOG.warn("Failed to return quantum CPU contents to AE storage", e);
+                        }
+                    }
+                    drops.add(remainder);
                 }
             }
         }
