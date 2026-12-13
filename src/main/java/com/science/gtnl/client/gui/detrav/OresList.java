@@ -2,6 +2,7 @@ package com.science.gtnl.client.gui.detrav;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BiConsumer;
 
 import net.minecraft.client.gui.Gui;
@@ -72,9 +73,9 @@ public class OresList extends GuiScrollingList {
             keys.addAll(allKeys);
             return;
         }
-        String lowerCaseQuery = query.toLowerCase();
+        String lowerCaseQuery = query.toLowerCase(Locale.ROOT);
         for (String key : allKeys) {
-            if (key.toLowerCase()
+            if (key.toLowerCase(Locale.ROOT)
                 .contains(lowerCaseQuery)) {
                 keys.add(key);
             }

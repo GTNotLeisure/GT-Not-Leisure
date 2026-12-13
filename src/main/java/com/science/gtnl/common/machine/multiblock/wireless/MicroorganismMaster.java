@@ -185,8 +185,7 @@ public class MicroorganismMaster extends WirelessEnergyMultiMachineBase<Microorg
             @Override
             public GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
                 return super.createParallelHelper(
-                    LargeIncubator
-                        .recipeWithMultiplier(recipe, inputFluids, getPrimaryOutputHatch(), maxParallel));
+                    LargeIncubator.recipeWithMultiplier(recipe, inputFluids, getPrimaryOutputHatch(), maxParallel));
             }
         };
     }

@@ -87,7 +87,8 @@ public class TileEntityMEChisel extends AENetworkInvTile implements IInterfaceHo
             markDirty();
             if (wake) {
                 IGridNode node = getProxy().getNode();
-                ITickManager ticks = node.getGrid().getCache(ITickManager.class);
+                ITickManager ticks = node.getGrid()
+                    .getCache(ITickManager.class);
                 ticks.alertDevice(node);
             }
         }

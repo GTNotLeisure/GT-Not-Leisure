@@ -55,6 +55,7 @@ import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.PhantomItemSlot;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.gtnewhorizon.gtnhlib.util.numberformatting.options.FormatOptions;
 import com.science.gtnl.common.gui.GTNLMui2Textures;
 import com.science.gtnl.common.machine.hatch.SuperDualInputHatchME;
 
@@ -104,6 +105,8 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
     public static final int CENTER_ARROW_X = 190;
     public static final int CENTER_ARROW_Y = 21;
     public static final int CONFIG_FIELD_WIDTH = 84;
+    private static final FormatOptions FULL_NUMBERS = new FormatOptions().disableExponentialFormatting();
+
     public static final DecimalFormat DOUBLE_FORMAT = new DecimalFormat("#,###.00");
 
     public SuperDualInputHatchMEGui(SuperDualInputHatchME hatch) {
@@ -260,7 +263,7 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
                         super.buildTooltip(stack, tooltip);
                         long amount = machine.getInformationItemAmountForGui(index);
                         if (amount >= 1000) {
-                            tooltip.addLine(IKey.lang("modularui2.amount", NumberFormatUtil.formatNumber(amount)));
+                            tooltip.addLine(IKey.lang("modularui2.amount", amount));
                         }
                         if (amount > Integer.MAX_VALUE) {
                             tooltip.addLine(IKey.lang("gtnl.hatch.super_dual_input_me.auto_pull.exceeds_int_max"));
@@ -397,7 +400,7 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
                             tooltip.addLine(
                                 IKey.lang(
                                     "modularui2.fluid.phantom.amount",
-                                    NumberFormatUtil.formatNumber(amount),
+                                    NumberFormatUtil.formatNumber(amount, FULL_NUMBERS),
                                     getBaseUnit()));
                             if (amount > Integer.MAX_VALUE) {
                                 tooltip.addLine(IKey.lang("gtnl.hatch.super_dual_input_me.auto_pull.exceeds_int_max"));

@@ -5,29 +5,48 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import net.minecraft.util.ResourceLocation;
 
-import com.google.common.collect.Sets;
+import com.google.common.cache.CacheBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 public class PlayerDollRenderManager {
 
     public static boolean offlineMode = false;
-    public static Set<String> BLACKLISTED_UUIDS = Sets.newConcurrentHashSet();
-    public static Set<String> BLACKLISTED_NAMES = Sets.newConcurrentHashSet();
-    public static Set<String> BLACKLISTED_SKIN_URLS = Sets.newConcurrentHashSet();
-    public static Set<String> BLACKLISTED_CAPE_URLS = Sets.newConcurrentHashSet();
-    public static Map<String, String> UUID_CACHE = new ConcurrentHashMap<>();
+    public static Set<String> BLACKLISTED_UUIDS = failureCache();
+    public static Set<String> BLACKLISTED_NAMES = failureCache();
+    public static Set<String> BLACKLISTED_SKIN_URLS = failureCache();
+    public static Set<String> BLACKLISTED_CAPE_URLS = failureCache();
+    public static Map<String, String> UUID_CACHE = CacheBuilder.newBuilder()
+        .maximumSize(2048)
+        .<String, String>build()
+        .asMap();
+
+    private static Set<String> failureCache() {
+        return Collections.newSetFromMap(
+            CacheBuilder.newBuilder()
+                .maximumSize(1024)
+                .expireAfterWrite(5, TimeUnit.MINUTES)
+                .<String, Boolean>build()
+                .asMap());
+    }
 
     private static final int CONNECT_TIMEOUT_MS = 3000;
     private static final int READ_TIMEOUT_MS = 5000;
@@ -50,55 +69,63 @@ public class PlayerDollRenderManager {
         });
         public static Map<String, Future<ResourceLocation>> pendingDownloads = new ConcurrentHashMap<>();
 
-        public static ResourceLocation getTexture(String key, Callable<ResourceLocation> task) {
-            var future = pendingDownloads.get(key);
-            if (future != null) {
-                try {
-                    if (future.isDone()) {
-                        return future.get();
-                    }
-                    return null;
-                } catch (Exception e) {
-                    pendingDownloads.remove(key);
-                    return null;
-                }
-            }
+        private static final Set<String> failedDownloads = failureCache();
+        private static final Map<String, ResourceLocation> completedTextures = CacheBuilder.newBuilder()
+            .maximumSize(512)
+            .expireAfterAccess(5, TimeUnit.MINUTES)
+            .<String, ResourceLocation>build()
+            .asMap();
 
-            future = executor.submit(task);
-            pendingDownloads.put(key, future);
-            return null;
+        public static void clear() {
+            failedDownloads.clear();
+            completedTextures.clear();
+        }
+
+        public static ResourceLocation getTexture(String key, Callable<ResourceLocation> task) {
+            return submit(key, task, pendingDownloads, completedTextures);
         }
 
         public static String getUUID(String username, Callable<String> task) {
-            String cacheKey = "uuid_" + username.toLowerCase();
-            var future = pendingTasks.get(cacheKey);
-            if (future != null) {
-                try {
-                    if (future.isDone()) {
-                        return future.get();
+            return submit(username.toLowerCase(Locale.ROOT), task, pendingTasks, UUID_CACHE);
+        }
+
+        private static <T> T submit(String key, Callable<T> task, Map<String, Future<T>> pending,
+            Map<String, T> cache) {
+            T cached = cache.get(key);
+            if (cached != null) return cached;
+            if (failedDownloads.contains(key) || pending.size() >= 128 || pending.containsKey(key)) return null;
+            FutureTask<T> download = new FutureTask<>(task) {
+
+                @Override
+                protected void done() {
+                    try {
+                        T value = get();
+                        if (value == null) failedDownloads.add(key);
+                        else cache.put(key, value);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread()
+                            .interrupt();
+                    } catch (ExecutionException | CancellationException failure) {
+                        failedDownloads.add(key);
+                    } finally {
+                        pending.remove(key, this);
                     }
-                    return null;
-                } catch (Exception e) {
-                    pendingTasks.remove(cacheKey);
-                    return null;
                 }
-            }
-            future = executor.submit(task);
-            pendingTasks.put(cacheKey, future);
+            };
+            if (pending.putIfAbsent(key, download) == null) executor.execute(download);
             return null;
         }
     }
 
     public static String fetchUUID(String username) {
-        String cacheKey = username.toLowerCase();
+        String cacheKey = username.toLowerCase(Locale.ROOT);
 
         if (BLACKLISTED_NAMES.contains(cacheKey)) {
             return null;
         }
 
-        if (UUID_CACHE.containsKey(cacheKey)) {
-            return UUID_CACHE.get(cacheKey);
-        }
+        String cached = UUID_CACHE.get(cacheKey);
+        if (cached != null) return cached;
 
         return AsyncDownloader.getUUID(cacheKey, () -> {
             try {
@@ -111,14 +138,14 @@ public class PlayerDollRenderManager {
                     return null;
                 }
 
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()))) {
+                try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
                     String json = reader.lines()
                         .collect(Collectors.joining());
                     JsonObject jsonObject = new JsonParser().parse(json)
                         .getAsJsonObject();
                     String uuid = jsonObject.get("id")
                         .getAsString();
-                    UUID_CACHE.put(cacheKey, uuid);
                     return uuid;
                 }
             } catch (Exception e) {

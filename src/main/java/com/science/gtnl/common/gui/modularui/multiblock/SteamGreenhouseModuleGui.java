@@ -41,6 +41,7 @@ import com.gtnewhorizon.cropsnh.utility.CropsNHUtils;
 import com.gtnewhorizon.cropsnh.utility.IFDropTable;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.options.CompactOptions;
+import com.science.gtnl.common.greenhouse.GreenHouseRecipeInfo;
 import com.science.gtnl.common.gui.modularui.GTNLSteamMultiBlockBaseGui;
 import com.science.gtnl.common.gui.modularui.GreenHouseModularContainer;
 import com.science.gtnl.common.machine.multiblock.module.steamElevator.SteamGreenhouseModule;
@@ -216,7 +217,8 @@ public class SteamGreenhouseModuleGui extends GTNLSteamMultiBlockBaseGui {
 
     @Override
     protected ListWidget<IWidget, ?> createTerminalTextWidget(PanelSyncManager syncManager, ModularPanel parent) {
-        return super.createTerminalTextWidget(syncManager, parent).child(createProgressTextWidget(syncManager));
+        return super.createTerminalTextWidget(syncManager, parent)
+            .child(GreenHouseRecipeInfo.dropChances(syncManager, multiblock));
     }
 
     private Flow createMachineModeRow(PanelSyncManager syncManager) {
@@ -624,20 +626,6 @@ public class SteamGreenhouseModuleGui extends GTNLSteamMultiBlockBaseGui {
         return "Stored block-under: " + getBlockInsertionCount(syncManager);
     }
 
-    private IWidget createProgressTextWidget(PanelSyncManager syncManager) {
-        IntSyncValue progressTimeSyncer = syncManager.findSyncHandler("progressTime", IntSyncValue.class);
-        return IKey.dynamic(multiblock::generateCurrentRecipeInfoString)
-            .asWidget()
-            .fullWidth()
-            .marginBottom(2)
-            .setEnabledIf(
-                widget -> progressTimeSyncer.getIntValue() > 0
-                    && ((GenericListSyncHandler<?>) syncManager.getSyncHandlerFromMapKey("itemOutput:0")).getValue()
-                        .isEmpty()
-                    && ((GenericListSyncHandler<?>) syncManager.getSyncHandlerFromMapKey("fluidOutput:0")).getValue()
-                        .isEmpty());
-    }
-
     private void writeCropInventoryWidgetState(PacketBuffer buffer) throws IOException {
         GreenHouseViewMode viewMode = multiblock.getGreenHouseViewMode()
             .withoutBlocks();
@@ -708,7 +696,7 @@ public class SteamGreenhouseModuleGui extends GTNLSteamMultiBlockBaseGui {
             Comparator.comparing(
                 entry -> entry.stack()
                     .toString()
-                    .toLowerCase()));
+                    .toLowerCase(Locale.ROOT)));
         return entries;
     }
 

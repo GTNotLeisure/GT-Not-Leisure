@@ -7,7 +7,6 @@ import java.util.List;
 
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.util.ForgeDirection;
-import net.minecraftforge.fluids.FluidStack;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -21,6 +20,7 @@ import com.science.gtnl.common.machine.multiMachineBase.GTMMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.HatchElement;
@@ -37,7 +37,6 @@ import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
@@ -169,34 +168,11 @@ public class WoodDistillation extends GTMMultiMachineBase<WoodDistillation> impl
         mMaxProgresstime = processingLogic.getDuration();
         setEnergyUsage(processingLogic);
 
-        ItemStack[] outputItems = processingLogic.getOutputItems();
-        if (outputItems != null) {
-            for (ItemStack itemStack : outputItems) {
-                if (itemStack != null) {
-                    itemStack.stackSize *= GTUtility.getTier(this.getMaxInputVoltage()) * 2;
-                }
-            }
-        }
-        mOutputItems = outputItems;
-
-        FluidStack[] outputFluids = processingLogic.getOutputFluids();
-        mOutputFluids = outputFluids;
-        if (outputFluids != null) {
-            List<FluidStack> expandedFluids = new ObjectArrayList<>();
-            for (FluidStack fluidStack : outputFluids) {
-                if (fluidStack != null) {
-                    long totalAmount = (long) fluidStack.amount * GTUtility.getTier(this.getMaxInputVoltage()) * 2;
-
-                    while (totalAmount > 0) {
-                        int stackSize = (int) Math.min(totalAmount, Integer.MAX_VALUE);
-                        expandedFluids.add(new FluidStack(fluidStack.getFluid(), stackSize));
-                        totalAmount -= stackSize;
-                    }
-                }
-            }
-            mOutputFluids = expandedFluids.toArray(new FluidStack[0]);
-        }
-
+        int multiplier = GTUtility.getTier(getMaxInputVoltage()) * 2;
+        MachineOutput.Batch batch = new MachineOutput.Batch()
+            .add(processingLogic.getOutputItems(), processingLogic.getOutputFluids());
+        mOutputItems = batch.itemStacks(multiplier, 1);
+        mOutputFluids = batch.fluidStacks(multiplier, 1);
         return result;
     }
 

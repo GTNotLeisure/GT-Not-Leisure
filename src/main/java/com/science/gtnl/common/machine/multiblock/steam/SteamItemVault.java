@@ -6,6 +6,8 @@ import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 import java.io.File;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.text.MessageFormat;
 import java.text.NumberFormat;
 import java.util.ArrayList;
@@ -35,6 +37,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
+import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.IStackVault;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.gui.modularui.multiblock.SteamItemVaultGui;
@@ -258,7 +261,10 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
                 ItemStack offered = stored.getItemStack();
                 ItemStack remaining = tryAddOutput(offered);
                 int accepted = offered.stackSize - (remaining == null ? 0 : remaining.stackSize);
-                if (accepted > 0) extractStack(stored.copy().setStackSize(accepted), true);
+                if (accepted > 0) extractStack(
+                    stored.copy()
+                        .setStackSize(accepted),
+                    true);
             }
         }
 
@@ -422,26 +428,31 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
 
         String uuid = ensureUUID(aNBT);
         NBTTagCompound storeRoot = new NBTTagCompound();
-        NBTTagList itemNbt = new NBTTagList();
-        for (IAEItemStack aeItem : STORE_ITEM) {
-            NBTTagCompound nbt = new NBTTagCompound();
-            aeItem.writeToNBT(nbt);
-            itemNbt.appendTag(nbt);
-        }
-        storeRoot.setTag("STORE_ITEM", itemNbt);
+        storeRoot.setTag("STORE_ITEM", storedItemsTag());
 
-        File worldDir = DimensionManager.getCurrentSaveRootDirectory();
-        File dataDir = new File(worldDir, "data");
-        if (!dataDir.exists()) {
-            dataDir.mkdirs();
-        }
-
+        File dataDir = new File(DimensionManager.getCurrentSaveRootDirectory(), "data");
         File storeFile = new File(dataDir, "ItemVault_" + uuid + ".dat");
+        File temporary = new File(dataDir, storeFile.getName() + "_tmp");
         try {
-            CompressedStreamTools.safeWrite(storeRoot, storeFile);
+            Files.createDirectories(dataDir.toPath());
+            CompressedStreamTools.write(storeRoot, temporary);
+            Files.move(temporary.toPath(), storeFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            aNBT.removeTag("STORE_ITEM");
         } catch (IOException e) {
-            e.printStackTrace();
+            ScienceNotLeisure.LOG.error("Could not write vault {}, retaining the inventory on the item", uuid, e);
+            aNBT.setTag("STORE_ITEM", storeRoot.getTag("STORE_ITEM"));
+            aNBT.removeTag("storeUUID");
         }
+    }
+
+    private NBTTagList storedItemsTag() {
+        NBTTagList items = new NBTTagList();
+        for (IAEItemStack item : STORE_ITEM) {
+            NBTTagCompound tag = new NBTTagCompound();
+            item.writeToNBT(tag);
+            items.appendTag(tag);
+        }
+        return items;
     }
 
     @Override
@@ -449,41 +460,37 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
         aNBT.setByteArray("capacityItem", capacityItem.toByteArray());
         aNBT.setBoolean("doVoidExcess", doVoidExcess);
         aNBT.setBoolean("locked", locked);
-        ensureUUID(aNBT);
-        NBTTagList itemNbt = new NBTTagList();
-        aNBT.setTag("STORE_ITEM", itemNbt);
-        for (IAEItemStack aeItem : STORE_ITEM) {
-            NBTTagCompound nbt = new NBTTagCompound();
-            aeItem.writeToNBT(nbt);
-            itemNbt.appendTag(nbt);
-        }
+        aNBT.setTag("STORE_ITEM", storedItemsTag());
         super.saveNBTData(aNBT);
     }
 
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
-        this.setCapacityItem(new BigInteger(aNBT.getByteArray("capacityItem")));
-        this.setDoVoidExcess(aNBT.getBoolean("doVoidExcess"));
-        this.locked = aNBT.getBoolean("locked");
-        if (aNBT.hasKey("storeUUID")) {
-            String uuid = aNBT.getString("storeUUID");
+        byte[] capacity = aNBT.getByteArray("capacityItem");
+        setCapacityItem(capacity.length == 0 ? MAX_CAPACITY_ITEM : new BigInteger(capacity));
+        setDoVoidExcess(aNBT.getBoolean("doVoidExcess"));
+        locked = !aNBT.hasKey("locked") || aNBT.getBoolean("locked");
+        STORE_ITEM = AEApi.instance()
+            .storage()
+            .createItemList();
+        if (aNBT.hasKey("STORE_ITEM")) {
+            readStoredItems(aNBT);
+        } else if (aNBT.hasKey("storeUUID")) {
+            File dataDir = new File(DimensionManager.getCurrentSaveRootDirectory(), "data");
+            File vaultFile = new File(dataDir, "ItemVault_" + aNBT.getString("storeUUID") + ".dat");
             try {
-                File worldDir = DimensionManager.getCurrentSaveRootDirectory();
-                File dataDir = new File(worldDir, "data");
-                File vaultFile = new File(dataDir, "ItemVault_" + uuid + ".dat");
-
-                if (vaultFile.exists()) {
-                    readStoredItems(CompressedStreamTools.read(vaultFile));
-                    if (!vaultFile.delete()) {
-                        System.err.println("Warning: Failed to delete vault file " + vaultFile);
-                    }
+                NBTTagCompound stored = CompressedStreamTools.read(vaultFile);
+                if (stored != null && stored.hasKey("STORE_ITEM")) {
+                    readStoredItems(stored);
+                    if (!vaultFile.delete())
+                        ScienceNotLeisure.LOG.warn("Could not remove imported vault {}", vaultFile);
+                } else {
+                    ScienceNotLeisure.LOG.warn("Missing inventory in vault {}", vaultFile);
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
+            } catch (IOException e) {
+                ScienceNotLeisure.LOG.error("Could not import vault {}", vaultFile, e);
             }
         }
-
-        readStoredItems(aNBT);
         storedItemTypes = STORE_ITEM.size();
         super.loadNBTData(aNBT);
     }
@@ -565,8 +572,10 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
         long inserted = Math.min(itemStack.getStackSize(), capacityPerItem - storedSize);
         if (doInput && inserted > 0) {
             if (stored == null) {
-                STORE_ITEM.addStorage(inserted == itemStack.getStackSize() ? itemStack : itemStack.copy()
-                    .setStackSize(inserted));
+                STORE_ITEM.addStorage(
+                    inserted == itemStack.getStackSize() ? itemStack
+                        : itemStack.copy()
+                            .setStackSize(inserted));
             } else {
                 stored.setStackSize(storedSize + inserted);
             }
@@ -597,14 +606,10 @@ public class SteamItemVault extends SteamMultiMachineBase<SteamItemVault>
     }
 
     public void setCapacityItem(BigInteger capacityItem) {
-        if (capacityItem.compareTo(MAX_CAPACITY_ITEM) > 0) {
-            this.capacityItem = MAX_CAPACITY_ITEM;
-            this.capacityPerItem = Long.MAX_VALUE;
-        } else {
-            this.capacityItem = capacityItem;
-            this.capacityPerItem = capacityItem.divide(BigInteger.valueOf(MAX_DISTINCT_ITEMS))
-                .longValue();
-        }
+        this.capacityItem = capacityItem.min(MAX_CAPACITY_ITEM)
+            .max(BigInteger.ZERO);
+        capacityPerItem = this.capacityItem.divide(BigInteger.valueOf(MAX_DISTINCT_ITEMS))
+            .longValue();
     }
 
     public BigInteger getItemStoredAmount() {

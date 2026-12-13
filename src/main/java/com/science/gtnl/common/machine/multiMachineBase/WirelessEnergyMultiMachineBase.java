@@ -21,7 +21,6 @@ import org.jetbrains.annotations.NotNull;
 
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnllib.utils.MathUtils;
-import com.science.gtnl.api.IMultiblockTooltipRules.TieredPart;
 import com.science.gtnl.api.IWirelessEnergy;
 import com.science.gtnl.common.machine.hatch.ParallelControllerHatch;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -31,6 +30,7 @@ import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 import com.science.gtnl.utils.recipes.TransactionalProcessingLogic;
+import com.science.gtnl.utils.recipes.WirelessRecipeBatch;
 
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.VoltageIndex;
@@ -69,6 +69,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
     public boolean wirelessUpgrade = false;
     public int totalOverclockedDuration = 0;
     private int remainingParallel;
+    private WirelessRecipeBatch wirelessBatch;
     public BigInteger costingEU = BigInteger.ZERO;
     public String costingEUText = MathUtils.ZERO_STRING;
     public int cycleNum = 100_000;
@@ -132,22 +133,24 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
         @Override
         public @NotNull GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
             GTNLParallelHelper helper = super.createParallelHelper(recipe);
-            // A manual limit covers all recipe runs, including sub-tick overclocks and batch mode.
-            if (wirelessMode && !isAlwaysMaxParallel()) helper.setMaxTotalParallel(remainingParallel);
-            return helper;
+            return wirelessMode ? wirelessBatch.limit(helper, remainingParallel) : helper;
         }
 
         @Override
         public @NotNull CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
-            if (!wirelessMode) return super.onRecipeStart(recipe);
-
-            BigInteger cost = BigInteger.valueOf(calculatedEut).multiply(BigInteger.valueOf(duration));
-            if (!addEUToGlobalEnergyMap(ownerUUID, cost.negate())) {
-                return CheckRecipeResultRegistry.insufficientPower(cost.longValue());
-            }
-            costingEU = costingEU.add(cost);
-            return CheckRecipeResultRegistry.SUCCESSFUL;
+            return wirelessMode ? wirelessBatch.start(ownerUUID, recipe, calculatedEut, duration)
+                : super.onRecipeStart(recipe);
         }
+    }
+
+    protected CheckRecipeResult chargeWirelessRecipe(long eut, int duration) {
+        BigInteger cost = BigInteger.valueOf(eut)
+            .multiply(BigInteger.valueOf(duration));
+        if (!addEUToGlobalEnergyMap(ownerUUID, cost.negate())) {
+            return CheckRecipeResultRegistry.insufficientStartupPower(cost);
+        }
+        costingEU = costingEU.add(cost);
+        return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
     @Override
@@ -176,8 +179,18 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
 
         // GregTech opens and settles the input hatches once around the entire recipe check.
         remainingParallel = getTrueParallel();
-        CheckRecipeResult result = processWirelessRecipes();
-        if (!result.wasSuccessful()) return result;
+        wirelessBatch = new WirelessRecipeBatch();
+        CheckRecipeResult result;
+        try {
+            result = processWirelessRecipes();
+            if (!result.wasSuccessful()) return result;
+            mOutputItems = wirelessBatch.items();
+            mOutputFluids = wirelessBatch.fluids();
+            totalOverclockedDuration = wirelessBatch.duration();
+            costingEU = wirelessBatch.cost();
+        } finally {
+            wirelessBatch = null;
+        }
         updateSlots();
         costingEUText = NumberFormatUtil.formatNumber(costingEU);
         mEfficiency = 10000;
@@ -188,6 +201,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
     }
 
     protected CheckRecipeResult processWirelessRecipes() {
+        if (remainingParallel <= 0 || cycleNum <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
         for (int cycle = 0; cycle < cycleNum && remainingParallel > 0; cycle++) {
             setupProcessingLogic(processingLogic);
             CheckRecipeResult result = doCheckRecipe();
@@ -197,6 +211,8 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
             }
             remainingParallel -= processingLogic.getCurrentParallels();
             collectWirelessOutputs();
+            // Output protection sees the same free slots until the batch is delivered.
+            if (wirelessBatch.reachedParallelLimit()) break;
         }
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
@@ -215,6 +231,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
         if (samples.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
         for (int i = 0; i < samples.size(); i++) {
             setupProcessingLogic(processingLogic);
+            wirelessBatch.nextSample();
             processingLogic.setInputItems(samples.get(i));
             CheckRecipeResult result = processingLogic.process();
             if (!result.wasSuccessful()) {
@@ -227,9 +244,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
     }
 
     protected void collectWirelessOutputs() {
-        mOutputItems = MathUtils.mergeArray(mOutputItems, processingLogic.getOutputItems());
-        mOutputFluids = MathUtils.mergeArray(mOutputFluids, processingLogic.getOutputFluids());
-        totalOverclockedDuration += processingLogic.getDuration();
+        wirelessBatch.collect(processingLogic);
     }
 
     @Override

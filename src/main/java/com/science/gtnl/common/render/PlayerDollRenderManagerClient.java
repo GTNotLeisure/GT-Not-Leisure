@@ -14,10 +14,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import javax.imageio.ImageIO;
 
@@ -29,6 +32,7 @@ import net.minecraftforge.client.model.IModelCustom;
 
 import org.lwjgl.opengl.GL11;
 
+import com.google.common.cache.CacheBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -43,7 +47,11 @@ public class PlayerDollRenderManagerClient {
     public static final Map<String, BufferedImage> TEXTURE_PENDING = new ConcurrentHashMap<>();
     public static final Map<String, Boolean> SKIN_MODEL = new ConcurrentHashMap<>();
     public static final Map<String, Integer> UPLOADED_TEXTURE_ID = new ConcurrentHashMap<>();
-    private static final Map<String, FutureTask<JsonObject>> PROFILE_TEXTURES = new ConcurrentHashMap<>();
+    private static final Map<String, FutureTask<JsonObject>> PROFILE_TEXTURES = CacheBuilder.newBuilder()
+        .maximumSize(512)
+        .expireAfterWrite(5, TimeUnit.MINUTES)
+        .<String, FutureTask<JsonObject>>build()
+        .asMap();
 
     public static final ResourceLocation DEFAULT_SKIN = new ResourceLocation(RESOURCE_ROOT_ID + ":models/skin.png");
     public static final ResourceLocation DEFAULT_CAPE = new ResourceLocation(RESOURCE_ROOT_ID + ":models/cape.png");
@@ -62,6 +70,17 @@ public class PlayerDollRenderManagerClient {
         CUSTOM_SKIN_DIR.mkdirs();
         CUSTOM_CAPE_DIR.mkdirs();
         SKIN_MODEL.put("models/skin.png", false);
+    }
+
+    public static void clearTextures() {
+        PROFILE_TEXTURES.clear();
+        TEXTURE_SKIN_CACHE.clear();
+        TEXTURE_CAPE_CACHE.clear();
+        TEXTURE_PENDING.clear();
+        SKIN_MODEL.clear();
+        SKIN_MODEL.put("models/skin.png", false);
+        for (int id : UPLOADED_TEXTURE_ID.values()) TextureUtil.deleteTexture(id);
+        UPLOADED_TEXTURE_ID.clear();
     }
 
     public static void renderModel(ResourceLocation skin, ResourceLocation cape, byte mode) {
@@ -126,7 +145,7 @@ public class PlayerDollRenderManagerClient {
         return PlayerDollRenderManager.AsyncDownloader.getTexture(type.name() + "_" + uuid, () -> {
             String url = fetchTextureUrl(uuid, type);
             ResourceLocation tex = url == null ? null : downloadTexture(url, local, type);
-            if (tex == null) tex = type == TextureType.SKIN ? DEFAULT_SKIN : DEFAULT_CAPE;
+            if (tex == null) return null;
             cache.put(uuid, tex);
             return tex;
         });
@@ -159,7 +178,7 @@ public class PlayerDollRenderManagerClient {
         // The type is part of the key, as a skin and a cape with the same key go to different files.
         return PlayerDollRenderManager.AsyncDownloader.getTexture(type.name() + "_" + key, () -> {
             ResourceLocation tex = downloadTexture(url, target, type);
-            if (tex == null) return type == TextureType.SKIN ? DEFAULT_SKIN : null;
+            if (tex == null) return null;
             cache.put(key, tex);
             return tex;
         });
@@ -211,7 +230,12 @@ public class PlayerDollRenderManagerClient {
             if (textures != null && textures.has(name)) return textures.getAsJsonObject(name)
                 .get("url")
                 .getAsString();
-        } catch (Exception ignored) {}
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread()
+                .interrupt();
+        } catch (ExecutionException failure) {
+            PROFILE_TEXTURES.remove(uuid, existing);
+        }
 
         return null;
     }
@@ -235,14 +259,15 @@ public class PlayerDollRenderManagerClient {
         return new JsonParser().parse(
             new String(
                 Base64.getDecoder()
-                    .decode(value)))
+                    .decode(value),
+                StandardCharsets.UTF_8))
             .getAsJsonObject()
             .getAsJsonObject("textures");
     }
 
     public static String readAll(InputStream in) throws IOException {
         StringBuilder sb = new StringBuilder();
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(in))) {
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String s;
             while ((s = br.readLine()) != null) sb.append(s);
         }

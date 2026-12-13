@@ -89,8 +89,7 @@ public abstract class NanitesBaseModule<T extends NanitesBaseModule<T>> extends 
             @NotNull
             @Override
             public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe)
-                    .setRecipeHeat(recipe.mSpecialValue)
+                return super.createOverclockCalculator(recipe).setRecipeHeat(recipe.mSpecialValue)
                     .setMachineHeat(mHeatingCapacity)
                     .setPerfectOC(true);
             }

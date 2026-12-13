@@ -5,6 +5,8 @@ import static gregtech.api.util.GTRecipeBuilder.INGOTS;
 import static gregtech.api.util.GTRecipeBuilder.SECONDS;
 import static gregtech.api.util.GTRecipeBuilder.WILDCARD;
 
+import java.util.Locale;
+
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -3443,7 +3445,7 @@ public class AssemblerRecipes implements IRecipePool {
             "Brown", "Magenta", "Purple", "Gray", "LightGray", "White" };
 
         for (String color : colors) {
-            String fluidName = "dye.chemical.dye" + color.toLowerCase();
+            String fluidName = "dye.chemical.dye" + color.toLowerCase(Locale.ROOT);
 
             for (int i = 0; i < lampTypes.length; i++) {
                 String lampType = lampTypes[i];

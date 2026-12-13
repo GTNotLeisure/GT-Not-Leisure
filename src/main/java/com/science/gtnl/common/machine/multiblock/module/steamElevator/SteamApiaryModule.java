@@ -21,10 +21,11 @@ import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.ImmutableMap;
 import com.gtnewhorizon.gtnhlib.util.data.ItemId;
-import com.science.gtnl.common.greenhouse.GreenHouseRecipeInfo;
 import com.science.gtnl.common.gui.modularui.multiblock.SteamApiaryModuleGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.machine.MachineUtils;
+import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -48,7 +49,6 @@ import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -297,23 +297,11 @@ public class SteamApiaryModule extends SteamElevatorModuleBase {
     }
 
     private static ItemStack[] mergeOutputStacks(List<ItemStack> stacks) {
-        Object2IntOpenHashMap<ItemId> countMap = new Object2IntOpenHashMap<>();
-        Object2ObjectOpenHashMap<ItemId, ItemStack> stackMap = new Object2ObjectOpenHashMap<>();
-        for (ItemStack stack : stacks) {
-            ItemId id = ItemId.createNoCopy(stack);
-            countMap.addTo(id, stack.stackSize);
-            stackMap.putIfAbsent(id, stack);
+        List<ItemStack> result = new ObjectArrayList<>();
+        for (MachineOutput<ItemStack> output : MachineOutput.items(stacks.toArray(new ItemStack[0]))) {
+            GTNLParallelHelper.addItemsLong(result, output.stack(), output.amount());
         }
-
-        ItemStack[] result = new ItemStack[countMap.size()];
-        int index = 0;
-        for (Object2IntMap.Entry<ItemId> entry : Object2IntMaps.fastIterable(countMap)) {
-            ItemStack merged = stackMap.get(entry.getKey())
-                .copy();
-            merged.stackSize = entry.getIntValue();
-            result[index++] = merged;
-        }
-        return result;
+        return result.toArray(new ItemStack[0]);
     }
 
     @Override
@@ -326,10 +314,6 @@ public class SteamApiaryModule extends SteamElevatorModuleBase {
     @Override
     protected @NotNull MTEMultiBlockBaseGui<?> getGui() {
         return new SteamApiaryModuleGui(this);
-    }
-
-    public Object2IntOpenHashMap<ItemId> getOutputItemCounts(ItemStack[] outputItems) {
-        return GreenHouseRecipeInfo.outputItemCounts(outputItems);
     }
 
     public <Y> void tryOutputAll(@Nullable List<Y> list, @Nullable Function<Y, List<ItemStack>> mappingFunction) {
@@ -476,16 +460,11 @@ public class SteamApiaryModule extends SteamElevatorModuleBase {
             List<ItemStack> currentDrops = new ObjectArrayList<>();
             machine.dropProgress.object2DoubleEntrySet()
                 .fastForEach(e -> {
-                    double v = e.getDoubleValue();
-                    while (v >= 1.0) {
-                        int size = Math.min((int) v, 64);
-                        ItemStack stack = dropstacks.get(e.getKey())
-                            .copy();
-                        stack.stackSize = size;
-                        currentDrops.add(stack);
-                        v -= size;
-                        e.setValue(v);
-                    }
+                    double progress = e.getDoubleValue();
+                    long whole = (long) progress;
+                    if (whole <= 0) return;
+                    GTNLParallelHelper.addItemsLong(currentDrops, dropstacks.get(e.getKey()), whole);
+                    e.setValue(progress - whole);
                 });
             return currentDrops;
         }

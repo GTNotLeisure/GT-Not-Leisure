@@ -174,7 +174,6 @@ public class LargeIncubator extends MultiMachineBase<LargeIncubator> implements 
             if (this.mMaxProgresstime <= 0) this.mMaxProgresstime = 0;
         }
         super.onPostTick(aBaseMetaTileEntity, aTick);
-        this.reCalculateHeight();
     }
 
     @Override
@@ -351,11 +350,11 @@ public class LargeIncubator extends MultiMachineBase<LargeIncubator> implements 
     }
 
     public int getInputCapacity() {
-        int totalCapacity = 0;
+        long totalCapacity = 0;
         for (MTEHatchInput inputHatch : mInputHatches) {
             totalCapacity += inputHatch.getCapacity();
         }
-        return totalCapacity;
+        return (int) Math.min(Integer.MAX_VALUE, totalCapacity);
     }
 
     public static GTRecipe recipeWithMultiplier(GTRecipe recipe, FluidStack[] fluidInputs, MTEHatchOutput output,
@@ -374,28 +373,21 @@ public class LargeIncubator extends MultiMachineBase<LargeIncubator> implements 
             return recipe;
         }
 
-        for (FluidStack fluid : fluidInputs) {
-            if (fluid == null) {
-                return recipe;
-            }
-        }
-
         GTRecipe tRecipe = recipe.copy();
-        int multiplier;
-
         long fluidAmount = 0;
         for (FluidStack fluid : fluidInputs) {
-            if (recipe.mFluidInputs[0].isFluidEqual(fluid)) {
+            if (fluid != null && recipe.mFluidInputs[0].isFluidEqual(fluid)) {
                 fluidAmount += fluid.amount;
             }
         }
 
-        multiplier = (int) fluidAmount / (recipe.mFluidInputs[0].amount * 1001);
-        multiplier = Math.max(Math.min(multiplier, parallel), 1);
-        multiplier *= getExpectedMultiplier(recipe.getFluidOutput(0), output);
-
-        tRecipe.mFluidInputs[0].amount *= multiplier;
-        tRecipe.mFluidOutputs[0].amount *= multiplier;
+        int inputAmount = tRecipe.mFluidInputs[0].amount;
+        int outputAmount = tRecipe.mFluidOutputs[0].amount;
+        long batches = Math.max(1, Math.min(fluidAmount / (inputAmount * 1001L), parallel));
+        long requested = batches * getExpectedMultiplier(recipe.getFluidOutput(0), output);
+        long multiplier = Math.min(requested, Integer.MAX_VALUE / Math.max(inputAmount, outputAmount));
+        tRecipe.mFluidInputs[0].amount = (int) (inputAmount * multiplier);
+        tRecipe.mFluidOutputs[0].amount = (int) (outputAmount * multiplier);
 
         return tRecipe;
     }
@@ -421,20 +413,6 @@ public class LargeIncubator extends MultiMachineBase<LargeIncubator> implements 
             radioHatch.updateTexture(CasingIndex);
             return this.mRadHatches.add(radioHatch);
         }
-    }
-
-    public int reCalculateFluidAmmount() {
-        int totalFluidAmount = 0;
-        for (FluidStack fluidStack : getStoredFluids()) {
-            totalFluidAmount += fluidStack.amount;
-        }
-        return totalFluidAmount;
-    }
-
-    public void reCalculateHeight() {
-        int fluidAmount = reCalculateFluidAmmount();
-        int capacity = getCapacity();
-        if (fluidAmount > capacity / 4 - 1) {}
     }
 
     public MTERadioHatch getPrimaryRadiationHatch() {

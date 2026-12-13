@@ -305,8 +305,7 @@ public class NanitesIntegratedProcessingCenter
             @NotNull
             @Override
             public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe)
-                    .setRecipeHeat(recipe.mSpecialValue)
+                return super.createOverclockCalculator(recipe).setRecipeHeat(recipe.mSpecialValue)
                     .setMachineHeat(mHeatingCapacity);
             }
         };

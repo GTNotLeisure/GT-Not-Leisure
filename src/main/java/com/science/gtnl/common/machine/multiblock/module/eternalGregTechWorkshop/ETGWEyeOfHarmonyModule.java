@@ -21,8 +21,12 @@ import net.minecraftforge.fluids.FluidStack;
 import org.jetbrains.annotations.NotNull;
 
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 
+import appeng.api.storage.data.IAEStack;
+import appeng.util.item.AEFluidStack;
+import appeng.util.item.AEItemStack;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.enums.Materials;
@@ -31,6 +35,7 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.logic.ProcessingLogic;
 import gregtech.api.metatileentity.BaseTileEntity;
+import gregtech.api.metatileentity.implementations.MTEHatchInput;
 import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.check.CheckRecipeResult;
@@ -42,11 +47,14 @@ import gregtech.api.structure.error.StructureErrorRegistry;
 import gregtech.api.structure.error.StructureErrors;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
+import gregtech.api.util.shutdown.ShutDownReason;
 import gregtech.api.util.shutdown.ShutDownReasonRegistry;
 import gregtech.common.misc.WirelessNetworkManager;
 import gregtech.common.tileentities.machines.MTEHatchInputBusME;
+import gregtech.common.tileentities.machines.MTEHatchInputME;
 import gregtech.common.tileentities.machines.outputme.MTEHatchOutputBusME;
 import gregtech.common.tileentities.machines.outputme.MTEHatchOutputME;
+import gregtech.common.tileentities.machines.outputme.base.MTEHatchOutputMEBase;
 import gtneioreplugin.plugin.block.ModBlocks;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
@@ -60,7 +68,7 @@ import tectech.util.FluidStackLong;
 import tectech.util.ItemStackLong;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
+public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule implements MachineOutput.Source {
 
     private static final String EYE_OF_HARMONY = "eyeOfHarmonyOutput";
     private static final String NUMBER_OF_ITEMS_NBT_TAG = EYE_OF_HARMONY + "numberOfItems";
@@ -94,7 +102,12 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
     public BigInteger outputEU_BigInt = BigInteger.ZERO;
     public long startEU = 0;
     public long currentCircuitMultiplier = 0;
-    public boolean enableRawStarMatter;
+    private static final int PARALLELS = 2_097_152;
+    private static final String RAW_STAR_MODE = EYE_OF_HARMONY + "rawStarMode";
+    private boolean outputsPending;
+    private List<MachineOutput<ItemStack>> itemTotals = List.of();
+    private List<MachineOutput<FluidStack>> fluidTotals = List.of();
+    public boolean enableRawStarMatter = true;
 
     public List<ItemStackLong> outputItems = new ObjectArrayList<>();
     public List<FluidStackLong> outputFluids = new ObjectArrayList<>();
@@ -111,10 +124,9 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
     };
 
     public EyeOfHarmonyRecipe currentRecipe;
-    public long lagPreventer = 0;
     public boolean recipeRunning = false;
     public long astralArrayAmount = 50000;
-    public long parallelAmount = 65536;
+    public long parallelAmount = PARALLELS;
     public long successfulParallelAmount = 0;
     public double hydrogenOverflowProbabilityAdjustment;
     public double heliumOverflowProbabilityAdjustment;
@@ -175,6 +187,8 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
     public void onModeChangeByScrewdriver(ForgeDirection side, EntityPlayer aPlayer, float aX, float aY, float aZ,
         ItemStack aTool) {
         enableRawStarMatter = !enableRawStarMatter;
+        scheduleRecipeCheckImmediate();
+        getBaseMetaTileEntity().markDirty();
         aPlayer.addChatMessage(
             new ChatComponentText(
                 "Use Raw Star Matter are now " + (enableRawStarMatter ? "enabled" : "disabled") + "."));
@@ -188,29 +202,21 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
     @Override
     @NotNull
     public CheckRecipeResult checkProcessing() {
+        if (getPrimaryOutputBusME() == null || outputsPending && !outputItems.isEmpty())
+            return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
+        if (getPrimaryOutputHatchME() == null || outputsPending) return CheckRecipeResultRegistry.FLUID_OUTPUT_FULL;
         ItemStack controllerStack = getControllerSlot();
-        if (controllerStack == null) {
-            return SimpleCheckRecipeResult.ofFailure("gtnl.no_planet_block");
-        }
+        if (controllerStack == null) return SimpleCheckRecipeResult.ofFailure("gtnl.no_planet_block");
 
-        lagPreventer++;
-        if (lagPreventer < 60) {
-            lagPreventer = 0;
-            // No item in multi gui slot.
-
-            currentRecipe = TecTech.eyeOfHarmonyRecipeStorage.recipeLookUp(controllerStack);
-            if (currentRecipe == null) {
-                return CheckRecipeResultRegistry.NO_RECIPE;
-            }
-            CheckRecipeResult result = processRecipe(currentRecipe);
-            if (!result.wasSuccessful()) currentRecipe = null;
-            return result;
-        }
-        return CheckRecipeResultRegistry.NO_RECIPE;
+        currentRecipe = TecTech.eyeOfHarmonyRecipeStorage.recipeLookUp(controllerStack);
+        if (currentRecipe == null) return CheckRecipeResultRegistry.NO_RECIPE;
+        CheckRecipeResult result = processRecipe(currentRecipe);
+        if (!result.wasSuccessful()) currentRecipe = null;
+        return result;
     }
 
     public CheckRecipeResult processRecipe(EyeOfHarmonyRecipe recipeObject) {
-        // Get circuit damage, clamp it and then use it later for overclocking.
+        parallelAmount = PARALLELS;
         currentCircuitMultiplier = 0;
         MTEHatchInputBus inputBus = getPrimaryInputBus();
         if (inputBus == null) {
@@ -224,45 +230,38 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
         }
 
         if (enableRawStarMatter) {
-            if (getStellarPlasmaStored() < currentRecipe.getHeliumRequirement() * 0.8) {
+            if (getStellarPlasmaStored() < requiredStarMatter(recipeObject.getHeliumRequirement())) {
                 return SimpleCheckRecipeResult.ofFailure("gtnl.no_stellar_plasma");
             }
         } else {
-            if (getHydrogenStored() < currentRecipe.getHydrogenRequirement()) {
+            if (getHydrogenStored() < recipeObject.getHydrogenRequirement()) {
                 return SimpleCheckRecipeResult.ofFailure("gtnl.no_hydrogen");
             }
 
-            if (getHeliumStored() < currentRecipe.getHeliumRequirement()) {
+            if (getHeliumStored() < recipeObject.getHeliumRequirement()) {
                 return SimpleCheckRecipeResult.ofFailure("gtnl.no_helium");
             }
         }
 
-        // Determine EU recipe input
+        int circuit = (int) currentCircuitMultiplier;
+        long ticks = recipeObject.getRecipeTimeInTicks() / (10L << circuit);
+        if (ticks > Integer.MAX_VALUE) return CheckRecipeResultRegistry.DURATION_OVERFLOW;
         startEU = recipeObject.getEUStartCost();
-
-        // Calculate normal EU values
-        outputEU_BigInt = BigInteger.valueOf(recipeObject.getEUOutput() * 100);
-        usedEU = BigInteger.valueOf(-startEU)
-            .multiply(BigInteger.valueOf((long) Math.pow(8, currentCircuitMultiplier)));
-
-        // Remove EU from the users network.
+        usedEU = BigInteger.valueOf(startEU)
+            .shiftLeft(3 * circuit)
+            .negate();
         if (!WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, usedEU)) {
             return CheckRecipeResultRegistry.insufficientStartupPower(usedEU.abs());
         }
-
-        mMaxProgresstime = (int) (recipeObject.getRecipeTimeInTicks() * 0.1
-            / Math.max(1, 1 << currentCircuitMultiplier));
-
+        outputEU_BigInt = BigInteger.valueOf(recipeObject.getEUOutput())
+            .multiply(BigInteger.valueOf(100));
+        mMaxProgresstime = (int) Math.max(1, ticks);
         calculateInputFluidExcessValues(recipeObject.getHydrogenRequirement(), recipeObject.getHeliumRequirement());
-        // If pityChance needs to be reset, it will be set to Double.MIN_Value at the end of the recipe.
-        if (pityChance == Double.MIN_VALUE) {
-            pityChance = currentRecipe.getBaseRecipeSuccessChance();
-        }
+        successChance = Math.min(1.0, recipeChanceCalculator() + pityChance);
+        currentRecipeRocketTier = recipeObject.getRocketTier();
+        previousRecipeChance = successChance;
 
-        successChance = recipeChanceCalculator();
-        currentRecipeRocketTier = currentRecipe.getRocketTier();
-
-        // Reduce internal storage by input fluid quantity required for recipe.
+        // Excess fuel is consumed along with the batch and affects its success chance.
         if (enableRawStarMatter) {
             validFluidMap.put(Materials.RawStarMatter.mFluid, 0L);
         } else {
@@ -270,24 +269,27 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
             validFluidMap.put(Materials.Helium.mGas, 0L);
         }
 
-        // Return copies of the output objects.
         outputFluids = recipeObject.getOutputFluids();
         outputItems = recipeObject.getOutputItems();
 
-        // Star matter is always the last element in the array.
-        starMatter = new FluidStackLong(outputFluids.get(outputFluids.size() - 1));
-
-        // And stellar plasma is the second last.
-        stellarPlasma = new FluidStackLong(outputFluids.get(outputFluids.size() - 2));
-
-        successfulParallelAmount = (long) GTNLParallelHelper
-            .calculateChancedOutputMultiplier((int) ((successChance + pityChance) * 10000), 2097152);
-        // Iterate over item output list and apply yield & successful parallel values.
+        starMatter = null;
+        stellarPlasma = null;
+        for (FluidStackLong fluid : outputFluids) {
+            if (fluid.fluidStack.getFluid() == Materials.RawStarMatter.mFluid) {
+                stellarPlasma = new FluidStackLong(fluid);
+            } else if (fluid.fluidStack.isFluidEqual(Materials.WhiteDwarfMatter.getMolten(1))
+                || fluid.fluidStack.isFluidEqual(Materials.BlackDwarfMatter.getMolten(1))
+                || fluid.fluidStack.isFluidEqual(Materials.Universium.getMolten(1))) {
+                    starMatter = new FluidStackLong(fluid);
+                }
+        }
+        successfulParallelAmount = GTNLParallelHelper
+            .calculateIntegralChancedOutputMultiplier((int) Math.round(successChance * 10_000), PARALLELS);
+        yield = (double) successfulParallelAmount / PARALLELS;
         for (ItemStackLong itemStackLong : outputItems) {
             itemStackLong.stackSize *= successfulParallelAmount;
         }
 
-        // Iterate over fluid output list and apply yield & successful parallel values.
         for (FluidStackLong fluidStackLong : outputFluids) {
             fluidStackLong.amount *= successfulParallelAmount;
         }
@@ -295,7 +297,42 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
         updateSlots();
 
         recipeRunning = true;
+        refreshOutputTotals();
         return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    @Override
+    public List<MachineOutput<ItemStack>> itemTotals() {
+        return itemTotals;
+    }
+
+    @Override
+    public List<MachineOutput<FluidStack>> fluidTotals() {
+        return fluidTotals;
+    }
+
+    private void refreshOutputTotals() {
+        MachineOutput.Batch batch = new MachineOutput.Batch();
+        for (ItemStackLong item : outputItems) batch.addItem(item.itemStack, item.stackSize);
+        for (FluidStackLong fluid : outputFluids) batch.addFluid(fluid.fluidStack, fluid.amount);
+        itemTotals = batch.itemTotals();
+        fluidTotals = batch.fluidTotals();
+    }
+
+    @Override
+    public void stopMachine(@NotNull ShutDownReason reason) {
+        super.stopMachine(reason);
+        if (!recipeRunning) return;
+        recipeRunning = false;
+        outputItems.clear();
+        outputFluids.clear();
+        itemTotals = List.of();
+        fluidTotals = List.of();
+        outputEU_BigInt = BigInteger.ZERO;
+    }
+
+    private static long requiredStarMatter(long helium) {
+        return helium - helium / 5;
     }
 
     private void calculateInputFluidExcessValues(final long hydrogenRecipeRequirement,
@@ -307,8 +344,7 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
 
         double hydrogenExcessPercentage = hydrogenStored / hydrogenRecipeRequirement - 1;
         double heliumExcessPercentage = heliumStored / heliumRecipeRequirement - 1;
-        double stellarPlasmaExcessPercentage = stellarPlasmaStored
-            / (heliumRecipeRequirement * (12.4 / 1_000_000f) * parallelAmount) - 1;
+        double stellarPlasmaExcessPercentage = stellarPlasmaStored / requiredStarMatter(heliumRecipeRequirement) - 1;
 
         hydrogenOverflowProbabilityAdjustment = 1 - Math.exp(-Math.pow(30 * hydrogenExcessPercentage, 2));
         heliumOverflowProbabilityAdjustment = 1 - Math.exp(-Math.pow(30 * heliumExcessPercentage, 2));
@@ -318,7 +354,7 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
     private double recipeChanceCalculator() {
         double chance = 0.8;
 
-        if (parallelAmount > 1) {
+        if (enableRawStarMatter) {
             chance -= stellarPlasmaOverflowProbabilityAdjustment;
         } else {
             chance -= (hydrogenOverflowProbabilityAdjustment + heliumOverflowProbabilityAdjustment);
@@ -337,19 +373,6 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
 
     private long getStellarPlasmaStored() {
         return validFluidMap.getLong(Materials.RawStarMatter.mFluid);
-    }
-
-    private void outputFailedChance() {
-        long failedParallelAmount = parallelAmount - successfulParallelAmount;
-        if (failedParallelAmount > 0) {
-            outputFluidToAENetwork(
-                Materials.SpaceTime.getMolten(1),
-                (long) ((0.5 * 14_400L * Math.pow(2, currentRecipeRocketTier + 1)) * failedParallelAmount));
-            pityChance += 0.1;
-        } else {
-            pityChance = Double.MIN_VALUE;
-        }
-        outputAfterRecipe();
     }
 
     @Override
@@ -471,92 +494,114 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
     }
 
     public void outputAfterRecipe() {
+        if (!recipeRunning) return;
         recipeRunning = false;
-
-        // Output EU
+        itemTotals = List.of();
+        fluidTotals = List.of();
         WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, outputEU_BigInt);
-
         startEU = 0;
         outputEU_BigInt = BigInteger.ZERO;
 
-        outputFailedChance();
-
-        if (successfulParallelAmount > 0) {
-            for (ItemStackLong itemStack : outputItems) {
-                outputItemToAENetwork(itemStack.itemStack, itemStack.stackSize);
-            }
-
-            for (FluidStackLong fluidStack : outputFluids) {
-                outputFluidToAENetwork(fluidStack.fluidStack, fluidStack.amount);
-            }
+        long failures = parallelAmount - successfulParallelAmount;
+        if (failures > 0) {
+            long compensation = (7_200L << (currentRecipeRocketTier + 1)) * failures;
+            outputFluids.add(new FluidStackLong(Materials.SpaceTime.getMolten(1), compensation));
         }
-
-        // Clear the array list for new recipes.
-        outputItems = new ObjectArrayList<>();
-        outputFluids = new ObjectArrayList<>();
+        pityChance = failures > 0 ? Math.min(1.0, pityChance + 0.1) : 0;
+        flushPendingOutputs();
     }
 
-    private void outputItemToAENetwork(ItemStack item, long amount) {
-        if (item == null || amount <= 0) return;
-        MTEHatchOutputBusME outputBus = getPrimaryOutputBusME();
-        if (outputBus == null) {
-            return;
+    private void flushPendingOutputs() {
+        MTEHatchOutputBusME bus = getPrimaryOutputBusME();
+        MTEHatchOutputME hatch = getPrimaryOutputHatchME();
+        if (bus != null) {
+            outputItems.removeIf(item -> {
+                if (item.stackSize <= 0) return true;
+                item.stackSize = deliver(bus.getProvider(), AEItemStack.create(item.itemStack), item.stackSize);
+                return item.stackSize == 0;
+            });
         }
-
-        while (amount >= Integer.MAX_VALUE) {
-            ItemStack tmpItem = item.copy();
-            tmpItem.stackSize = Integer.MAX_VALUE;
-            outputBus.storePartial(tmpItem);
-            amount -= Integer.MAX_VALUE;
+        if (hatch != null) {
+            outputFluids.removeIf(fluid -> {
+                if (fluid.amount <= 0) return true;
+                fluid.amount = deliver(hatch.getProvider(), AEFluidStack.create(fluid.fluidStack), fluid.amount);
+                return fluid.amount == 0;
+            });
         }
-        ItemStack tmpItem = item.copy();
-        tmpItem.stackSize = (int) amount;
-        outputBus.storePartial(tmpItem);
+        outputsPending = !outputItems.isEmpty() || !outputFluids.isEmpty();
+        getBaseMetaTileEntity().markDirty();
     }
 
-    private void outputFluidToAENetwork(FluidStack fluid, long amount) {
-        if (fluid == null || amount <= 0) return;
-        MTEHatchOutputME outputHatch = getPrimaryOutputHatchME();
-        if (outputHatch == null) {
-            return;
-        }
-
-        while (amount >= Integer.MAX_VALUE) {
-            FluidStack tmpFluid = fluid.copy();
-            tmpFluid.amount = Integer.MAX_VALUE;
-            outputHatch.fill(tmpFluid, true);
-            amount -= Integer.MAX_VALUE;
-        }
-        FluidStack tmpFluid = fluid.copy();
-        tmpFluid.amount = (int) amount;
-        outputHatch.fill(tmpFluid, true);
+    private static <T extends IAEStack<T>> long deliver(MTEHatchOutputMEBase<T> provider, T stack, long amount) {
+        long offered = provider.getCheckMode() ? Math.min(amount, provider.getPhysicalSpace()) : amount;
+        if (offered <= 0) return amount;
+        stack.setStackSize(offered);
+        provider.storePartial(stack, false);
+        return amount - offered + stack.getStackSize();
     }
 
     @Override
     public void onPreTick(IGregTechTileEntity aBaseMetaTileEntity, long aTick) {
         super.onPreTick(aBaseMetaTileEntity, aTick);
 
+        if (!aBaseMetaTileEntity.isServerSide()) return;
         if (aTick == 1) {
             ownerUUID = getBaseMetaTileEntity().getOwnerUuid();
             WirelessNetworkManager.strongCheckOrAddUser(ownerUUID);
         }
 
-        if (!recipeRunning && mMachine) {
-            if ((aTick % 20) == 0) {
-                drainFluidFromHatchesAndStoreInternally();
-            }
+        if (!mMachine || aTick % 20 != 0) return;
+        if (outputsPending && isConnected) {
+            flushPendingOutputs();
+            if (!outputsPending) scheduleRecipeCheckImmediate();
         }
+        if (isConnected && !recipeRunning && !outputsPending && aBaseMetaTileEntity.isAllowedToWork())
+            drainFluidFromHatchesAndStoreInternally();
     }
 
     private void drainFluidFromHatchesAndStoreInternally() {
-        List<FluidStack> fluidStacks = getStoredFluids();
-        for (FluidStack fluidStack : fluidStacks) {
-            if (validFluidMap.containsKey(fluidStack.getFluid())) {
-                validFluidMap.merge(fluidStack.getFluid(), fluidStack.amount, Long::sum);
-                fluidStack.amount = 0;
+        boolean drained = false;
+        for (MTEHatchInput hatch : GTUtility.validMTEList(mInputHatches)) {
+            setHatchRecipeMap(hatch);
+            if (hatch instanceof MTEHatchInputME) {
+                // Outside a recipe transaction the ME hatch exposes configuration stacks only.
+                ItemStack controller = getControllerSlot();
+                if (controller == null) continue;
+                EyeOfHarmonyRecipe recipe = TecTech.eyeOfHarmonyRecipeStorage.recipeLookUp(controller);
+                if (recipe == null) continue;
+                if (enableRawStarMatter) {
+                    drained |= drainFuel(
+                        hatch,
+                        Materials.RawStarMatter.mFluid,
+                        requiredStarMatter(recipe.getHeliumRequirement()) - getStellarPlasmaStored());
+                } else {
+                    drained |= drainFuel(
+                        hatch,
+                        Materials.Hydrogen.mGas,
+                        recipe.getHydrogenRequirement() - getHydrogenStored());
+                    drained |= drainFuel(
+                        hatch,
+                        Materials.Helium.mGas,
+                        recipe.getHeliumRequirement() - getHeliumStored());
+                }
+            } else {
+                for (Fluid fuel : validFluidMap.keySet()) drained |= drainFuel(hatch, fuel, Integer.MAX_VALUE);
             }
         }
-        updateSlots();
+        if (drained) {
+            updateSlots();
+            scheduleRecipeCheckImmediate();
+            getBaseMetaTileEntity().markDirty();
+        }
+    }
+
+    private boolean drainFuel(MTEHatchInput hatch, Fluid fuel, long requested) {
+        if (requested <= 0) return false;
+        FluidStack drained = hatch
+            .drain(ForgeDirection.UNKNOWN, new FluidStack(fuel, (int) Math.min(requested, Integer.MAX_VALUE)), true);
+        if (drained == null || drained.amount <= 0) return false;
+        validFluidMap.merge(fuel, drained.amount, Long::sum);
+        return true;
     }
 
     @Override
@@ -570,6 +615,7 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
 
     @Override
     public void setItemNBT(NBTTagCompound NBT) {
+        NBT.setBoolean(RAW_STAR_MODE, enableRawStarMatter);
         if (astralArrayAmount > 0) NBT.setLong(ASTRAL_ARRAY_AMOUNT_NBT_TAG, astralArrayAmount);
     }
 
@@ -579,6 +625,8 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
         validFluidMap.forEach((key, value) -> aNBT.setLong("stored." + key.getUnlocalizedName(), value));
 
         aNBT.setBoolean(RECIPE_RUNNING_NBT_TAG, recipeRunning);
+        aNBT.setBoolean(RAW_STAR_MODE, enableRawStarMatter);
+        aNBT.setBoolean("outputsPending", outputsPending);
         aNBT.setDouble(RECIPE_SUCCESS_CHANCE_NBT_TAG, successChance);
         aNBT.setLong(ROCKET_TIER_NBT_TAG, currentRecipeRocketTier);
         aNBT.setLong(PARALLEL_AMOUNT_NBT_TAG, parallelAmount);
@@ -625,7 +673,7 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
 
         aNBT.setTag(FLUID_OUTPUT_NBT_TAG, fluidStackListNBTTag);
 
-        if (starMatter != null && starMatter.fluidStack != null) {
+        if (starMatter != null && stellarPlasma != null) {
 
             NBTTagCompound fixedRecipeOutputs = new NBTTagCompound();
 
@@ -653,14 +701,20 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
         successChance = aNBT.getDouble(RECIPE_SUCCESS_CHANCE_NBT_TAG);
         currentRecipeRocketTier = aNBT.getLong(ROCKET_TIER_NBT_TAG);
         currentCircuitMultiplier = aNBT.getLong(CURRENT_CIRCUIT_MULTIPLIER_TAG);
-        parallelAmount = aNBT.getLong(PARALLEL_AMOUNT_NBT_TAG);
+        enableRawStarMatter = !aNBT.hasKey(RAW_STAR_MODE) || aNBT.getBoolean(RAW_STAR_MODE);
+        outputsPending = aNBT.getBoolean("outputsPending");
+        parallelAmount = PARALLELS;
+        outputItems.clear();
+        outputFluids.clear();
+        itemTotals = List.of();
+        fluidTotals = List.of();
         yield = aNBT.getDouble(YIELD_NBT_TAG);
         successfulParallelAmount = aNBT.getLong(SUCCESSFUL_PARALLEL_AMOUNT_NBT_TAG);
         astralArrayAmount = aNBT.getLong(ASTRAL_ARRAY_AMOUNT_NBT_TAG);
-        if (aNBT.hasKey(CALCULATED_EU_OUTPUT_NBT_TAG))
-            outputEU_BigInt = new BigInteger(aNBT.getByteArray(CALCULATED_EU_OUTPUT_NBT_TAG));
-        if (aNBT.hasKey(CALCULATED_EU_INPUT_NBT_TAG))
-            usedEU = new BigInteger(aNBT.getByteArray(CALCULATED_EU_INPUT_NBT_TAG));
+        byte[] output = aNBT.getByteArray(CALCULATED_EU_OUTPUT_NBT_TAG);
+        byte[] input = aNBT.getByteArray(CALCULATED_EU_INPUT_NBT_TAG);
+        outputEU_BigInt = output.length == 0 ? BigInteger.ZERO : new BigInteger(output);
+        usedEU = input.length == 0 ? BigInteger.ZERO : new BigInteger(input);
         pityChance = aNBT.getDouble(EXTRA_PITY_CHANCE_BOOST_NBT_TAG);
         previousRecipeChance = aNBT.getDouble(PREVIOUS_RECIPE_CHANCE_NBT_TAG);
 
@@ -676,7 +730,7 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
             // Load ItemStack from NBT.
             ItemStack itemStack = ItemStack.loadItemStackFromNBT(aNBT.getCompoundTag(index + ITEM_STACK_NBT_TAG));
 
-            outputItems.add(new ItemStackLong(itemStack, stackSize));
+            if (itemStack != null) outputItems.add(new ItemStackLong(itemStack, stackSize));
         }
 
         // Load damage values/fluid amounts of GT fluids being outputted and convert back to fluids.
@@ -692,18 +746,21 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
             FluidStack fluidStack = FluidStack
                 .loadFluidStackFromNBT(aNBT.getCompoundTag(indexFluids + FLUID_STACK_NBT_TAG));
 
-            outputFluids.add(new FluidStackLong(fluidStack, fluidAmount));
+            if (fluidStack != null) outputFluids.add(new FluidStackLong(fluidStack, fluidAmount));
         }
 
         tempFluidTag = aNBT.getCompoundTag(CURRENT_RECIPE_FIXED_OUTPUTS_TAG);
-        starMatter = new FluidStackLong(
-            FluidStack.loadFluidStackFromNBT(aNBT.getCompoundTag(CURRENT_RECIPE_STAR_MATTER_TAG)),
-            tempFluidTag.getLong(0 + FLUID_AMOUNT));
-        stellarPlasma = new FluidStackLong(
-            FluidStack.loadFluidStackFromNBT(aNBT.getCompoundTag(CURRENT_RECIPE_STELLAR_PLASMA_TAG)),
-            tempFluidTag.getLong(1 + FLUID_AMOUNT));
+        FluidStack star = FluidStack.loadFluidStackFromNBT(aNBT.getCompoundTag(CURRENT_RECIPE_STAR_MATTER_TAG));
+        FluidStack plasma = FluidStack.loadFluidStackFromNBT(aNBT.getCompoundTag(CURRENT_RECIPE_STELLAR_PLASMA_TAG));
+        starMatter = star == null ? null : new FluidStackLong(star, tempFluidTag.getLong(0 + FLUID_AMOUNT));
+        stellarPlasma = plasma == null ? null : new FluidStackLong(plasma, tempFluidTag.getLong(1 + FLUID_AMOUNT));
 
         super.loadNBTData(aNBT);
+        if (recipeRunning) {
+            mMaxProgresstime = Math.max(1, mMaxProgresstime);
+            yield = (double) successfulParallelAmount / parallelAmount;
+            refreshOutputTotals();
+        }
     }
 
     @Override
@@ -816,7 +873,7 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
                     + "-----------------");
             str.add(
                 "Recipe Success Chance: " + EnumChatFormatting.RED
-                    + NumberFormatUtil.formatNumber(successChance)
+                    + NumberFormatUtil.formatNumber(successChance * 100)
                     + EnumChatFormatting.RESET
                     + "%");
             str.add(
@@ -839,34 +896,17 @@ public class ETGWEyeOfHarmonyModule extends EternalGregTechWorkshopModule {
                     + EnumChatFormatting.RESET
                     + " EU");
             int currentMaxProgresstime = Math.max(maxProgresstime(), 1);
-            if (starMatter != null && starMatter.fluidStack != null) {
-                FluidStackLong starMatterOutput = new FluidStackLong(
-                    starMatter.fluidStack,
-                    (long) (starMatter.amount * yield * successChance * parallelAmount));
+            for (MachineOutput<FluidStack> fluid : fluidTotals) {
                 str.add(
-                    "Average " + starMatterOutput.fluidStack.getLocalizedName()
+                    "Batch " + fluid.stack()
+                        .getLocalizedName()
                         + " Output: "
                         + EnumChatFormatting.RED
-                        + NumberFormatUtil.formatNumber(starMatterOutput.amount)
+                        + NumberFormatUtil.formatNumber(fluid.amount())
                         + EnumChatFormatting.RESET
                         + " L, "
                         + EnumChatFormatting.YELLOW
-                        + NumberFormatUtil.formatNumber(starMatterOutput.amount * 20.0 / currentMaxProgresstime)
-                        + EnumChatFormatting.RESET
-                        + " L/s");
-
-                FluidStackLong stellarPlasmaOutput = new FluidStackLong(
-                    Materials.RawStarMatter.getFluid(0),
-                    (long) (stellarPlasma.amount * yield * successChance * parallelAmount));
-                str.add(
-                    "Average " + stellarPlasmaOutput.fluidStack.getLocalizedName()
-                        + " Output: "
-                        + EnumChatFormatting.RED
-                        + NumberFormatUtil.formatNumber(stellarPlasmaOutput.amount)
-                        + EnumChatFormatting.RESET
-                        + " L, "
-                        + EnumChatFormatting.YELLOW
-                        + NumberFormatUtil.formatNumber(stellarPlasmaOutput.amount * 20.0 / currentMaxProgresstime)
+                        + NumberFormatUtil.formatNumber(fluid.amount() * 20.0 / currentMaxProgresstime)
                         + EnumChatFormatting.RESET
                         + " L/s");
             }

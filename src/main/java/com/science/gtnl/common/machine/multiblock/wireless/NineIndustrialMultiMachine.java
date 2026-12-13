@@ -1,7 +1,5 @@
 package com.science.gtnl.common.machine.multiblock.wireless;
 
-import static gregtech.common.misc.WirelessNetworkManager.addEUToGlobalEnergyMap;
-
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
@@ -28,9 +26,10 @@ import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
+import com.science.gtnl.utils.recipes.TransactionalProcessingLogic;
 import com.science.gtnl.utils.text.LanguageLoader;
 
 import bartworks.common.loaders.ItemRegistry;
@@ -217,7 +216,18 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new TransactionalProcessingLogic() {
+
+            @Override
+            protected boolean requiresInputRollback() {
+                return wirelessMode;
+            }
+
+            @Override
+            public @NotNull CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
+                if (!wirelessMode) return super.onRecipeStart(recipe);
+                return chargeWirelessRecipe(calculatedEut, duration);
+            }
 
             private ItemStack lastCircuit = null;
             private int lastMode = -1;
@@ -323,19 +333,21 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
 
         if (!wirelessMode) return handleNonWirelessModeProcessing();
 
-        boolean succeeded = false;
-        CheckRecipeResult finalResult = CheckRecipeResultRegistry.SUCCESSFUL;
-        for (int i = 0; i < cycleNum; i++) {
-            CheckRecipeResult r = wirelessModeProcessOnce();
-            if (!r.wasSuccessful()) {
-                finalResult = r;
+        MachineOutput.Batch outputs = new MachineOutput.Batch();
+        if (cycleNum <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
+        for (int cycle = 0; cycle < cycleNum; cycle++) {
+            setupProcessingLogic(processingLogic);
+            CheckRecipeResult result = doCheckRecipe();
+            if (!result.wasSuccessful()) {
+                if (cycle == 0) return result;
                 break;
             }
-            succeeded = true;
+            applyBatchOutputSize();
+            outputs.add(processingLogic.getOutputItems(), processingLogic.getOutputFluids());
         }
-
         updateSlots();
-        if (!succeeded) return finalResult;
+        mOutputItems = outputs.itemStacks(1, 1);
+        mOutputFluids = outputs.fluidStacks(1, 1);
         costingEUText = NumberFormatUtil.formatNumber(costingEU);
 
         mEfficiency = 10000;
@@ -346,48 +358,16 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
-    private CheckRecipeResult wirelessModeProcessOnce() {
-        setupProcessingLogic(processingLogic);
-
-        CheckRecipeResult result = doCheckRecipe();
-        if (!result.wasSuccessful()) {
-            return result;
+    private void applyBatchOutputSize() {
+        if (!batchMode) return;
+        ItemStack[] items = processingLogic.getOutputItems();
+        if (items != null) {
+            for (ItemStack stack : items) if (stack != null) stack.stackSize = Integer.MAX_VALUE;
         }
-
-        BigInteger costEU = BigInteger.valueOf(processingLogic.getCalculatedEut())
-            .multiply(BigInteger.valueOf(processingLogic.getDuration()));
-
-        if (!addEUToGlobalEnergyMap(ownerUUID, costEU.multiply(MathUtils.NEGATIVE_ONE))) {
-            return CheckRecipeResultRegistry.insufficientPower(costEU.longValue());
+        FluidStack[] fluids = processingLogic.getOutputFluids();
+        if (fluids != null) {
+            for (FluidStack stack : fluids) if (stack != null) stack.amount = Integer.MAX_VALUE;
         }
-
-        costingEU = costingEU.add(costEU);
-
-        ItemStack[] outputItems = processingLogic.getOutputItems();
-        if (outputItems != null) {
-            for (ItemStack itemStack : outputItems) {
-                if (itemStack != null) {
-                    if (batchMode) {
-                        itemStack.stackSize = Integer.MAX_VALUE;
-                    }
-                }
-            }
-        }
-        mOutputItems = MathUtils.mergeArray(mOutputItems, outputItems);
-
-        FluidStack[] outputFluids = processingLogic.getOutputFluids();
-        if (outputFluids != null) {
-            for (FluidStack fluidStack : outputFluids) {
-                if (fluidStack != null) {
-                    if (batchMode) {
-                        fluidStack.amount = Integer.MAX_VALUE;
-                    }
-                }
-            }
-        }
-        mOutputFluids = MathUtils.mergeArray(mOutputFluids, outputFluids);
-
-        return result;
     }
 
     @NotNull
@@ -413,29 +393,9 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         }
         setEnergyUsage(processingLogic);
 
-        ItemStack[] outputItems = processingLogic.getOutputItems();
-        if (outputItems != null) {
-            for (ItemStack itemStack : outputItems) {
-                if (itemStack != null) {
-                    if (batchMode) {
-                        itemStack.stackSize = Integer.MAX_VALUE;
-                    }
-                }
-            }
-        }
-        mOutputItems = outputItems;
-
-        FluidStack[] outputFluids = processingLogic.getOutputFluids();
-        if (outputFluids != null) {
-            for (FluidStack fluidStack : outputFluids) {
-                if (fluidStack != null) {
-                    if (batchMode) {
-                        fluidStack.amount = Integer.MAX_VALUE;
-                    }
-                }
-            }
-        }
-        mOutputFluids = outputFluids;
+        applyBatchOutputSize();
+        mOutputItems = processingLogic.getOutputItems();
+        mOutputFluids = processingLogic.getOutputFluids();
         return result;
     }
 

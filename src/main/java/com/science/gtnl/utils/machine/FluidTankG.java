@@ -190,6 +190,7 @@ public class FluidTankG {
 
         long maxs = all / (1L * Integer.MAX_VALUE);
         long remain = all - maxs * Integer.MAX_VALUE;
+        arr.ensureCapacity(arr.size() + (int) maxs + (remain > 0 ? 1 : 0));
         for (int i = 0; i < maxs; i++) {
             FluidStack is = possible.getFluidStack();
             is.amount = Integer.MAX_VALUE;

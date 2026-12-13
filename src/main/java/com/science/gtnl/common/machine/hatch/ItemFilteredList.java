@@ -63,8 +63,11 @@ public class ItemFilteredList implements IPartitionList<IAEItemStack> {
         int metaIndex = filter.indexOf('@');
         String beforeMeta = metaIndex < 0 ? filter : filter.substring(0, metaIndex);
         int separator = beforeMeta.indexOf(':');
-        String modid = separator < 0 ? "" : beforeMeta.substring(0, separator).trim();
-        String name = beforeMeta.substring(separator + 1).trim();
+        String modid = separator < 0 ? ""
+            : beforeMeta.substring(0, separator)
+                .trim();
+        String name = beforeMeta.substring(separator + 1)
+            .trim();
         try {
             Integer meta = metaIndex < 0 ? null : Integer.valueOf(filter.substring(metaIndex + 1));
             return new ItemMatcher(modid, name, meta);

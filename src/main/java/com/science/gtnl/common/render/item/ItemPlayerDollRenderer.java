@@ -1,5 +1,7 @@
 package com.science.gtnl.common.render.item;
 
+import java.util.Locale;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -97,7 +99,7 @@ public class ItemPlayerDollRenderer implements IItemRenderer {
                     playerName = minecraft.thePlayer.getCommandSenderName();
                 }
 
-                String cachedUUID = PlayerDollRenderManager.UUID_CACHE.get(playerName.toLowerCase());
+                String cachedUUID = PlayerDollRenderManager.UUID_CACHE.get(playerName.toLowerCase(Locale.ROOT));
 
                 if (nbt.hasKey("OwnerUUID", 8)) {
                     ownerUUID = nbt.getString("OwnerUUID");

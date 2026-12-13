@@ -78,7 +78,8 @@ public class OutputHatchMEProxy extends MTEHatchOutputME {
     public void flushCachedStack() {
         if (getProvider().getCachedAmount() == 0) return;
         MTEHatchOutputME outputHatch = getMaster();
-        if (outputHatch == null || !outputHatch.getProvider().hasPhysicalSpace()) return;
+        if (outputHatch == null || !outputHatch.getProvider()
+            .hasPhysicalSpace()) return;
         @SuppressWarnings("unchecked")
         IOutputMEProviderTransfer<IAEFluidStack> transferProvider = (IOutputMEProviderTransfer<IAEFluidStack>) getProvider();
         if (transferProvider.gtnl$transferCacheTo(outputHatch.getProvider())) {

@@ -2,6 +2,7 @@ package com.science.gtnl.common.command;
 
 import java.math.BigInteger;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -53,7 +54,7 @@ public class CommandEnergyNetwork extends CommandBase {
             return;
         }
 
-        String subCommand = args[0].toLowerCase();
+        String subCommand = args[0].toLowerCase(Locale.ROOT);
 
         switch (subCommand) {
             case "add": {
@@ -266,7 +267,7 @@ public class CommandEnergyNetwork extends CommandBase {
                 .filter(s -> s.startsWith(currentArg))
                 .forEach(completions::add);
         } else if (args.length == 2) {
-            String subCommand = args[0].toLowerCase();
+            String subCommand = args[0].toLowerCase(Locale.ROOT);
             if ("add".equals(subCommand) || "set".equals(subCommand)
                 || "join".equals(subCommand)
                 || "display".equals(subCommand)) {
@@ -277,7 +278,7 @@ public class CommandEnergyNetwork extends CommandBase {
                 completions.addAll(onlinePlayerNames);
             }
         } else if (args.length == 3) {
-            String subCommand = args[0].toLowerCase();
+            String subCommand = args[0].toLowerCase(Locale.ROOT);
             if ("join".equals(subCommand)) {
                 List<String> onlinePlayerNames = getListOfStringsMatchingLastWord(
                     args,

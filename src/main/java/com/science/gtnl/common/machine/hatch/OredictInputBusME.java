@@ -284,8 +284,10 @@ public class OredictInputBusME extends MTEHatchInputBusME
             return;
         }
         if (!processingRecipe) {
-            updateSuperSlot(index, isAllowedToWork() ? getProxy().getStorage()
-                .getItemInventory() : null);
+            updateSuperSlot(
+                index,
+                isAllowedToWork() ? getProxy().getStorage()
+                    .getItemInventory() : null);
         }
     }
 
@@ -654,10 +656,12 @@ public class OredictInputBusME extends MTEHatchInputBusME
 
                 if (inventory == null) {
                     AENetworkProxy proxy = getProxy();
-                    inventory = proxy.getStorage().getItemInventory();
+                    inventory = proxy.getStorage()
+                        .getItemInventory();
                     energy = proxy.getEnergy();
                 }
-                IAEItemStack request = AEItemStack.create(mInventory[i]).setStackSize(consumed);
+                IAEItemStack request = AEItemStack.create(mInventory[i])
+                    .setStackSize(consumed);
                 IAEItemStack extracted = inventory.extractItems(request, Actionable.MODULATE, getRequestSource());
                 long taken = extracted == null ? 0 : extracted.getStackSize();
                 if (taken > 0) energy.extractAEPower(taken, Actionable.MODULATE, PowerMultiplier.CONFIG);

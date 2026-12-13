@@ -26,7 +26,6 @@ import gregtech.api.casing.Casings;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.enums.Textures;
-import gregtech.api.interfaces.IOutputBus;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -41,7 +40,6 @@ import gregtech.api.util.GTModHandler;
 import gregtech.api.util.GTRecipe;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
@@ -168,7 +166,7 @@ public class LargeSteamFurnace extends SteamMultiMachineBase<LargeSteamFurnace> 
             return CheckRecipeResultRegistry.NO_RECIPE;
         }
         int maxParallel = getTrueParallel();
-        int originalMaxParallel = getTrueParallel();
+        int originalMaxParallel = maxParallel;
 
         GTNLOverclockCalculator calculator = new GTNLOverclockCalculator().setEUt(availableEUt)
             .setRecipeEUt(4)
@@ -210,86 +208,12 @@ public class LargeSteamFurnace extends SteamMultiMachineBase<LargeSteamFurnace> 
 
         int finalParallel = (int) (batchMultiplierMax * currentParallelBeforeBatchMode);
 
-        List<ItemStack> outputSlots = new ObjectArrayList<>();
-        for (ItemStack stack : getItemOutputSlots(null)) {
-            if (stack != null) {
-                outputSlots.add(stack.copy());
-            } else {
-                outputSlots.add(null);
-            }
-        }
-
-        boolean hasMEOutputBus = false;
-        for (final IOutputBus bus : GTUtility.validMTEList(mOutputBusses)) {
-            if (!bus.isFiltered() && bus.createTransaction()
-                .hasAvailableSpace()) {
-                hasMEOutputBus = true;
-                break;
-            }
-        }
-
-        ObjectArrayList<ItemStack> smeltedOutputs = new ObjectArrayList<>();
-        int toSmelt = finalParallel;
-        for (ItemStack item : tInput) {
-            ItemStack smeltedOutput = GTModHandler.getSmeltingOutput(item, false, null);
-            if (smeltedOutput != null) {
-                int maxOutput = 0;
-                int remainingToSmelt = Math.min(toSmelt, item.stackSize);
-
-                if (hasMEOutputBus) {
-                    maxOutput = remainingToSmelt;
-                } else {
-                    int needed = remainingToSmelt;
-                    ItemStack outputType = smeltedOutput.copy();
-                    outputType.stackSize = 1;
-
-                    for (int i = 0; i < outputSlots.size(); i++) {
-                        ItemStack slot = outputSlots.get(i);
-                        if (slot == null) {
-                            int canFit = Math.min(needed, outputType.getMaxStackSize());
-                            ItemStack newStack = outputType.copy();
-                            newStack.stackSize = canFit;
-                            outputSlots.set(i, newStack);
-                            maxOutput += canFit;
-                            needed -= canFit;
-                        } else if (slot.isItemEqual(outputType)) {
-                            int canFit;
-                            if (slot.stackSize == 65) {
-                                canFit = needed;
-                            } else {
-                                int space = outputType.getMaxStackSize() - slot.stackSize;
-                                canFit = Math.min(needed, space);
-                            }
-                            slot.stackSize += canFit;
-                            maxOutput += canFit;
-                            needed -= canFit;
-                        }
-                        if (needed <= 0) break;
-                    }
-                }
-
-                int toProcess = protectsExcessItem() ? maxOutput : remainingToSmelt;
-
-                if (toProcess > 0) {
-                    ItemStack outputStack = smeltedOutput.copy();
-                    outputStack.stackSize *= toProcess;
-                    smeltedOutputs.add(outputStack);
-
-                    item.stackSize -= toProcess;
-                    toSmelt -= toProcess;
-                    if (toSmelt <= 0) break;
-                }
-            }
-        }
-        if (smeltedOutputs.isEmpty()) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
-
-        mOutputItems = smeltedOutputs.toArray(new ItemStack[0]);
+        CheckRecipeResult result = prepareSmeltingOutputs(tInput, finalParallel);
+        if (!result.wasSuccessful()) return result;
 
         mEfficiency = 10000 - (getIdealStatus() - getRepairStatus()) * 1000;
         mEfficiencyIncrease = 10000;
-        mMaxProgresstime = (int) (calculator.getDuration() * batchMultiplierMax / (1 << recipeOcCount));
+        mMaxProgresstime = Math.max(1, (int) (calculator.getDuration() * batchMultiplierMax / (1 << recipeOcCount)));
         lEUt = GTValues.VP[GTUtility.getTier(calculator.getConsumption())] * (1L << (2 * recipeOcCount));
         if (lEUt > 0) {
             lEUt = -lEUt;

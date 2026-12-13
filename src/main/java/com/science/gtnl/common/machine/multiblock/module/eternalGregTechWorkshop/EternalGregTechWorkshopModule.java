@@ -24,7 +24,7 @@ import com.science.gtnl.common.gui.modularui.multiblock.EternalGregTechWorkshopM
 import com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
+import com.science.gtnl.utils.recipes.TransactionalProcessingLogic;
 
 import bartworks.common.loaders.ItemRegistry;
 import goodgenerator.loader.Loaders;
@@ -167,7 +167,7 @@ public abstract class EternalGregTechWorkshopModule extends MultiMachineBase<Ete
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new TransactionalProcessingLogic() {
 
             @NotNull
             @Override
@@ -180,13 +180,12 @@ public abstract class EternalGregTechWorkshopModule extends MultiMachineBase<Ete
             @NotNull
             @Override
             public CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
-                if (!addEUToGlobalEnergyMap(ownerUUID, -calculatedEut * duration)) {
-                    return CheckRecipeResultRegistry.insufficientPower(calculatedEut * duration);
+                BigInteger cost = BigInteger.valueOf(calculatedEut)
+                    .multiply(BigInteger.valueOf(duration));
+                if (!addEUToGlobalEnergyMap(ownerUUID, cost.negate())) {
+                    return CheckRecipeResultRegistry.insufficientStartupPower(cost);
                 }
-
-                addToPowerTally(
-                    BigInteger.valueOf(calculatedEut)
-                        .multiply(BigInteger.valueOf(duration)));
+                addToPowerTally(cost);
                 addToRecipeTally(calculatedParallels);
 
                 currentParallel = calculatedParallels;
@@ -286,7 +285,8 @@ public abstract class EternalGregTechWorkshopModule extends MultiMachineBase<Ete
         isConnected = NBT.getBoolean("isConnected");
         maxUseEUt = NBT.getLong("maxUseEUt");
         recipeTally = NBT.getLong("recipeTally");
-        powerTally = new BigInteger(NBT.getByteArray("powerTally"));
+        byte[] storedPower = NBT.getByteArray("powerTally");
+        powerTally = storedPower.length == 0 ? BigInteger.ZERO : new BigInteger(storedPower);
         super.loadNBTData(NBT);
     }
 

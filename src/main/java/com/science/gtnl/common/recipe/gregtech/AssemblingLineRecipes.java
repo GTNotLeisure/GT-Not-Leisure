@@ -658,6 +658,30 @@ public class AssemblingLineRecipes implements IRecipePool {
             (int) TierEU.RECIPE_UMV);
 
         TTRecipeAdder.addResearchableAssemblylineRecipe(
+            GTNLItemList.ParallelControllerHatchUMV.get(1),
+            1638400000,
+            3276700,
+            (int) TierEU.RECIPE_UXV,
+            1,
+            new Object[] { ItemList.Hull_UXV.get(64),
+                GTOreDictUnificator.get(OrePrefixes.frameGt, Materials.SpaceTime, 64),
+                GTOreDictUnificator.get(OrePrefixes.plateSuperdense, Materials.Eternity, 64),
+                GGMaterial.shirabon.get(OrePrefixes.plateSuperdense, 64),
+                GTOreDictUnificator.get(OrePrefixes.plateDense, Materials.MHDCSM, 32),
+                ItemRefer.Compassline_Casing_UXV.get(16), CustomItemList.dataIn_Wireless_Hatch.get(64),
+                ItemList.ZPM4.get(8), ItemList.Robot_Arm_UXV.get(64), ItemList.Emitter_UXV.get(64),
+                ItemList.Sensor_UXV.get(64), ItemList.Field_Generator_UXV.get(64),
+                new Object[] { OrePrefixes.circuit.get(Materials.MAX), 64 }, ItemList.EnergisedTesseract.get(64),
+                ItemList.Transdimensional_Alignment_Matrix.get(8),
+                GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SpaceTime, 64) },
+            new FluidStack[] { Materials.DimensionallyShiftedSuperfluid.getFluid(512000),
+                GTNLMaterials.SuperMutatedLivingSolder.getFluidOrGas(256000), Materials.ExcitedDTEC.getFluid(256000),
+                Materials.SpaceTime.getMolten(36864) },
+            GTNLItemList.ParallelControllerHatchUXV.get(1),
+            20 * GTRecipeBuilder.SECONDS,
+            (int) TierEU.RECIPE_UXV);
+
+        TTRecipeAdder.addResearchableAssemblylineRecipe(
             DraconicEvolutionFusionCrafter.hasBeenSet() ? DraconicEvolutionFusionCrafter.get(1)
                 : GTNLItemList.BlazeCubeBlock.get(1),
             25600000,
