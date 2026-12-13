@@ -1,6 +1,5 @@
 package com.science.gtnl.common.gui.modularui.multiblock;
 
-import static com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster.DURATION_TICKS;
 import static com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster.WORKERS;
 import static net.minecraft.util.EnumChatFormatting.AQUA;
 import static net.minecraft.util.EnumChatFormatting.GOLD;
@@ -12,9 +11,8 @@ import static net.minecraft.util.EnumChatFormatting.YELLOW;
 import java.util.Arrays;
 import java.util.function.Supplier;
 
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
-import net.minecraftforge.fluids.Fluid;
-import net.minecraftforge.fluids.FluidRegistry;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
@@ -33,11 +31,12 @@ import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.gtnewhorizon.gtnhlib.util.numberformatting.options.CompactOptions;
 import com.gtnewhorizons.modularui.api.NumberFormatMUI;
+import com.science.gtnl.common.gui.modularui.MachineOutputGui;
 import com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster;
 import com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster.WorkerView;
 
-import gregtech.api.enums.CondensateType;
 import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import tectech.thing.gui.bec.MTEBECMultiblockBaseGui;
@@ -45,6 +44,8 @@ import tectech.thing.gui.bec.MTEBECMultiblockBaseGui;
 public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBECEntanglementCluster> {
 
     private static final String PREFIX = "gtnl.gui.eta_bec_entanglement_cluster.";
+    private static final CompactOptions COUNT_FORMAT = new CompactOptions().setDecimalPlaces(1)
+        .disableExponentialFormatting();
     private final WorkerView[] workers = new WorkerView[WORKERS];
     private final NumberFormatMUI timeFormat = new NumberFormatMUI();
     private final NumberFormatMUI percentFormat = new NumberFormatMUI();
@@ -149,6 +150,10 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
         for (int i = 0; i < WORKERS; i++) {
             int slot = i;
             syncManager.syncValue(
+                "becFluidOutputs",
+                slot,
+                MachineOutputGui.fluids(() -> multiblock.getGuiWorkerFluidOutputs(slot)));
+            syncManager.syncValue(
                 "becWorker",
                 slot,
                 GenericSyncValue.builder(WorkerView.class)
@@ -161,6 +166,7 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
                         buffer.writeInt(view.parallel());
                         buffer.writeLong(view.power());
                         buffer.writeInt(view.progress());
+                        buffer.writeInt(view.duration());
                     })
                     .deserializer(
                         buffer -> new WorkerView(
@@ -168,6 +174,7 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
                             buffer.readLong(),
                             buffer.readInt(),
                             buffer.readLong(),
+                            buffer.readInt(),
                             buffer.readInt()))
                     .build());
         }
@@ -175,32 +182,43 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
 
     @Override
     protected ListWidget<IWidget, ?> createTerminalTextWidget(PanelSyncManager syncManager, ModularPanel parent) {
-        ListWidget<IWidget, ?> terminal = super.createTerminalTextWidget(syncManager, parent)
-            .child(
-                IKey.dynamic(
-                    () -> StatCollector.translateToLocalFormatted(
-                        PREFIX + "parallel",
-                        GOLD + NumberFormatUtil.formatNumber(usedParallel()) + WHITE,
-                        YELLOW + NumberFormatUtil.formatNumber(limit) + WHITE))
-                    .color(Color.WHITE.main)
-                    .asWidget()
-                    .fullWidth())
+        ListWidget<IWidget, ?> terminal = super.createTerminalTextWidget(syncManager, parent).child(
+            IKey.dynamic(
+                () -> StatCollector.translateToLocalFormatted(
+                    PREFIX + "parallel",
+                    highlight(usedParallel(), GOLD),
+                    highlight(limit, YELLOW)))
+                .color(Color.WHITE.main)
+                .asWidget()
+                .tooltip(
+                    tooltip -> tooltip.addLine(
+                        IKey.dynamic(
+                            () -> StatCollector
+                                .translateToLocalFormatted(PREFIX + "parallel", exact(usedParallel()), exact(limit)))))
+                .fullWidth())
             .child(
                 IKey.dynamic(
                     () -> StatCollector.translateToLocalFormatted(
                         PREFIX + "power",
-                        GREEN + NumberFormatUtil.formatNumber(usedPower) + WHITE,
-                        AQUA + NumberFormatUtil.formatNumber(availablePower) + WHITE))
+                        highlight(usedPower, GREEN),
+                        highlight(availablePower, AQUA)))
                     .color(Color.WHITE.main)
                     .asWidget()
+                    .tooltip(
+                        tooltip -> tooltip.addLine(
+                            IKey.dynamic(
+                                () -> StatCollector.translateToLocalFormatted(
+                                    PREFIX + "power",
+                                    exact(usedPower),
+                                    exact(availablePower)))))
                     .fullWidth());
         for (int row = 0; row < WORKERS / 2; row++) {
             terminal.child(
                 Flow.row()
                     .fullWidth()
                     .coverChildrenHeight(0)
-                    .child(workerCard(row * 2).marginRight(4))
-                    .child(workerCard(row * 2 + 1)));
+                    .child(workerCard(syncManager, row * 2).marginRight(4))
+                    .child(workerCard(syncManager, row * 2 + 1)));
         }
         return terminal;
     }
@@ -211,7 +229,8 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
         return total;
     }
 
-    private Flow workerCard(int slot) {
+    private Flow workerCard(PanelSyncManager syncManager, int slot) {
+        MachineOutputGui outputs = new MachineOutputGui(() -> workers[slot].duration(), this::showOutputRates);
         return Flow.column()
             .widthRelOffset(0.5f, -2)
             .fullHeight()
@@ -237,12 +256,14 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
                     .fullWidth()
                     .coverChildrenHeight(0)
                     .child(line(() -> progress(workers[slot])))
-                    .child(line(() -> resources(workers[slot])))
-                    .child(line(() -> output(workers[slot])))
+                    .child(
+                        line(() -> resources(workers[slot]))
+                            .tooltip(tooltip -> tooltip.addLine(IKey.dynamic(() -> exactResources(workers[slot])))))
+                    .child(outputs.rows(syncManager, "becFluidOutputs", slot))
                     .setEnabledIf(widget -> workers[slot].parallel() > 0));
     }
 
-    private static IWidget line(Supplier<String> text) {
+    private static com.cleanroommc.modularui.widgets.TextWidget<?> line(Supplier<String> text) {
         return IKey.dynamic(text)
             .color(Color.WHITE.main)
             .asWidget()
@@ -252,32 +273,43 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
 
     private static String state(WorkerView worker) {
         if (worker.parallel() == 0) return GRAY + StatCollector.translateToLocal(PREFIX + "state.idle");
-        if (worker.progress() >= DURATION_TICKS)
+        if (worker.progress() >= worker.duration())
             return YELLOW + StatCollector.translateToLocal(PREFIX + "state.output_blocked");
         return GREEN + StatCollector.translateToLocal(PREFIX + "state.running");
     }
 
     private String progress(WorkerView worker) {
+        int duration = Math.max(1, worker.duration());
         return StatCollector.translateToLocalFormatted(
             PREFIX + "progress",
             timeFormat.format(worker.progress() / 20.0),
-            timeFormat.format(DURATION_TICKS / 20.0),
-            GREEN + percentFormat.format(100.0 * worker.progress() / DURATION_TICKS) + WHITE);
+            timeFormat.format(duration / 20.0),
+            GREEN + percentFormat.format(100.0 * worker.progress() / duration) + WHITE);
     }
 
     private static String resources(WorkerView worker) {
         return StatCollector.translateToLocalFormatted(
             PREFIX + "resources",
-            GOLD + NumberFormatUtil.formatNumber(worker.parallel()) + WHITE,
-            AQUA + NumberFormatUtil.formatNumber(worker.progress() >= DURATION_TICKS ? 0 : worker.power()) + WHITE);
+            highlight(worker.parallel(), GOLD),
+            highlight(worker.progress() >= worker.duration() ? 0 : worker.power(), AQUA));
     }
 
-    private static String output(WorkerView worker) {
-        Fluid fluid = FluidRegistry.getFluid(worker.fluidId());
-        if (fluid == null) return "";
-        return CondensateType.getCondensateName(fluid) + GRAY
-            + " × "
-            + GOLD
-            + NumberFormatUtil.formatFluid(worker.amount());
+    private static String exactResources(WorkerView worker) {
+        return StatCollector.translateToLocalFormatted(
+            PREFIX + "resources",
+            exact(worker.parallel()),
+            exact(worker.progress() >= worker.duration() ? 0 : worker.power()));
+    }
+
+    private static String number(long value) {
+        return NumberFormatUtil.formatNumberCompact(value, COUNT_FORMAT);
+    }
+
+    private static String highlight(long value, EnumChatFormatting color) {
+        return color + number(value) + WHITE;
+    }
+
+    private static String exact(long value) {
+        return NumberFormatUtil.formatNumber(value);
     }
 }

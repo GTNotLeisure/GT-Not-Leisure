@@ -69,7 +69,7 @@ public class MachineOutputWaila {
     }
 
     public static boolean hasPreview(NBTTagCompound tag) {
-        return tag != null && (tag.hasKey(TOTAL) || tag.hasKey("SynthesisWorkers"));
+        return tag != null && (tag.hasKey(TOTAL) || tag.hasKey("SynthesisWorkers") || tag.hasKey("EntanglementTasks"));
     }
 
     public static NBTTagCompound withoutPreviews(NBTTagCompound tag) {
@@ -77,6 +77,9 @@ public class MachineOutputWaila {
         reduced.removeTag(OUTPUTS);
         NBTTagList workers = reduced.getTagList("SynthesisWorkers", NBT.TAG_COMPOUND);
         for (int i = 0; i < workers.tagCount(); i++) workers.getCompoundTagAt(i)
+            .removeTag(OUTPUTS);
+        NBTTagList entanglement = reduced.getTagList("EntanglementTasks", NBT.TAG_COMPOUND);
+        for (int i = 0; i < entanglement.tagCount(); i++) entanglement.getCompoundTagAt(i)
             .removeTag(OUTPUTS);
         return reduced;
     }
