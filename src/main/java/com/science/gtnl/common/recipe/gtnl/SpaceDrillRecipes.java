@@ -36,7 +36,8 @@ public class SpaceDrillRecipes implements IRecipePool {
 
     public void addSpaceDrillOutputRecipe(int circuit, ItemStack drone, FluidStack fuel, FluidStack output,
         int minerTier, int duration, long eut) {
-        FluidStack coolant = ResourceCollectionTier.forTier(minerTier).coolant();
+        FluidStack coolant = ResourceCollectionTier.forTier(minerTier)
+            .coolant();
         if (!GTUtility.isStackValid(fuel) || !GTUtility.isStackValid(coolant) || !GTUtility.isStackValid(output)) {
             return;
         }
@@ -65,7 +66,8 @@ public class SpaceDrillRecipes implements IRecipePool {
 
     private void addDrill(List<FuelVariant> fuels, int circuit, ResourceCollectionTier tier, long eut,
         FluidStack output) {
-        ItemStack drone = tier.drone().get(0);
+        ItemStack drone = tier.drone()
+            .get(0);
         for (FuelVariant variant : fuels) {
             addSpaceDrillOutputRecipe(circuit, drone, variant.fuel(), output, tier.tier(), variant.baseDuration(), eut);
         }
@@ -132,8 +134,8 @@ public class SpaceDrillRecipes implements IRecipePool {
         addDrill(industrialFuels, 20, T2, TierEU.RECIPE_UHV, Materials.PhosphoricAcid.getFluid(5_000_000));
         addDrill(industrialFuels, 21, T3, TierEU.RECIPE_UEV, Materials.PhthalicAcid.getFluid(5_000_000));
 
-        List<FuelVariant> dwarfFuels = List.of(
-            new FuelVariant(GGMaterial.naquadahBasedFuelMkV.getFluidOrGas(10_000), 750));
+        List<FuelVariant> dwarfFuels = List
+            .of(new FuelVariant(GGMaterial.naquadahBasedFuelMkV.getFluidOrGas(10_000), 750));
         addDrill(dwarfFuels, 23, T6, TierEU.RECIPE_UXV, Materials.WhiteDwarfMatter.getMolten(50_000));
         addDrill(dwarfFuels, 24, T6, TierEU.RECIPE_UXV, Materials.BlackDwarfMatter.getMolten(50_000));
     }

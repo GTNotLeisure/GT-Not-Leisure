@@ -76,7 +76,10 @@ public class SpaceMinerRecipes implements IRecipePool {
         if (!GTUtility.isStackValid(fuel) || !GTUtility.isStackValid(coolant)) return;
 
         RecipeBuilder.builder()
-            .itemInputs(tier.drone().get(0), circuit)
+            .itemInputs(
+                tier.drone()
+                    .get(0),
+                circuit)
             .itemOutputs(stacks, chances)
             .fluidInputs(fuel, coolant)
             .specialValue(1)
