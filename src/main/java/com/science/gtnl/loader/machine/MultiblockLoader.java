@@ -23,6 +23,7 @@ import com.science.gtnl.common.machine.multiblock.DraconicFusionCrafting;
 import com.science.gtnl.common.machine.multiblock.EdenGarden;
 import com.science.gtnl.common.machine.multiblock.ElectrocellGenerator;
 import com.science.gtnl.common.machine.multiblock.ElementCopying;
+import com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster;
 import com.science.gtnl.common.machine.multiblock.EyeOfHarmonyInjector;
 import com.science.gtnl.common.machine.multiblock.FOGAlloyBlastSmelterModule;
 import com.science.gtnl.common.machine.multiblock.FOGAlloySmelterModule;
@@ -1500,6 +1501,13 @@ public class MultiblockLoader {
                 "ZetaBeamSynthesisTower",
                 StatCollector.translateToLocal("gtnl.machine.zeta_beam_synthesis_tower.name")));
         AnimatedTooltipHandler.addItemTooltip(GTNLItemList.ZetaBeamSynthesisTower.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.EtaBECEntanglementCluster.set(
+            new EtaBECEntanglementCluster(
+                GTNLMachineID.ETA_BEC_ENTANGLEMENT_CLUSTER.ID,
+                "gtnl.eta_bec_entanglement_cluster"));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.EtaBECEntanglementCluster.get(1), AnimatedText.GT_NOT_LEISURE);
 
         // Special Machine
         GTNLItemList.CheatOreProcessingFactory.set(

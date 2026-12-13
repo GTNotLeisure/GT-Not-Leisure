@@ -97,22 +97,22 @@ public class DebugEnergyHatch extends MTEHatchEnergy {
 
     @Override
     public long maxAmperesIn() {
-        return Math.abs(mAMP);
+        return mEUT > 0 ? Math.abs(mAMP) : 0L;
     }
 
     @Override
     public long maxAmperesOut() {
-        return Math.abs(mAMP);
+        return mEUT > 0 ? Math.abs(mAMP) : 0L;
     }
 
     @Override
     public long maxEUInput() {
-        return Math.abs(mEUT);
+        return Math.max(1L, Math.abs(mEUT));
     }
 
     @Override
     public long maxEUOutput() {
-        return Math.abs(mEUT);
+        return Math.max(1L, Math.abs(mEUT));
     }
 
     @Override
