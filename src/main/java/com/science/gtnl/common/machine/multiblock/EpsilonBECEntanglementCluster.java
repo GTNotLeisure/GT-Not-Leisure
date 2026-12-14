@@ -42,11 +42,11 @@ import org.jetbrains.annotations.NotNull;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.science.gtnl.api.IMultiblockTooltipRules;
-import com.science.gtnl.common.gui.modularui.multiblock.EtaBECEntanglementClusterGui;
+import com.science.gtnl.common.gui.modularui.multiblock.EpsilonBECEntanglementClusterGui;
 import com.science.gtnl.common.machine.hatch.MaintenanceHooks;
 import com.science.gtnl.common.machine.hatch.ParallelControllerHatch;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
-import com.science.gtnl.common.render.tile.EtaBECEntanglementClusterRenderer;
+import com.science.gtnl.common.render.tile.EpsilonBECEntanglementClusterRenderer;
 import com.science.gtnl.compat.waila.MachineOutputWaila;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.machine.MachineOutput;
@@ -82,24 +82,24 @@ import tectech.thing.metaTileEntity.multi.bec.MTEBECGenerator;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
-public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERenderer, IMultiblockTooltipRules {
+public class EpsilonBECEntanglementCluster extends MTEBECGenerator implements IMTERenderer, IMultiblockTooltipRules {
 
     public static final int WORKERS = 8;
     public static final int BASE_DURATION_TICKS = 600;
-    private static final String STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":multiblock/eta_bec_entanglement_cluster";
+    private static final String STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":multiblock/epsilon_bec_entanglement_cluster";
     private static final String[][] STRUCTURE_DEFINITION = StructureUtils.readStructureFromFile(STRUCTURE_FILE_PATH);
-    private static final String KEY = "gtnl.machine.eta_bec_entanglement_cluster.";
+    private static final String KEY = "gtnl.machine.epsilon_bec_entanglement_cluster.";
     private final List<Task> tasks = new ArrayList<>(WORKERS);
     private ParallelControllerHatch controller;
     private int cursor;
     private int clientActiveWorkers;
     private byte lastSyncedState = -1;
 
-    public EtaBECEntanglementCluster(int id, String name) {
+    public EpsilonBECEntanglementCluster(int id, String name) {
         super(id, name);
     }
 
-    public EtaBECEntanglementCluster(MTEBECGenerator prototype) {
+    public EpsilonBECEntanglementCluster(MTEBECGenerator prototype) {
         super(prototype);
         useLongPower = true;
     }
@@ -111,7 +111,7 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
 
     @Override
     public IMetaTileEntity newMetaEntity(IGregTechTileEntity tile) {
-        return new EtaBECEntanglementCluster(this);
+        return new EpsilonBECEntanglementCluster(this);
     }
 
     @Override
@@ -142,7 +142,7 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
 
         @Override
         public long count(MTEBECGenerator machine) {
-            return ((EtaBECEntanglementCluster) machine).controller == null ? 0 : 1;
+            return ((EpsilonBECEntanglementCluster) machine).controller == null ? 0 : 1;
         }
 
         @Override
@@ -153,7 +153,7 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
         @Override
         public IGTHatchAdder<MTEBECGenerator> adder() {
             return (machine, tile, texture) -> {
-                EtaBECEntanglementCluster self = (EtaBECEntanglementCluster) machine;
+                EpsilonBECEntanglementCluster self = (EpsilonBECEntanglementCluster) machine;
                 if (self.controller != null || !(tile.getMetaTileEntity() instanceof ParallelControllerHatch hatch))
                     return false;
                 self.controller = hatch;
@@ -281,7 +281,7 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
     @Override
     public void renderTESR(double x, double y, double z, float timeSinceLastTick) {
         if (!mMachine) return;
-        EtaBECEntanglementClusterRenderer.renderTileEntityAt(this, x, y, z, timeSinceLastTick);
+        EpsilonBECEntanglementClusterRenderer.renderTileEntityAt(this, x, y, z, timeSinceLastTick);
     }
 
     @Override
@@ -305,7 +305,7 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
 
     @Override
     protected @NotNull MTEMultiBlockBaseGui<?> getGui() {
-        return new EtaBECEntanglementClusterGui(this);
+        return new EpsilonBECEntanglementClusterGui(this);
     }
 
     @Override
@@ -354,7 +354,7 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
         return Integer.numberOfTrailingZeros(~occupied);
     }
 
-    private static final class Task {
+    private static class Task {
 
         final int slot;
         final Fluid output;
@@ -698,9 +698,9 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
             EnumChatFormatting color = complete ? EnumChatFormatting.RED
                 : (allowedToWork ? EnumChatFormatting.GREEN : EnumChatFormatting.GRAY);
             String label = StatCollector.translateToLocalFormatted(
-                "gtnl.gui.eta_bec_entanglement_cluster.worker",
+                "gtnl.gui.epsilon_bec_entanglement_cluster.worker",
                 entry.getInteger("Slot") + 1,
-                color + StatCollector.translateToLocal("gtnl.gui.eta_bec_entanglement_cluster.state." + stateKey)
+                color + StatCollector.translateToLocal("gtnl.gui.epsilon_bec_entanglement_cluster.state." + stateKey)
                     + EnumChatFormatting.RESET);
             String time = duration < 20
                 ? StatCollector.translateToLocalFormatted("GT5U.waila.machine.progress_tick", progress, duration)
@@ -716,7 +716,7 @@ public class EtaBECEntanglementCluster extends MTEBECGenerator implements IMTERe
                     (double) progress / duration));
             lines.add(
                 StatCollector.translateToLocalFormatted(
-                    "gtnl.gui.eta_bec_entanglement_cluster.resources",
+                    "gtnl.gui.epsilon_bec_entanglement_cluster.resources",
                     EnumChatFormatting.GOLD + NumberFormatUtil.formatNumber(entry.getInteger("Parallel"))
                         + EnumChatFormatting.RESET,
                     EnumChatFormatting.AQUA

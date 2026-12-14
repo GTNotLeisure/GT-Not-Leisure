@@ -1259,7 +1259,7 @@ public enum GTNLItemList implements IItemContainer {
     LargeCropBreeder,
     BeamCombiner,
     ZetaBeamSynthesisTower,
-    EtaBECEntanglementCluster,
+    EpsilonBECEntanglementCluster,
     ExplosionDynamoHatch,
     AutoConfigurationMaintenanceHatch,
     SterileConfigurationMaintenanceHatch,

@@ -14,14 +14,14 @@ import org.lwjgl.opengl.GL11;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.client.shader.ShaderEffect;
 import com.science.gtnl.ScienceNotLeisure;
-import com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster;
+import com.science.gtnl.common.machine.multiblock.EpsilonBECEntanglementCluster;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
 @SideOnly(Side.CLIENT)
-public final class EtaBECEntanglementClusterRenderer {
+public class EpsilonBECEntanglementClusterRenderer {
 
     private static final float TWO_PI = (float) (Math.PI * 2.0);
     private static final float CORE_Z = 9.5f;
@@ -133,15 +133,15 @@ public final class EtaBECEntanglementClusterRenderer {
         }
     }
 
-    private EtaBECEntanglementClusterRenderer() {}
+    private EpsilonBECEntanglementClusterRenderer() {}
 
-    public static void renderTileEntityAt(EtaBECEntanglementCluster machine, double x, double y, double z,
+    public static void renderTileEntityAt(EpsilonBECEntanglementCluster machine, double x, double y, double z,
         float partialTicks) {
         IGregTechTileEntity tile = machine.getBaseMetaTileEntity();
         if (tile == null || tile.getWorld() == null) return;
 
         int activeWorkers = machine.getClientActiveWorkers();
-        float load = activeWorkers / (float) EtaBECEntanglementCluster.WORKERS;
+        float load = activeWorkers / (float) EpsilonBECEntanglementCluster.WORKERS;
         float time = (float) (((tile.getWorld()
             .getTotalWorldTime() % 240000L) + partialTicks) * 0.05);
         int seed = tile.getXCoord() * 73856093 ^ tile.getYCoord() * 19349663 ^ tile.getZCoord() * 83492791;

@@ -1,6 +1,6 @@
 package com.science.gtnl.common.gui.modularui.multiblock;
 
-import static com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster.WORKERS;
+import static com.science.gtnl.common.machine.multiblock.EpsilonBECEntanglementCluster.WORKERS;
 import static net.minecraft.util.EnumChatFormatting.AQUA;
 import static net.minecraft.util.EnumChatFormatting.GOLD;
 import static net.minecraft.util.EnumChatFormatting.GRAY;
@@ -29,21 +29,22 @@ import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.sizer.Unit;
 import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.SlotGroupWidget;
+import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.options.CompactOptions;
 import com.gtnewhorizons.modularui.api.NumberFormatMUI;
 import com.science.gtnl.common.gui.modularui.MachineOutputGui;
-import com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster;
-import com.science.gtnl.common.machine.multiblock.EtaBECEntanglementCluster.WorkerView;
+import com.science.gtnl.common.machine.multiblock.EpsilonBECEntanglementCluster;
+import com.science.gtnl.common.machine.multiblock.EpsilonBECEntanglementCluster.WorkerView;
 
 import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import tectech.thing.gui.bec.MTEBECMultiblockBaseGui;
 
-public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBECEntanglementCluster> {
+public class EpsilonBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EpsilonBECEntanglementCluster> {
 
-    private static final String PREFIX = "gtnl.gui.eta_bec_entanglement_cluster.";
+    private static final String PREFIX = "gtnl.gui.epsilon_bec_entanglement_cluster.";
     private static final CompactOptions COUNT_FORMAT = new CompactOptions().setDecimalPlaces(1)
         .disableExponentialFormatting();
     private final WorkerView[] workers = new WorkerView[WORKERS];
@@ -53,7 +54,7 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
     private long availablePower;
     private long usedPower;
 
-    public EtaBECEntanglementClusterGui(EtaBECEntanglementCluster multiblock) {
+    public EpsilonBECEntanglementClusterGui(EpsilonBECEntanglementCluster multiblock) {
         super(multiblock);
         Arrays.fill(workers, WorkerView.IDLE);
         timeFormat.setMinimumFractionDigits(2);
@@ -263,7 +264,7 @@ public class EtaBECEntanglementClusterGui extends MTEBECMultiblockBaseGui<EtaBEC
                     .setEnabledIf(widget -> workers[slot].parallel() > 0));
     }
 
-    private static com.cleanroommc.modularui.widgets.TextWidget<?> line(Supplier<String> text) {
+    private static TextWidget<?> line(Supplier<String> text) {
         return IKey.dynamic(text)
             .color(Color.WHITE.main)
             .asWidget()
