@@ -20,16 +20,18 @@ import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 import com.science.gtnl.common.crafting.quantum.core.AELog;
 import com.science.gtnl.common.crafting.quantum.core.localization.PlayerMessages;
 
-import it.unimi.dsi.fastutil.ints.Int2BooleanOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2LongMap;
+import it.unimi.dsi.fastutil.ints.Int2LongMaps;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntHeapPriorityQueue;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
@@ -37,6 +39,7 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
 
 public class CraftingPlanCompactor {
 
+    private static final Int2LongLinkedOpenHashMap[] NO_ALLOCATIONS = new Int2LongLinkedOpenHashMap[0];
     private static final int MAX_STEPS = 1_000_000;
     private static final int MAX_REPLAY_ROUNDS = 100_000;
     private static final int MAX_ALLOCATION_ROUNDS = 4096;
@@ -49,10 +52,12 @@ public class CraftingPlanCompactor {
     private final CraftingCalculation calculation;
     @Nullable
     private final World level;
-    private final List<Recipe> recipes = new ObjectArrayList<>();
+    private final ObjectArrayList<Recipe> recipes = new ObjectArrayList<>();
     private final Object2IntOpenHashMap<AEKey> keyIndex = new Object2IntOpenHashMap<>();
-    private final List<AEKey> keys = new ObjectArrayList<>();
-    private final List<List<Recipe>> producers = new ObjectArrayList<>();
+    private final ObjectArrayList<AEKey> keys = new ObjectArrayList<>();
+    private final ObjectArrayList<ObjectArrayList<Recipe>> producers = new ObjectArrayList<>();
+    private final IntArrayList candidateBuffer = new IntArrayList();
+    private final BitSet candidateKeys = new BitSet();
     private final Map<Object, IntArrayList> groups = new Object2ObjectOpenHashMap<>();
     private boolean flexible;
     private boolean planBalanced = true;
@@ -302,10 +307,13 @@ public class CraftingPlanCompactor {
         }
         var available = this.stock.clone();
         addAll(available, plan.emittedItems());
-        var inputs = new ObjectArrayList<Int2LongLinkedOpenHashMap>(this.recipes.size());
-        var dependencies = new ObjectArrayList<IntArrayList>(this.recipes.size());
-        var consumers = new int[this.recipes.size()];
-        for (var recipe : this.recipes) {
+        int recipeCount = this.recipes.size();
+        var inputs = new Int2LongLinkedOpenHashMap[recipeCount];
+        var dependencies = new IntArrayList[recipeCount];
+        var consumers = new int[recipeCount];
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < recipeCount; r++) {
+            var recipe = (Recipe) recipes[r];
             this.calculation.handlePausing();
             if (recipe.pattern.canSubstitute()) return null;
             for (int i = 0; i < recipe.keys.length; i++) {
@@ -333,10 +341,12 @@ public class CraftingPlanCompactor {
                     bound.put(key, Math.addExact(bound.get(key), amount));
                 }
             }
-            inputs.add(bound);
+            inputs[r] = bound;
             var before = new IntArrayList();
             var seen = new IntOpenHashSet(bound.size());
-            for (int key : bound.keySet()) {
+            for (var it = Int2LongMaps.fastIterator(bound); it.hasNext();) {
+                int key = it.next()
+                    .getIntKey();
                 var makers = this.producers.get(key);
                 if (makers.size() > 1) return null;
                 if (!makers.isEmpty()) {
@@ -347,7 +357,7 @@ public class CraftingPlanCompactor {
                     }
                 }
             }
-            dependencies.add(before);
+            dependencies[r] = before;
         }
         var order = new IntArrayList();
         for (int i = 0; i < consumers.length; i++) {
@@ -355,13 +365,13 @@ public class CraftingPlanCompactor {
         }
         var demand = new long[this.keys.size()];
         var produced = new long[this.keys.size()];
-        var times = new long[this.recipes.size()];
+        var times = new long[recipeCount];
         demand[finalKey] = plan.finalOutput()
             .amount();
-        for (int next = 0; next < order.size(); next++) {
+        for (int next = 0, orderCount = order.size(); next < orderCount; next++) {
             this.calculation.handlePausing();
             int index = order.getInt(next);
-            var recipe = this.recipes.get(index);
+            var recipe = (Recipe) recipes[index];
             long crafts = recipe.limit;
             for (int i = 0; i < recipe.keys.length; i++) {
                 int key = recipe.keys[i];
@@ -374,16 +384,22 @@ public class CraftingPlanCompactor {
                 int key = recipe.keys[i];
                 produced[key] = Math.addExact(produced[key], Math.multiplyExact(recipe.out[i], crafts));
             }
-            for (var input : inputs.get(index)
-                .int2LongEntrySet()) {
+            for (var inputIterator = Int2LongMaps.fastIterator(inputs[index]); inputIterator.hasNext();) {
+                var input = inputIterator.next();
                 int key = input.getIntKey();
                 demand[key] = Math.addExact(demand[key], Math.multiplyExact(input.getLongValue(), crafts));
             }
-            for (int producer : dependencies.get(index)) {
-                if (--consumers[producer] == 0) order.add(producer);
+            var before = dependencies[index];
+            int[] producers = before.elements();
+            for (int i = 0, size = before.size(); i < size; i++) {
+                int producer = producers[i];
+                if (--consumers[producer] == 0) {
+                    order.add(producer);
+                    orderCount++;
+                }
             }
         }
-        if (order.size() != this.recipes.size()) return null;
+        if (order.size() != recipeCount) return null;
         var taken = new long[this.keys.size()];
         for (int key = 0; key < taken.length; key++) {
             taken[key] = Math.max(0, demand[key] - produced[key]);
@@ -444,11 +460,13 @@ public class CraftingPlanCompactor {
         if (finalKey < 0) {
             return plan;
         }
-        for (int key = 0; key < this.producers.size(); key++) {
-            final AEKey what = this.keys.get(key);
+        Object[] keys = this.keys.elements();
+        for (int key = 0, keyLimit = this.producers.size(); key < keyLimit; key++) {
+            var makers = this.producers.get(key);
+            if (makers.size() < 2) continue;
+            final AEKey what = (AEKey) keys[key];
             // A pattern made for the key comes before those that only make it on the side
-            this.producers.get(key)
-                .sort((a, b) -> Boolean.compare(!a.makesFirst(what), !b.makesFirst(what)));
+            makers.sort((a, b) -> Boolean.compare(!a.makesFirst(what), !b.makesFirst(what)));
         }
         this.rank = rankFrom(finalKey);
 
@@ -456,11 +474,11 @@ public class CraftingPlanCompactor {
         // variant and may report items missing that a different split covers. The requested output itself is never
         // taken from storage, see CraftingTreeNode#isTopLevelRequestedOutput.
         this.stock = new long[this.keys.size()];
-        final long[] planUsed = new long[this.keys.size()];
-        addAll(planUsed, plan.usedItems());
+        addAll(this.stock, plan.usedItems());
         for (int key = 0; key < this.stock.length; key++) {
-            this.stock[key] = key == finalKey ? planUsed[key]
-                : Math.max(planUsed[key], this.calculation.getNetworkAmount(this.keys.get(key)));
+            if (key != finalKey) {
+                this.stock[key] = Math.max(this.stock[key], this.calculation.getNetworkAmount((AEKey) keys[key]));
+            }
         }
         final long[] available = this.stock.clone();
         addAll(available, plan.emittedItems());
@@ -471,15 +489,17 @@ public class CraftingPlanCompactor {
                 .amount());
 
         final long[] limits = new long[this.recipes.size()];
-        for (Recipe recipe : this.recipes) {
-            limits[recipe.index] = recipe.limit;
+        Object[] recipes = this.recipes.elements();
+        for (int i = 0; i < limits.length; i++) {
+            limits[i] = ((Recipe) recipes[i]).limit;
         }
         // Without variants a plan can be checked for balance as it is; with them, which variant each craft took is
         // not part of the plan
         if (!this.flexible) {
             final long[] planBalance = initial.clone();
             addAll(planBalance, plan.missingItems());
-            for (Recipe recipe : this.recipes) {
+            for (int i = 0; i < limits.length; i++) {
+                var recipe = (Recipe) recipes[i];
                 recipe.apply(planBalance, recipe.limit);
             }
             for (int key = 0; key < planBalance.length; key++) {
@@ -564,7 +584,9 @@ public class CraftingPlanCompactor {
 
     private long consumedOf(int key, long[] times) {
         long consumed = 0;
-        for (Recipe recipe : this.recipes) {
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < times.length; r++) {
+            var recipe = (Recipe) recipes[r];
             for (int i = 0; i < recipe.keys.length; i++) {
                 if (recipe.keys[i] == key && recipe.in[i] > 0) {
                     consumed = Math.addExact(consumed, Math.multiplyExact(recipe.in[i], times[recipe.index]));
@@ -585,8 +607,10 @@ public class CraftingPlanCompactor {
             return keepOrFail(plan);
         }
         final long[] times = new long[this.recipes.size()];
-        for (Recipe recipe : this.recipes) {
-            times[recipe.index] = recipe.limit;
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < times.length; r++) {
+            var recipe = (Recipe) recipes[r];
+            times[r] = recipe.limit;
             for (Slot slot : recipe.slots) {
                 slot.allocation.clear();
             }
@@ -620,8 +644,9 @@ public class CraftingPlanCompactor {
             return false;
         }
         final long[] times = new long[this.recipes.size()];
-        for (Recipe recipe : this.recipes) {
-            times[recipe.index] = recipe.limit;
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < times.length; r++) {
+            times[r] = ((Recipe) recipes[r]).limit;
         }
         this.stock = new long[this.keys.size()];
         addAll(this.stock, plan.usedItems());
@@ -654,12 +679,14 @@ public class CraftingPlanCompactor {
             remaining = Math.addExact(remaining, value);
         }
         final Batch batch = new Batch();
+        Object[] recipes = this.recipes.elements();
         int rounds = 0;
         int borrows = 0;
         while (remaining > 0) {
             if (++rounds > MAX_REPLAY_ROUNDS) return Replay.LIMIT;
             boolean progress = false;
-            for (Recipe recipe : this.recipes) {
+            for (int r = 0; r < left.length; r++) {
+                var recipe = (Recipe) recipes[r];
                 while (left[recipe.index] > 0) {
                     final long crafts = recipe.slots.length == 0 ? recipe.runnable(inventory, left[recipe.index])
                         : prepareGreedyBatch(recipe, inventory, left[recipe.index], batch, avoided);
@@ -725,8 +752,10 @@ public class CraftingPlanCompactor {
     }
 
     private boolean borrowGreedy(long[] left, long[] inventory, long[] borrowed) {
-        for (Recipe recipe : this.recipes) {
-            if (left[recipe.index] <= 0) continue;
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < left.length; r++) {
+            if (left[r] <= 0) continue;
+            var recipe = (Recipe) recipes[r];
             boolean any = false;
             for (int i = 0; i < recipe.keys.length; i++) {
                 final long lacking = recipe.in[i] - inventory[recipe.keys[i]];
@@ -826,16 +855,19 @@ public class CraftingPlanCompactor {
 
     private long[] fill(long[] initial, long[] limits) throws InterruptedException {
         this.steps = 0;
-        this.balance = Arrays.copyOf(initial, Math.max(initial.length, this.balance.length));
-        this.shortfall = new long[this.balance.length];
-        for (Recipe recipe : this.recipes) {
+        System.arraycopy(initial, 0, this.balance, 0, initial.length);
+        Arrays.fill(this.balance, initial.length, this.balance.length, 0);
+        Arrays.fill(this.shortfall, 0);
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < limits.length; r++) {
+            var recipe = (Recipe) recipes[r];
             for (Slot slot : recipe.slots) {
                 slot.allocation.clear();
                 slot.pending = 0;
             }
         }
-        final List<Slot> pending = new ObjectArrayList<>();
-        final long[] times = new long[this.recipes.size()];
+        final ObjectArrayList<Slot> pending = new ObjectArrayList<>();
+        final long[] times = new long[limits.length];
         // Keys closer to the requested output first, so a key is only raised once all of its consumers were, with
         // the whole shortfall known: raising it in pieces would round up every piece. Byproducts of crafts raised
         // later may still cover a key raised before, which the trim afterwards takes back.
@@ -854,15 +886,18 @@ public class CraftingPlanCompactor {
                 // Inputs with variants are given their variants once nothing else is short, all at once and those
                 // taking the most per craft first, like packing the largest items first: given one at a time, an
                 // early one may break up the variant a later one needed whole
-                pending.sort((a, b) -> Long.compare(b.amount, a.amount));
+                int pendingCount = pending.size();
+                if (pendingCount > 1) pending.sort((a, b) -> Long.compare(b.amount, a.amount));
                 touched.clear();
-                for (Slot slot : pending) {
+                Object[] slots = pending.elements();
+                for (int s = 0; s < pendingCount; s++) {
+                    var slot = (Slot) slots[s];
                     final long crafts = slot.pending;
                     slot.pending = 0;
                     if (!allocate(slot, crafts, touched)) return null;
                 }
                 pending.clear();
-                for (int i = 0; i < touched.size(); i++) {
+                for (int i = 0, iLimit = touched.size(); i < iLimit; i++) {
                     final int other = touched.getInt(i);
                     if (this.balance[other] < 0 && !queued.get(other)) {
                         queue.enqueue(other);
@@ -874,24 +909,23 @@ public class CraftingPlanCompactor {
             final int key = queue.dequeueInt();
             queued.clear(key);
 
-            for (Recipe recipe : this.producers.get(key)) {
-                if (this.balance[key] >= 0) break;
+            var makers = this.producers.get(key);
+            Object[] producers = makers.elements();
+            int producerCount = makers.size();
+            for (int p = 0; p < producerCount && this.balance[key] < 0; p++) {
+                var recipe = (Recipe) producers[p];
                 final long room = limits[recipe.index] - times[recipe.index];
+                if (room <= 0) continue;
                 final long net = recipe.net(key);
-                if (room <= 0 || net <= 0) continue;
+                if (net <= 0) continue;
                 final long crafts = Math.min(room, ceilDiv(-this.balance[key], net));
                 times[recipe.index] += crafts;
                 recipe.apply(this.balance, crafts);
-                touched.clear();
-                for (int other : recipe.keys) {
-                    touched.add(other);
-                }
                 for (Slot slot : recipe.slots) {
                     if (slot.pending == 0) pending.add(slot);
                     slot.pending = Math.addExact(slot.pending, crafts);
                 }
-                for (int i = 0; i < touched.size(); i++) {
-                    final int other = touched.getInt(i);
+                for (int other : recipe.keys) {
                     if (this.balance[other] < 0 && !queued.get(other)) {
                         queue.enqueue(other);
                         queued.set(other);
@@ -900,10 +934,7 @@ public class CraftingPlanCompactor {
                 if (!step()) return null;
             }
             if (this.balance[key] < 0) {
-                if (!this.producers.get(key)
-                    .isEmpty()) {
-                    return null;
-                }
+                if (producerCount != 0) return null;
                 // Nothing in the plan makes it, so the rest is missing
                 this.shortfall[key] = Math.subtractExact(this.shortfall[key], this.balance[key]);
                 this.balance[key] = 0;
@@ -914,12 +945,15 @@ public class CraftingPlanCompactor {
     }
 
     private void trim(long[] times) throws InterruptedException {
-        final List<Recipe> order = new ObjectArrayList<>(this.recipes);
+        final ObjectArrayList<Recipe> order = this.recipes.clone();
         order.sort((a, b) -> Integer.compare(rankOf(a.firstOutput()), rankOf(b.firstOutput())));
+        Object[] recipes = order.elements();
+        int count = order.size();
         boolean changed = true;
         for (int pass = 0; changed && pass < 64; pass++) {
             changed = false;
-            for (Recipe recipe : order) {
+            for (int iRecipe = 0; iRecipe < count; iRecipe++) {
+                var recipe = (Recipe) recipes[iRecipe];
                 if (recipe.slots.length > 0 || times[recipe.index] <= 0) continue;
                 long removable = times[recipe.index];
                 for (int i = 0; i < recipe.keys.length && removable > 0; i++) {
@@ -946,46 +980,35 @@ public class CraftingPlanCompactor {
         final int[] result = new int[this.keys.size()];
         Arrays.fill(result, Integer.MAX_VALUE);
         final BitSet visited = new BitSet();
-        final IntArrayList postOrder = new IntArrayList();
         final IntArrayList stack = new IntArrayList();
-        final IntArrayList next = new IntArrayList();
         stack.add(root);
-        next.add(0);
-        visited.set(root);
+        int count = 0;
         while (!stack.isEmpty()) {
-            final int top = stack.size() - 1;
-            final int key = stack.getInt(top);
-            final IntArrayList inputs = inputsOfProducers(key);
-            final int index = next.getInt(top);
-            if (index < inputs.size()) {
-                next.set(top, index + 1);
-                final int input = inputs.getInt(index);
-                if (!visited.get(input)) {
-                    visited.set(input);
-                    stack.add(input);
-                    next.add(0);
+            int key = stack.popInt();
+            if (key < 0) {
+                result[~key] = count++;
+                continue;
+            }
+            if (visited.get(key)) continue;
+            visited.set(key);
+            // Push an exit marker and the inputs in reverse so DFS keeps the original producer and slot order.
+            // Rebuilding the complete input list after every child made wide recipes quadratic.
+            stack.add(~key);
+            var makers = this.producers.get(key);
+            Object[] producers = makers.elements();
+            for (int p = makers.size() - 1; p >= 0; p--) {
+                var recipe = (Recipe) producers[p];
+                for (int s = recipe.slots.length - 1; s >= 0; s--) {
+                    int[] variants = recipe.slots[s].fixed;
+                    for (int v = variants.length - 1; v >= 0; v--) stack.add(variants[v]);
                 }
-            } else {
-                postOrder.add(key);
-                stack.removeInt(top);
-                next.removeInt(top);
+                for (int i = recipe.keys.length - 1; i >= 0; i--) {
+                    if (recipe.in[i] > 0) stack.add(recipe.keys[i]);
+                }
             }
         }
-        for (int i = 0; i < postOrder.size(); i++) {
-            result[postOrder.getInt(i)] = postOrder.size() - 1 - i;
-        }
-        return result;
-    }
-
-    private IntArrayList inputsOfProducers(int key) {
-        final IntArrayList result = new IntArrayList();
-        for (Recipe recipe : this.producers.get(key)) {
-            for (int i = 0; i < recipe.keys.length; i++) {
-                if (recipe.in[i] > 0) result.add(recipe.keys[i]);
-            }
-            for (Slot slot : recipe.slots) {
-                for (int variant : slot.fixed) result.add(variant);
-            }
+        for (int i = 0; i < result.length; i++) {
+            if (result[i] != Integer.MAX_VALUE) result[i] = count - 1 - result[i];
         }
         return result;
     }
@@ -1069,30 +1092,37 @@ public class CraftingPlanCompactor {
     }
 
     private IntArrayList candidates(Slot slot) {
-        final IntArrayList result = new IntArrayList(slot.fixed.length);
+        // Both callers consume this list before requesting candidates for the next slot.
+        final IntArrayList result = this.candidateBuffer;
+        result.clear();
+        if (!slot.dynamic) {
+            result.addElements(0, slot.fixed);
+            return result;
+        }
+        this.candidateKeys.clear();
         for (int variant : slot.fixed) {
+            this.candidateKeys.set(variant);
             if (valid(slot, variant)) result.add(variant);
         }
-        if (slot.dynamic) {
-            for (Object group : slot.groupKeys) {
-                final IntArrayList members = this.groups.get(group);
-                if (members == null) continue;
-                for (int i = 0; i < members.size(); i++) {
-                    final int variant = members.getInt(i);
-                    if (!result.contains(variant) && valid(slot, variant)) result.add(variant);
-                }
+        for (Object group : slot.groupKeys) {
+            final IntArrayList members = this.groups.get(group);
+            int[] variants = members.elements();
+            for (int i = 0, iLimit = members.size(); i < iLimit; i++) {
+                final int variant = variants[i];
+                if (this.candidateKeys.get(variant)) continue;
+                this.candidateKeys.set(variant);
+                if (valid(slot, variant)) result.add(variant);
             }
         }
         return result;
     }
 
     private boolean valid(Slot slot, int variant) {
-        if (slot.valid.containsKey(variant)) {
-            return slot.valid.get(variant);
-        }
-        final boolean valid = slot.isFixed(variant) && !slot.dynamic
+        byte cached = slot.valid.get(variant);
+        if (cached != 0) return cached > 0;
+        final boolean valid = !slot.dynamic && slot.isFixed(variant)
             || slot.input.isValid(this.keys.get(variant), this.level);
-        slot.valid.put(variant, valid);
+        slot.valid.put(variant, (byte) (valid ? 1 : -1));
         return valid;
     }
 
@@ -1117,37 +1147,59 @@ public class CraftingPlanCompactor {
         int borrows = 0;
         final long[] left = times.clone();
         var byPattern = new Object2ObjectOpenHashMap<IPatternDetails, Recipe>();
-        for (var recipe : this.recipes) byPattern.put(recipe.pattern, recipe);
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < left.length; r++) {
+            var recipe = (Recipe) recipes[r];
+            byPattern.put(recipe.pattern, recipe);
+        }
         var seeds = new CraftingSeedReservations(byPattern.keySet(), pattern -> left[byPattern.get(pattern).index]);
         var reserved = new long[inventory.length];
         var masked = new IntArrayList();
-        final List<Int2LongLinkedOpenHashMap[]> allocations = new ObjectArrayList<>(this.recipes.size());
+        final var allocations = new Int2LongLinkedOpenHashMap[left.length][];
         long remaining = 0;
-        for (Recipe recipe : this.recipes) {
+        for (int r = 0; r < left.length; r++) {
+            var recipe = (Recipe) recipes[r];
             remaining = Math.addExact(remaining, left[recipe.index]);
+            if (recipe.slots.length == 0) {
+                allocations[r] = NO_ALLOCATIONS;
+                continue;
+            }
             final Int2LongLinkedOpenHashMap[] copies = new Int2LongLinkedOpenHashMap[recipe.slots.length];
             for (int s = 0; s < copies.length; s++) {
                 copies[s] = new Int2LongLinkedOpenHashMap(recipe.slots[s].allocation);
             }
-            allocations.add(copies);
+            allocations[r] = copies;
         }
         final Batch batch = new Batch();
         int rounds = 0;
         while (remaining > 0) {
             if (++rounds > MAX_REPLAY_ROUNDS) return null;
             boolean progress = false;
-            for (Recipe recipe : this.recipes) {
-                final Int2LongLinkedOpenHashMap[] allocation = allocations.get(recipe.index);
+            for (int r = 0; r < left.length; r++) {
+                if (left[r] == 0) continue;
+                var recipe = (Recipe) recipes[r];
+                final Int2LongLinkedOpenHashMap[] allocation = allocations[r];
                 while (left[recipe.index] > 0) {
                     // Hide only this recipe's protected inputs, using reusable scratch space rather than copying
                     // the entire inventory for every recipe/pass. Restore before recording actual consumption.
                     for (int key : recipe.keys) maskSeed(recipe, key, seeds, inventory, reserved, masked);
                     for (var slot : allocation) {
-                        for (int key : slot.keySet()) maskSeed(recipe, key, seeds, inventory, reserved, masked);
+                        for (var it = Int2LongMaps.fastIterator(slot); it.hasNext();) {
+                            maskSeed(
+                                recipe,
+                                it.next()
+                                    .getIntKey(),
+                                seeds,
+                                inventory,
+                                reserved,
+                                masked);
+                        }
                     }
                     final long crafts = recipe.slots.length == 0 ? recipe.runnable(inventory, left[recipe.index])
                         : prepareBatch(recipe, allocation, inventory, left[recipe.index], batch);
-                    for (int key : masked) {
+                    int[] maskedKeys = masked.elements();
+                    for (int i = 0, size = masked.size(); i < size; i++) {
+                        int key = maskedKeys[i];
                         inventory[key] += reserved[key];
                         reserved[key] = 0;
                     }
@@ -1190,10 +1242,12 @@ public class CraftingPlanCompactor {
         }
     }
 
-    private boolean borrowFor(List<Int2LongLinkedOpenHashMap[]> allocations, long[] left, long[] inventory,
+    private boolean borrowFor(Int2LongLinkedOpenHashMap[][] allocations, long[] left, long[] inventory,
         long[] borrowed) {
-        for (Recipe recipe : this.recipes) {
-            if (left[recipe.index] <= 0) continue;
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < left.length; r++) {
+            if (left[r] <= 0) continue;
+            var recipe = (Recipe) recipes[r];
             boolean any = false;
             for (int i = 0; i < recipe.keys.length; i++) {
                 final long lacking = recipe.in[i] - inventory[recipe.keys[i]];
@@ -1202,10 +1256,11 @@ public class CraftingPlanCompactor {
                     any = true;
                 }
             }
-            final Int2LongLinkedOpenHashMap[] allocation = allocations.get(recipe.index);
+            final Int2LongLinkedOpenHashMap[] allocation = allocations[r];
             for (int s = 0; s < recipe.slots.length; s++) {
                 final Slot slot = recipe.slots[s];
-                for (Int2LongMap.Entry entry : allocation[s].int2LongEntrySet()) {
+                for (var entryIterator = Int2LongMaps.fastIterator(allocation[s]); entryIterator.hasNext();) {
+                    var entry = entryIterator.next();
                     if (entry.getLongValue() <= 0) continue;
                     final long lacking = slot.amount - inventory[entry.getIntKey()];
                     if (lacking > 0) {
@@ -1260,9 +1315,11 @@ public class CraftingPlanCompactor {
     private CraftingPlan rebuild(CraftingPlan plan, long[] times, long[] taken) {
         final Object2LongLinkedOpenHashMap<IPatternDetails> patternTimes = new Object2LongLinkedOpenHashMap<>();
         final Map<IPatternDetails, Map<AEKey, KeyCounter>> budgets = new Reference2ObjectLinkedOpenHashMap<>();
-        for (Recipe recipe : this.recipes) {
-            if (times[recipe.index] <= 0) continue;
-            patternTimes.put(recipe.pattern, times[recipe.index]);
+        Object[] recipes = this.recipes.elements();
+        for (int r = 0; r < times.length; r++) {
+            if (times[r] <= 0) continue;
+            var recipe = (Recipe) recipes[r];
+            patternTimes.put(recipe.pattern, times[r]);
             if (recipe.slots.length == 0) continue;
             // Grouped by the encoded stack of each input, which is what the CPU extracts an input by
             final Map<AEKey, KeyCounter> groups = new Object2ObjectOpenHashMap<>();
@@ -1343,7 +1400,7 @@ public class CraftingPlanCompactor {
         private final boolean dynamic;
         private final Object[] groupKeys;
         private final Int2IntOpenHashMap remaining = new Int2IntOpenHashMap();
-        private final Int2BooleanOpenHashMap valid = new Int2BooleanOpenHashMap();
+        private final Int2ByteOpenHashMap valid = new Int2ByteOpenHashMap();
         private final Int2LongLinkedOpenHashMap allocation = new Int2LongLinkedOpenHashMap();
         private long pending;
 
@@ -1373,12 +1430,18 @@ public class CraftingPlanCompactor {
         private int[] variants = new int[0];
 
         private void reset(Recipe recipe) {
-            this.size = 0;
+            // Recipe.of already merged equal keys. Appending each entry separately scanned every prefix again.
+            this.size = recipe.keys.length;
+            if (this.keys.length < this.size) {
+                this.keys = new int[this.size];
+                this.in = new long[this.size];
+                this.out = new long[this.size];
+            }
+            System.arraycopy(recipe.keys, 0, this.keys, 0, this.size);
+            System.arraycopy(recipe.in, 0, this.in, 0, this.size);
+            System.arraycopy(recipe.out, 0, this.out, 0, this.size);
             if (this.variants.length < recipe.slots.length) {
                 this.variants = new int[recipe.slots.length];
-            }
-            for (int i = 0; i < recipe.keys.length; i++) {
-                add(recipe.keys[i], recipe.in[i], recipe.out[i]);
             }
         }
 
@@ -1424,7 +1487,7 @@ public class CraftingPlanCompactor {
             final boolean substitutes = pattern.canSubstitute();
             final AEKey2LongMap inputs = new AEKey2LongMap.CheckedOpenHashMap();
             final AEKey2LongMap outputs = new AEKey2LongMap.CheckedOpenHashMap();
-            final List<Slot> slots = new ObjectArrayList<>();
+            final var slots = new ObjectArrayList<Slot>();
             for (IPatternDetails.IInput input : pattern.getInputs()) {
                 final GenericStack[] possible = input.possibleInputs();
                 if (possible.length == 0 || input.getMultiplier() <= 0) {
@@ -1462,17 +1525,23 @@ public class CraftingPlanCompactor {
                 outputs.addTo(output.what(), output.amount());
             }
 
-            final List<AEKey> order = new ObjectArrayList<>(inputs.keySet());
-            for (AEKey key : outputs.keySet()) {
+            final var order = new ObjectArrayList<AEKey>(inputs.size() + outputs.size());
+            for (var it = Object2LongMaps.fastIterator(inputs); it.hasNext();) order.add(
+                it.next()
+                    .getKey());
+            for (var it = Object2LongMaps.fastIterator(outputs); it.hasNext();) {
+                AEKey key = it.next()
+                    .getKey();
                 if (!inputs.containsKey(key)) {
                     order.add(key);
                 }
             }
             final int[] keys = new int[order.size()];
-            final long[] in = new long[order.size()];
-            final long[] out = new long[order.size()];
+            final long[] in = new long[keys.length];
+            final long[] out = new long[keys.length];
+            Object[] orderedKeys = order.elements();
             for (int i = 0; i < keys.length; i++) {
-                final AEKey key = order.get(i);
+                final AEKey key = (AEKey) orderedKeys[i];
                 keys[i] = compactor.indexOf(key);
                 in[i] = inputs.getLong(key);
                 out[i] = outputs.getLong(key);

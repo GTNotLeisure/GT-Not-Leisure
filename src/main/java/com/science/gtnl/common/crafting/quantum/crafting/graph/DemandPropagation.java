@@ -55,7 +55,12 @@ public class DemandPropagation {
                     var localPlan = component.nodes()
                         .getFirst()
                         .getLocalComponentId() >= 0 ? graph.getLocalComponentPlan(componentId) : null;
-                    if (localPlan != null) propagateBoundaries(graph, component.nodes(), localPlan.boundaryDemands());
+                    if (localPlan != null) {
+                        var planned = component.nodes()
+                            .getFirst()
+                            .getPlannedBoundaryDemands();
+                        propagateBoundaries(graph, component.nodes(), planned);
+                    }
                 }
                 times = node.getCraftTimes();
             } else {
@@ -429,15 +434,18 @@ public class DemandPropagation {
                 Arrays.fill(consumed, 0);
                 for (int e = 0; e < edges.length; e++) {
                     int producer = edgeProducers[e];
-                    consumed[producer] = LongMath
-                        .saturatedAdd(consumed[producer], edges[e].requiredForCrafts(runs[edgeConsumers[e]]));
+                    // Saturation would make a diverging cycle appear stable at Long.MAX_VALUE.
+                    consumed[producer] = KeyAmounts.add(
+                        edges[e].inputKey(),
+                        consumed[producer],
+                        edges[e].requiredForCrafts(runs[edgeConsumers[e]]));
                 }
                 boolean changed = false;
                 for (int i = 0; i < count; i++) {
-                    long needed = i == root ? LongMath.saturatedAdd(demand[i], Math.max(0, consumed[i] - stock[i]))
-                        : Math.max(
-                            0,
-                            LongMath.saturatedSubtract(LongMath.saturatedAdd(demand[i], consumed[i]), stock[i]));
+                    var key = nodes.get(i)
+                        .getWhat();
+                    long needed = i == root ? KeyAmounts.add(key, demand[i], Math.max(0, consumed[i] - stock[i]))
+                        : Math.max(0, KeyAmounts.add(key, demand[i], consumed[i]) - stock[i]);
                     long times = Math.max(minimum[i], divideCeil(needed, outputsPerCraft[i]));
                     if (times > Long.MAX_VALUE / outputsPerCraft[i]) return false;
                     if (times != runs[i]) {
@@ -456,6 +464,8 @@ public class DemandPropagation {
             return false;
         }
         if (!settled) return false;
+        // Stored output can seed a cycle, but the requested batch must still make a net gain.
+        if (root >= 0 && consumed[root] > 0 && consumed[root] >= runs[root] * outputsPerCraft[root]) return false;
         var output = new Reference2LongOpenHashMap<CraftingGraphNode>(count);
         var taken = new Reference2LongOpenHashMap<CraftingGraphNode>(count);
         for (int i = 0; i < count; i++) {

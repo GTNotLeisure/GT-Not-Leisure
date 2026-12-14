@@ -71,7 +71,11 @@ public class GraphExecutor {
         if (!plan.canApplyTo(inventory)) {
             try {
                 var actual = calc.previewLocalComponent(nodes, inventory);
-                checkBoundaries(nodes.getFirst(), plan.boundaryDemands(), actual.boundaryDemands());
+                checkBoundaries(
+                    nodes.getFirst(),
+                    nodes.getFirst()
+                        .getPlannedBoundaryDemands(),
+                    actual.boundaryDemands());
                 plan = actual;
             } catch (CraftBranchFailure failure) {
                 throw new IllegalStateException("Local component could not be refreshed", failure);

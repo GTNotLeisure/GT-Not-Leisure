@@ -2,9 +2,9 @@ package com.science.gtnl.common.crafting.quantum.ae2;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import net.minecraft.inventory.InventoryCrafting;
-import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.Nullable;
@@ -13,6 +13,7 @@ import com.science.gtnl.common.crafting.quantum.api.crafting.IAssemblerPattern;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
+import com.science.gtnl.common.crafting.quantum.core.localization.PlayerMessages;
 import com.science.gtnl.common.crafting.quantum.crafting.CraftingEventSimulation;
 
 import appeng.api.storage.data.IAEItemStack;
@@ -26,10 +27,27 @@ public class QuantumAssemblerPattern extends QuantumPattern implements IAssemble
 
     @Override
     public @Nullable GenericStack assemble(InventoryCrafting input, World level) {
-        ItemStack output = getDetails().getOutput(input, level);
-        if (output == null) return null;
-        return keyOf(CraftingEventSimulation.processCraftingResult(output.copy(), input, level));
+        return assemble(input, level, null);
     }
+
+    public @Nullable GenericStack assemble(InventoryCrafting input, World level,
+        @Nullable Consumer<AssemblyFailure> diagnostics) {
+        var output = getDetails().getOutput(input, level);
+        if (output == null || output.stackSize <= 0) {
+            if (diagnostics != null)
+                diagnostics.accept(new AssemblyFailure(PlayerMessages.CraftingRecipeEmptyOutput, null));
+            return null;
+        }
+        try {
+            return keyOf(CraftingEventSimulation.processCraftingResult(output.copy(), input, level));
+        } catch (RuntimeException cause) {
+            if (diagnostics == null) throw cause;
+            diagnostics.accept(new AssemblyFailure(PlayerMessages.CraftingCraftingEventFailed, cause));
+            return null;
+        }
+    }
+
+    public record AssemblyFailure(PlayerMessages reason, @Nullable RuntimeException cause) {}
 
     @Override
     public List<GenericStack> getRemainingItems(InventoryCrafting input) {

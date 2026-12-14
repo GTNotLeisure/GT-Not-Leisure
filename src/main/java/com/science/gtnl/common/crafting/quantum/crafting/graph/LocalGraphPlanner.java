@@ -2,6 +2,7 @@ package com.science.gtnl.common.crafting.quantum.crafting.graph;
 
 import java.util.Set;
 
+import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 import com.science.gtnl.common.crafting.quantum.crafting.CraftBranchFailure;
 import com.science.gtnl.common.crafting.quantum.crafting.CraftingCalculation;
 import com.science.gtnl.common.crafting.quantum.crafting.inv.ChildCraftingSimulationState;
@@ -52,6 +53,11 @@ public class LocalGraphPlanner {
                                 .getComponents()
                                 .get(componentId);
                             var plan = this.calculation.previewLocalComponent(component.nodes(), inventory);
+                            // Propagate the upper bound discovered on replay, but commit only the actual transaction.
+                            planBoundaries(
+                                component.nodes()
+                                    .getFirst(),
+                                plan.boundaryDemands());
                             this.graph.setLocalComponentPlan(componentId, plan);
                         }
                     } else if (demands.containsKey(node)) {
@@ -66,11 +72,7 @@ public class LocalGraphPlanner {
                             amount,
                             Set.of(node.getWhat()),
                             inventory);
-                        var boundaries = plan.boundaryDemands();
-                        var previous = node.getPlannedBoundaryDemands();
-                        if (previous != null)
-                            previous.forEach((key, count) -> boundaries.set(key, Math.max(count, boundaries.get(key))));
-                        node.setPlannedBoundaryDemands(boundaries);
+                        planBoundaries(node, plan.boundaryDemands());
                         this.graph.setLocalUnitPlan(node, plan);
                     }
                 }
@@ -81,5 +83,11 @@ public class LocalGraphPlanner {
             previousDemands = demands;
         }
         return false;
+    }
+
+    private static void planBoundaries(CraftingGraphNode node, KeyCounter demands) {
+        var previous = node.getPlannedBoundaryDemands();
+        if (previous != null) previous.forEach((key, count) -> demands.set(key, Math.max(count, demands.get(key))));
+        node.setPlannedBoundaryDemands(demands);
     }
 }
