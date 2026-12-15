@@ -6,7 +6,6 @@ import static gregtech.api.enums.HatchElement.Energy;
 import static gregtech.api.enums.HatchElement.ExoticEnergy;
 import static gregtech.api.enums.HatchElement.InputHatch;
 import static gregtech.api.enums.MetaTileEntityIDs.HATCH_ADVANCED_BEAMLINE_OUTPUT;
-import static gregtech.api.enums.MetaTileEntityIDs.HATCH_BEAMLINE_INPUT;
 import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 
 import java.util.Arrays;
@@ -117,14 +116,10 @@ public class FutureCircularHadronCollider extends MTEBeamMultiBase<FutureCircula
         var builder = StructureDefinition.<FutureCircularHadronCollider>builder()
             .addElement(
                 'J',
-                buildHatchAdder(FutureCircularHadronCollider.class).hatchId(HATCH_BEAMLINE_INPUT.ID)
-                    .allowOnly(ForgeDirection.EAST)
-                    .casingIndex(casing)
+                buildHatchAdder(FutureCircularHadronCollider.class).atLeast(BeamHatchElement.BeamlineInput)
+                    .casingIndex(Casings.ActiveNeutroniumCasing.getTextureId())
                     .hint(6)
-                    .adder(
-                        (machine, tile, texture) -> tile.getFrontFacing() == machine.getExtendedFacing()
-                            .getWorldDirection(ForgeDirection.EAST) && machine.addBeamLineInputHatch(tile, texture))
-                    .build())
+                    .buildAndChain(Casings.ActiveNeutroniumCasing.asElement()))
             .addElement(
                 'H',
                 buildHatchAdder(FutureCircularHadronCollider.class).atLeast(Energy.or(ExoticEnergy), InputHatch)
@@ -215,7 +210,7 @@ public class FutureCircularHadronCollider extends MTEBeamMultiBase<FutureCircula
                     1));
         } else {
             mInputBeamline.get(0)
-                .updateTexture(Casings.ColliderCasing.getTextureId());
+                .updateTexture(Casings.ActiveNeutroniumCasing.getTextureId());
         }
     }
 

@@ -53,6 +53,10 @@ public class NEIGTNLConfig implements IConfigureNEI {
         }
         addMachineAliases(GTNLItemList.EssentiaHatch.get(1));
         addMachineAliases(GTNLItemList.MultiEssentiaInputHatch.get(1));
+        API.setAliases(GTNLItemList.FOGSolarMuonCatalystModule.get(1), "Mu");
+        API.setAliases(GTNLItemList.ZetaBeamSynthesisTower.get(1), "Zeta");
+        API.setAliases(GTNLItemList.EpsilonBECEntanglementCluster.get(1), "Epsilon");
+        API.setAliases(GTNLItemList.FutureCircularHadronCollider.get(1), "Lambda");
 
         API.registerGuiOverlay(GuiPortableAdvancedWorkbench.class, "crafting");
         API.registerGuiOverlay(GuiPortableBasicWorkbench.class, "crafting");
