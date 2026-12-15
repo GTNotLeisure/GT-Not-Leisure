@@ -22,7 +22,7 @@ public class BeamBuffer {
         return beam != null && add(beam.getParticleId(), beam.getRate(), beam.getEnergy(), beam.getFocus());
     }
 
-    private boolean add(int particleId, long amount, double energy, double focus) {
+    public boolean add(int particleId, long amount, double energy, double focus) {
         if (particleId < 0 || particleId >= Particle.VALUES.length
             || amount <= 0
             || amount > Long.MAX_VALUE - particleCount

@@ -192,6 +192,9 @@ public class ZetaBeamSynthesisTowerGui extends GTNLMultiBlockBaseGui<ZetaBeamSyn
                 .coverChildren()
                 .minElementMarginBottom(2);
             return GTGuis.createPopUpPanel(PARTICLE_PANEL)
+                .relative(parent)
+                .rightRel(1)
+                .topRel(0)
                 .size(110, 160)
                 .child(
                     Flow.column()

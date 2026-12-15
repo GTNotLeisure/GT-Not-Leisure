@@ -214,11 +214,11 @@ public class BeamCombiner extends MTEBeamMultiBase<BeamCombiner>
     }
 
     public BeamInformation getCombinedBeam() {
-        return combinedBeam;
+        return mMaxProgresstime > 0 ? combinedBeam : null;
     }
 
     public int getActiveInputCount() {
-        return activeInputCount;
+        return mMaxProgresstime > 0 ? activeInputCount : 0;
     }
 
     @Override

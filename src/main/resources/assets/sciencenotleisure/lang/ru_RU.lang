@@ -1118,6 +1118,25 @@ gtnl.gui.epsilon_bec_entanglement_cluster.power=Потребление / дос�
 gtnl.gui.epsilon_bec_entanglement_cluster.resources=Параллелей: %s | %s EU/t
 gtnl.gui.epsilon_bec_entanglement_cluster.progress=Прогресс: %s / %s с (%s%%)
 
+gtnl.machine.future_circular_hadron_collider.name=GCRN-/Λ Будущий кольцевой адронный коллайдер
+gtnl.machine.future_circular_hadron_collider.recipe_type=Столкновения адронов
+GT5U.gui.text.recipe_result.lambda_booster=Недостаточно выбранной ускоряющей жидкости
+gtnl.gui.lambda.throughput=%s/%s выходов · %s/с
+gtnl.gui.lambda.fusion=Синтез частиц
+gtnl.gui.lambda.boostmode=Жидкость-усилитель
+gtnl.gui.lambda.boostmode.none=Нет
+gtnl.gui.lambda.boostmode.restart=Перезапустите коллайдер
+gtnl.gui.lambda.boost=Начальная энергия ≥ %s ГэВ, показатель степени %s, расход ⌈R/%s⌉ л/с
+gtnl.gui.lambda.target=Нажмите для переключения веса ×5
+gtnl.gui.lambda.slot.0=Выберите первую частицу
+gtnl.gui.lambda.slot.1=Выберите частицу другого типа
+gtnl.gui.lambda.slot.2=Выберите частицу уровнем выше обеих
+gtnl.gui.lambda.grade=%s · Уровень %s
+gtnl.gui.lambda.ratio=С каждого потока по 25%% от меньшего
+gtnl.gui.lambda.output=Выход за цикл %s · Синтез %s
+gtnl.gui.lambda.clear=Сбросить синтез
+gtnl.gui.lambda.forecast=Энергия | Поток · Мощность | Расход
+
 gtnl.machine.large_crop_breeder.name=Большой селектор растений
 gtnl.machine.large_crop_breeder.recipe_type=Селектор растений
 gtnl.crop_breeder.run=Работа

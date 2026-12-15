@@ -1118,6 +1118,25 @@ gtnl.gui.epsilon_bec_entanglement_cluster.power=Power usage / input capacity: %s
 gtnl.gui.epsilon_bec_entanglement_cluster.resources=%s parallel | %s EU/t
 gtnl.gui.epsilon_bec_entanglement_cluster.progress=Progress: %ss / %ss (%s%%)
 
+gtnl.machine.future_circular_hadron_collider.name=GCRN-/Λ Future Circular Hadron Collider
+gtnl.machine.future_circular_hadron_collider.recipe_type=Hadron Collisions
+GT5U.gui.text.recipe_result.lambda_booster=Insufficient selected booster fluid
+gtnl.gui.lambda.throughput=%s/%s ports · %s/s
+gtnl.gui.lambda.fusion=Particle Fusion
+gtnl.gui.lambda.boostmode=Beam Booster
+gtnl.gui.lambda.boostmode.none=None
+gtnl.gui.lambda.boostmode.restart=Restart to apply the booster
+gtnl.gui.lambda.boost=Starts at ≥ %s GeV, rate exponent %s, uses ⌈R/%s⌉ L/s
+gtnl.gui.lambda.target=Click to toggle 5× weight
+gtnl.gui.lambda.slot.0=Select the first input
+gtnl.gui.lambda.slot.1=Select a different input
+gtnl.gui.lambda.slot.2=Select a higher-tier product
+gtnl.gui.lambda.grade=%s · Tier %s
+gtnl.gui.lambda.ratio=Use 25%% of the lower rate per input
+gtnl.gui.lambda.output=Last output %s · Fused %s
+gtnl.gui.lambda.clear=Clear fusion
+gtnl.gui.lambda.forecast=Collision | Rate · Power | Fluid
+
 gtnl.machine.large_crop_breeder.name=Large Crop Breeder
 gtnl.machine.large_crop_breeder.recipe_type=Crop Breeder
 gtnl.crop_breeder.run=Run

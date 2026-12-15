@@ -14,6 +14,7 @@ import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
 import com.science.gtnl.common.machine.multiblock.BeamCombiner;
 
+import gregtech.api.modularui2.GTWidgetThemes;
 import gtnhlanth.common.beamline.Particle;
 
 public class BeamCombinerGui extends GTNLMultiBlockBaseGui<BeamCombiner> {
@@ -87,6 +88,7 @@ public class BeamCombinerGui extends GTNLMultiBlockBaseGui<BeamCombiner> {
                 IKey.dynamic(
                     () -> StatCollector.translateToLocalFormatted("gtnl.gui.beam_combiner.inputs", activeInputCount))
                     .asWidget()
+                    .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
                     .fullWidth())
             .child(
                 IKey.dynamic(
@@ -96,26 +98,31 @@ public class BeamCombinerGui extends GTNLMultiBlockBaseGui<BeamCombiner> {
                             ? StatCollector.translateToLocal("gtnl.gui.beam_combiner.no_beam")
                             : Particle.VALUES[particleId].getLocalisedName()))
                     .asWidget()
+                    .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
                     .fullWidth())
             .child(
                 IKey.dynamic(
                     () -> StatCollector
                         .translateToLocalFormatted("gtnl.gui.beam_combiner.rate", NumberFormatUtil.formatNumber(rate)))
                     .asWidget()
+                    .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
                     .fullWidth())
             .child(
                 IKey.dynamic(() -> StatCollector.translateToLocalFormatted("gtnl.gui.beam_combiner.energy", energy))
                     .asWidget()
+                    .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
                     .fullWidth())
             .child(
                 IKey.dynamic(() -> StatCollector.translateToLocalFormatted("gtnl.gui.beam_combiner.focus", focus))
                     .asWidget()
+                    .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
                     .fullWidth())
             .child(
                 IKey.dynamic(
                     () -> StatCollector
                         .translateToLocalFormatted("gtnl.gui.beam_combiner.buffered_types", bufferedTypes))
                     .asWidget()
+                    .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
                     .fullWidth())
             .child(
                 IKey.dynamic(
@@ -123,6 +130,7 @@ public class BeamCombinerGui extends GTNLMultiBlockBaseGui<BeamCombiner> {
                         "gtnl.gui.beam_combiner.buffered_particles",
                         NumberFormatUtil.formatNumber(bufferedParticles)))
                     .asWidget()
+                    .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
                     .fullWidth());
     }
 }

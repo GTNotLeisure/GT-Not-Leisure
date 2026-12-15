@@ -542,7 +542,7 @@ public class ZetaBeamSynthesisTower extends MTEBeamMultiBase<ZetaBeamSynthesisTo
         workerCursor = ((firstAdvanced < 0 ? workerCursor : firstAdvanced) + 1) % WORKER_COUNT;
         if (canFinishRecipes) flushOneCompletedTask(tick);
         refreshCapacity();
-        if (enabled && !workerFailed) tryStartRecipe(tick);
+        if (enabled && !workerFailed && getFreeParallel() > 0) tryStartRecipe(tick);
         lEUt = -energyUsed;
         mEfficiency = 10000;
         mProgresstime = 0;

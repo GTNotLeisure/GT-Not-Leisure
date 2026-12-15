@@ -1118,6 +1118,25 @@ gtnl.gui.epsilon_bec_entanglement_cluster.power=功耗 / 输入上限：%s / %s 
 gtnl.gui.epsilon_bec_entanglement_cluster.resources=%s 并行 | %s EU/t
 gtnl.gui.epsilon_bec_entanglement_cluster.progress=进度：%s / %s 秒（%s%%）
 
+gtnl.machine.future_circular_hadron_collider.name=GCRN-/Λ 未来环型强子对撞机
+gtnl.machine.future_circular_hadron_collider.recipe_type=强子对撞
+GT5U.gui.text.recipe_result.lambda_booster=所选增幅液不足
+gtnl.gui.lambda.throughput=%s/%s 仓 · 总通量 %s/s
+gtnl.gui.lambda.fusion=单向粒子合成
+gtnl.gui.lambda.boostmode=增幅液
+gtnl.gui.lambda.boostmode.none=无
+gtnl.gui.lambda.boostmode.restart=重新启动以应用增幅液
+gtnl.gui.lambda.boost=起始能量 ≥ %s GeV，通量指数 %s，每秒消耗 ⌈R/%s⌉ L
+gtnl.gui.lambda.target=点击概率定向 ×5，再次点击取消
+gtnl.gui.lambda.slot.0=选择第一种原料
+gtnl.gui.lambda.slot.1=选择不同的第二种原料
+gtnl.gui.lambda.slot.2=选择比两种原料都高阶的产物
+gtnl.gui.lambda.grade=%s · 第 %s 阶
+gtnl.gui.lambda.ratio=各取较少一方的 25%%，两两合成
+gtnl.gui.lambda.output=上轮输出 %s · 合成 %s
+gtnl.gui.lambda.clear=清除合成
+gtnl.gui.lambda.forecast=碰撞能量 | 通量 · 功率 | 耗液量
+
 gtnl.machine.large_crop_breeder.name=大型作物杂交机
 gtnl.machine.large_crop_breeder.recipe_type=作物杂交机
 gtnl.crop_breeder.run=运行

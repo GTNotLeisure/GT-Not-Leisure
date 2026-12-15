@@ -30,6 +30,7 @@ import com.science.gtnl.common.machine.multiblock.FOGAlloySmelterModule;
 import com.science.gtnl.common.machine.multiblock.FOGExtractorModule;
 import com.science.gtnl.common.machine.multiblock.FOGSolarMuonCatalystModule;
 import com.science.gtnl.common.machine.multiblock.FuelRefiningComplex;
+import com.science.gtnl.common.machine.multiblock.FutureCircularHadronCollider;
 import com.science.gtnl.common.machine.multiblock.GenerationEarthEngine;
 import com.science.gtnl.common.machine.multiblock.GrandAssemblyLine;
 import com.science.gtnl.common.machine.multiblock.IndustrialArcaneAssembler;
@@ -1508,6 +1509,14 @@ public class MultiblockLoader {
                 "gtnl.epsilon_bec_entanglement_cluster"));
         AnimatedTooltipHandler
             .addItemTooltip(GTNLItemList.EpsilonBECEntanglementCluster.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.FutureCircularHadronCollider.set(
+            new FutureCircularHadronCollider(
+                GTNLMachineID.FUTURE_CIRCULAR_HADRON_COLLIDER.ID,
+                "FutureCircularHadronCollider",
+                StatCollector.translateToLocal("gtnl.machine.future_circular_hadron_collider.name")));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.FutureCircularHadronCollider.get(1), AnimatedText.GT_NOT_LEISURE);
 
         // Special Machine
         GTNLItemList.CheatOreProcessingFactory.set(
