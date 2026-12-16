@@ -229,6 +229,24 @@ public class CircuitAssemblerRecipes implements IRecipePool {
 
         RecipeBuilder.builder()
             .itemInputs(
+                ItemList.Circuit_Chip_NeuroCPU.get(1L),
+                GTNLItemList.HighlyAdvancedSoc.get(1),
+                GTOreDictUnificator.get(OrePrefixes.wireFine, Materials.YttriumBariumCuprate, 8),
+                GTOreDictUnificator.get(OrePrefixes.bolt, Materials.Naquadah, 8))
+            .fluidInputs(SubstituteFluidStack.soldering(144))
+            .itemOutputs(ItemList.Circuit_Neuroprocessor.get(2))
+            .requiresCleanRoom()
+            .duration(100)
+            .eut(TierEU.RECIPE_UV)
+            .addTo(CAR);
+
+        if (RecipeConfig.enableSomethingRecipe) loadCheapRecipe();
+        if (RecipeConfig.enableDeleteRecipe) loadDeleteRecipe();
+    }
+
+    public void loadCheapRecipe() {
+        RecipeBuilder.builder()
+            .itemInputs(
                 ItemList.Circuit_Primitive.get(0),
                 GTOreDictUnificator.get(OrePrefixes.plate, Materials.Steel, 1),
                 new ItemStack(Items.redstone))
@@ -287,21 +305,6 @@ public class CircuitAssemblerRecipes implements IRecipePool {
             .duration(200)
             .eut(TierEU.RECIPE_HV)
             .addTo(CAR);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                ItemList.Circuit_Chip_NeuroCPU.get(1L),
-                GTNLItemList.HighlyAdvancedSoc.get(1),
-                GTOreDictUnificator.get(OrePrefixes.wireFine, Materials.YttriumBariumCuprate, 8),
-                GTOreDictUnificator.get(OrePrefixes.bolt, Materials.Naquadah, 8))
-            .fluidInputs(SubstituteFluidStack.soldering(144))
-            .itemOutputs(ItemList.Circuit_Neuroprocessor.get(2))
-            .requiresCleanRoom()
-            .duration(100)
-            .eut(TierEU.RECIPE_UV)
-            .addTo(CAR);
-
-        if (RecipeConfig.enableDeleteRecipe) loadDeleteRecipe();
     }
 
     public void loadDeleteRecipe() {

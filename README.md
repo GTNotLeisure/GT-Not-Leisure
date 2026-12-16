@@ -9,8 +9,8 @@
   </p>
 
   <p>
-    <a href="https://github.com/ABKQPO/GT-Not-Leisure/releases/latest">
-      <img src="https://img.shields.io/github/v/release/ABKQPO/GT-Not-Leisure?style=for-the-badge&color=orange" alt="Latest Version">
+    <a href="https://github.com/GTNotLeisure/GT-Not-Leisure/releases/latest">
+      <img src="https://img.shields.io/github/v/release/GTNotLeisure/GT-Not-Leisure?style=for-the-badge&color=orange" alt="Latest Version">
     </a>
     <a href="https://www.gnu.org/licenses/gpl-3.0.html">
       <img src="https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge" alt="License">
@@ -141,15 +141,16 @@ GTNL provides industrial-grade automation for your favorite magic mods.
 
 | GTNH Version | Mod Version |      Status       | Download                                                                                                                         |
 |:------------:|:-----------:|:-----------------:|:---------------------------------------------------------------------------------------------------------------------------------|
-|  **2.9.1**   |  `dev-build`   | ✅ **Recommended** | [![Latest](https://img.shields.io/badge/Download-Latest-success)](https://github.com/ABKQPO/GT-Not-Leisure/releases/dev-build)      |
-|  **2.9.0**   |  `0.2.7`   | ❌ EOL | [![Latest](https://img.shields.io/badge/Download-0.2.7-orange)](https://github.com/ABKQPO/GT-Not-Leisure/releases/0.2.7)      |
-|  **2.8.4**   |   `0.2.6`   | ❌ EOL | [![0.2.6](https://img.shields.io/badge/Download-0.2.6-orange)](https://github.com/ABKQPO/GT-Not-Leisure/releases/0.2.6)          |
-|  **2.8.0+**  |   `0.2.2`   | ❌ EOL | [![v0.2.1](https://img.shields.io/badge/Download-v0.2.2-orange)](https://github.com/ABKQPO/GT-Not-Leisure/releases/v0.2.2)       |
-|  **2.7.x**   |  `0.1.9.1`  |       ❌ EOL       | [![v0.1.9.1](https://img.shields.io/badge/Download-v0.1.9.1-orange)](https://github.com/ABKQPO/GT-Not-Leisure/releases/v0.1.9.1) |
+|  **2.9.2**   |  `dev-build`   | ✅ **Recommended** | [![Latest](https://img.shields.io/badge/Download-Latest-success)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/dev-build)      |
+|  **2.9.1**   |  `0.2.7`   | ❌ EOL | [![Latest](https://img.shields.io/badge/Download-0.2.7-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/0.2.7)      |
+|  **2.9.0**   |  `0.2.7`   | ❌ EOL | [![Latest](https://img.shields.io/badge/Download-0.2.7-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/0.2.7)      |
+|  **2.8.4**   |   `0.2.6`   | ❌ EOL | [![0.2.6](https://img.shields.io/badge/Download-0.2.6-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/0.2.6)          |
+|  **2.8.0+**  |   `0.2.2`   | ❌ EOL | [![v0.2.1](https://img.shields.io/badge/Download-v0.2.2-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/v0.2.2)       |
+|  **2.7.x**   |  `0.1.9.1`  |       ❌ EOL       | [![v0.1.9.1](https://img.shields.io/badge/Download-v0.1.9.1-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/v0.1.9.1) |
 
 ## 🧩 Quest Loading
 
-GTNL uses **BetterQuesting** and **[BetterQuestingAPI](https://github.com/ABKQPO/BetterQuestingAPI)** to import built-in quest lines from resources during startup.
+GTNL uses **BetterQuesting** and **[BetterQuestingAPI](https://github.com/GTNotLeisure/BetterQuestingAPI)** to import built-in quest lines from resources during startup.
 
 ### What loads by default
 
@@ -226,8 +227,8 @@ We gratefully acknowledge the use of code and assets from the open-source commun
 
 Thanks to the following developers for their contributions to GT-Not-Leisure:
 
-<a href="https://github.com/ABKQPO/GT-Not-Leisure/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=ABKQPO/GT-Not-Leisure&max=1000" alt="contributors" />
+<a href="https://github.com/GTNotLeisure/GT-Not-Leisure/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=GTNotLeisure/GT-Not-Leisure&max=1000" alt="contributors" />
 </a>
 
 ---
