@@ -1,8 +1,5 @@
 package com.science.gtnl.common.projector;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
@@ -34,15 +31,19 @@ public class ProjectorNetwork {
 
     // Every carried terminal is tried in turn, so an unlinked, empty or out-of-range one does not hide a working one.
     public static Link link(EntityPlayerMP player, SecurityPermissions... permissions) {
-        List<Integer> slots = new ArrayList<>();
-        for (int i = 0; i < player.inventory.mainInventory.length; i++) slots.add(i);
+        ItemStack[] inventory = player.inventory.mainInventory;
+        for (int slot = 0; slot < inventory.length; slot++) {
+            ItemStack terminal = inventory[slot];
+            if (terminal == null) continue;
+            Link link = tryTerminal(player, terminal, slot, permissions);
+            if (link != null) return link;
+        }
         IInventory worn = Platform.isBaublesLoaded ? BaublesInventory.of(player) : null;
-        if (worn != null) for (int i = 0; i < worn.getSizeInventory(); i++) slots.add(Platform.baublesSlotsOffset + i);
-        for (int slot : slots) {
-            ItemStack terminal = slot >= Platform.baublesSlotsOffset && worn != null
-                ? worn.getStackInSlot(slot - Platform.baublesSlotsOffset)
-                : slot < player.inventory.mainInventory.length ? player.inventory.mainInventory[slot] : null;
-            Link link = terminal == null ? null : tryTerminal(player, terminal, slot, permissions);
+        if (worn == null) return null;
+        for (int slot = 0; slot < worn.getSizeInventory(); slot++) {
+            ItemStack terminal = worn.getStackInSlot(slot);
+            if (terminal == null) continue;
+            Link link = tryTerminal(player, terminal, Platform.baublesSlotsOffset + slot, permissions);
             if (link != null) return link;
         }
         return null;
@@ -67,7 +68,6 @@ public class ProjectorNetwork {
             slot,
             0,
             0);
-        if (!host.rangeCheck()) return null;
         IGridNode node = host.getActionableNode();
         IGrid grid = host.getGrid();
         if (grid == null || node == null || !node.isActive()) return null;

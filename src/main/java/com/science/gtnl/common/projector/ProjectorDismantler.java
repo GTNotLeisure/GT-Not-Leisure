@@ -2,7 +2,6 @@ package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -18,6 +17,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -41,6 +41,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -52,6 +53,7 @@ public class ProjectorDismantler {
     public static final int READY_TIMEOUT = 200, PIECE_GAP_TICKS = 8, HEARTBEAT_TICKS = 20, MAX_NEIGHBOUR_UPDATES = 64,
         MAX_JOINED_BLOCKS = 65_536;
     public static final int REMOVED = 0, CHANGED = 1, DENIED = 2, OUTCOMES = 3;
+    private static final int MAX_DROP_STACKS = 8;
     private static final Map<UUID, Job> JOBS = new HashMap<>();
 
     public static class Job {
@@ -68,14 +70,13 @@ public class ProjectorDismantler {
         public boolean pauseTold, ready;
         public final int[] outcomes = new int[OUTCOMES];
         public final List<UUID> viewers = new ArrayList<>();
-        public final ProjectorNetwork.Link network;
         public int next, ticks, piece, gap, reported = -1, toNetwork, toPlayer;
         public int[] pieceEnds = new int[0];
         public Start header;
         public byte[] extra;
 
         public Job(int id, int dimension, UUID owner, ProjectorLedger.Site site, boolean all, List<Cell> cells,
-            ProjectorLedger.Build record, ProjectorNetwork.Link network) {
+            ProjectorLedger.Build record) {
             this.id = id;
             this.dimension = dimension;
             this.owner = owner;
@@ -83,7 +84,6 @@ public class ProjectorDismantler {
             this.all = all;
             this.cells = cells;
             this.record = record;
-            this.network = network;
         }
 
         public int processed() {
@@ -151,7 +151,7 @@ public class ProjectorDismantler {
             ProjectorServer.refuse(player, leftover.size() > 0 ? "dismantle_far" : "dismantle_changed");
             return;
         }
-        start(player, plan, site, false, topDown(cells, record), leftover);
+        start(player, plan, site, false, topDown(cells, record, plan.buildStyle), leftover);
     }
 
     // A copy whose controller stands formed comes down by the machine's own structure check, which knows its real size
@@ -160,17 +160,19 @@ public class ProjectorDismantler {
     public static void fromSite(EntityPlayerMP player, ProjectorBuilder.Preparation preparation) {
         ProjectorSite site = preparation.site;
         World world = player.worldObj;
-        List<Cell> cells = new ArrayList<>();
+        List<Cell> cells = new ArrayList<>(preparation.candidates.size());
         ProjectorLedger.Build record = new ProjectorLedger.Build();
-        LongOpenHashSet seen = new LongOpenHashSet();
-        boolean[] checked = new boolean[site.copies()];
+        // Each copy already supplies unique positions. Only overlapping copies need a second set.
+        LongOpenHashSet seen = site.copies() > 1 ? new LongOpenHashSet(preparation.candidates.size()) : null;
+        ProjectorLedger.Site ledgerSite = ProjectorLedger.Site.of(player.getUniqueID(), preparation.plan);
+        LongOpenHashSet[] checked = new LongOpenHashSet[site.copies()];
         for (int copy = 0; copy < checked.length; copy++) {
             LongOpenHashSet own = formedBlocks(world, site, copy, preparation.plan.machine);
             if (own == null) continue;
-            checked[copy] = true;
+            checked[copy] = own;
             for (long position : own) {
                 if (cells.size() >= ProjectorBuilder.MAX_CELLS) break;
-                if (seen.add(position)) addCell(
+                if (seen == null || seen.add(position)) addCell(
                     world,
                     CoordinatePacker.unpackX(position),
                     CoordinatePacker.unpackY(position),
@@ -179,14 +181,21 @@ public class ProjectorDismantler {
                     record);
             }
         }
+        LongOpenHashSet extra = new LongOpenHashSet();
         for (int n = 0; n < preparation.candidates.size(); n++) {
             int index = preparation.candidates.getInt(n);
-            if (checked[index / site.perCopy]) continue;
+            LongOpenHashSet own = checked[index / site.perCopy];
             int x = site.worldX[index], y = site.worldY[index], z = site.worldZ[index];
-            if (!seen.add(CoordinatePacker.pack(x, y, z))) continue;
+            long position = CoordinatePacker.pack(x, y, z);
+            if (seen != null && !seen.add(position)) continue;
+            if (own != null) {
+                if (!own.contains(position)) extra.add(position);
+                continue;
+            }
             if (cells.size() >= ProjectorBuilder.MAX_CELLS) break;
             addCell(world, x, y, z, cells, record);
         }
+        if (!extra.isEmpty()) includeRecordedPieces(world, ledgerSite, extra, cells, record);
         if (cells.isEmpty()) {
             ProjectorServer.refuse(player, "dismantle_none");
             return;
@@ -194,10 +203,28 @@ public class ProjectorDismantler {
         start(
             player,
             preparation.plan,
-            ProjectorLedger.Site.of(player.getUniqueID(), preparation.plan),
+            ledgerSite,
             true,
-            topDown(cells, record),
+            topDown(cells, record, preparation.plan.buildStyle),
             new ProjectorLedger.Build());
+    }
+
+    // A formed controller may skip locked upgrades. Only include those positions if the plan accepts them
+    // and the owner's build record still matches the world.
+    private static void includeRecordedPieces(World world, ProjectorLedger.Site ledgerSite, LongOpenHashSet extra,
+        List<Cell> cells, ProjectorLedger.Build record) {
+        ProjectorLedger ledger = ProjectorLedger.get();
+        if (ledger == null) return;
+        List<ProjectorLedger.Build> builds = ledger.builds(ledgerSite);
+        for (int b = builds.size() - 1; b >= 0 && !extra.isEmpty(); b--) {
+            ProjectorLedger.Build build = builds.get(b);
+            for (int i = 0; i < build.size(); i++) {
+                if (cells.size() >= ProjectorBuilder.MAX_CELLS) return;
+                int x = build.x.getInt(i), y = build.y.getInt(i), z = build.z.getInt(i);
+                if (extra.remove(CoordinatePacker.pack(x, y, z)) && unchanged(world, build, i))
+                    addCell(world, x, y, z, cells, record);
+            }
+        }
     }
 
     // The blocks of the copy's machine, or null when the projected machine does not stand formed at its controller.
@@ -216,7 +243,7 @@ public class ProjectorDismantler {
         Item item = Item.getItemFromBlock(block);
         if (item == null || block.isAir(world, x, y, z)) return;
         int damage = ProjectorStructure.damageOf(world, block, meta, x, y, z);
-        TileEntity tile = world.getTileEntity(x, y, z);
+        TileEntity tile = block.hasTileEntity(meta) ? world.getTileEntity(x, y, z) : null;
         int machine = tile instanceof IGregTechTileEntity gt ? gt.getMetaTileID() : -1;
         byte front = tile instanceof IGregTechTileEntity gt ? (byte) gt.getFrontFacing()
             .ordinal() : -1;
@@ -233,8 +260,7 @@ public class ProjectorDismantler {
             site,
             all,
             order.cells(),
-            order.record(),
-            ProjectorNetwork.link(player, SecurityPermissions.INJECT));
+            order.record());
         job.pieceEnds = order.pieceEnds();
         job.leftover.addAll(leftover);
         hold(job, player.worldObj);
@@ -247,7 +273,9 @@ public class ProjectorDismantler {
     // runs on half its blocks nor forms again while the job waits. GT does not save the check's countdown, so a restart
     // in between checks it as usual.
     private static void hold(Job job, World world) {
-        for (Cell cell : job.cells) {
+        for (int i = 0; i < job.cells.size(); i++) {
+            if (job.record.machine.getInt(i) < 0) continue;
+            Cell cell = job.cells.get(i);
             if (!(world.getTileEntity(cell.x(), cell.y(), cell.z()) instanceof IGregTechTileEntity tile)
                 || !(tile.getMetaTileEntity() instanceof MTEMultiBlockBase machine)) continue;
             machine.mMachine = false;
@@ -299,22 +327,44 @@ public class ProjectorDismantler {
     // and each piece from its top, so the client can fade a piece once the reported count passes its last cell; empty
     // pieces get no turn on either side. The pieces are found from the cells in y, z, x order, as on the client. The
     // record follows the same order, as the job checks cell i against record entry i.
-    private static Order topDown(List<Cell> cells, ProjectorLedger.Build record) {
+    private static Order topDown(List<Cell> cells, ProjectorLedger.Build record, StructureAnimationStyle style) {
         List<Cell> sorted = new ArrayList<>(cells.size());
         ProjectorLedger.Build sortedRecord = new ProjectorLedger.Build();
         if (cells.isEmpty()) return new Order(sorted, sortedRecord, new int[0]);
-        List<Integer> layout = new ArrayList<>(cells.size());
-        for (int i = 0; i < cells.size(); i++) layout.add(i);
-        layout.sort(
-            Comparator.<Integer>comparingInt(
-                i -> cells.get(i)
-                    .y())
-                .thenComparingInt(
-                    i -> cells.get(i)
-                        .z())
-                .thenComparingInt(
-                    i -> cells.get(i)
-                        .x()));
+        if (style == StructureAnimationStyle.NONE) {
+            // World height and layer have a fixed range. No reveal pieces need a coordinate sort.
+            int[] next = new int[StructurePlaceLayers.LAYERS * 256 + 1];
+            int[] keys = new int[cells.size()];
+            for (int i = 0; i < keys.length; i++) {
+                Cell cell = cells.get(i);
+                int layer = StructurePlaceLayers.of(
+                    cell.stack()
+                        .getItem());
+                keys[i] = layer * 256 + cell.y();
+                next[keys[i] + 1]++;
+            }
+            for (int i = 1; i < next.length; i++) next[i] += next[i - 1];
+            int[] order = new int[keys.length];
+            for (int i = 0; i < keys.length; i++) order[next[keys[i]]++] = i;
+            for (int k = order.length - 1; k >= 0; k--) {
+                sorted.add(cells.get(order[k]));
+                sortedRecord.addFrom(record, order[k]);
+            }
+            return new Order(sorted, sortedRecord, new int[0]);
+        }
+        int[] layout = StructurePlaceLayers.identity(cells.size());
+        IntArrays.quickSort(layout, (left, right) -> {
+            Cell a = cells.get(left), b = cells.get(right);
+            int byY = Integer.compare(a.y(), b.y());
+            if (byY != 0) return byY;
+            int byZ = Integer.compare(a.z(), b.z());
+            return byZ != 0 ? byZ : Integer.compare(a.x(), b.x());
+        });
+        byte[] layers = new byte[layout.length];
+        for (int i = 0; i < layers.length; i++) layers[i] = StructurePlaceLayers.of(
+            cells.get(layout[i])
+                .stack()
+                .getItem());
         List<Cell> laidOut = new ArrayList<>(cells.size());
         for (int index : layout) laidOut.add(cells.get(index));
         int[][] coordinates = ProjectorBroadcast.coordinates(laidOut);
@@ -341,11 +391,6 @@ public class ProjectorDismantler {
                 0,
                 0),
             groups);
-        byte[] layers = new byte[laidOut.size()];
-        for (int i = 0; i < layers.length; i++) layers[i] = StructurePlaceLayers.of(
-            laidOut.get(i)
-                .stack()
-                .getItem());
         int[] order = StructurePlaceLayers.byLayer(StructureRevealGroups.order(groupOf, groups), layers);
         int[] first = new int[groups];
         Arrays.fill(first, -1);
@@ -357,7 +402,7 @@ public class ProjectorDismantler {
             pieceEnds.add(end);
         }
         for (int k = order.length - 1; k >= 0; k--) {
-            int index = layout.get(order[k]);
+            int index = layout[order[k]];
             Cell cell = cells.get(index);
             sorted.add(new Cell(sorted.size(), cell.x(), cell.y(), cell.z(), cell.stack(), cell.front()));
             sortedRecord.addFrom(record, index);
@@ -368,8 +413,10 @@ public class ProjectorDismantler {
     private static boolean unchanged(World world, ProjectorLedger.Build build, int i) {
         int x = build.x.getInt(i), y = build.y.getInt(i), z = build.z.getInt(i);
         if (!world.blockExists(x, y, z)) return false;
-        if (Block.getIdFromBlock(world.getBlock(x, y, z)) != build.block.getInt(i)
-            || world.getBlockMetadata(x, y, z) != build.meta.getInt(i)) return false;
+        Block block = world.getBlock(x, y, z);
+        int meta = world.getBlockMetadata(x, y, z);
+        if (Block.getIdFromBlock(block) != build.block.getInt(i) || meta != build.meta.getInt(i)) return false;
+        if (!block.hasTileEntity(meta)) return build.machine.getInt(i) < 0;
         int machine = world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile ? tile.getMetaTileID() : -1;
         return machine == build.machine.getInt(i);
     }
@@ -425,7 +472,7 @@ public class ProjectorDismantler {
                 if (job.header != null && !job.ready && job.ticks < READY_TIMEOUT) continue;
                 removeSome(owner, job, share);
                 report(job);
-                if (job.next < job.cells.size() || !deliver(owner, job)) continue;
+                if (job.next < job.cells.size() || !job.held.isEmpty()) continue;
                 iterator.remove();
                 finish(job, owner);
             } catch (RuntimeException e) {
@@ -489,13 +536,19 @@ public class ProjectorDismantler {
         job.pauseTold = false;
         boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
         RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        List<BlockSnapshot> changes = new ArrayList<>();
         try {
-            int allowed = job.allowed();
-            while (job.next < allowed && job.held.isEmpty() && System.nanoTime() < deadline) {
+            int allowed = Math.min(job.allowed(), job.next + 8192);
+            long writeDeadline = deadline - budget / 3;
+            while (job.next < allowed && System.nanoTime() < writeDeadline) {
                 int i = job.next++;
                 Cell cell = job.cells.get(i);
                 if (!unchanged(world, job.record, i)) {
                     job.outcomes[CHANGED]++;
+                    if (ProjectorBuilder.isFluid(cell)) {
+                        keepShell(job);
+                        break;
+                    }
                     continue;
                 }
                 int result = ProjectorBlocks.breakAsPlayer(
@@ -505,37 +558,66 @@ public class ProjectorDismantler {
                     cell.z(),
                     false,
                     cell.stack(),
-                    drop -> stow(owner, job, drop));
+                    drop -> collectDrop(job.held, drop),
+                    changes);
                 if (result == ProjectorBuilder.CLEARED) {
                     job.outcomes[REMOVED]++;
                     job.removed.add(CoordinatePacker.pack(cell.x(), cell.y(), cell.z()));
                 } else {
                     job.outcomes[DENIED]++;
                     job.leftover.addFrom(job.record, i);
+                    if (ProjectorBuilder.isFluid(cell)) {
+                        keepShell(job);
+                        break;
+                    }
                 }
+                if (job.held.size() >= MAX_DROP_STACKS && !deliver(owner, job)) return;
             }
+            deliver(owner, job);
         } finally {
+            for (BlockSnapshot snapshot : changes) ProjectorBlocks.publish(world, snapshot);
             RunnableMachineUpdate.setCurrentThreadEnabled(updates);
         }
     }
 
-    // Drops go to the network, then the inventory; what fits nowhere waits in the job, which pauses until it fits.
-    private static void stow(EntityPlayerMP owner, Job job, ItemStack drop) {
-        int size = drop.stackSize;
-        ItemStack left = ProjectorNetwork.inject(job.network, drop);
-        if (left == null || left.stackSize < size) job.toNetwork++;
-        if (left == null) return;
-        int before = left.stackSize;
-        owner.inventory.addItemStackToInventory(left);
-        if (left.stackSize < before) job.toPlayer++;
-        if (left.stackSize > 0) job.held.add(left);
+    // A failed drain must never open the tank around the remaining sources.
+    private static void keepShell(Job job) {
+        job.outcomes[DENIED] += job.cells.size() - job.next;
+        while (job.next < job.cells.size()) job.leftover.addFrom(job.record, job.next++);
     }
 
+    private static void collectDrop(List<ItemStack> drops, ItemStack drop) {
+        if (drop.isStackable()) {
+            for (ItemStack stack : drops) {
+                if (!stack.isItemEqual(drop) || !ItemStack.areItemStackTagsEqual(stack, drop)) continue;
+                int moved = Math.min(drop.stackSize, stack.getMaxStackSize() - stack.stackSize);
+                if (moved <= 0) continue;
+                stack.stackSize += moved;
+                drop.stackSize -= moved;
+                if (drop.stackSize == 0) return;
+            }
+        }
+        drops.add(drop);
+    }
+
+    // Resolve the terminal at delivery time. The player may have moved or changed equipment during the animation.
     private static boolean deliver(EntityPlayerMP owner, Job job) {
         if (job.held.isEmpty()) return true;
-        List<ItemStack> waiting = new ArrayList<>(job.held);
-        job.held.clear();
-        for (ItemStack stack : waiting) stow(owner, job, stack);
+        ProjectorNetwork.Link network = ProjectorNetwork.link(owner, SecurityPermissions.INJECT);
+        for (int i = job.held.size() - 1; i >= 0; i--) {
+            ItemStack drop = job.held.get(i);
+            int size = drop.stackSize;
+            ItemStack left = ProjectorNetwork.inject(network, drop);
+            if (left == null || left.stackSize < size) job.toNetwork++;
+            if (left != null) {
+                job.held.set(i, left);
+                int before = left.stackSize;
+                owner.inventory.addItemStackToInventory(left);
+                if (left.stackSize < before) job.toPlayer++;
+                if (left.stackSize > 0) continue;
+            }
+            job.held.remove(i);
+        }
         return job.held.isEmpty();
     }
 
@@ -599,8 +681,8 @@ public class ProjectorDismantler {
         updateNeighbours(job, owner.worldObj);
         ProjectorLedger ledger = ProjectorLedger.get();
         if (ledger != null) {
-            if (job.all) ledger.forget(job.site);
-            else ledger.replaceLast(job.site, job.leftover);
+            if (!job.all) ledger.replaceLast(job.site, job.leftover);
+            else if (job.outcomes[DENIED] == 0) ledger.forget(job.site);
         }
         if (owner.capabilities.isCreativeMode && job.toNetwork + job.toPlayer == 0) owner.addChatMessage(
             new ChatComponentTranslation(

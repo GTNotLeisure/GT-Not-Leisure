@@ -41,17 +41,19 @@ public class ProjectorSite {
         worldX = new int[total];
         worldY = new int[total];
         worldZ = new int[total];
-        int[] offset = new int[3];
+        int[] relative = new int[3], offset = new int[3];
         for (int cell = 0; cell < perCopy; cell++) {
             if (cell < structure.size) {
-                facing.getWorldOffset(new int[] { structure.a[cell], structure.b[cell], structure.c[cell] }, offset);
+                relative[0] = structure.a[cell];
+                relative[1] = structure.b[cell];
+                relative[2] = structure.c[cell];
             } else {
                 long packed = structure.emptyCells[cell - structure.size];
-                facing.getWorldOffset(
-                    new int[] { ProjectorPlan.unpackA(packed), ProjectorPlan.unpackB(packed),
-                        ProjectorPlan.unpackC(packed) },
-                    offset);
+                relative[0] = ProjectorPlan.unpackA(packed);
+                relative[1] = ProjectorPlan.unpackB(packed);
+                relative[2] = ProjectorPlan.unpackC(packed);
             }
+            facing.getWorldOffset(relative, offset);
             for (int copy = 0; copy < copies(); copy++) {
                 int index = copy * perCopy + cell;
                 worldX[index] = x + offsets[copy * 3] + offset[0];
@@ -159,6 +161,8 @@ public class ProjectorSite {
 
     private boolean matches(World world, int cell, Block block, int meta, int x, int y, int z, boolean anyTier) {
         int expected = structure.machines[cell];
+        Block source = ProjectorBlocks.source(structure.blocks[cell]);
+        if (source == Blocks.water || source == Blocks.lava) return block == source && meta == 0;
         if (expected <= 0 && block == structure.blocks[cell]
             && (meta == structure.metas[cell] || structure.metas[cell] == ProjectorStructure.ANY_META)) return true;
         Choice choice = structure.choiceAt(cell);

@@ -6,6 +6,7 @@ import static com.science.gtnl.common.projector.ProjectorSite.UNLOADED;
 import static com.science.gtnl.common.projector.ProjectorSite.WRONG;
 
 import java.util.Arrays;
+import java.util.BitSet;
 
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
@@ -23,8 +24,6 @@ import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongIterator;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorCheck {
@@ -43,7 +42,7 @@ public class ProjectorCheck {
     private World world;
     private final Long2IntOpenHashMap byPosition = new Long2IntOpenHashMap();
     private final Long2ObjectOpenHashMap<IntArrayList> byChunk = new Long2ObjectOpenHashMap<>();
-    private final LongOpenHashSet dirty = new LongOpenHashSet();
+    private final BitSet dirty = new BitSet();
     private final IntArrayList machineCells = new IntArrayList();
     private boolean[] keptCells = new boolean[0];
     private int cursor, ticks;
@@ -57,8 +56,10 @@ public class ProjectorCheck {
     }
 
     public void clear() {
+        if (structure == null) return;
         structure = null;
         site = null;
+        worldX = worldY = worldZ = new int[0];
         world = null;
         status = new byte[0];
         keptCells = new boolean[0];
@@ -78,14 +79,10 @@ public class ProjectorCheck {
             || y != originY
             || z != originZ
             || !Arrays.equals(offsets, site.offsets)) rebuild(current, target, targetFacing, x, y, z, offsets);
-        if (!dirty.isEmpty()) {
-            LongIterator iterator = dirty.iterator();
-            while (iterator.hasNext()) {
-                int cell = byPosition.get(iterator.nextLong());
-                if (cell >= 0) evaluate(cell);
-            }
-            dirty.clear();
+        for (int cell = dirty.nextSetBit(0); cell >= 0; cell = dirty.nextSetBit(cell + 1)) {
+            if (scanned || cell < cursor) evaluate(cell);
         }
+        dirty.clear();
         if (!scanned) {
             int end = Math.min(status.length, cursor + SCAN_PER_TICK);
             for (; cursor < end; cursor++) evaluate(cursor);
@@ -167,16 +164,15 @@ public class ProjectorCheck {
     }
 
     public void blockChanged(World changed, int x, int y, int z) {
-        if (changed == world && structure != null) dirty.add(CoordinatePacker.pack(x, y, z));
+        if (changed != world || structure == null) return;
+        int cell = byPosition.get(CoordinatePacker.pack(x, y, z));
+        if (cell >= 0) dirty.set(cell);
     }
 
     public void chunkReceived(int chunkX, int chunkZ) {
         IntArrayList cells = byChunk.get(ChunkCoordIntPair.chunkXZ2Int(chunkX, chunkZ));
         if (cells == null) return;
-        for (int i = 0; i < cells.size(); i++) {
-            int cell = cells.getInt(i);
-            dirty.add(CoordinatePacker.pack(worldX[cell], worldY[cell], worldZ[cell]));
-        }
+        for (int i = 0; i < cells.size(); i++) dirty.set(cells.getInt(i));
     }
 
     private void rebuild(World current, ProjectorStructure target, ExtendedFacing targetFacing, int x, int y, int z,

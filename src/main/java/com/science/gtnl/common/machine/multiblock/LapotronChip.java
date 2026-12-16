@@ -29,6 +29,7 @@ import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.enums.GTNLStructureChannels;
 import com.science.gtnl.utils.structure.TieredCasing;
 
+import cpw.mods.fml.common.registry.GameRegistry;
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.enums.Textures;
@@ -92,6 +93,7 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
 
     @Override
     public IStructureDefinition<LapotronChip> getStructureDefinition() {
+        Block beacon = GameRegistry.findBlock("etfuturum", "beacon");
         return StructureDefinition.<LapotronChip>builder()
             .addShape(STRUCTURE_PIECE_MAIN, StructureUtility.transpose(shape))
             .addElement('A', StructureUtility.ofBlockAnyMeta(Blocks.iron_block))
@@ -126,7 +128,12 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
                 GTStructureChannels.STRUCTURE_LENGTH
                     .use(SECOND_GLASS_CASING.create((t, m) -> t.tierGlass2 = m, t -> t.tierGlass2)))
             .addElement('I', Casings.SuperconductingCoilBlock.asElement())
-            .addElement('K', StructureUtility.ofBlockAnyMeta(Blocks.beacon))
+            .addElement(
+                'K',
+                beacon == null ? StructureUtility.ofBlockAnyMeta(Blocks.beacon)
+                    : StructureUtility.ofChain(
+                        StructureUtility.ofBlockAnyMeta(Blocks.beacon),
+                        StructureUtility.ofBlockAnyMeta(beacon)))
             .build();
     }
 

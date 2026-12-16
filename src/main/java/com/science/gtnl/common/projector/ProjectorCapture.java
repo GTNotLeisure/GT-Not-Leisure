@@ -18,7 +18,7 @@ import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 // Finds the blocks a built machine counts as its own by letting it run its own structure check and keeping each spot
@@ -30,7 +30,8 @@ public class ProjectorCapture {
     public record Result(LongOpenHashSet blocks, boolean formed) {}
 
     private final World world;
-    private final Long2ObjectLinkedOpenHashMap<List<IStructureElement<Object>>> visited = new Long2ObjectLinkedOpenHashMap<>();
+    private final LongArrayList positions = new LongArrayList();
+    private final List<IStructureElement<Object>> elements = new ArrayList<>();
 
     private ProjectorCapture(World world) {
         this.world = world;
@@ -53,9 +54,11 @@ public class ProjectorCapture {
             StructureLibAPI.disableInstrument();
         }
         blocks.add(CoordinatePacker.pack(x, y, z));
-        for (Long2ObjectLinkedOpenHashMap.Entry<List<IStructureElement<Object>>> entry : capture.visited
-            .long2ObjectEntrySet()) {
-            long position = entry.getLongKey();
+        // A successful check at a shared coordinate is enough, even when several pieces visit it.
+        blocks.ensureCapacity(capture.positions.size() + 1);
+        for (int i = 0; i < capture.positions.size(); i++) {
+            long position = capture.positions.getLong(i);
+            if (blocks.contains(position)) continue;
             int px = CoordinatePacker.unpackX(position), py = CoordinatePacker.unpackY(position),
                 pz = CoordinatePacker.unpackZ(position);
             if (py < 0 || py > 255 || !world.blockExists(px, py, pz)) continue;
@@ -64,12 +67,7 @@ public class ProjectorCapture {
             if (block.isAir(world, px, py, pz) || block.isReplaceable(world, px, py, pz)
                 && StructurePlaceLayers.of(block) != StructurePlaceLayers.FLUID) continue;
             // The check walks one step past a structure of variable length; that spot does not pass.
-            for (IStructureElement<Object> element : entry.getValue()) {
-                if (passes(element, machine, world, px, py, pz)) {
-                    blocks.add(position);
-                    break;
-                }
-            }
+            if (passes(capture.elements.get(i), machine, world, px, py, pz)) blocks.add(position);
         }
         // Checking elements again registered hatches a second time; a clean check sets the machine right.
         try {
@@ -94,8 +92,7 @@ public class ProjectorCapture {
     public static void visited(StructureElementVisitedEvent event) {
         if (!(event.getInstrumentIdentifier() instanceof ProjectorCapture capture) || event.getWorld() != capture.world)
             return;
-        capture.visited
-            .computeIfAbsent(CoordinatePacker.pack(event.getX(), event.getY(), event.getZ()), k -> new ArrayList<>())
-            .add((IStructureElement<Object>) event.getElement());
+        capture.positions.add(CoordinatePacker.pack(event.getX(), event.getY(), event.getZ()));
+        capture.elements.add((IStructureElement<Object>) event.getElement());
     }
 }

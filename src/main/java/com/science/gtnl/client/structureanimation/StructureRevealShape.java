@@ -143,14 +143,28 @@ public class StructureRevealShape {
     // outlines together are the structure's outline.
     private void creases(FloatArrayList[] into, boolean byPiece) {
         int[] size = { sizeX, sizeY, sizeZ };
+        int[] stride = { 1, sizeX * sizeZ, sizeX };
         for (int axis = 0; axis < 3; axis++) {
             int u = (axis + 1) % 3, v = (axis + 2) % 3;
             for (int i = 0; i <= size[u]; i++) for (int j = 0; j <= size[v]; j++) {
+                int base = i * stride[u] + j * stride[v];
                 int start = 0, owner = -1;
                 for (int k = 0; k <= size[axis]; k++) {
-                    int piece = k < size[axis] ? owner(axis, u, v, i, j, k, byPiece) : -1;
+                    int piece = -1;
+                    if (k < size[axis]) {
+                        int at = base + k * stride[axis];
+                        piece = owner(
+                            i > 0 && j > 0 ? at - stride[u] - stride[v] : -1,
+                            i < size[u] && j > 0 ? at - stride[v] : -1,
+                            i > 0 && j < size[v] ? at - stride[u] : -1,
+                            i < size[u] && j < size[v] ? at : -1,
+                            byPiece);
+                    }
                     if (piece == owner) continue;
-                    if (owner >= 0) line(into[owner], axis, u, v, i, j, start, k);
+                    if (owner >= 0) {
+                        vertex(into[owner], axis, i, j, start);
+                        vertex(into[owner], axis, i, j, k);
+                    }
                     start = k;
                     owner = piece;
                 }
@@ -158,30 +172,18 @@ public class StructureRevealShape {
         }
     }
 
-    // The list a unit edge goes to, or -1 when it is no crease. The four cells around it keep their diagonals, which
-    // is all the crease test needs.
-    private int owner(int axis, int u, int v, int i, int j, int k, boolean byPiece) {
-        int[] at = new int[3];
-        int[] around = new int[4];
-        int first = -1;
-        for (int n = 0; n < 4; n++) {
-            at[axis] = k;
-            at[u] = i - 1 + (n & 1);
-            at[v] = j - 1 + (n >> 1);
-            around[n] = kindAt(at[0], at[1], at[2]);
-            if (first < 0 && around[n] != 0) first = groupOf[index(at[0], at[1], at[2])];
-        }
-        if (!crease(around[0], around[1], around[2], around[3])) return -1;
-        return byPiece ? first : 0;
+    // Indices follow the same diagonal order as the crease test. A negative index is outside the box.
+    private int owner(int a, int b, int c, int d, boolean byPiece) {
+        int ka = a < 0 ? 0 : kinds[a], kb = b < 0 ? 0 : kinds[b];
+        int kc = c < 0 ? 0 : kinds[c], kd = d < 0 ? 0 : kinds[d];
+        if (!crease(ka, kb, kc, kd)) return -1;
+        if (!byPiece) return 0;
+        return groupOf[ka != 0 ? a : kb != 0 ? b : kc != 0 ? c : d];
     }
 
-    private static void line(FloatArrayList into, int axis, int u, int v, int i, int j, int from, int to) {
-        int[] start = new int[3], end = new int[3];
-        start[axis] = from;
-        end[axis] = to;
-        start[u] = end[u] = i;
-        start[v] = end[v] = j;
-        for (int c = 0; c < 3; c++) into.add(start[c]);
-        for (int c = 0; c < 3; c++) into.add(end[c]);
+    private static void vertex(FloatArrayList into, int axis, int i, int j, int k) {
+        into.add(axis == 0 ? k : axis == 1 ? j : i);
+        into.add(axis == 0 ? i : axis == 1 ? k : j);
+        into.add(axis == 0 ? j : axis == 1 ? i : k);
     }
 }

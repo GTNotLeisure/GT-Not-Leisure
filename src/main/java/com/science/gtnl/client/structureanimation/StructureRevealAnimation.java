@@ -41,7 +41,8 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     public int[] shellLists = new int[0], pieceOutlineLists = new int[0];
     public int outlineList;
     public boolean faded;
-    private float[] groupProcessed;
+    private float[] groupProcessed, covers;
+    private boolean[] visible;
     private int[] groupCursor, turnOf, groupOfTurn;
     private int controllerGroup = -1, turns;
 
@@ -261,21 +262,15 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     private void hologram(float t) {
         GL11.glPolygonOffset(1, 1);
         depthOnly(shellLists, null);
-        constant(FILL);
+        // Both contributions use additive blending over the same depth-tested shell.
+        constant(FILL + blink(t));
         for (int list : shellLists) GL11.glCallList(list);
         outline(LINE);
-        float blink = blink(t);
-        if (blink > 0) {
-            constant(blink);
-            for (int list : shellLists) GL11.glCallList(list);
-        }
     }
 
     // Real blocks are being placed underneath: shells are pulled in front of their faces and added over them, so a
     // fading piece looks over-exposed rather than see-through.
     private boolean solid(StructureRevealShape built, float t) {
-        float[] covers = new float[built.groups];
-        boolean[] visible = new boolean[built.groups];
         boolean any = false;
         for (int g = 0; g < built.groups; g++) {
             covers[g] = cover(built, g, t);
@@ -297,7 +292,7 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         if (!any && endAt >= 0 && clearedAt < 0) clearedAt = t;
         float left = clearedAt < 0 ? 1 : 1 - MathUtils.clampUnit((t - clearedAt) / OUTLINE_FADE);
         if (left <= 0) return true;
-        boolean[] gone = new boolean[built.groups];
+        boolean[] gone = visible;
         for (int g = 0; g < built.groups; g++) gone[g] = processedAt(built, g) >= 0;
         // As in the hologram, the gone pieces' shells sit just behind their outlines in depth alone, so only the near
         // lines show.
@@ -327,6 +322,8 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     private void compileList(StructureRevealShape built) {
         if (compiled >= lists(built)) return;
         if (shellLists.length == 0) {
+            covers = new float[built.groups];
+            visible = new boolean[built.groups];
             shellLists = new int[built.groups];
             pieceOutlineLists = new int[built.pieceOutlines.length];
         }
