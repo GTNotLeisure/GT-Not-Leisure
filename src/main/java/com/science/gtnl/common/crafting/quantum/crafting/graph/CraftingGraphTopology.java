@@ -9,7 +9,6 @@ import it.unimi.dsi.fastutil.ints.IntComparator;
 import it.unimi.dsi.fastutil.ints.IntHeapPriorityQueue;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectHeapPriorityQueue;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -131,36 +130,29 @@ public class CraftingGraphTopology {
     }
 
     private static List<CraftingGraphNode> kahnSortNodes(CraftingGraph graph) {
-        var inDegree = new Reference2IntOpenHashMap<CraftingGraphNode>();
-        inDegree.defaultReturnValue(0);
-        var queue = new ObjectHeapPriorityQueue<>(NODE_ORDER);
-        var result = new ObjectArrayList<CraftingGraphNode>(graph.getNodeCount());
-
-        for (var node : graph.getAllNodes()) {
-            int degree = node.getParents()
+        var nodes = graph.getAllNodes();
+        int size = nodes.size();
+        var inDegree = new int[size];
+        var queue = new IntHeapPriorityQueue();
+        var result = new ObjectArrayList<CraftingGraphNode>(size);
+        // The creation index is the stable ordinal used to break ties.
+        for (int i = 0; i < size; i++) {
+            int degree = nodes.get(i)
+                .getParents()
                 .size();
-            inDegree.put(node, degree);
-            if (degree == 0) {
-                queue.enqueue(node);
-            }
+            inDegree[i] = degree;
+            if (degree == 0) queue.enqueue(i);
         }
-
         while (!queue.isEmpty()) {
-            var node = queue.dequeue();
+            var node = nodes.get(queue.dequeueInt());
             result.add(node);
-
-            for (var edge : node.getInputs()) {
-                var producer = edge.producer();
-                if (producer == null) {
-                    continue;
-                }
-                int previousDegree = inDegree.addTo(producer, -1);
-                if (previousDegree == 1) {
-                    queue.enqueue(producer);
-                }
+            var edges = node.getInputs();
+            for (int i = 0, count = edges.size(); i < count; i++) {
+                var producer = edges.get(i)
+                    .producer();
+                if (producer != null && --inDegree[producer.getOrdinal()] == 0) queue.enqueue(producer.getOrdinal());
             }
         }
-
         return result;
     }
 

@@ -5,6 +5,7 @@ import java.util.List;
 import javax.annotation.ParametersAreNonnullByDefault;
 
 import org.apache.commons.lang3.tuple.Pair;
+import org.jetbrains.annotations.Nullable;
 
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizons.modularui.api.ModularUITextures;
@@ -18,6 +19,7 @@ import com.gtnewhorizons.modularui.common.widget.SlotWidget;
 import com.science.gtnl.ScienceNotLeisure;
 
 import gregtech.api.enums.TieredVariant;
+import gregtech.api.recipe.BasicUIProperties;
 import gregtech.api.recipe.BasicUIPropertiesBuilder;
 import gregtech.api.recipe.NEIRecipePropertiesBuilder;
 import gregtech.api.recipe.RecipeMapFrontend;
@@ -81,14 +83,17 @@ public class GTNLRecipeFrontend extends RecipeMapFrontend {
         return false;
     }
 
+    @Nullable
     protected Slot progressOffset() {
         return null;
     }
 
+    @Nullable
     protected Slot logoOffset() {
         return null;
     }
 
+    @Nullable
     protected Slot specialItemSlot() {
         return null;
     }
@@ -123,8 +128,9 @@ public class GTNLRecipeFrontend extends RecipeMapFrontend {
     public ModularWindow.Builder createNEITemplate(GTNEIDefaultHandler.NEITemplateContext ctx) {
         if (!borderless()) return super.createNEITemplate(ctx);
 
+        BasicUIProperties uiProperties = getUIProperties();
         // Remove the regular background texture with the border.
-        ModularWindow.Builder builder = ModularWindow.builder(neiProperties.recipeBackgroundSize);
+        ModularWindow.Builder builder = ModularWindow.builder(getNEIProperties().recipeBackgroundSize);
 
         if (uiProperties.useProgressBar) {
             addProgressBar(builder, ctx);
@@ -190,19 +196,21 @@ public class GTNLRecipeFrontend extends RecipeMapFrontend {
         return new Slot(uiProperties.logoPos.x, uiProperties.logoPos.y);
     }
 
+    @Nullable
     protected List<Slot> itemInputSlots(int count) {
         return null;
     }
 
+    @Nullable
     protected List<Slot> itemOutputSlots(int count) {
         return null;
     }
 
-    protected List<Slot> fluidInputSlots(int count) {
+    protected @Nullable List<Slot> fluidInputSlots(int count) {
         return null;
     }
 
-    protected List<Slot> fluidOutputSlots(int count) {
+    protected @Nullable List<Slot> fluidOutputSlots(int count) {
         return null;
     }
 

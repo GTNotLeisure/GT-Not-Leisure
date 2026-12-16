@@ -1,6 +1,7 @@
 package com.science.gtnl.utils.enums;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import net.minecraft.block.Block;
 import net.minecraft.item.Item;
@@ -9,6 +10,7 @@ import net.minecraft.item.ItemStack;
 import com.gtnllib.utils.GameUtils;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.item.GTNLCreativeTabs;
+import com.science.gtnl.common.machine.MachineRegistry;
 import com.science.gtnl.utils.text.LanguageLoader;
 
 import gregtech.api.GregTechAPI;
@@ -53,8 +55,10 @@ public enum GTNLItemList implements IItemContainer {
     EnderElevatorCarpet,
     SuperInterface,
     PartSuperInterface,
+    PartP2PSuperInterface,
     SuperDualInterface,
     PartSuperDualInterface,
+    PartP2PSuperDualInterface,
     ZiLiMentalMathUnit,
     MoJinYuMentalMathUnit,
     YiQingMentalMathUnit,
@@ -178,6 +182,7 @@ public enum GTNLItemList implements IItemContainer {
     QuantumComputerAccelerator,
     QuantumComputerMultiThreader,
     CompressedFurnaceCasing,
+    ZetaBeamSynthesisCasing,
 
     TrollFace,
     DepletedExcitedNaquadahFuelRod,
@@ -1215,6 +1220,8 @@ public enum GTNLItemList implements IItemContainer {
     SmallEssentiaSmelteryMV,
     SmallEssentiaSmelteryHV,
     StructureCompiler,
+    WirelessBeamlineInputHatch,
+    WirelessBeamlineOutputHatch,
     AdvancedSuperDualInputHatchME,
     SuperDualInputHatchME,
     TypeFilteredInputBusME,
@@ -1251,6 +1258,10 @@ public enum GTNLItemList implements IItemContainer {
     IndustrialCrucible,
     LargeBeeBreeder,
     LargeCropBreeder,
+    BeamCombiner,
+    ZetaBeamSynthesisTower,
+    EpsilonBECEntanglementCluster,
+    FutureCircularHadronCollider,
     ExplosionDynamoHatch,
     AutoConfigurationMaintenanceHatch,
     SterileConfigurationMaintenanceHatch,
@@ -1620,6 +1631,8 @@ public enum GTNLItemList implements IItemContainer {
     public boolean mDeprecated;
     public boolean mWarned;
 
+    private static final Pattern DISPLAY_NAME_SEPARATOR = Pattern.compile("\\W");
+
     public ItemStack mStack;
 
     // endregion
@@ -1697,7 +1710,7 @@ public enum GTNLItemList implements IItemContainer {
 
     public GTNLItemList set(IMetaTileEntity metaTileEntity) {
         if (metaTileEntity == null) throw new IllegalArgumentException();
-        return set(metaTileEntity.getStackForm(1L));
+        return set(MachineRegistry.register(metaTileEntity));
     }
 
     public boolean hasBeenSet() {
@@ -1766,7 +1779,7 @@ public enum GTNLItemList implements IItemContainer {
 
         // CamelCase alphanumeric words from aDisplayName
         StringBuilder tCamelCasedDisplayNameBuilder = new StringBuilder();
-        final String[] tDisplayNameWords = aDisplayName.split("\\W");
+        final String[] tDisplayNameWords = DISPLAY_NAME_SEPARATOR.split(aDisplayName);
         for (String tWord : tDisplayNameWords) {
             if (!tWord.isEmpty()) tCamelCasedDisplayNameBuilder.append(
                 tWord.substring(0, 1)

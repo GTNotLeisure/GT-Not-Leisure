@@ -18,6 +18,7 @@ import com.science.gtnl.common.crafting.quantum.api.networking.crafting.ICraftin
 import com.science.gtnl.common.crafting.quantum.api.networking.storage.IStorageService;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
+import com.science.gtnl.common.crafting.quantum.crafting.CraftingExecutionCache;
 import com.science.gtnl.common.crafting.quantum.crafting.graph.CraftingGraph;
 
 import appeng.api.config.Actionable;
@@ -35,6 +36,8 @@ import appeng.util.item.AEItemStackType;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ObjectList;
+import it.unimi.dsi.fastutil.objects.ObjectLists;
 
 public class QuantumNetworkSnapshot implements ICraftingService, IStorageService {
 
@@ -54,7 +57,9 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
     private final ImmutableMap<IAEStack<?>, ImmutableList<ICraftingPatternDetails>> patterns;
 
     // Filled by the calculation thread
-    private final Map<AEKey, List<IPatternDetails>> patternsByOutput = new Object2ObjectOpenHashMap<>();
+    private record Patterns(ObjectList<IPatternDetails> sorted, int topPriorityCount) {}
+
+    private final Map<AEKey, Patterns> patternsByOutput = new Object2ObjectOpenHashMap<>();
     private final Map<AEKey, List<StackKey>> fuzzyItemVariants = new Object2ObjectOpenHashMap<>();
 
     public QuantumNetworkSnapshot(IStorageGrid storageGrid, CraftingGridCache craftingGrid, World world) {
@@ -149,29 +154,40 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
     }
 
     @Override
-    public synchronized Collection<IPatternDetails> getCraftingFor(AEKey whatToCraft) {
-        List<IPatternDetails> result = this.patternsByOutput.get(whatToCraft);
-        if (result != null) {
-            return result;
-        }
+    public synchronized ObjectList<IPatternDetails> getCraftingFor(AEKey whatToCraft) {
+        return patternsByOutput.computeIfAbsent(whatToCraft, this::patternsFor)
+            .sorted();
+    }
 
-        result = List.of();
-        if (whatToCraft instanceof StackKey key) {
-            // Already sorted by priority, highest first
-            final ImmutableList<ICraftingPatternDetails> details = this.patterns.get(key.getStack());
+    private Patterns patternsFor(AEKey output) {
+        if (output instanceof StackKey key) {
+            // The grid orders providers by descending priority. Keep ties from the same snapshot.
+            var details = patterns.get(key.getStack());
             if (details != null && !details.isEmpty()) {
-                final List<IPatternDetails> adapted = new ObjectArrayList<>(details.size());
-                for (ICraftingPatternDetails detail : details) {
-                    final QuantumPattern pattern = adapt(detail);
-                    if (pattern != null) {
-                        adapted.add(pattern);
-                    }
+                var adapted = new ObjectArrayList<IPatternDetails>(details.size());
+                int topPriority = 0, topCount = 0;
+                for (var detail : details) {
+                    var pattern = adapt(detail);
+                    if (pattern == null) continue;
+                    int priority = detail.getPriority();
+                    if (adapted.isEmpty()) topPriority = priority;
+                    if (priority == topPriority) topCount++;
+                    adapted.add(pattern);
                 }
-                result = List.copyOf(adapted);
+                return new Patterns(ObjectLists.unmodifiable(adapted), topCount);
             }
         }
-        this.patternsByOutput.put(whatToCraft, result);
-        return result;
+        return new Patterns(ObjectLists.emptyList(), 0);
+    }
+
+    @Override
+    public synchronized boolean hasTopPriority(AEKey output, IPatternDetails candidate) {
+        var registered = patternsByOutput.computeIfAbsent(output, this::patternsFor);
+        for (int i = 0; i < registered.topPriorityCount(); i++) {
+            if (registered.sorted()
+                .get(i) == candidate) return true;
+        }
+        return false;
     }
 
     @Nullable
@@ -242,6 +258,11 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
         if (key != null) {
             variants.add(key);
         }
+    }
+
+    @Override
+    public CraftingExecutionCache getExecutionCache() {
+        return this.revision.executionCache;
     }
 
     @Override

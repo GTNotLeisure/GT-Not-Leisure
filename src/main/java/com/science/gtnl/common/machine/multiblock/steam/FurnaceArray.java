@@ -4,11 +4,13 @@ import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 
 import java.util.List;
 
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
@@ -28,11 +30,8 @@ import com.science.gtnl.common.gui.modularui.multiblock.FurnaceArrayGui;
 import com.science.gtnl.common.machine.multiMachineBase.SteamMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.tickrate.TickrateEvents;
-import com.science.gtnl.utils.machine.MachineUtils;
 
-import gregtech.api.enums.HatchElement;
 import gregtech.api.enums.Textures;
-import gregtech.api.interfaces.IOutputBus;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -42,12 +41,10 @@ import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
-import gregtech.api.util.GTModHandler;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @IMetaTileEntity.SkipGenerateDescription
 public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements ISurvivalConstructable {
@@ -107,11 +104,7 @@ public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements
                 'A',
                 buildHatchAdder(FurnaceArray.class).casingIndex(GTNLCasings.CompressedFurnaceCasing.getTextureId())
                     .hint(1)
-                    .atLeast(
-                        SteamHatchElement.InputBus_Steam,
-                        SteamHatchElement.OutputBus_Steam,
-                        HatchElement.InputBus,
-                        HatchElement.OutputBus)
+                    .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS)
                     .buildAndChain(
                         StructureUtility
                             .onElementPass(x -> ++x.mCountCasing, GTNLCasings.CompressedFurnaceCasing.asElement())))
@@ -156,92 +149,20 @@ public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements
 
         time = (long) (maxParallel / 5d + adjustmentFactor);
         if (time < 0) time = 0;
-
-        List<ItemStack> outputSlots = new ObjectArrayList<>();
-        for (ItemStack stack : getItemOutputSlots(null)) {
-            outputSlots.add(stack != null ? stack.copy() : null);
-        }
-
-        boolean hasMEOutputBus = false;
-        for (final IOutputBus bus : GTUtility.validMTEList(mOutputBusses)) {
-            if (MachineUtils.isMEOutputBus(bus) && !bus.isFiltered()
-                && bus.createTransaction()
-                    .hasAvailableSpace()) {
-                hasMEOutputBus = true;
-                break;
+        if (time >= 200) {
+            IGregTechTileEntity gtTE = getBaseMetaTileEntity();
+            int x = gtTE.getXCoord();
+            int y = gtTE.getYCoord();
+            int z = gtTE.getZCoord();
+            String name = gtTE.getOwnerName();
+            for (EntityPlayerMP player : server.getConfigurationManager().playerEntityList) {
+                player.addChatMessage(new ChatComponentTranslation("Info_FurnaceArray_00", x, y, z, name, time));
             }
         }
 
-        ObjectArrayList<ItemStack> smeltedOutputs = new ObjectArrayList<>();
-        long toSmelt = maxParallel;
-        boolean outputFull = false;
+        CheckRecipeResult result = prepareSmeltingOutputs(tInput, maxParallel);
+        if (!result.wasSuccessful()) return result;
 
-        for (ItemStack item : tInput) {
-            ItemStack smeltedOutput = GTModHandler.getSmeltingOutput(item, false, null);
-            if (smeltedOutput == null) continue;
-
-            int itemsPerRecipe = smeltedOutput.stackSize;
-            long remainingToSmelt = Math.min(toSmelt, item.stackSize);
-            long maxRecipesPossible = 0;
-
-            if (hasMEOutputBus) {
-                maxRecipesPossible = remainingToSmelt;
-            } else {
-                long neededRecipes = remainingToSmelt;
-                for (int i = 0; i < outputSlots.size(); i++) {
-                    ItemStack slot = outputSlots.get(i);
-                    int spaceInSlot;
-
-                    if (slot == null) {
-                        spaceInSlot = smeltedOutput.getMaxStackSize();
-                    } else if (GTUtility.areStacksEqual(slot, smeltedOutput)) {
-                        spaceInSlot = slot.getMaxStackSize() - slot.stackSize;
-                    } else {
-                        continue;
-                    }
-
-                    int recipesThatFit = spaceInSlot / itemsPerRecipe;
-                    int actualFit = (int) Math.min(neededRecipes, recipesThatFit);
-
-                    if (actualFit > 0) {
-                        maxRecipesPossible += actualFit;
-                        neededRecipes -= actualFit;
-                        if (slot == null) {
-                            ItemStack newStack = smeltedOutput.copy();
-                            newStack.stackSize = actualFit * itemsPerRecipe;
-                            outputSlots.set(i, newStack);
-                        } else {
-                            slot.stackSize += actualFit * itemsPerRecipe;
-                        }
-                    }
-                    if (neededRecipes <= 0) break;
-                }
-            }
-
-            if (maxRecipesPossible <= 0) {
-                outputFull = true;
-                continue;
-            }
-
-            long toProcess = protectsExcessItem() ? maxRecipesPossible : remainingToSmelt;
-            if (toProcess <= 0) continue;
-
-            ItemStack finalOutput = smeltedOutput.copy();
-            finalOutput.stackSize = (int) (toProcess * itemsPerRecipe);
-
-            smeltedOutputs.add(finalOutput);
-
-            item.stackSize -= (int) toProcess;
-            toSmelt -= toProcess;
-
-            if (toSmelt <= 0) break;
-        }
-
-        if (smeltedOutputs.isEmpty()) {
-            return outputFull ? CheckRecipeResultRegistry.ITEM_OUTPUT_FULL : CheckRecipeResultRegistry.NO_RECIPE;
-        }
-
-        this.mOutputItems = smeltedOutputs.toArray(new ItemStack[0]);
         this.mEfficiency = 10000 - (getIdealStatus() - getRepairStatus()) * 1000;
         this.mEfficiencyIncrease = 10000;
         this.mMaxProgresstime = 100;

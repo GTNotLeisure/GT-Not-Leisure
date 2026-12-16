@@ -1,5 +1,6 @@
 package com.science.gtnl.common.machine.multiblock;
 
+import java.math.BigInteger;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.function.Consumer;
@@ -8,17 +9,20 @@ import net.minecraft.block.Block;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.casing.GTNLCasings;
+import com.science.gtnl.common.crafting.quantum.ae2.QuantumCpuDrops;
 import com.science.gtnl.common.gui.modularui.multiblock.QuantumComputerGui;
 import com.science.gtnl.config.DebugConfig;
 import com.science.gtnl.config.MachineConfig;
@@ -40,8 +44,8 @@ import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.MachineSource;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEMonitor;
-import appeng.api.storage.data.IAEItemStack;
-import appeng.api.storage.data.IItemList;
+import appeng.api.storage.data.IAEStack;
+import appeng.api.storage.data.IAEStackType;
 import appeng.api.util.AECableType;
 import appeng.api.util.DimensionalCoord;
 import appeng.api.util.WorldCoord;
@@ -59,6 +63,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTETooltipMultiBlockBase;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
+import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
@@ -118,12 +123,13 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     public int singularityCraftingStorageCount;
     public long maximumStorage = 0;
     public int maximumParallel = 0;
-    public long usedStorage = 0;
-    public int usedParallel = 0;
+    // A singularity core can hold more than Long.MAX_VALUE bytes across multiple active jobs.
+    private BigInteger usedStorage = BigInteger.ZERO;
+    private long usedParallel;
     public boolean enabledSingularityCore = false;
     public String customName = "";
     public ECraftingCPUCluster virtualCPU = null;
-    public final List<ECraftingCPUCluster> cpus = new ReferenceArrayList<>();
+    private final List<ECraftingCPUCluster> cpus = new ReferenceArrayList<>();
 
     private AENetworkProxy gridProxy;
     private boolean wasActive = false;
@@ -186,7 +192,7 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     }
 
     public void setUsedStorageFromGui(long usedStorage) {
-        this.usedStorage = usedStorage;
+        this.usedStorage = BigInteger.valueOf(usedStorage);
     }
 
     public String getCustomNameForGui() {
@@ -213,26 +219,14 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
 
     @Override
     public String[] getStructureDescription(ItemStack itemStack) {
-        return new String[] { StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.10") };
+        return new String[] { StatCollector.translateToLocal("gtnl.machine.quantum_computer.structure.interior") };
     }
 
     @Override
     public MultiblockTooltipBuilder createTooltip() {
         final MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
         tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.quantum_computer.recipe_type"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.0"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.1"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.3"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.4"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.5"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.6"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.7"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.8"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.9"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.10"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.11"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.quantum_computer.tooltip.12"))
+            .addMarkdown(new ResourceLocation(ScienceNotLeisure.RESOURCE_ROOT_ID, "quantum-computer"))
             .beginVariableStructureBlock(
                 3,
                 MachineConfig.quantum_computer.maxMultiblockSize,
@@ -668,15 +662,10 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
         boolean valid = checkMachine(aBaseMetaTileEntity);
         if (valid) {
             getProxy().setValidSides(upDirection);
-            if (this.virtualCPU == null) {
-                createVirtualCPU();
-            }
+            createVirtualCPU();
         } else {
             getProxy().setValidSides(emptyDirection);
-            if (this.virtualCPU != null) {
-                this.virtualCPU.destroy();
-                this.virtualCPU = null;
-            }
+            if (virtualCPU != null) virtualCPU.destroy();
             errors.add(GTNLStructureErrors.unknownLegacyCheckFailure());
         }
     }
@@ -887,7 +876,7 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
 
         if (aNBT.hasKey("customName")) setCustomName(aNBT.getString("customName"));
 
-        getProxy().readFromNBT(aNBT);
+        if (aNBT.hasKey("proxy")) getProxy().readFromNBT(aNBT);
         readCPUNBT(aNBT);
 
         super.loadNBTData(aNBT);
@@ -899,14 +888,14 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
             NBTTagCompound clusterTag = new NBTTagCompound();
             cluster.writeToNBT(clusterTag);
             clusterTag.setLong("availableStorage", cluster.getAvailableStorage());
+            clusterTag.setInteger("accelerators", cluster.getCoProcessors());
             clustersTag.appendTag(clusterTag);
         });
         compound.setTag("clusters", clustersTag);
     }
 
     public void readCPUNBT(final NBTTagCompound compound) {
-        new ReferenceArrayList<>(cpus).forEach(CraftingCPUCluster::destroy);
-        cpus.clear();
+        clearAssignedCPUs();
 
         final NBTTagList clustersTag = compound.getTagList("clusters", Constants.NBT.TAG_COMPOUND);
         for (int i = 0; i < clustersTag.tagCount(); i++) {
@@ -916,10 +905,15 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
             ECraftingCPUCluster cluster = new ECraftingCPUCluster(coord, coord);
             cluster.setVirtualCPUOwner(this);
             cluster.setAvailableStorage(clusterTag.getLong("availableStorage"));
+            cluster.setAccelerators(
+                clusterTag.hasKey("accelerators") ? clusterTag.getInteger("accelerators") : maximumParallel);
             cluster.readFromNBT(clusterTag);
-            cpus.add(cluster);
+            assignCPU(cluster);
         }
-        updateCPUNames();
+        if (virtualCPU != null) {
+            createVirtualCPU();
+            postCPUClusterChangeEvent();
+        }
     }
 
     @Override
@@ -989,7 +983,7 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
         if (gridProxy == null) {
             var bmte = getBaseMetaTileEntity();
             if (bmte instanceof IGridProxyable) {
-                gridProxy = new AENetworkProxy(this, "proxy", GTNLItemList.AssemblerMatrix.get(1), true);
+                gridProxy = new AENetworkProxy(this, "proxy", GTNLItemList.QuantumComputer.get(1), true);
                 gridProxy.setFlags(GridFlags.REQUIRE_CHANNEL);
                 if (bmte.getWorld() != null) {
                     gridProxy.setOwner(
@@ -1021,13 +1015,16 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     }
 
     public void updateCPUNames() {
-        final String parentName = hasCustomName() ? customName : "";
         if (virtualCPU != null) {
-            virtualCPU.setName(parentName);
+            virtualCPU.setName(getCustomNameForGui());
         }
-        for (int index = 0; index < cpus.size(); index++) {
+        updateCPUNamesFrom(0);
+    }
+
+    private void updateCPUNamesFrom(int first) {
+        for (int index = first; index < cpus.size(); index++) {
             cpus.get(index)
-                .setName(parentName.isEmpty() ? "" : parentName + " #" + (index + 1));
+                .setName(hasCustomName() ? customName + " #" + (index + 1) : "");
         }
     }
 
@@ -1036,15 +1033,15 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
 
     @MENetworkEventSubscribe
     public void stateChange(final MENetworkPowerStatusChange c) {
-        final boolean currentActive = isActive();
-        if (wasActive != currentActive) {
-            wasActive = currentActive;
-            postCPUClusterChangeEvent();
-        }
+        updateActiveState();
     }
 
     @MENetworkEventSubscribe
     public void stateChange(final MENetworkChannelsChanged c) {
+        updateActiveState();
+    }
+
+    private void updateActiveState() {
         final boolean currentActive = isActive();
         if (wasActive != currentActive) {
             wasActive = currentActive;
@@ -1053,12 +1050,11 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     }
 
     public void postCPUClusterChangeEvent() {
-        if (isActive()) {
-            try {
-                getProxy().getGrid()
-                    .postEvent(new MENetworkCraftingCpuChange(getProxy().getNode()));
-            } catch (final GridAccessException ignored) {}
-        }
+        // The grid must drop the machine's CPUs when a channel or power is lost, too.
+        try {
+            getProxy().getGrid()
+                .postEvent(new MENetworkCraftingCpuChange(getProxy().getNode()));
+        } catch (final GridAccessException ignored) {}
     }
 
     public boolean isActive() {
@@ -1070,101 +1066,130 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     }
 
     public void forEachCPU(final Consumer<CraftingCPUCluster> consumer) {
-        if (!isActive()) return;
+        if (virtualCPU == null || !isActive()) return;
 
         for (final CraftingCPUCluster cpu : cpus) {
             consumer.accept(cpu);
         }
-        if (virtualCPU != null) {
-            virtualCPU.setVirtualCPUOwner(this);
-            consumer.accept(virtualCPU);
-        }
+        consumer.accept(virtualCPU);
     }
 
     public void onVirtualCPUSubmitJob(final long usedBytes) {
-        final boolean prevEmpty = cpus.isEmpty();
-
-        virtualCPU.setVirtualCPUOwner(this);
-        cpus.add(virtualCPU);
-
-        if (prevEmpty) {
-            markDirty();
-        }
-
         virtualCPU.setAvailableStorage(usedBytes);
+        assignCPU(virtualCPU);
         virtualCPU = null;
-        updateCPUNames();
         createVirtualCPU();
+        markDirty();
+    }
+
+    private void assignCPU(ECraftingCPUCluster cpu) {
+        cpus.add(cpu);
+        usedStorage = usedStorage.add(BigInteger.valueOf(cpu.getAvailableStorage()));
+        usedParallel += cpu.getCoProcessors();
+        updateCPUNamesFrom(cpus.size() - 1);
     }
 
     public long getAvailableBytes() {
         if (enabledSingularityCore) return Long.MAX_VALUE;
-        return getMaximumStorage() - getUsedBytes();
+        return Math.max(0, getMaximumStorage() - getUsedBytes());
     }
 
     public long getUsedBytes() {
         if (enabledSingularityCore) return 0;
-        long storage = 0;
-        for (final CraftingCPUCluster cpu : cpus) {
-            storage += cpu.getAvailableStorage();
-        }
-        usedStorage = storage;
-        return usedStorage;
+        return usedStorage.bitLength() > 63 ? Long.MAX_VALUE : usedStorage.longValue();
     }
 
     public int getUsedParallel() {
-        int parallel = 0;
-        for (final CraftingCPUCluster cpu : cpus) {
-            parallel += cpu.getCoProcessors();
-        }
-        usedParallel = parallel;
-        return usedParallel;
+        return (int) Math.min(Integer.MAX_VALUE, usedParallel);
     }
 
     public void createVirtualCPU() {
-        final long availableBytes = getAvailableBytes();
-        if (virtualCPU != null) {
-            virtualCPU.setAvailableStorage(availableBytes);
-            virtualCPU.setAccelerators(maximumParallel);
-            return;
+        boolean created = virtualCPU == null;
+        if (created) {
+            WorldCoord pos = getWorldCoord();
+            virtualCPU = new ECraftingCPUCluster(pos, pos);
+            virtualCPU.setVirtualCPUOwner(this);
+            if (hasCustomName()) virtualCPU.setName(customName);
         }
-
-        WorldCoord pos = getWorldCoord();
-        virtualCPU = new ECraftingCPUCluster(pos, pos);
-        virtualCPU.setVirtualCPUOwner(this);
-        virtualCPU.setAvailableStorage(availableBytes);
+        virtualCPU.setAvailableStorage(getAvailableBytes());
         virtualCPU.setAccelerators(maximumParallel);
-        if (hasCustomName()) virtualCPU.setName(customName);
-
-        postCPUClusterChangeEvent();
+        if (created) postCPUClusterChangeEvent();
     }
 
     public void clearCPUs() {
-        IMEMonitor<IAEItemStack> itemInventory = null;
+        var base = getBaseMetaTileEntity();
+        List<ECraftingCPUCluster> removed = new ReferenceArrayList<>(cpus);
+        clearAssignedCPUs();
+        if (virtualCPU != null) {
+            virtualCPU.markDestroyed();
+            if (!virtualCPU.getInventory()
+                .isEmpty()) removed.add(virtualCPU);
+            virtualCPU = null;
+        }
+        if (removed.isEmpty() || base.getWorld().isRemote) return;
+
+        var drops = new QuantumCpuDrops(
+            stack -> GTUtility
+                .dropItemToBlockPos(base.getWorld(), base.getXCoord(), base.getYCoord(), base.getZCoord(), stack));
+        returnCPUContents(removed, getStorageAbove(base), drops);
+        drops.flush();
+    }
+
+    private static @Nullable IStorageGrid getStorageAbove(IGregTechTileEntity base) {
         try {
-            var t = getBaseMetaTileEntity();
-            var te = t.getWorld()
-                .getTileEntity(t.getXCoord(), t.getYCoord() + 1, t.getZCoord());
-            if (te instanceof IGridHost igh) itemInventory = igh.getGridNode(ForgeDirection.UNKNOWN)
-                .getGrid()
-                .<IStorageGrid>getCache(IStorageGrid.class)
-                .getItemInventory();
-        } catch (Exception ignored) {}
-        final var s = new MachineSource(this);
-        for (var cpu : cpus) {
-            if (itemInventory != null) {
-                IItemList<IAEItemStack> itemList = AEApi.instance()
-                    .storage()
-                    .createItemList();
-                cpu.getInventory()
-                    .getAvailableItems(itemList);
-                for (var stack : itemList) {
-                    itemInventory.injectItems(stack, Actionable.MODULATE, s);
+            var above = base.getWorld()
+                .getTileEntity(base.getXCoord(), base.getYCoord() + 1, base.getZCoord());
+            if (!(above instanceof IGridHost host)) return null;
+            IGridNode node = host.getGridNode(ForgeDirection.DOWN);
+            if (node == null) node = host.getGridNode(ForgeDirection.UNKNOWN);
+            var grid = node == null ? null : node.getGrid();
+            return grid == null ? null : grid.getCache(IStorageGrid.class);
+        } catch (RuntimeException e) {
+            ScienceNotLeisure.LOG.warn("Cannot access AE storage above the quantum computer", e);
+            return null;
+        }
+    }
+
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    private static @Nullable IMEMonitor<IAEStack> getMonitor(@Nullable IStorageGrid storage, IAEStackType<?> type) {
+        if (storage == null) return null;
+        try {
+            return (IMEMonitor<IAEStack>) storage.getMEMonitor(type);
+        } catch (RuntimeException e) {
+            ScienceNotLeisure.LOG.warn("Cannot access AE storage channel {}", type, e);
+            return null;
+        }
+    }
+
+    private void returnCPUContents(List<ECraftingCPUCluster> removed, @Nullable IStorageGrid storage,
+        QuantumCpuDrops drops) {
+        var source = new MachineSource(this);
+        for (var cpu : removed) {
+            for (var entry : cpu.getInventory()
+                .getInventoryMap()
+                .entrySet()) {
+                var monitor = getMonitor(storage, entry.getKey());
+                for (var stack : entry.getValue()) {
+                    if (stack.getStackSize() <= 0) continue;
+                    IAEStack<?> remainder = stack;
+                    if (monitor != null) {
+                        try {
+                            remainder = monitor.injectItems(stack.copy(), Actionable.MODULATE, source);
+                        } catch (RuntimeException e) {
+                            ScienceNotLeisure.LOG.warn("Failed to return quantum CPU contents to AE storage", e);
+                        }
+                    }
+                    drops.add(remainder);
                 }
             }
-            cpu.markDestroyed();
         }
+    }
+
+    private void clearAssignedCPUs() {
+        cpus.forEach(ECraftingCPUCluster::markDestroyed);
         cpus.clear();
+        usedStorage = BigInteger.ZERO;
+        usedParallel = 0;
     }
 
     public WorldCoord getWorldCoord() {
@@ -1175,13 +1200,18 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     }
 
     public void onCPUDestroyed(final ECraftingCPUCluster cluster) {
-        cpus.remove(cluster);
-        updateCPUNames();
-        createVirtualCPU();
-        postCPUClusterChangeEvent();
-        if (cpus.isEmpty()) {
+        if (cluster == virtualCPU) {
+            virtualCPU = null;
+        } else {
+            int index = cpus.indexOf(cluster);
+            cpus.remove(index);
+            usedStorage = usedStorage.subtract(BigInteger.valueOf(cluster.getAvailableStorage()));
+            usedParallel -= cluster.getCoProcessors();
+            if (hasCustomName()) updateCPUNamesFrom(index);
+            if (virtualCPU != null) createVirtualCPU();
             markDirty();
         }
+        postCPUClusterChangeEvent();
     }
 
     public enum QuantumComputerBlockType {

@@ -2,7 +2,6 @@ package com.science.gtnl.common.machine.basicMachine;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.cleanroommc.modularui.factory.PosGuiData;
@@ -10,6 +9,7 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.common.gui.modularui.singleblock.StellarIrisGui;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 import com.science.gtnl.utils.enums.BlockIcons;
 
 import gregtech.api.enums.Textures;
@@ -22,14 +22,7 @@ import gregtech.api.render.TextureFactory;
 public class StellarIrisController extends MTEBasicTank {
 
     public StellarIrisController(int id, String name, String regionalName, int tier, ITexture... textures) {
-        super(
-            id,
-            name,
-            regionalName,
-            tier,
-            1,
-            new String[] { StatCollector.translateToLocal("gtnl.machine.stellar_iris_controller.tooltip.0") },
-            textures);
+        super(id, name, regionalName, tier, 1, MachineTooltip.description("stellar-iris-controller"), textures);
     }
 
     public StellarIrisController(String name, int tier, int inventorySlots, String[] description,

@@ -26,8 +26,6 @@ import com.science.gtnl.common.machine.hatch.HumongousSolidifierHatch;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
-import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.GTValues;
@@ -172,7 +170,7 @@ public class PhaseChangeCube extends WirelessEnergyMultiMachineBase<PhaseChangeC
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @Override
             public boolean tryCachePossibleRecipesFromPattern(IDualInputInventoryWithPattern inv) {
@@ -206,16 +204,7 @@ public class PhaseChangeCube extends WirelessEnergyMultiMachineBase<PhaseChangeC
                 }
                 return super.validateRecipe(recipe);
             }
-
-            @NotNull
-            @Override
-            public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier());
-            }
-
-        }.setMaxParallelSupplier(this::getTrueParallel);
+        };
     }
 
     @NotNull

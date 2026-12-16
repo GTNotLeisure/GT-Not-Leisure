@@ -92,10 +92,8 @@ public class PrimitiveBrickKiln extends SteamMultiMachineBase<PrimitiveBrickKiln
                     getCasingTextureID(),
                     1,
                     StructureUtility.onElementPass(x -> ++x.mCountCasing, Casings.Firebricks.asElement()),
-                    SteamHatchElement.InputBus_Steam,
-                    SteamHatchElement.OutputBus_Steam,
-                    HatchElement.InputBus,
-                    HatchElement.OutputBus,
+                    STEAM_INPUT_BUS,
+                    STEAM_OUTPUT_BUS,
                     HatchElement.InputHatch,
                     HatchElement.Maintenance))
             .addElement('B', MachineStructureElements.machineCasing())

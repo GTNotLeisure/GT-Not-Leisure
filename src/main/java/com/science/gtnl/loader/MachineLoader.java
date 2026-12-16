@@ -6,6 +6,7 @@ import com.Nxer.TwistSpaceTechnology.common.GTCMItemList;
 import com.gtnllib.client.tooltip.AnimatedTooltipHandler;
 import com.gtnllib.mod.ModList;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.gui.modularui.TreeDiagramTheme;
 import com.science.gtnl.common.machine.cover.FluidCover;
 import com.science.gtnl.common.machine.cover.VoidCover;
 import com.science.gtnl.common.machine.cover.WirelessMultiEnergyCover;
@@ -17,15 +18,19 @@ import com.science.gtnl.loader.machine.HatchLoader;
 import com.science.gtnl.loader.machine.MultiblockLoader;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.enums.GTNLStructureChannels;
+import com.science.gtnl.utils.recipes.SolarMuonCatalystCheckResult;
 import com.science.gtnl.utils.text.AnimatedText;
 
 import bartworks.common.loaders.ItemRegistry;
 import cpw.mods.fml.common.Optional;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.covers.CoverRegistry;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.ItemList;
 import gregtech.api.enums.Materials;
 import gregtech.api.enums.Textures;
+import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.render.TextureFactory;
 import gregtech.common.covers.CoverConveyor;
 import gregtech.common.covers.CoverFluidRegulator;
@@ -43,8 +48,15 @@ public class MachineLoader implements IContentLoader {
     }
 
     @Override
+    @SideOnly(Side.CLIENT)
+    public void clientPreInit() {
+        TreeDiagramTheme.register();
+    }
+
+    @Override
     public void init() {
         GTNLStructureChannels.register();
+        CheckRecipeResultRegistry.register(new SolarMuonCatalystCheckResult());
     }
 
     @Override

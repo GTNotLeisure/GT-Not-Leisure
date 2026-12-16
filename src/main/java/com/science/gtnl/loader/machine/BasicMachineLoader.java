@@ -1,6 +1,7 @@
 package com.science.gtnl.loader.machine;
 
-import net.minecraft.util.EnumChatFormatting;
+import java.util.Map;
+
 import net.minecraft.util.StatCollector;
 
 import com.gtnllib.client.tooltip.AnimatedTooltipHandler;
@@ -19,8 +20,11 @@ import com.science.gtnl.common.machine.hatch.OredictInputBusME;
 import com.science.gtnl.common.machine.hatch.OutputBusMEProxy;
 import com.science.gtnl.common.machine.hatch.OutputHatchMEProxy;
 import com.science.gtnl.common.machine.hatch.TypeFilteredInputBusME;
+import com.science.gtnl.common.machine.hatch.WirelessBeamlineInputHatch;
+import com.science.gtnl.common.machine.hatch.WirelessBeamlineOutputHatch;
 import com.science.gtnl.common.machine.hatch.WirelessVacuumConveyorInputHatch;
 import com.science.gtnl.common.machine.hatch.WirelessVacuumConveyorOutputHatch;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 import com.science.gtnl.common.material.GTNLMaterials;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.common.material.MaterialUtils;
@@ -114,11 +118,7 @@ public class BasicMachineLoader {
                 tier.unlocalizedName,
                 StatCollector.translateToLocal(tier.displayNameKey),
                 tier.tier,
-                new String[] { StatCollector.translateToLocal(tier.tooltipKey),
-                    StatCollector.translateToLocal("GT5U.MBTT.MachineType") + ": "
-                        + EnumChatFormatting.YELLOW
-                        + StatCollector.translateToLocal("gtnl.machine.gas_collector.recipe_type")
-                        + EnumChatFormatting.RESET },
+                MachineTooltip.description("gas-collector", Map.of(tier.tooltipKey, true)),
                 GTNLRecipeMaps.GasCollectorRecipes,
                 3,
                 3,
@@ -284,36 +284,54 @@ public class BasicMachineLoader {
                 StatCollector.translateToLocal("gtnl.machine.structure_compiler.name"),
                 5));
         AnimatedTooltipHandler.addItemTooltip(GTNLItemList.StructureCompiler.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.WirelessBeamlineInputHatch.set(
+            new WirelessBeamlineInputHatch(
+                GTNLMachineID.WIRELESS_BEAMLINE_INPUT_HATCH.ID,
+                "WirelessBeamlineInputHatch",
+                StatCollector.translateToLocal("gtnl.hatch.wireless_beamline.input.name"),
+                11));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.WirelessBeamlineInputHatch.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.WirelessBeamlineOutputHatch.set(
+            new WirelessBeamlineOutputHatch(
+                GTNLMachineID.WIRELESS_BEAMLINE_OUTPUT_HATCH.ID,
+                "WirelessBeamlineOutputHatch",
+                StatCollector.translateToLocal("gtnl.hatch.wireless_beamline.output.name"),
+                11));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.WirelessBeamlineOutputHatch.get(1), AnimatedText.GT_NOT_LEISURE);
     }
 
     public enum GasCollectorTier {
 
         LV(GTNLItemList.GasCollectorLV, GTNLMachineID.GAS_COLLECTOR_LV, "GasCollectorLV",
-            "gtnl.machine.gas_collector.lv.name", 1, "gtnl.machine.gas_collector.tooltip.0"),
+            "gtnl.machine.gas_collector.lv.name", 1, "air"),
         MV(GTNLItemList.GasCollectorMV, GTNLMachineID.GAS_COLLECTOR_MV, "GasCollectorMV",
-            "gtnl.machine.gas_collector.mv.name", 2, "gtnl.machine.gas_collector.tooltip.0"),
+            "gtnl.machine.gas_collector.mv.name", 2, "air"),
         HV(GTNLItemList.GasCollectorHV, GTNLMachineID.GAS_COLLECTOR_HV, "GasCollectorHV",
-            "gtnl.machine.gas_collector.hv.name", 3, "gtnl.machine.gas_collector.tooltip.0"),
+            "gtnl.machine.gas_collector.hv.name", 3, "air"),
         EV(GTNLItemList.GasCollectorEV, GTNLMachineID.GAS_COLLECTOR_EV, "GasCollectorEV",
-            "gtnl.machine.gas_collector.ev.name", 4, "gtnl.machine.gas_collector.tooltip.0"),
+            "gtnl.machine.gas_collector.ev.name", 4, "air"),
         IV(GTNLItemList.GasCollectorIV, GTNLMachineID.GAS_COLLECTOR_IV, "GasCollectorIV",
-            "gtnl.machine.gas_collector.iv.name", 5, "gtnl.machine.gas_collector.tooltip.1"),
+            "gtnl.machine.gas_collector.iv.name", 5, "atmosphere"),
         LuV(GTNLItemList.GasCollectorLuV, GTNLMachineID.GAS_COLLECTOR_LUV, "GasCollectorLuV",
-            "gtnl.machine.gas_collector.luv.name", 6, "gtnl.machine.gas_collector.tooltip.1"),
+            "gtnl.machine.gas_collector.luv.name", 6, "atmosphere"),
         ZPM(GTNLItemList.GasCollectorZPM, GTNLMachineID.GAS_COLLECTOR_ZPM, "GasCollectorZPM",
-            "gtnl.machine.gas_collector.zpm.name", 7, "gtnl.machine.gas_collector.tooltip.1"),
+            "gtnl.machine.gas_collector.zpm.name", 7, "atmosphere"),
         UV(GTNLItemList.GasCollectorUV, GTNLMachineID.GAS_COLLECTOR_UV, "GasCollectorUV",
-            "gtnl.machine.gas_collector.uv.name", 8, "gtnl.machine.gas_collector.tooltip.2"),
+            "gtnl.machine.gas_collector.uv.name", 8, "solar_system"),
         UHV(GTNLItemList.GasCollectorUHV, GTNLMachineID.GAS_COLLECTOR_UHV, "GasCollectorUHV",
-            "gtnl.machine.gas_collector.uhv.name", 9, "gtnl.machine.gas_collector.tooltip.2"),
+            "gtnl.machine.gas_collector.uhv.name", 9, "solar_system"),
         UEV(GTNLItemList.GasCollectorUEV, GTNLMachineID.GAS_COLLECTOR_UEV, "GasCollectorUEV",
-            "gtnl.machine.gas_collector.uev.name", 10, "gtnl.machine.gas_collector.tooltip.2"),
+            "gtnl.machine.gas_collector.uev.name", 10, "solar_system"),
         UIV(GTNLItemList.GasCollectorUIV, GTNLMachineID.GAS_COLLECTOR_UIV, "GasCollectorUIV",
-            "gtnl.machine.gas_collector.uiv.name", 11, "gtnl.machine.gas_collector.tooltip.2"),
+            "gtnl.machine.gas_collector.uiv.name", 11, "solar_system"),
         UMV(GTNLItemList.GasCollectorUMV, GTNLMachineID.GAS_COLLECTOR_UMV, "GasCollectorUMV",
-            "gtnl.machine.gas_collector.umv.name", 12, "gtnl.machine.gas_collector.tooltip.2"),
+            "gtnl.machine.gas_collector.umv.name", 12, "solar_system"),
         UXV(GTNLItemList.GasCollectorUXV, GTNLMachineID.GAS_COLLECTOR_UXV, "GasCollectorUXV",
-            "gtnl.machine.gas_collector.uxv.name", 13, "gtnl.machine.gas_collector.tooltip.3");
+            "gtnl.machine.gas_collector.uxv.name", 13, "universe");
 
         public final GTNLItemList itemEnum;
         public final GTNLMachineID id;

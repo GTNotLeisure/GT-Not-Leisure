@@ -741,7 +741,6 @@ public interface IGreenHouse extends IVoidable {
 
     @Deprecated
     default void tryChangeHumidityMode(EntityPlayer aPlayer) {
-        // TODO: Remove this legacy humidity toggle after greenhouse biome handling is fully CropsNH based.
         this.setUseNoHumidity(!this.isUseNoHumidity());
         if (this.isUseNoHumidity()) {
             GTUtility.sendChatTrans(aPlayer, "gtnl.machine.eden_garden.message.no_humidity_enabled");

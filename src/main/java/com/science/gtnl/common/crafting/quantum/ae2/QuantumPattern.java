@@ -72,6 +72,11 @@ public class QuantumPattern implements IPatternDetails {
     }
 
     @Override
+    public boolean supportsStaticExecution() {
+        return !isCrafting() && !canSubstitute();
+    }
+
+    @Override
     public boolean isCrafting() {
         return this.shape.details.isCraftable();
     }

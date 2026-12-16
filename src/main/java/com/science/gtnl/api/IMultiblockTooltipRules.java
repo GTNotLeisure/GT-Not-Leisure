@@ -64,6 +64,16 @@ public interface IMultiblockTooltipRules {
         return null;
     }
 
+    /** Shared language prefix for variants that use the same Markdown and recipe type. */
+    default String getTooltipKeyPrefix() {
+        return null;
+    }
+
+    /** Localized machine type, or null to use the recipe type translation or available recipe maps. */
+    default String getTooltipMachineType() {
+        return null;
+    }
+
     /**
      * Returns the numbers with one tiered part set to a given tier and everything else in the base state of
      * {@link #getTooltipStats()}. The tooltip compares a few tiers to show the bonus per tier: the input voltage for
@@ -174,6 +184,16 @@ public interface IMultiblockTooltipRules {
      */
     default String getStructureTooltipHatchLine(String hatchLangKey) {
         return hatchLangKey;
+    }
+
+    /** Whether to label the wrapper structure as hollow. The wrapper does not store this flag. */
+    default boolean isStructureTooltipHollow() {
+        return false;
+    }
+
+    /** Localized location for a wrapper hatch, or null to use the casing at its hint dots. */
+    default String getStructureTooltipHatchLocation(String hatchLangKey) {
+        return null;
     }
 
     /**

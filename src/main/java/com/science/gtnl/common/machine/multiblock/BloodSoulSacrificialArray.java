@@ -30,6 +30,7 @@ import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
 import com.science.gtnl.common.machine.hatch.ParallelControllerHatch;
 import com.science.gtnl.common.machine.multiMachineBase.GTMMultiMachineBase;
+import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.compat.bloodarsenal.BloodArsenalBlocks;
 import com.science.gtnl.compat.newhorizons.NHCoreBlock;
@@ -148,22 +149,6 @@ public class BloodSoulSacrificialArray extends GTMMultiMachineBase<BloodSoulSacr
         return super.onRunningTick(stack);
     }
 
-    @NotNull
-    @Override
-    public CheckRecipeResult checkProcessing() {
-        isCreativeOrb = false;
-
-        ItemStack requiredItem = ModsItemlist.AvaritiaOrbArmok.get(1);
-
-        for (ItemStack item : getAllStoredInputs()) {
-            if (item != null && item.isItemEqual(requiredItem)) {
-                isCreativeOrb = true;
-                break;
-            }
-        }
-        return super.checkProcessing();
-    }
-
     @Override
     public void checkMachine(IGregTechTileEntity aBaseMetaTileEntity, ItemStack aStack, List<StructureError> errors) {
         if (!checkPiece(STRUCTURE_PIECE_MAIN, HORIZONTAL_OFF_SET, VERTICAL_OFF_SET, DEPTH_OFF_SET, errors)) return;
@@ -172,7 +157,21 @@ public class BloodSoulSacrificialArray extends GTMMultiMachineBase<BloodSoulSacr
     }
 
     @Override
+    public void clearHatches() {
+        super.clearHatches();
+        isCreativeOrb = false;
+    }
+
+    @Override
     public void checkEnergyHatch(List<StructureError> errors) {}
+
+    @Override
+    public void setupParameters() {
+        super.setupParameters();
+        if (GTUtility.areStacksEqual(getControllerSlot(), ModsItemlist.AvaritiaOrbArmok.get(1), true)) {
+            isCreativeOrb = true;
+        }
+    }
 
     @Override
     public void construct(ItemStack stackSize, boolean hintsOnly) {
@@ -339,7 +338,7 @@ public class BloodSoulSacrificialArray extends GTMMultiMachineBase<BloodSoulSacr
                                 currentEssence = currentEssence - calculatedParallels * needEssence;
                                 return foundResult.checkRecipeResult;
                             }
-                            checkRecipeResult = SimpleCheckRecipeResult.ofFailure("metadata.blood");
+                            checkRecipeResult = SimpleCheckRecipeResult.ofFailure("gtnl.require_blood");
                         }
                     }
                 }
@@ -401,7 +400,7 @@ public class BloodSoulSacrificialArray extends GTMMultiMachineBase<BloodSoulSacr
                     }
                 }
 
-                return SimpleCheckRecipeResult.ofFailure("metadata.blood");
+                return SimpleCheckRecipeResult.ofFailure("gtnl.require_blood");
             }
 
             @NotNull
@@ -466,28 +465,19 @@ public class BloodSoulSacrificialArray extends GTMMultiMachineBase<BloodSoulSacr
     }
 
     @Override
+    public TooltipStats getTooltipStats() {
+        return null;
+    }
+
+    @Override
+    public List<String> getTooltipHatchLines(String hatchLangKey) {
+        return List.of();
+    }
+
+    @Override
     public MultiblockTooltipBuilder createTooltip() {
-        MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-        tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.recipe_type"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.tooltip.0"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.tooltip.1"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.tooltip.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.tooltip.3"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.tooltip.4"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.gtm.tooltip.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.gtm.tooltip.3"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.tooltip.5"))
-            .beginStructureBlock(33, 14, 30, false)
-            .addInputBus(
-                "0+",
-                StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.tooltip.casing"),
-                1)
-            .addOutputBus(
-                "0+",
-                StatCollector.translateToLocal("gtnl.machine.blood_soul_sacrificial_array.tooltip.casing"),
-                1)
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 
     @Override

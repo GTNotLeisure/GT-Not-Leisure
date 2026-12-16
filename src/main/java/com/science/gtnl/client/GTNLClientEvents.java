@@ -26,6 +26,7 @@ import com.science.gtnl.common.block.blocks.item.ItemBlockMultiEssentiaJar;
 import com.science.gtnl.common.item.items.NullPointerException;
 import com.science.gtnl.common.item.items.TimeStopPocketWatch;
 import com.science.gtnl.common.packet.OpenVeinMiningPickaxeGuiPacket;
+import com.science.gtnl.common.render.PlayerDollRenderManagerClient;
 import com.science.gtnl.common.render.item.ItemNullPointerExceptionRender;
 import com.science.gtnl.config.QuantumCraftingClientConfig;
 import com.science.gtnl.loader.ItemLoader;
@@ -167,6 +168,7 @@ public class GTNLClientEvents {
     @SubscribeEvent
     public static void onWorldUnload(WorldEvent.Unload event) {
         if (event.world.isRemote) {
+            PlayerDollRenderManagerClient.clearTextures();
             EntityRenderer renderer = Minecraft.getMinecraft().entityRenderer;
             if (renderer instanceof CustomEntityRenderer customEntityRenderer) {
                 customEntityRenderer.resetShader();

@@ -31,6 +31,7 @@ import com.cleanroommc.modularui.utils.item.IItemHandlerModifiable;
 import com.cleanroommc.modularui.utils.item.ItemStackHandler;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.api.mixinHelper.IResearchStationMarker;
 import com.science.gtnl.common.gui.modularui.multiblock.ResearchCenterGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -68,7 +69,7 @@ import tectech.thing.metaTileEntity.multi.base.TTMultiblockBase;
 import tectech.thing.metaTileEntity.multi.base.render.TTRenderedExtendedFacingTexture;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class ResearchCenter extends MTEResearchStation implements IResearchStationMarker {
+public class ResearchCenter extends MTEResearchStation implements IResearchStationMarker, IMultiblockTooltipRules {
 
     private static final int MAX_PARALLEL = 4;
     private static final int FILTER_SLOTS = 4;
@@ -267,7 +268,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         this.eAmpereFlow = ampereFlow;
         this.mMaxProgresstime = 20;
         this.mEfficiencyIncrease = 10000;
-        return SimpleCheckRecipeResult.ofSuccess("researching");
+        return SimpleCheckRecipeResult.ofSuccess("gtnl.researching");
     }
 
     @Override
@@ -522,7 +523,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
             this.mEUt = 0;
             this.eRequiredData = 0;
             this.eAmpereFlow = 0;
-            return SimpleCheckRecipeResult.ofSuccess("scanning");
+            return SimpleCheckRecipeResult.ofSuccess("gtnl.scanning");
         }
 
         return outputFull != null ? outputFull : CheckRecipeResultRegistry.NO_RECIPE;
@@ -550,7 +551,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         this.eAmpereFlow = 0;
         this.computationRequired = this.computationRemaining = 0;
         applyPacketLossDecayFrom(0);
-        return SimpleCheckRecipeResult.ofSuccess("scanning");
+        return SimpleCheckRecipeResult.ofSuccess("gtnl.scanning");
     }
 
     private List<ItemStack> getScannerCandidateItems() {

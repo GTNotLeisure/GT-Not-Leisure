@@ -37,6 +37,7 @@ import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTETooltipMultiBlockBase;
 import gregtech.api.structure.IStructureChannels;
+import gregtech.api.structure.IStructureProvider;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.misc.GTStructureChannels;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -199,7 +200,7 @@ public class MultiblockTooltipAudit {
         }
         if (info.lines()
             .isEmpty()) notes.add(text("note.no_own_lines"));
-        if (!(machine instanceof IMultiblockTooltipRules)) {
+        if (!(machine instanceof IMultiblockTooltipRules) && !(machine instanceof IStructureProvider<?>)) {
             problems.add(text("problem.no_rules"));
             return;
         }
@@ -419,7 +420,10 @@ public class MultiblockTooltipAudit {
         if (first == null || second == null) return changed;
         for (StatFamily family : StatFamily.values()) {
             double before = family.stat.applyAsDouble(first);
-            if (!MultiblockTooltipReader.isNearly(before, family.stat.applyAsDouble(second))) changed.add(family);
+            double after = family.stat.applyAsDouble(second);
+            if (Double.compare(before, after) != 0 && !MultiblockTooltipReader.isNearly(before, after)) {
+                changed.add(family);
+            }
         }
         return changed;
     }

@@ -1,8 +1,5 @@
 package com.science.gtnl.common.machine.multiblock.wireless;
 
-import static gregtech.common.misc.WirelessNetworkManager.addEUToGlobalEnergyMap;
-
-import java.math.BigInteger;
 import java.util.List;
 
 import net.minecraft.init.Blocks;
@@ -10,15 +7,11 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.util.ForgeDirection;
 
-import org.jetbrains.annotations.NotNull;
-
-import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.gtnllib.utils.GameUtils;
-import com.gtnllib.utils.MathUtils;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
@@ -38,14 +31,11 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.check.CheckRecipeResult;
-import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTStructureUtility;
-import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gtnhlanth.common.register.LanthItemList;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @IMetaTileEntity.SkipGenerateDescription
 public class TransliminalOasis extends WirelessEnergyMultiMachineBase<TransliminalOasis> {
@@ -169,95 +159,9 @@ public class TransliminalOasis extends WirelessEnergyMultiMachineBase<Translimin
         return GTNLRecipeMaps.WoodcutterRecipes;
     }
 
-    @NotNull
     @Override
-    public CheckRecipeResult checkProcessing() {
-        maxParallelStored = -1;
-        resetParallelTier();
-        costingEU = BigInteger.ZERO;
-        costingEUText = MathUtils.ZERO_STRING;
-        totalOverclockedDuration = 0;
-        cycleNow = 0;
-
-        if (!wirelessMode) return super.checkProcessing();
-
-        List<ItemStack> original = getAllStoredInputs();
-        List<ItemStack> merged = new ObjectArrayList<>();
-
-        outer: for (ItemStack stack : original) {
-            if (stack == null) continue;
-
-            for (ItemStack existing : merged) {
-                if (GTUtility.areStacksEqual(existing, stack)) {
-                    continue outer;
-                }
-            }
-
-            ItemStack copy = stack.copy();
-            copy.stackSize = 1;
-            merged.add(copy);
-        }
-
-        if (merged.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
-
-        boolean succeeded = false;
-        CheckRecipeResult finalResult = CheckRecipeResultRegistry.SUCCESSFUL;
-        for (ItemStack stack : merged) {
-            CheckRecipeResult r = wirelessModeProcessOnce(stack);
-
-            if (!r.wasSuccessful()) {
-                finalResult = r;
-                break;
-            }
-            succeeded = true;
-        }
-
-        if (!succeeded) {
-            return finalResult;
-        }
-        updateSlots();
-        costingEUText = NumberFormatUtil.formatNumber(costingEU);
-
-        mEfficiency = 10000;
-        mEfficiencyIncrease = 10000;
-        mMaxProgresstime = totalOverclockedDuration;
-        return CheckRecipeResultRegistry.SUCCESSFUL;
-    }
-
-    @Override
-    public CheckRecipeResult wirelessModeProcessOnce(ItemStack stack) {
-        if (!isRecipeProcessing) startRecipeProcessing();
-        setupProcessingLogic(processingLogic);
-
-        CheckRecipeResult result = doCheckRecipe(stack);
-        if (!result.wasSuccessful()) {
-            return result;
-        }
-
-        BigInteger costEU = BigInteger.valueOf(processingLogic.getCalculatedEut())
-            .multiply(BigInteger.valueOf(processingLogic.getDuration()));
-
-        if (!addEUToGlobalEnergyMap(ownerUUID, costEU.multiply(MathUtils.NEGATIVE_ONE))) {
-            return CheckRecipeResultRegistry.insufficientPower(costEU.longValue());
-        }
-
-        costingEU = costingEU.add(costEU);
-        mOutputItems = MathUtils.mergeArray(mOutputItems, processingLogic.getOutputItems());
-        mOutputFluids = MathUtils.mergeArray(mOutputFluids, processingLogic.getOutputFluids());
-        totalOverclockedDuration += processingLogic.getDuration();
-
-        endRecipeProcessing();
-        return result;
-    }
-
-    @NotNull
-    public CheckRecipeResult doCheckRecipe(ItemStack stack) {
-        CheckRecipeResult result = CheckRecipeResultRegistry.NO_RECIPE;
-        processingLogic.setInputItems(stack);
-        CheckRecipeResult foundResult = processingLogic.process();
-        if (foundResult.wasSuccessful()) return foundResult;
-        if (foundResult != CheckRecipeResultRegistry.NO_RECIPE) result = foundResult;
-        return result;
+    protected CheckRecipeResult processWirelessRecipes() {
+        return processWirelessSamples();
     }
 
     @Override

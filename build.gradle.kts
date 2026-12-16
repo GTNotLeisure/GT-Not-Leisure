@@ -74,7 +74,7 @@ tasks.named<Jar>("jar") {
 }
 
 minecraft {
-    extraRunJvmArguments.addAll("-Xmx8G", "-Xms8G", "-Dgtnhlib.dumpkeys=true")
+    extraRunJvmArguments.addAll("-Xmx8G", "-Xms8G")
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -83,6 +83,14 @@ tasks.withType<JavaCompile>().configureEach {
 
 sourceSets.test {
     compileClasspath += sourceSets.main.get().compileClasspath
+    runtimeClasspath += sourceSets.main.get().compileClasspath
+}
+
+tasks.test {
+    useJUnitPlatform()
+    // The downgrader's output collection can be empty during configuration on a clean checkout.
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
 }
 
 val runConfigs = listOf(

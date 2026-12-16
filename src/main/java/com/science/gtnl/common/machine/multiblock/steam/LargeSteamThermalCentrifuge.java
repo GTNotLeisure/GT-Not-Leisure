@@ -67,10 +67,8 @@ public class LargeSteamThermalCentrifuge extends SteamMultiMachineBase<LargeStea
                     LargeSteamThermalCentrifuge.class,
                     getCasingTextureID(),
                     1,
-                    SteamHatchElement.InputBus_Steam,
-                    SteamHatchElement.OutputBus_Steam,
-                    HatchElement.InputBus,
-                    HatchElement.OutputBus,
+                    STEAM_INPUT_BUS,
+                    STEAM_OUTPUT_BUS,
                     HatchElement.Maintenance))
             .addElement('B', MachineStructureElements.pipeCasing())
             .addElement('C', MachineStructureElements.fireboxCasing())

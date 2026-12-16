@@ -1,6 +1,7 @@
 package com.science.gtnl.common.crafting.quantum.crafting.inv;
 
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
+import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 
 import appeng.api.config.Actionable;
@@ -79,6 +80,10 @@ public class CraftingSimulationDiff {
             }
         }
         return true;
+    }
+
+    public long consumedAmount(AEKey key) {
+        return Math.max(0, -this.inventoryDelta.get(key));
     }
 
     public double getBytes() {

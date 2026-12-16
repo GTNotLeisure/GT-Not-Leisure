@@ -1,7 +1,6 @@
 package com.reavaritia;
 
 import net.minecraftforge.client.MinecraftForgeClient;
-import net.minecraftforge.common.MinecraftForge;
 
 import com.reavaritia.client.render.RenderChronarchClock;
 import com.reavaritia.client.render.RenderExtremeAnvil;
@@ -10,15 +9,12 @@ import com.reavaritia.common.ItemLoader;
 import com.reavaritia.common.blocks.tile.TileEntityExtremeAnvil;
 import com.reavaritia.common.entity.EntityChronarchClock;
 import com.reavaritia.common.entity.EntityExtremeAnvil;
-import com.reavaritia.utils.SubscribeEventClientUtils;
 
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.client.registry.RenderingRegistry;
-import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Optional;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
-import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import fox.spiteful.avaritia.render.CosmicItemRenderer;
 import gregtech.api.enums.Mods;
 
@@ -53,12 +49,4 @@ public class ClientProxy extends CommonProxy {
         super.postInit(event);
     }
 
-    @Override
-    public void preInit(FMLPreInitializationEvent event) {
-        MinecraftForge.EVENT_BUS.register(new SubscribeEventClientUtils());
-        FMLCommonHandler.instance()
-            .bus()
-            .register(new SubscribeEventClientUtils());
-        super.preInit(event);
-    }
 }

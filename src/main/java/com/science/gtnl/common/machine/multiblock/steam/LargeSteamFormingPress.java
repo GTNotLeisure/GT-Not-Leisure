@@ -67,10 +67,8 @@ public class LargeSteamFormingPress extends SteamMultiMachineBase<LargeSteamForm
                     LargeSteamFormingPress.class,
                     getCasingTextureID(),
                     1,
-                    SteamHatchElement.InputBus_Steam,
-                    SteamHatchElement.OutputBus_Steam,
-                    HatchElement.InputBus,
-                    HatchElement.OutputBus,
+                    STEAM_INPUT_BUS,
+                    STEAM_OUTPUT_BUS,
                     HatchElement.Maintenance))
             .addElement('B', MachineStructureElements.gearCasing())
             .addElement('C', MachineStructureElements.pipeCasing())

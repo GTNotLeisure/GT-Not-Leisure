@@ -10,6 +10,7 @@ import net.minecraft.util.EnumChatFormatting;
 import org.jetbrains.annotations.NotNull;
 
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.gui.modularui.multiblock.FOGExtractorModuleGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 
@@ -31,7 +32,7 @@ import lombok.Setter;
 import tectech.thing.metaTileEntity.multi.godforge.MTEBaseModule;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class FOGExtractorModule extends MTEBaseModule {
+public class FOGExtractorModule extends MTEBaseModule implements IMultiblockTooltipRules {
 
     public long EUt = 0;
     public int currentParallel = 0;

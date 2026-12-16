@@ -167,9 +167,10 @@ public class QuantumCraftingJob<StackType extends IAEStack<StackType>>
     @Override
     public boolean isSimulation() {
         final CraftingPlan result = this.plan;
-        return result == null || result.simulation()
-            || this.craftingMode != CraftingMode.IGNORE_MISSING && !result.missingItems()
-                .isEmpty();
+        if (result == null) return true;
+        if (result.missingItems()
+            .isEmpty()) return result.simulation();
+        return this.craftingMode != CraftingMode.IGNORE_MISSING;
     }
 
     @Override

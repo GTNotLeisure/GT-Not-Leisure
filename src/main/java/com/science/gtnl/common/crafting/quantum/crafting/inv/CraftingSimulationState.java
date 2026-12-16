@@ -19,14 +19,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.ObjLongConsumer;
 
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Iterables;
-import com.gtnllib.utils.LongMath;
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
+import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey2LongMap;
 import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyAmounts;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
@@ -36,6 +37,7 @@ import com.science.gtnl.common.crafting.quantum.crafting.CraftingPlan;
 import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -68,7 +70,7 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
     /**
      * Inputs supplied by graph boundaries while previewing a local compatibility unit.
      */
-    private final KeyCounter boundaryItems;
+    private final KeyCounter boundaryRequests = KeyCounter.checked();
     private @Nullable Set<AEKey> recordedReads;
     /**
      * Minimum amount of each item that needs to be extracted from the network. This is the maximum of (unmodified -
@@ -86,14 +88,13 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
         this.loadedFuzzyGroups = new ReferenceOpenHashSet<>(1);
         this.emittedItems = KeyCounter.checked();
         this.pseudoItems = KeyCounter.checked();
-        this.boundaryItems = KeyCounter.checked();
         this.requiredExtract = KeyCounter.checked();
         this.crafts.defaultReturnValue(0);
     }
 
     public static CraftingPlan buildCraftingPlan(CraftingSimulationState state, CraftingCalculation calculation,
         long calculatedAmount) {
-        return new CraftingPlan(
+        var plan = new CraftingPlan(
             new GenericStack(calculation.getOutput(), calculatedAmount),
             (long) Math.ceil(state.bytes),
             calculation.isSimulation(),
@@ -102,6 +103,8 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
             calculation.getMissingItems(),
             state.crafts,
             null);
+        plan.recordRecursiveReserveTargets(calculation.recursiveReserveTargets());
+        return plan;
     }
 
     protected abstract long simulateExtractParent(AEKey what);
@@ -119,10 +122,10 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
 
     final void copyFuzzyTo(AEKey what, CraftingSimulationState child) {
         cacheFuzzy(what);
-        modifiableCache.forEachFuzzy(what, FuzzyMode.IGNORE_ALL, (key, amount) -> {
-            // Match findFuzzyTemplates followed by extract(SIMULATE), including local boundary stock.
-            if (amount > 0) child.cacheInherited(key, LongMath.saturatedAdd(amount, boundaryItems.get(key)));
-        });
+        modifiableCache.forEachFuzzy(
+            what,
+            FuzzyMode.IGNORE_ALL,
+            (key, amount) -> { if (amount > 0) child.cacheInherited(key, amount); });
     }
 
     private void cacheFuzzy(AEKey what) {
@@ -154,20 +157,12 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
 
     @Override
     public long extract(AEKey what, long amount, Actionable mode) {
-        long boundaryExtracted = Math.min(this.boundaryItems.get(what), amount);
-        if (mode == Actionable.MODULATE && boundaryExtracted > 0) {
-            this.boundaryItems.remove(what, boundaryExtracted);
-        }
-        if (boundaryExtracted == amount) {
-            return boundaryExtracted;
-        }
-
         cacheFuzzy(what);
 
         var cachedAmount = modifiableCache.get(what);
-        if (cachedAmount == 0) return boundaryExtracted;
+        if (cachedAmount == 0) return 0;
 
-        long extracted = Math.min(cachedAmount, amount - boundaryExtracted);
+        long extracted = Math.min(cachedAmount, amount);
         if (mode == Actionable.MODULATE) {
             modifiableCache.remove(what, extracted);
         }
@@ -176,7 +171,7 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
             updateRequiredExtract(what, unmodifiedCache.get(what) - modifiableCache.get(what));
         }
 
-        return boundaryExtracted + extracted;
+        return extracted;
     }
 
     @Nullable
@@ -204,10 +199,14 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
         }
     }
 
-    public void insertBoundary(AEKey what, long amount) {
-        if (amount > 0) {
-            this.boundaryItems.add(what, amount);
-        }
+    public void recordBoundaryRequest(AEKey what, long amount) {
+        if (amount > 0) this.boundaryRequests.add(what, amount);
+    }
+
+    public KeyCounter getBoundaryDemands() {
+        var result = KeyCounter.checked();
+        result.addAll(this.boundaryRequests);
+        return result;
     }
 
     /**
@@ -278,6 +277,7 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
         this.modifiableCache.forEach(
             (ObjLongConsumer<? super AEKey>) (key, amount) -> parent
                 .applyInventoryDelta(key, amount - this.unmodifiedCache.get(key)));
+        parent.boundaryRequests.addAll(this.boundaryRequests);
         parent.applyAdditionalChanges(this.emittedItems, this.pseudoItems, this.crafts, this.bytes);
     }
 
@@ -287,7 +287,16 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
 
     public long getAvailableAmount(AEKey what) {
         cacheFuzzy(what);
-        return LongMath.saturatedAdd(this.modifiableCache.get(what), this.boundaryItems.get(what));
+        return this.modifiableCache.get(what);
+    }
+
+    public void applyIndexedResult(AEKey key, long initial, long remaining, long required) {
+        cacheFuzzy(key);
+        if (remaining < 0 || required < 0 || required > initial || modifiableCache.get(key) != initial) {
+            throw new IllegalStateException("Indexed inventory does not match its source");
+        }
+        if (remaining != initial) modifiableCache.set(key, remaining);
+        updateRequiredExtract(key, KeyAmounts.add(key, unmodifiedCache.get(key) - initial, required));
     }
 
     public long getAvailableNonProducedAmount(AEKey what) {
@@ -308,36 +317,37 @@ public abstract class CraftingSimulationState implements ICraftingSimulationStat
     }
 
     /**
-     * Amount of the key the planned crafts produce beyond what they consume themselves. A catalyst a pattern gives back
-     * is not produced: it has to exist before the first craft.
+     * Sum positive per-recipe net output for all requested keys in one pass over the plan.
+     * A returned catalyst contributes no net output and must be present before the first craft.
      */
-    public long getNetCraftedAmount(AEKey what) {
-        long amount = 0;
-        for (Object2LongMap.Entry<IPatternDetails> entry : this.crafts.object2LongEntrySet()) {
+    public void addNetCraftedAmounts(AEKey2LongMap requested) {
+        if (requested.isEmpty()) return;
+        var produced = new AEKey2LongMap.CheckedOpenHashMap();
+        Consumer<GenericStack> collect = output -> {
+            if (requested.containsKey(output.what())) produced.addTo(output.what(), output.amount());
+        };
+        for (var it = Object2LongMaps.fastIterator(crafts); it.hasNext();) {
+            var entry = it.next();
             var pattern = entry.getKey();
-            long net = 0;
-            for (var output : pattern.getOutputs()) {
-                if (what.matches(output)) {
-                    net = KeyAmounts.add(what, net, output.amount());
-                }
-            }
-            if (net <= 0) {
-                continue;
-            }
+            pattern.getOutputs()
+                .forEach(collect);
+            if (produced.isEmpty()) continue;
             for (var input : pattern.getInputs()) {
-                var possibleInputs = input.possibleInputs();
-                if (possibleInputs.length > 0 && what.matches(possibleInputs[0])) {
-                    net = KeyAmounts.subtract(
-                        what,
-                        net,
-                        KeyAmounts.multiply(what, possibleInputs[0].amount(), input.getMultiplier()));
-                }
+                var options = input.possibleInputs();
+                if (options.length == 0) continue;
+                var first = options[0];
+                var key = first.what();
+                if (produced.containsKey(key))
+                    produced.addTo(key, -KeyAmounts.multiply(key, first.amount(), input.getMultiplier()));
             }
-            if (net > 0) {
-                amount = KeyAmounts.add(what, amount, KeyAmounts.multiply(what, net, entry.getLongValue()));
+            for (var outputs = Object2LongMaps.fastIterator(produced); outputs.hasNext();) {
+                var output = outputs.next();
+                long net = output.getLongValue();
+                if (net > 0)
+                    requested.addTo(output.getKey(), KeyAmounts.multiply(output.getKey(), net, entry.getLongValue()));
             }
+            produced.clear();
         }
-        return amount;
     }
 
     public void ignore(AEKey stack) {

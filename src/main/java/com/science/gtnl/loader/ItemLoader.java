@@ -4,6 +4,7 @@ import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 import static com.science.gtnl.common.item.items.SuspiciousStew.registerFlower;
 
 import java.util.List;
+import java.util.Locale;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
@@ -30,6 +31,7 @@ import com.science.gtnl.common.item.items.FakeItemSiren;
 import com.science.gtnl.common.item.items.GTNLItemBucket;
 import com.science.gtnl.common.item.items.ItemElainaBrooch;
 import com.science.gtnl.common.item.items.ItemElainaBroom;
+import com.science.gtnl.common.item.items.ItemInterfacePart;
 import com.science.gtnl.common.item.items.ItemMEMiniPortableTerminal;
 import com.science.gtnl.common.item.items.ItemMajoBroom;
 import com.science.gtnl.common.item.items.ItemMajoWand;
@@ -80,6 +82,8 @@ import com.science.gtnl.common.item.items.equipment.EnergyModuleItem;
 import com.science.gtnl.common.item.items.equipment.RailgunModuleItem;
 import com.science.gtnl.common.item.items.fuelRod.FuelRod;
 import com.science.gtnl.common.item.items.fuelRod.FuelRodDepleted;
+import com.science.gtnl.common.part.PartP2PSuperDualInterface;
+import com.science.gtnl.common.part.PartP2PSuperInterface;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.enums.ModsItemlist;
 import com.science.gtnl.utils.text.AnimatedText;
@@ -309,11 +313,23 @@ public class ItemLoader {
         .tab(GTNLCreativeTabs.GTNotLeisureBlock)
         .bind(GTNLItemList.PartSuperInterface::set)
         .register();
+    public static ItemInterfacePart<PartP2PSuperInterface> p2pSuperInterface = ITEMS
+        .item("part_p2p_super_interface", new ItemInterfacePart<>(PartP2PSuperInterface::new))
+        .texture("appliedenergistics2:ItemPart.P2PTunnel")
+        .tab(GTNLCreativeTabs.GTNotLeisureBlock)
+        .bind(GTNLItemList.PartP2PSuperInterface::set)
+        .register();
     public static ItemPartSuperDualInterface superDualInterface = ITEMS
         .item("part_super_dual_interface", new ItemPartSuperDualInterface())
         .texture(RESOURCE_ROOT_ID + ":super_dual_interface")
         .tab(GTNLCreativeTabs.GTNotLeisureBlock)
         .bind(GTNLItemList.PartSuperDualInterface::set)
+        .register();
+    public static ItemInterfacePart<PartP2PSuperDualInterface> p2pSuperDualInterface = ITEMS
+        .item("part_p2p_super_dual_interface", new ItemInterfacePart<>(PartP2PSuperDualInterface::new))
+        .texture("appliedenergistics2:ItemPart.P2PTunnel")
+        .tab(GTNLCreativeTabs.GTNotLeisureBlock)
+        .bind(GTNLItemList.PartP2PSuperDualInterface::set)
         .register();
     public static ItemPartActiveFormationPlane activeFormationPlane = ITEMS
         .item("part_active_formation_plane", new ItemPartActiveFormationPlane())
@@ -389,7 +405,7 @@ public class ItemLoader {
         var subDyeFluid = new ItemInfinityCell.SubItem[colors.length];
         for (int i = 0; i < colors.length; i++) {
             String color = colors[i];
-            String fluidName = "dye.chemical.dye" + color.toLowerCase();
+            String fluidName = "dye.chemical.dye" + color.toLowerCase(Locale.ROOT);
             subDyeFluid[i] = ItemInfinityCell.SubItem.getInstance(FluidRegistry.getFluid(fluidName));
         }
         infinityDyeFluidCell = ItemInfinityCell.getSubItem(
@@ -752,6 +768,7 @@ public class ItemLoader {
             new ItemStack(ItemLoader.satietyRing, 1),
             AnimatedTooltipHandler
                 .buildTextWithAnimatedEnd(AnimatedTooltipHandler.text("Most machine recipe by zero_CM")));
+        AnimatedTooltipHandler.addItemTooltip(GTNLItemList.WirelessFrequencyCard.get(1), AnimatedText.AUTHOR_LINEBROKE);
         AnimatedTooltipHandler.addItemTooltip(GTNLItemList.MultiblockProjector.get(1), AnimatedText.AUTHOR_LINEBROKE);
     }
 

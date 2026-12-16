@@ -4,19 +4,23 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import net.minecraft.inventory.InventoryCrafting;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.Nullable;
 
 import com.gtnllib.utils.LongMath;
+import com.science.gtnl.common.crafting.quantum.ae2.QuantumAssemblerPattern;
 import com.science.gtnl.common.crafting.quantum.api.crafting.IAssemblerPattern;
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyAmounts;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
+import com.science.gtnl.common.crafting.quantum.core.localization.PlayerMessages;
 import com.science.gtnl.common.crafting.quantum.crafting.execution.CraftingCpuHelper;
 import com.science.gtnl.common.crafting.quantum.crafting.inv.ICraftingInventory;
 
@@ -41,10 +45,13 @@ public class CraftingAssemblerSimulation {
     private final World level;
     private final Map<List<List<GenericStack>>, Evaluation> results = boundedCache();
     private final Map<Validity, Boolean> valid = boundedCache();
-    private final Map<Selection, Result> selections = boundedCache();
+    private final Map<Selection, SelectionOutcome> selections = boundedCache();
+    private @Nullable SelectionFailure lastFailure;
     private @Nullable Grid scratch;
     private boolean defaultEvaluated;
     private @Nullable Evaluation defaultEvaluation;
+    private @Nullable QuantumAssemblerPattern.AssemblyFailure assemblyFailure;
+    private final Consumer<QuantumAssemblerPattern.AssemblyFailure> assemblyDiagnostics = failure -> assemblyFailure = failure;
 
     public CraftingAssemblerSimulation(IAssemblerPattern pattern, World level) {
         this.pattern = pattern;
@@ -120,6 +127,7 @@ public class CraftingAssemblerSimulation {
         if (CraftingCalculation.isCalculationThread()) {
             return CraftingCalculation.runOnMainThread(() -> select(inventory, allowMissing, inputBudgets));
         }
+        lastFailure = null;
         var inputs = pattern.getInputs();
         if (inputBudgets != null && inputBudgets.length != inputs.length)
             throw new IllegalArgumentException("Input budgets do not match pattern slots");
@@ -136,15 +144,23 @@ public class CraftingAssemblerSimulation {
             var budget = inputBudgets == null ? null : inputBudgets[inputIndex];
             var options = new ObjectArrayList<GenericStack>();
             var seen = new ObjectOpenHashSet<GenericStack>();
+            int templatesSeen = 0, understockedTemplates = 0, invalidTemplates = 0;
             for (var possible : input.possibleInputs()) {
                 for (var key : inventory.findFuzzyTemplates(possible.what())) {
+                    templatesSeen++;
                     if (!available.containsKey(key)) {
                         available.put(key, inventory.extract(key, capacity, Actionable.SIMULATE));
                     }
-                    if (available.getLong(key) < possible.amount()) continue;
-                    if (budget != null && budget.get(key) < possible.amount()) continue;
+                    if (available.getLong(key) < possible.amount()
+                        || budget != null && budget.get(key) < possible.amount()) {
+                        understockedTemplates++;
+                        continue;
+                    }
                     var option = new GenericStack(key, possible.amount());
-                    if (seen.add(option) && accepts(input, key)) options.add(option);
+                    if (seen.add(option)) {
+                        if (accepts(input, key)) options.add(option);
+                        else invalidTemplates++;
+                    }
                 }
             }
             options.sort(Comparator.comparingInt(o -> pattern.candidatePriority(o.what())));
@@ -156,13 +172,32 @@ public class CraftingAssemblerSimulation {
                 if ((budget == null || budget.get(first.what()) >= first.amount()) && !options.contains(first))
                     options.add(first);
             }
-            if (options.isEmpty()) return null;
+            if (options.isEmpty()) {
+                lastFailure = new SelectionFailure(
+                    PlayerMessages.CraftingNoInputCandidate,
+                    inputIndex,
+                    allowMissing,
+                    available,
+                    null,
+                    null,
+                    0,
+                    0,
+                    templatesSeen,
+                    understockedTemplates,
+                    invalidTemplates);
+                return null;
+            }
             choices.add(options);
         }
         // Only simultaneous input capacity matters to a grid choice. Larger stock counts may change between
         // crafts without changing this search. New variants, depleted inputs and missing-item mode remain in the key.
         var selection = new Selection(choices, available, allowMissing);
-        if (inputBudgets == null && selections.containsKey(selection)) return selections.get(selection);
+        var cachedSelection = inputBudgets == null ? selections.get(selection) : null;
+        if (cachedSelection instanceof Result result) return result;
+        if (cachedSelection instanceof SelectionFailure failure) {
+            lastFailure = failure;
+            return null;
+        }
         var order = new Integer[inputs.length];
         for (int i = 0; i < order.length; i++) order[i] = i;
         Arrays.sort(
@@ -173,10 +208,24 @@ public class CraftingAssemblerSimulation {
         var search = new Search(available, inputs, choices, order, allowMissing, inputBudgets);
         search.visit(0, 0);
         var result = search.best == null ? null : result(search.bestInputs, search.best);
+        if (result == null) {
+            lastFailure = new SelectionFailure(
+                search.failureReason(),
+                -1,
+                allowMissing,
+                available,
+                search.firstRejectedInputs,
+                search.firstRejected,
+                search.completeChoices,
+                search.stockRejections,
+                0,
+                0,
+                0);
+        }
         // A large search may have evicted its winning grid. Keep that evaluation for narrower replay inventories.
         if (search.best != null) results.put(search.bestInputs, search.best);
         // Live budget groups are deliberately excluded from the inventory-only selection cache.
-        if (inputBudgets == null) selections.put(selection, result);
+        if (inputBudgets == null) selections.put(selection, result == null ? lastFailure : result);
         // An exhaustive missing-mode search that found a fully stocked grid also solved real-stock mode,
         // provided that mode enumerates exactly the same choices. A truncated search cannot prove this.
         if (inputBudgets == null && allowMissing
@@ -192,7 +241,14 @@ public class CraftingAssemblerSimulation {
         var probe = new Validity(input, key);
         var cached = valid.get(probe);
         if (cached != null) return cached;
-        boolean accepted = pattern.acceptsCandidate(input, key, level);
+        boolean accepted;
+        try {
+            accepted = pattern.acceptsCandidate(input, key, level);
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException(
+                "Assembler callback failed: stage=validateInput, candidate=" + key.toTag() + ", " + describePattern(),
+                failure);
+        }
         valid.put(probe, accepted);
         return accepted;
     }
@@ -217,26 +273,28 @@ public class CraftingAssemblerSimulation {
     }
 
     public @Nullable KeyCounter defaultRemainders() {
+        if (defaultEvaluated) return defaultEvaluation == null ? null : defaultEvaluation.returned;
         if (CraftingCalculation.isCalculationThread()) {
             return CraftingCalculation.runOnMainThread(this::defaultRemainders);
         }
-        var result = defaultEvaluation;
-        if (!defaultEvaluated) {
-            var inputs = pattern.getInputs();
-            var selected = new ObjectArrayList<List<GenericStack>>(inputs.length);
-            for (var input : inputs) {
-                var possible = input.possibleInputs();
-                var bag = new ObjectArrayList<GenericStack>(possible.length == 0 ? 0 : 1);
-                if (possible.length > 0) bag.add(
-                    new GenericStack(
-                        possible[0].what(),
-                        KeyAmounts.multiply(possible[0].what(), possible[0].amount(), input.getMultiplier())));
-                selected.add(bag);
+        var inputs = pattern.getInputs();
+        var selected = new ObjectArrayList<List<GenericStack>>(inputs.length);
+        for (var input : inputs) {
+            var possible = input.possibleInputs();
+            if (possible.length == 0) {
+                defaultEvaluated = true;
+                return null;
             }
-            defaultEvaluation = result = evaluate(selected);
-            defaultEvaluated = true;
+            var bag = new ObjectArrayList<GenericStack>(1);
+            bag.add(
+                new GenericStack(
+                    possible[0].what(),
+                    KeyAmounts.multiply(possible[0].what(), possible[0].amount(), input.getMultiplier())));
+            selected.add(bag);
         }
-        return result == null ? null : result.returned;
+        defaultEvaluation = evaluate(selected);
+        defaultEvaluated = true;
+        return defaultEvaluation.returned;
     }
 
     public boolean hasFixedResultWithoutRemainders() {
@@ -247,42 +305,178 @@ public class CraftingAssemblerSimulation {
         return returned != null && returned.isEmpty();
     }
 
-    private @Nullable Evaluation evaluate(List<List<GenericStack>> inputs) {
-        if (results.containsKey(inputs)) return results.get(inputs);
+    private Evaluation evaluate(List<List<GenericStack>> inputs) {
+        var cached = results.get(inputs);
+        if (cached != null) return cached;
         if (scratch == null) scratch = new Grid(inputs.size());
-        Evaluation evaluated;
-        try {
-            evaluated = evaluateUncached(inputs, scratch);
-        } catch (RuntimeException invalidGrid) {
-            evaluated = null;
-        }
+        var evaluated = evaluateUncached(inputs, scratch);
         results.put(inputs, evaluated);
         return evaluated;
     }
 
-    private @Nullable Evaluation evaluateUncached(List<List<GenericStack>> inputs, Grid scratch) {
+    private Evaluation evaluateUncached(List<List<GenericStack>> inputs, Grid scratch) {
         // The adapter may consume its input table or write only occupied grid slots. Reset both before reuse.
         // No scratch counter or ItemStack is retained in an evaluation or a selected result.
         scratch.fill(inputs);
         var grid = scratch.inventory;
-        pattern.fillCraftingGrid(scratch.table, grid::setInventorySlotContents);
-        if (!pattern.getPrimaryOutput()
-            .equals(pattern.assemble(grid, level))) return null;
-        var returns = KeyCounter.checked();
-        for (var remaining : pattern.getRemainingItems(grid)) {
-            var stack = remaining;
-            if (stack != null) returns.add(stack.what(), stack.amount());
-        }
-        long reusable = 0;
-        for (var returned : returns) {
-            for (var input : pattern.getInputs()) {
-                if (accepts(input, returned.getKey())) {
-                    reusable = LongMath.saturatedAdd(reusable, returned.getLongValue());
-                    break;
+        String stage = "fillCraftingGrid";
+        try {
+            pattern.fillCraftingGrid(scratch.table, grid::setInventorySlotContents);
+            stage = "assemble";
+            assemblyFailure = null;
+            // Subclasses may override assemble; their callback must keep its original virtual dispatch.
+            var actual = pattern.getClass() == QuantumAssemblerPattern.class
+                ? ((QuantumAssemblerPattern) pattern).assemble(grid, level, assemblyDiagnostics)
+                : pattern.assemble(grid, level);
+            if (!pattern.getPrimaryOutput()
+                .equals(actual)) {
+                var observedGrid = new String[grid.getSizeInventory()];
+                for (int slot = 0; slot < observedGrid.length; slot++) {
+                    var item = grid.getStackInSlot(slot);
+                    observedGrid[slot] = item == null ? "EMPTY"
+                        : item.writeToNBT(new NBTTagCompound())
+                            .toString();
+                }
+                return new Evaluation(null, 0, actual, observedGrid, assemblyFailure);
+            }
+            stage = "getRemainingItems";
+            var returns = KeyCounter.checked();
+            for (var stack : pattern.getRemainingItems(grid)) {
+                if (stack != null) returns.add(stack.what(), stack.amount());
+            }
+            long reusable = 0;
+            stage = "validateRemainder";
+            for (var returned : returns) {
+                for (var input : pattern.getInputs()) {
+                    if (accepts(input, returned.getKey())) {
+                        reusable = LongMath.saturatedAdd(reusable, returned.getLongValue());
+                        break;
+                    }
                 }
             }
+            return new Evaluation(returns, reusable, null, null, null);
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException(
+                "Assembler callback failed: stage=" + stage
+                    + ", "
+                    + describePattern()
+                    + ", selectedInputs="
+                    + describeInputs(inputs),
+                failure);
         }
-        return new Evaluation(returns, reusable);
+    }
+
+    CraftBranchFailure selectionFailure(AEKey what, long amount, String stage) {
+        var failure = java.util.Objects.requireNonNull(lastFailure, "select must fail before reporting its failure");
+        var reported = CraftBranchFailure.diagnosed(
+            what,
+            amount,
+            failure.reason(),
+            "stage=" + stage + ", " + describePattern() + ", " + failure.describe());
+        if (failure.rejected() != null && failure.rejected()
+            .assemblyFailure() != null) {
+            var cause = failure.rejected()
+                .assemblyFailure()
+                .cause();
+            if (cause != null) reported.initCause(cause);
+        }
+        return reported;
+    }
+
+    String describePattern() {
+        var detail = new StringBuilder("patternClass=").append(
+            pattern.getClass()
+                .getName())
+            .append(", definition=")
+            .append(pattern)
+            .append(", expectedOutput=")
+            .append(describeStack(pattern.getPrimaryOutput()))
+            .append(", declaredInputs=[");
+        var inputs = pattern.getInputs();
+        for (int slot = 0, size = inputs.length; slot < size; slot++) {
+            detail.append(slot)
+                .append(" multiplier=")
+                .append(inputs[slot].getMultiplier())
+                .append(" options=[");
+            for (var option : inputs[slot].possibleInputs()) detail.append(describeStack(option))
+                .append(';');
+            detail.append("];");
+        }
+        return detail.append(']')
+            .toString();
+    }
+
+    private static String describeStack(@Nullable GenericStack stack) {
+        return stack == null ? "EMPTY"
+            : stack.what()
+                .toTag() + " x "
+                + stack.amount();
+    }
+
+    private static String describeInputs(List<List<GenericStack>> inputs) {
+        var result = new StringBuilder("[");
+        int[] slot = { 0 };
+        CollectionLoops.forEach(inputs, bag -> {
+            result.append(" slot ")
+                .append(slot[0]++)
+                .append('=');
+            CollectionLoops.forEach(
+                bag,
+                stack -> result.append(describeStack(stack))
+                    .append(';'));
+        });
+        return result.append(']')
+            .toString();
+    }
+
+    private record SelectionFailure(PlayerMessages reason, int slot, boolean allowMissing,
+        Object2LongMap<AEKey> available, @Nullable List<List<GenericStack>> rejectedInputs,
+        @Nullable Evaluation rejected, int evaluatedGrids, long stockRejections, int templatesSeen,
+        int understockedTemplates, int invalidTemplates) implements SelectionOutcome {
+
+        String describe() {
+            var detail = new StringBuilder("allowMissing=").append(allowMissing)
+                .append(", inputSlot=")
+                .append(slot)
+                .append(", evaluatedGrids=")
+                .append(evaluatedGrids)
+                .append(", gridLimit=")
+                .append(MAX_GRID_CHOICES)
+                .append(", stockRejectedBranches=")
+                .append(stockRejections)
+                .append(", observedStock=[");
+            available.forEach(
+                (key, amount) -> detail.append(key.toTag())
+                    .append('=')
+                    .append(amount)
+                    .append(';'));
+            detail.append(']');
+            if (slot >= 0) detail.append(", templatesSeen=")
+                .append(templatesSeen)
+                .append(", understockedTemplates=")
+                .append(understockedTemplates)
+                .append(", invalidTemplates=")
+                .append(invalidTemplates);
+            if (rejected != null) {
+                detail.append(", firstRejectedInputs=")
+                    .append(describeInputs(rejectedInputs))
+                    .append(", actualOutput=")
+                    .append(describeStack(rejected.actualOutput()))
+                    .append(", observedGrid=[");
+                var grid = rejected.observedGrid();
+                for (int i = 0, size = grid.length; i < size; i++) detail.append(i)
+                    .append('=')
+                    .append(grid[i])
+                    .append(';');
+                detail.append(']');
+                var nativeFailure = rejected.assemblyFailure();
+                if (nativeFailure != null) detail.append(", nativeRejection=")
+                    .append(
+                        nativeFailure.reason()
+                            .getTranslationKey());
+            }
+            return detail.toString();
+        }
     }
 
     private Result result(List<List<GenericStack>> inputs, Evaluation evaluated) {
@@ -323,7 +517,8 @@ public class CraftingAssemblerSimulation {
     }
 
     // Borrowed, read-only material accounts. The simulator never changes a published result.
-    public record Result(List<List<GenericStack>> inputs, KeyCounter consumed, KeyCounter returned, KeyCounter output) {
+    public record Result(List<List<GenericStack>> inputs, KeyCounter consumed, KeyCounter returned, KeyCounter output)
+        implements SelectionOutcome {
 
         public long batchSize(ICraftingInventory inventory, long limit) {
             for (var entry : consumed) {
@@ -338,7 +533,11 @@ public class CraftingAssemblerSimulation {
 
     private record Validity(IPatternDetails.IInput input, AEKey key) {}
 
-    private record Evaluation(KeyCounter returned, long reusable) {}
+    private record Evaluation(@Nullable KeyCounter returned, long reusable, @Nullable GenericStack actualOutput,
+        String @Nullable [] observedGrid, @Nullable QuantumAssemblerPattern.AssemblyFailure assemblyFailure) {}
+
+    private sealed interface SelectionOutcome permits Result,SelectionFailure {
+    }
 
     private static class Grid {
 
@@ -379,6 +578,18 @@ public class CraftingAssemblerSimulation {
         private Evaluation best;
         private List<List<GenericStack>> bestInputs;
 
+        private Evaluation firstRejected;
+        private List<List<GenericStack>> firstRejectedInputs;
+        private long stockRejections;
+
+        private PlayerMessages failureReason() {
+            if (completeChoices >= MAX_GRID_CHOICES || searchSteps >= MAX_SEARCH_STEPS)
+                return PlayerMessages.CraftingGridSearchLimit;
+            if (firstRejected == null) return PlayerMessages.CraftingGridInsufficientStock;
+            var nativeFailure = firstRejected.assemblyFailure();
+            return nativeFailure == null ? PlayerMessages.CraftingGridOutputMismatch : nativeFailure.reason();
+        }
+
         private Search(Object2LongMap<AEKey> available, IPatternDetails.IInput[] inputs,
             List<List<GenericStack>> options, Integer[] order, boolean allowMissing,
             KeyCounter @Nullable [] inputBudgets) {
@@ -414,9 +625,16 @@ public class CraftingAssemblerSimulation {
                     key.add(stacks);
                 }
                 var result = evaluate(key);
+                if (result.returned() == null) {
+                    if (firstRejected == null) {
+                        firstRejected = result;
+                        firstRejectedInputs = key;
+                    }
+                    return;
+                }
                 // Damage values and NBT are opaque recipe state. Prefer grids that return usable inputs,
                 // so a consumable alternative cannot crowd a circulating tool out of every slot.
-                if (result != null && (missing < bestMissing || best == null || result.reusable() > best.reusable())) {
+                if (missing < bestMissing || best == null || result.reusable() > best.reusable()) {
                     best = result;
                     bestInputs = key;
                     bestMissing = missing;
@@ -446,7 +664,10 @@ public class CraftingAssemblerSimulation {
                 long already = taken.get(option.what());
                 long available = Math.max(0, held - already);
                 long addedMissing = Math.max(0, count - available);
-                if (addedMissing > 0 && !allowMissing) continue;
+                if (addedMissing > 0 && !allowMissing) {
+                    stockRejections++;
+                    continue;
+                }
                 if (addedMissing > 0 && !option.equals(inputs[index].possibleInputs()[0])) continue;
                 taken.add(option.what(), count);
                 if (spent != null) spent.add(option.what(), count);

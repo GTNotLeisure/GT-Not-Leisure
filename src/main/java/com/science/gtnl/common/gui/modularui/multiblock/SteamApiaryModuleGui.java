@@ -34,7 +34,6 @@ import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.utils.item.ItemStackHandler;
 import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
-import com.cleanroommc.modularui.value.sync.DynamicLinkedSyncHandler;
 import com.cleanroommc.modularui.value.sync.DynamicSyncHandler;
 import com.cleanroommc.modularui.value.sync.GenericListSyncHandler;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
@@ -44,8 +43,6 @@ import com.cleanroommc.modularui.widget.EmptyWidget;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.DynamicSyncedWidget;
-import com.cleanroommc.modularui.widgets.ItemDisplayWidget;
-import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.SlotGroup;
@@ -60,10 +57,7 @@ import codechicken.nei.SearchField;
 import forestry.api.apiculture.EnumBeeType;
 import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.modularui2.GTWidgetThemes;
-import gregtech.api.util.GTUtility;
 import gregtech.common.modularui2.widget.SlotLikeButtonWidget;
-import it.unimi.dsi.fastutil.objects.Object2DoubleMap;
-import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -80,8 +74,6 @@ public class SteamApiaryModuleGui extends GTNLSteamMultiBlockBaseGui {
     private static final String BEE_SLOT_LIST_SYNC_KEY = "steamApiaryBeeSlots";
     private static final String BEE_SLOT_WIDGET_SYNC_KEY = "steamApiaryBeeSlotWidget";
     private static final String BEE_CLICK_SYNC_KEY = "steamApiaryBeeClick";
-    private static final String DROP_PROGRESS_SYNC_KEY = "steamApiaryDropProgress";
-    private static final String DROP_PROGRESS_WIDGET_SYNC_KEY = "steamApiaryDropProgressWidget";
     private static final int TERMINAL_WIDTH = 190;
     private static final int TERMINAL_HEIGHT = 94;
     private static final int TERMINAL_TEXT_WIDTH = TERMINAL_WIDTH - 4;
@@ -118,18 +110,6 @@ public class SteamApiaryModuleGui extends GTNLSteamMultiBlockBaseGui {
 
     @Override
     protected void registerSyncValues(PanelSyncManager syncManager) {
-        GenericListSyncHandler<DropEntry> dropProgressSyncer = GenericListSyncHandler.<DropEntry>builder()
-            .getter(this::createDropEntries)
-            .setter(this::setClientDropEntries)
-            .serializer(DropEntry::write)
-            .deserializer(DropEntry::read)
-            .equals(SteamApiaryModuleGui::areDropEntriesEqual)
-            .build();
-        syncManager.syncValue(DROP_PROGRESS_SYNC_KEY, dropProgressSyncer);
-        syncManager.syncValue(
-            DROP_PROGRESS_WIDGET_SYNC_KEY,
-            new DynamicLinkedSyncHandler<>(dropProgressSyncer)
-                .widgetProvider((panelSyncManager, syncValue) -> createDropProgressWidget(syncValue.getValue())));
         super.registerSyncValues(syncManager);
 
         mainSyncManager = syncManager;
@@ -219,22 +199,6 @@ public class SteamApiaryModuleGui extends GTNLSteamMultiBlockBaseGui {
     @Override
     protected int getTerminalWidgetHeight() {
         return TERMINAL_HEIGHT;
-    }
-
-    @Override
-    protected ListWidget<IWidget, ?> createTerminalTextWidget(PanelSyncManager syncManager, ModularPanel parent) {
-        GenericListSyncHandler<DropEntry> dropProgressSyncer = getDropProgressSyncer(syncManager);
-        IntSyncValue maxProgressTimeSyncer = (IntSyncValue) syncManager.getSyncHandlerFromMapKey("maxProgressTime:0");
-        return super.createTerminalTextWidget(syncManager, parent).child(
-            IKey.dynamic(this::createProgressText)
-                .asWidget()
-                .textAlign(Alignment.CenterLeft)
-                .fullWidth()
-                .height(10)
-                .setEnabledIf(
-                    widget -> maxProgressTimeSyncer.getIntValue() > 0 && dropProgressSyncer.getValue()
-                        .isEmpty()))
-            .child(createDropProgressWidget(syncManager));
     }
 
     @Override
@@ -631,117 +595,6 @@ public class SteamApiaryModuleGui extends GTNLSteamMultiBlockBaseGui {
         }
     }
 
-    private List<DropEntry> createDropEntries() {
-        List<DropEntry> entries = new ObjectArrayList<>(steamApiary.dropProgress.size());
-        for (Object2DoubleMap.Entry<ItemId> drop : steamApiary.dropProgress.object2DoubleEntrySet()) {
-            ItemStack stack = SteamApiaryModule.BeeSimulator.dropstacks.get(drop.getKey());
-            if (stack == null) continue;
-            entries.add(new DropEntry(stack.copy(), drop.getDoubleValue()));
-        }
-        entries.sort(
-            Comparator.comparing(
-                entry -> entry.stack()
-                    .getDisplayName()));
-        return entries;
-    }
-
-    private void setClientDropEntries(List<DropEntry> entries) {
-        Object2DoubleOpenHashMap<ItemStack> progress = new Object2DoubleOpenHashMap<>(entries.size());
-        for (DropEntry entry : entries) {
-            progress.put(entry.stack(), entry.progress());
-        }
-    }
-
-    private List<IWidget> createDropRows(List<DropEntry> drops) {
-        if (drops == null || drops.isEmpty()) return List.of();
-        Object2IntOpenHashMap<ItemId> outputCounts = steamApiary.getOutputItemCounts(steamApiary.mOutputItems);
-        List<DropEntry> sortedDrops = new ObjectArrayList<>(drops);
-        sortedDrops.sort(
-            Comparator.comparingInt((DropEntry entry) -> outputCounts.getInt(ItemId.createNoCopy(entry.stack())))
-                .reversed());
-        List<IWidget> rows = new ObjectArrayList<>(sortedDrops.size() + 1);
-        rows.add(
-            IKey.dynamic(this::createProgressText)
-                .asWidget()
-                .textAlign(Alignment.CenterLeft)
-                .fullWidth()
-                .height(10));
-        for (DropEntry drop : sortedDrops) {
-            int outputSize = outputCounts.getInt(ItemId.createNoCopy(drop.stack()));
-            if (outputSize != 0) {
-                rows.add(createDropRow(drop.stack(), outputSize));
-            }
-        }
-        return rows;
-    }
-
-    private IWidget createDropProgressWidget(PanelSyncManager syncManager) {
-        DynamicLinkedSyncHandler<?> dropProgressWidgetSyncer = syncManager
-            .findSyncHandler(DROP_PROGRESS_WIDGET_SYNC_KEY, DynamicLinkedSyncHandler.class);
-        GenericListSyncHandler<DropEntry> dropProgressSyncer = getDropProgressSyncer(syncManager);
-        return new DynamicSyncedWidget<>().syncHandler(dropProgressWidgetSyncer)
-            .initialChild(createDropProgressWidget(List.of()))
-            .fullWidth()
-            .setEnabledIf(
-                widget -> !dropProgressSyncer.getValue()
-                    .isEmpty());
-    }
-
-    private IWidget createDropProgressWidget(List<DropEntry> drops) {
-        return new ListWidget<>().fullWidth()
-            .crossAxisAlignment(Alignment.CrossAxis.START)
-            .children(createDropRows(drops));
-    }
-
-    private IWidget createDropRow(ItemStack stack, long itemCount) {
-        ItemStack displayStack = stack.copy();
-        displayStack.stackSize = 1;
-        String itemName = displayStack.getDisplayName();
-        String itemAmountString = EnumChatFormatting.WHITE + " x "
-            + EnumChatFormatting.GOLD
-            + GTUtility.formatShortenedLong(itemCount)
-            + EnumChatFormatting.WHITE
-            + GTUtility.appendRate(false, itemCount, true, steamApiary.mMaxProgresstime);
-        String lineText = EnumChatFormatting.AQUA + GTUtility.truncateText(itemName, 40 - itemAmountString.length())
-            + itemAmountString;
-        String lineTooltip = EnumChatFormatting.AQUA + itemName
-            + "\n"
-            + GTUtility.appendRate(false, itemCount, false, steamApiary.mMaxProgresstime);
-
-        return Flow.row()
-            .height(10)
-            .fullWidth()
-            .child(
-                new ItemDisplayWidget().item(displayStack)
-                    .size(8, 8)
-                    .disableThemeBackground(true))
-            .child(
-                IKey.str(lineText)
-                    .asWidget()
-                    .textAlign(Alignment.CenterLeft)
-                    .tooltipBuilder(tooltip -> tooltip.addLine(lineTooltip))
-                    .marginLeft(2)
-                    .fullWidth());
-    }
-
-    private String createProgressText() {
-        double maxProgressSeconds = Math.max(steamApiary.mMaxProgresstime / 20.0D, 0.05D);
-        double progressPercent = steamApiary.mMaxProgresstime <= 0 ? 0.0D
-            : (double) steamApiary.mProgresstime / steamApiary.mMaxProgresstime * 100.0D;
-        return EnumChatFormatting.WHITE + StatCollector.translateToLocal("GT5U.gui.text.progress")
-            + String.format("%,.2f", (double) steamApiary.mProgresstime / 20.0D)
-            + "s / "
-            + String.format("%,.2f", maxProgressSeconds)
-            + "s ("
-            + String.format("%,.1f", progressPercent)
-            + "%)";
-    }
-
-    @SuppressWarnings("unchecked")
-    private GenericListSyncHandler<DropEntry> getDropProgressSyncer(PanelSyncManager syncManager) {
-        return syncManager.findSyncHandler(DROP_PROGRESS_SYNC_KEY, GenericListSyncHandler.class);
-    }
-
     private static ItemStack createDisplayStack(ItemStack original) {
         ItemStack display = new ItemStack(original.getItem(), 1, original.getItemDamage());
         if (original.getTagCompound() == null) return display;
@@ -808,12 +661,6 @@ public class SteamApiaryModuleGui extends GTNLSteamMultiBlockBaseGui {
             && ItemStack.areItemStacksEqual(first.stack(), second.stack());
     }
 
-    private static boolean areDropEntriesEqual(DropEntry first, DropEntry second) {
-        if (first == null || second == null) return first == second;
-        return Double.compare(first.progress(), second.progress()) == 0
-            && ItemStack.areItemStacksEqual(first.stack(), second.stack());
-    }
-
     public record BeeSlot(int visibleIndex, int realIndex, int count, ItemStack stack) {
 
         public static void write(PacketBuffer buffer, BeeSlot slot) throws IOException {
@@ -829,18 +676,6 @@ public class SteamApiaryModuleGui extends GTNLSteamMultiBlockBaseGui {
                 buffer.readVarIntFromBuffer(),
                 buffer.readVarIntFromBuffer(),
                 buffer.readItemStackFromBuffer());
-        }
-    }
-
-    public record DropEntry(ItemStack stack, double progress) {
-
-        public static void write(PacketBuffer buffer, DropEntry entry) throws IOException {
-            buffer.writeItemStackToBuffer(entry.stack());
-            buffer.writeDouble(entry.progress());
-        }
-
-        public static DropEntry read(PacketBuffer buffer) throws IOException {
-            return new DropEntry(buffer.readItemStackFromBuffer(), buffer.readDouble());
         }
     }
 }

@@ -7,7 +7,6 @@ import java.util.Collections;
 import java.util.List;
 
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
@@ -18,10 +17,10 @@ import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
+import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 import com.science.gtnl.utils.recipes.data.NanitesIntegratedProcessingRecipesData;
 import com.science.gtnl.utils.recipes.metadata.NanitesIntegratedProcessingMetadata;
 
@@ -201,7 +200,6 @@ public class NanitesIntegratedProcessingCenter
                         .atLeast(moduleElement.Module)
                         .casingIndex(getCasingTextureID())
                         .hint(1)
-                        .hint(1)
                         .buildAndChain(GregTechAPI.sBlockCasings8, 10),
                     Casings.AdvancedIridiumPlatedMachineCasing.asElement(),
                     Casings.ChemicallyInertMachineCasing.asElement(),
@@ -274,7 +272,7 @@ public class NanitesIntegratedProcessingCenter
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @Override
             public @NotNull CheckRecipeResult validateRecipe(@NotNull GTRecipe recipe) {
@@ -306,14 +304,10 @@ public class NanitesIntegratedProcessingCenter
             @NotNull
             @Override
             public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
-                    .setRecipeHeat(recipe.mSpecialValue)
-                    .setMachineHeat(mHeatingCapacity)
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier());
+                return super.createOverclockCalculator(recipe).setRecipeHeat(recipe.mSpecialValue)
+                    .setMachineHeat(mHeatingCapacity);
             }
-
-        }.setMaxParallelSupplier(this::getTrueParallel);
+        };
     }
 
     @Override
@@ -328,47 +322,8 @@ public class NanitesIntegratedProcessingCenter
 
     @Override
     public MultiblockTooltipBuilder createTooltip() {
-        MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-        tt.addMachineType(
-            StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.recipe_type"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.tooltip.0"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.tooltip.1"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.tooltip.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.3"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.4"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.5"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.6"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.7"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.8"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.9"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.10"))
-            .addSupportAny()
-            .beginStructureBlock(31, 22, 46, true)
-            .addInputBus(
-                "0+",
-                StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.tooltip.casing"),
-                1)
-            .addOutputBus(
-                "0+",
-                StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.tooltip.casing"),
-                1)
-            .addInputHatch(
-                "0+",
-                StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.tooltip.casing"),
-                1)
-            .addOutputHatch(
-                "0+",
-                StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.tooltip.casing"),
-                1)
-            .addEnergyHatch(
-                "0+",
-                StatCollector.translateToLocal("gtnl.machine.nanites_integrated_processing_center.tooltip.casing"),
-                1)
-            .addSubChannelUsage(GTStructureChannels.BOROGLASS)
-            .addSubChannelUsage(GTStructureChannels.HEATING_COIL)
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 
     public boolean addModuleToMachineList(IGregTechTileEntity tileEntity, int baseCasingIndex) {
@@ -397,6 +352,11 @@ public class NanitesIntegratedProcessingCenter
 
         private final List<Class<? extends IMetaTileEntity>> mteClasses;
         private final IGTHatchAdder<NanitesIntegratedProcessingCenter> adder;
+
+        @Override
+        public String getDescriptionLangKey() {
+            return "gtnl.structure.hatch.module";
+        }
 
         @SafeVarargs
         moduleElement(IGTHatchAdder<NanitesIntegratedProcessingCenter> adder,

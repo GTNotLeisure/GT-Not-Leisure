@@ -5,6 +5,8 @@ import static gregtech.api.util.GTRecipeBuilder.INGOTS;
 import static gregtech.api.util.GTRecipeBuilder.SECONDS;
 import static gregtech.api.util.GTRecipeBuilder.WILDCARD;
 
+import java.util.Locale;
+
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -34,6 +36,7 @@ import bartworks.system.material.WerkstoffLoader;
 import goodgenerator.items.GGMaterial;
 import goodgenerator.util.ItemRefer;
 import gregtech.api.GregTechAPI;
+import gregtech.api.casing.Casings;
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.ItemList;
 import gregtech.api.enums.Materials;
@@ -47,6 +50,7 @@ import gregtech.api.util.GTModHandler;
 import gregtech.api.util.GTOreDictUnificator;
 import gregtech.api.util.GTUtility;
 import gtPlusPlus.core.item.crafting.ItemDummyResearch;
+import gtPlusPlus.core.material.MaterialMisc;
 import gtPlusPlus.core.material.MaterialsAlloy;
 import gtPlusPlus.core.material.MaterialsElements;
 import gtPlusPlus.xmod.gregtech.api.enums.GregtechItemList;
@@ -822,43 +826,54 @@ public class AssemblerRecipes implements IRecipePool {
 
         RecipeBuilder.builder()
             .itemInputs(
-                ItemList.Hatch_Output_Bus_EV.get(1L),
-                aeParts.iface()
+                GTUtility.copyAmount(1, LanthItemList.LUV_BEAMLINE_INPUT_HATCH),
+                aeMaterials.singularity()
                     .maybeStack(1)
                     .orNull(),
-                aeMaterials.cardSpeed()
-                    .maybeStack(2)
-                    .orNull())
-            .itemOutputs(
-                ItemUtils
-                    .getItemStack(ItemList.Hatch_Output_Bus_ME.get(1L), "{baseCapacity:9223372036854775807L}", null))
-            .duration(300)
-            .eut(TierEU.RECIPE_HV)
-            .addTo(As);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                ItemList.Hatch_Output_ME.get(1L),
+                aeMaterials.wireless()
+                    .maybeStack(16)
+                    .orNull(),
                 aeBlocks.quantumRing()
-                    .maybeStack(2)
+                    .maybeStack(8)
                     .orNull(),
                 aeBlocks.quantumLink()
                     .maybeStack(1)
                     .orNull(),
+                ItemList.Sensor_UIV.get(4),
+                GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SuperconductorUIV, 16),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UIV, 4))
+            .fluidInputs(
+                GTNLMaterials.SuperMutatedLivingSolder.getFluidOrGas(2304),
+                Materials.Neutronium.getMolten(576))
+            .itemOutputs(GTNLItemList.WirelessBeamlineInputHatch.get(1))
+            .duration(30 * SECONDS)
+            .eut(TierEU.RECIPE_UIV)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.AdvancedBeamlineOutputHatch.get(1),
                 aeMaterials.singularity()
-                    .maybeStack(2)
-                    .orNull(),
-                aeBlocks.tinyTNT()
                     .maybeStack(1)
                     .orNull(),
-                aeBlocks.craftingAccelerator()
+                aeMaterials.wireless()
+                    .maybeStack(16)
+                    .orNull(),
+                aeBlocks.quantumRing()
+                    .maybeStack(8)
+                    .orNull(),
+                aeBlocks.quantumLink()
                     .maybeStack(1)
-                    .orNull())
-            .itemOutputs(
-                ItemUtils
-                    .getItemStack(GTNLItemList.OutputHatchMEProxy.get(1L), "{baseCapacity:9223372036854775807L}", null))
-            .duration(300)
-            .eut(TierEU.RECIPE_HV)
+                    .orNull(),
+                ItemList.Emitter_UIV.get(4),
+                GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SuperconductorUIV, 16),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UIV, 4))
+            .fluidInputs(
+                GTNLMaterials.SuperMutatedLivingSolder.getFluidOrGas(2304),
+                Materials.Neutronium.getMolten(576))
+            .itemOutputs(GTNLItemList.WirelessBeamlineOutputHatch.get(1))
+            .duration(30 * SECONDS)
+            .eut(TierEU.RECIPE_UIV)
             .addTo(As);
 
         RecipeBuilder.builder()
@@ -912,76 +927,6 @@ public class AssemblerRecipes implements IRecipePool {
             .duration(30 * SECONDS)
             .eut(TierEU.RECIPE_UIV)
             .addTo(As);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                ItemList.Hatch_Output_Bus_ME.get(1L),
-                aeBlocks.quantumRing()
-                    .maybeStack(2)
-                    .orNull(),
-                aeBlocks.quantumLink()
-                    .maybeStack(1)
-                    .orNull(),
-                aeMaterials.singularity()
-                    .maybeStack(2)
-                    .orNull(),
-                aeBlocks.tinyTNT()
-                    .maybeStack(1)
-                    .orNull(),
-                aeBlocks.craftingAccelerator()
-                    .maybeStack(1)
-                    .orNull())
-            .itemOutputs(
-                ItemUtils
-                    .getItemStack(GTNLItemList.OutputBusMEProxy.get(1L), "{baseCapacity:9223372036854775807L}", null))
-            .duration(300)
-            .eut(TierEU.RECIPE_HV)
-            .addTo(As)
-            .addTo(HOR);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                ItemList.Hatch_Output_EV.get(1L),
-                ModsItemlist.AE2FluidCraftPartFluidInterface.get(1),
-                aeMaterials.cardSpeed()
-                    .maybeStack(2)
-                    .orNull())
-            .itemOutputs(
-                ItemUtils.getItemStack(ItemList.Hatch_Output_ME.get(1L), "{baseCapacity:9223372036854775807L}", null))
-            .duration(300)
-            .eut(TierEU.RECIPE_HV)
-            .addTo(As)
-            .addTo(HOR);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                ItemList.Hatch_Input_ME.get(1L),
-                ModsItemlist.AE2FluidCraftPartFluidInterface.get(1),
-                ItemList.Electric_Pump_IV.get(1),
-                aeMaterials.cardSpeed()
-                    .maybeStack(4)
-                    .orNull())
-            .itemOutputs(ItemList.Hatch_Input_ME_Advanced.get(1))
-            .duration(300)
-            .eut(TierEU.RECIPE_IV)
-            .addTo(As)
-            .addTo(HOR);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                ItemList.Hatch_Input_Bus_ME.get(1L),
-                aeParts.iface()
-                    .maybeStack(1)
-                    .orNull(),
-                ItemList.Conveyor_Module_IV.get(1),
-                aeMaterials.cardSpeed()
-                    .maybeStack(4)
-                    .orNull())
-            .itemOutputs(ItemList.Hatch_Input_Bus_ME_Advanced.get(1))
-            .duration(300)
-            .eut(TierEU.RECIPE_IV)
-            .addTo(As)
-            .addTo(HOR);
 
         RecipeBuilder.builder()
             .itemInputs(
@@ -1653,50 +1598,6 @@ public class AssemblerRecipes implements IRecipePool {
             .fluidInputs(Materials.Polybenzimidazole.getMolten(1152))
             .duration(400)
             .eut(TierEU.RECIPE_IV)
-            .addTo(As);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                CustomItemList.dataOut_Hatch.get(1),
-                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UV, 1L),
-                ItemList.Sensor_ZPM.get(1))
-            .itemOutputs(CustomItemList.dataOut_Wireless_Hatch.get(1))
-            .fluidInputs(Materials.Polybenzimidazole.getMolten(576))
-            .duration(200)
-            .eut(TierEU.RECIPE_ZPM)
-            .addTo(As);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                CustomItemList.dataIn_Hatch.get(1),
-                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UV, 1L),
-                ItemList.Emitter_ZPM.get(1))
-            .itemOutputs(CustomItemList.dataIn_Wireless_Hatch.get(1))
-            .fluidInputs(Materials.Polybenzimidazole.getMolten(576))
-            .duration(200)
-            .eut(TierEU.RECIPE_ZPM)
-            .addTo(As);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                CustomItemList.dataOutAss_Hatch.get(1),
-                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UV, 1L),
-                ItemList.Sensor_ZPM.get(1))
-            .itemOutputs(CustomItemList.dataOutAss_Wireless_Hatch.get(1))
-            .fluidInputs(Materials.Polybenzimidazole.getMolten(576))
-            .duration(200)
-            .eut(TierEU.RECIPE_ZPM)
-            .addTo(As);
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                CustomItemList.dataInAss_Hatch.get(1),
-                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UV, 1L),
-                ItemList.Emitter_ZPM.get(1))
-            .itemOutputs(CustomItemList.dataInAss_Wireless_Hatch.get(1))
-            .fluidInputs(Materials.Polybenzimidazole.getMolten(576))
-            .duration(200)
-            .eut(TierEU.RECIPE_ZPM)
             .addTo(As);
 
         RecipeBuilder.builder()
@@ -3379,6 +3280,7 @@ public class AssemblerRecipes implements IRecipePool {
         NHCoreRecipes.assembler();
         CropsNHRecipes.assembler();
 
+        if (RecipeConfig.enableSomethingRecipe) loadCheapRecipe();
         if (RecipeConfig.enableDeleteRecipe) loadDeleteRecipe();
     }
 
@@ -3389,7 +3291,7 @@ public class AssemblerRecipes implements IRecipePool {
             "Brown", "Magenta", "Purple", "Gray", "LightGray", "White" };
 
         for (String color : colors) {
-            String fluidName = "dye.chemical.dye" + color.toLowerCase();
+            String fluidName = "dye.chemical.dye" + color.toLowerCase(Locale.ROOT);
 
             for (int i = 0; i < lampTypes.length; i++) {
                 String lampType = lampTypes[i];
@@ -3542,6 +3444,176 @@ public class AssemblerRecipes implements IRecipePool {
                     .addTo(HOR);
             }
         }
+    }
+
+    public void loadCheapRecipe() {
+        var aeItems = AEApi.instance()
+            .definitions()
+            .items();
+        var aeMaterials = AEApi.instance()
+            .definitions()
+            .materials();
+        var aeParts = AEApi.instance()
+            .definitions()
+            .parts();
+        var aeBlocks = AEApi.instance()
+            .definitions()
+            .blocks();
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                CustomItemList.dataOut_Hatch.get(1),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UV, 1L),
+                ItemList.Sensor_ZPM.get(1))
+            .itemOutputs(CustomItemList.dataOut_Wireless_Hatch.get(1))
+            .fluidInputs(Materials.Polybenzimidazole.getMolten(576))
+            .duration(200)
+            .eut(TierEU.RECIPE_ZPM)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                CustomItemList.dataIn_Hatch.get(1),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UV, 1L),
+                ItemList.Emitter_ZPM.get(1))
+            .itemOutputs(CustomItemList.dataIn_Wireless_Hatch.get(1))
+            .fluidInputs(Materials.Polybenzimidazole.getMolten(576))
+            .duration(200)
+            .eut(TierEU.RECIPE_ZPM)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                CustomItemList.dataOutAss_Hatch.get(1),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UV, 1L),
+                ItemList.Sensor_ZPM.get(1))
+            .itemOutputs(CustomItemList.dataOutAss_Wireless_Hatch.get(1))
+            .fluidInputs(Materials.Polybenzimidazole.getMolten(576))
+            .duration(200)
+            .eut(TierEU.RECIPE_ZPM)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                CustomItemList.dataInAss_Hatch.get(1),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UV, 1L),
+                ItemList.Emitter_ZPM.get(1))
+            .itemOutputs(CustomItemList.dataInAss_Wireless_Hatch.get(1))
+            .fluidInputs(Materials.Polybenzimidazole.getMolten(576))
+            .duration(200)
+            .eut(TierEU.RECIPE_ZPM)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.Hatch_Input_ME.get(1L),
+                ModsItemlist.AE2FluidCraftPartFluidInterface.get(1),
+                ItemList.Electric_Pump_IV.get(1),
+                aeMaterials.cardSpeed()
+                    .maybeStack(4)
+                    .orNull())
+            .itemOutputs(ItemList.Hatch_Input_ME_Advanced.get(1))
+            .duration(300)
+            .eut(TierEU.RECIPE_IV)
+            .addTo(As)
+            .addTo(HOR);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.Hatch_Input_Bus_ME.get(1L),
+                aeParts.iface()
+                    .maybeStack(1)
+                    .orNull(),
+                ItemList.Conveyor_Module_IV.get(1),
+                aeMaterials.cardSpeed()
+                    .maybeStack(4)
+                    .orNull())
+            .itemOutputs(ItemList.Hatch_Input_Bus_ME_Advanced.get(1))
+            .duration(300)
+            .eut(TierEU.RECIPE_IV)
+            .addTo(As)
+            .addTo(HOR);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.Hatch_Output_Bus_EV.get(1L),
+                aeParts.iface()
+                    .maybeStack(1)
+                    .orNull(),
+                aeMaterials.cardSpeed()
+                    .maybeStack(2)
+                    .orNull())
+            .itemOutputs(
+                ItemUtils
+                    .getItemStack(ItemList.Hatch_Output_Bus_ME.get(1L), "{baseCapacity:"+ Long.MAX_VALUE +"L}", null))
+            .duration(300)
+            .eut(TierEU.RECIPE_HV)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.Hatch_Output_ME.get(1L),
+                aeBlocks.quantumRing()
+                    .maybeStack(2)
+                    .orNull(),
+                aeBlocks.quantumLink()
+                    .maybeStack(1)
+                    .orNull(),
+                aeMaterials.singularity()
+                    .maybeStack(2)
+                    .orNull(),
+                aeBlocks.tinyTNT()
+                    .maybeStack(1)
+                    .orNull(),
+                aeBlocks.craftingAccelerator()
+                    .maybeStack(1)
+                    .orNull())
+            .itemOutputs(
+                ItemUtils
+                    .getItemStack(GTNLItemList.OutputHatchMEProxy.get(1L), "{baseCapacity:"+ Long.MAX_VALUE +"L}", null))
+            .duration(300)
+            .eut(TierEU.RECIPE_HV)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.Hatch_Output_Bus_ME.get(1L),
+                aeBlocks.quantumRing()
+                    .maybeStack(2)
+                    .orNull(),
+                aeBlocks.quantumLink()
+                    .maybeStack(1)
+                    .orNull(),
+                aeMaterials.singularity()
+                    .maybeStack(2)
+                    .orNull(),
+                aeBlocks.tinyTNT()
+                    .maybeStack(1)
+                    .orNull(),
+                aeBlocks.craftingAccelerator()
+                    .maybeStack(1)
+                    .orNull())
+            .itemOutputs(
+                ItemUtils
+                    .getItemStack(GTNLItemList.OutputBusMEProxy.get(1L), "{baseCapacity:"+ Long.MAX_VALUE +"L}", null))
+            .duration(300)
+            .eut(TierEU.RECIPE_HV)
+            .addTo(As)
+            .addTo(HOR);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.Hatch_Output_EV.get(1L),
+                ModsItemlist.AE2FluidCraftPartFluidInterface.get(1),
+                aeMaterials.cardSpeed()
+                    .maybeStack(2)
+                    .orNull())
+            .itemOutputs(
+                ItemUtils.getItemStack(ItemList.Hatch_Output_ME.get(1L), "{baseCapacity:"+ Long.MAX_VALUE +"L}", null))
+            .duration(300)
+            .eut(TierEU.RECIPE_HV)
+            .addTo(As)
+            .addTo(HOR);
     }
 
     public void loadDeleteRecipe() {
@@ -3894,6 +3966,23 @@ public class AssemblerRecipes implements IRecipePool {
             .itemOutputs(ItemLoader.energyModule.stack(3))
             .duration(90 * SECONDS)
             .eut(TierEU.RECIPE_ZPM)
+            .addTo(As);
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                new ItemStack(
+                    Casings.ShieldedAcceleratorCasing.getBlock(),
+                    4,
+                    Casings.ShieldedAcceleratorCasing.getBlockMeta()),
+                GTOreDictUnificator.get(OrePrefixes.plate, Materials.Neutronium, 8),
+                GTOreDictUnificator.get(OrePrefixes.plate, Materials.BlackSteel, 4),
+                GTOreDictUnificator.get(OrePrefixes.wireGt16, Materials.SuperconductorUEV, 4),
+                GTOreDictUnificator.get(OrePrefixes.foil, Materials.Gold, 16),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.UHV, 1))
+            .fluidInputs(MaterialMisc.MUTATED_LIVING_SOLDER.getFluidStack(576))
+            .itemOutputs(GTNLItemList.ZetaBeamSynthesisCasing.get(4))
+            .duration(20 * SECONDS)
+            .eut(TierEU.RECIPE_UEV)
             .addTo(As);
     }
 }

@@ -87,10 +87,8 @@ public class SteamRockBreaker extends SteamMultiMachineBase<SteamRockBreaker> im
                     SteamRockBreaker.class,
                     Casings.BronzePlatedBricks.getTextureId(),
                     1,
-                    SteamHatchElement.InputBus_Steam,
-                    HatchElement.InputBus,
-                    SteamHatchElement.OutputBus_Steam,
-                    HatchElement.OutputBus,
+                    STEAM_INPUT_BUS,
+                    STEAM_OUTPUT_BUS,
                     HatchElement.Maintenance))
             .addElement('B', MachineStructureElements.pipeCasing())
             .addElement('C', Casings.Firebricks.asElement())

@@ -1,5 +1,7 @@
 package com.science.gtnl.common.render.tile;
 
+import java.util.Locale;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.nbt.NBTTagCompound;
@@ -78,7 +80,7 @@ public class PlayerDollRenderer extends TileEntitySpecialRenderer {
                     playerName = Minecraft.getMinecraft().thePlayer.getCommandSenderName();
                 }
 
-                String cachedUUID = PlayerDollRenderManager.UUID_CACHE.get(playerName.toLowerCase());
+                String cachedUUID = PlayerDollRenderManager.UUID_CACHE.get(playerName.toLowerCase(Locale.ROOT));
 
                 if (nbt.hasKey("OwnerUUID", 8)) {
                     ownerUUID = nbt.getString("OwnerUUID");

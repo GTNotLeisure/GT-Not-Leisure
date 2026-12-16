@@ -23,26 +23,38 @@ public class ConfigRegistry {
 
     private static final Logger LOG = LogManager.getLogger("GTNL Config");
 
+    private static final Class<?>[] COMMON = { ItemConfig.class, MachineConfig.class, RecipeConfig.class,
+        ReAvaritiaConfig.class, EffectConfig.class, MessageConfig.class, MinecraftConfig.class, OtherConfig.class,
+        TickrateConfig.class, WirelessConfig.class, NacChatConfig.class, DebugConfig.class };
+
+    @SideOnly(Side.CLIENT)
+    private static final Class<?>[] CLIENT = { ClientConfig.class, ScreenThemeConfig.class, EquipmentSoundConfig.class,
+        MiniTerminalClientConfig.class, QuantumCraftingClientConfig.class, YogTerminalClientConfig.class };
+
+    @SideOnly(Side.CLIENT)
+    private static final Class<?>[] GUI = createGui();
+
     public static Class<?>[] common() {
-        return new Class<?>[] { ItemConfig.class, MachineConfig.class, RecipeConfig.class, ReAvaritiaConfig.class,
-            EffectConfig.class, MessageConfig.class, MinecraftConfig.class, OtherConfig.class, TickrateConfig.class,
-            WirelessConfig.class, DebugConfig.class };
+        return COMMON;
     }
 
     @SideOnly(Side.CLIENT)
     public static Class<?>[] client() {
-        return new Class<?>[] { ClientConfig.class, ScreenThemeConfig.class, EquipmentSoundConfig.class,
-            MiniTerminalClientConfig.class, QuantumCraftingClientConfig.class, YogTerminalClientConfig.class };
+        return CLIENT;
     }
 
     @SideOnly(Side.CLIENT)
     public static Class<?>[] gui() {
-        Class<?>[] common = common();
-        Class<?>[] gui = new Class<?>[common.length + 3];
+        return GUI;
+    }
+
+    @SideOnly(Side.CLIENT)
+    public static Class<?>[] createGui() {
+        Class<?>[] gui = new Class<?>[COMMON.length + 3];
         gui[0] = ClientConfig.class;
         gui[1] = ScreenThemeConfig.class;
         gui[2] = EquipmentSoundConfig.class;
-        System.arraycopy(common, 0, gui, 3, common.length);
+        System.arraycopy(COMMON, 0, gui, 3, COMMON.length);
         return gui;
     }
 

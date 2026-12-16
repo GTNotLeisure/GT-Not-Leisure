@@ -1,7 +1,5 @@
 package com.science.gtnl.common.machine.multiblock.structuralReconstructionPlan;
 
-import static gregtech.common.misc.WirelessNetworkManager.addEUToGlobalEnergyMap;
-
 import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
@@ -39,9 +37,12 @@ import com.science.gtnl.common.machine.multiMachineBase.GTMMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.render.tile.KuangBiaoOneGiantNuclearFusionReactorRenderer;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
+import com.science.gtnl.utils.recipes.TransactionalProcessingLogic;
+import com.science.gtnl.utils.recipes.WirelessRecipeBatch;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -249,11 +250,14 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
     }
 
     @Override
+    public String getTooltipKeyPrefix() {
+        return "gtnl.machine.extreme_fusion_reactor";
+    }
+
+    @Override
     public MultiblockTooltipBuilder createTooltip() {
-        GTNLMultiblockTooltipBuilder tt = new GTNLMultiblockTooltipBuilder();
-        tt.addAutoTooltip(this, "gtnl.machine.extreme_fusion_reactor")
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 
     @Override
@@ -478,10 +482,9 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
 
     @Override
     public String[] getInfoData() {
-        double plasmaOut = 0;
-        if (mMaxProgresstime > 0 && mOutputFluids != null && mOutputFluids.length > 0 && mOutputFluids[0] != null) {
-            plasmaOut = (double) mOutputFluids[0].amount / mMaxProgresstime;
-        }
+        List<MachineOutput<FluidStack>> fluids = MachineOutput.fluids(mOutputFluids);
+        double plasmaOut = mMaxProgresstime > 0 && !fluids.isEmpty() ? (double) fluids.get(0)
+            .amount() / mMaxProgresstime : 0;
 
         return new String[] {
             IGregTechDeviceInformation.encode("scanner.info.UX.0") + ": "
@@ -792,10 +795,10 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
     public static class UEVTier extends KuangBiaoOneGiantNuclearFusionReactor {
 
         public int totalOverclockedDuration = 0;
+        private WirelessRecipeBatch wirelessBatch;
         public int maxParallelStored = -1;
 
         public UUID ownerUUID;
-        public boolean isRecipeProcessing = false;
         public BigInteger costingEU = BigInteger.ZERO;
         public String costingEUText = MathUtils.ZERO_STRING;
         public int cycleNum = 100_000;
@@ -839,50 +842,19 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
         }
 
         @Override
-        public MultiblockTooltipBuilder createTooltip() {
-            MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-            tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.recipe_type"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.0"))
-                .addInfo(
-                    StatCollector.translateToLocalFormatted(
-                        "gtnl.machine.extreme_fusion_reactor.tooltip.1",
-                        (int) ((getMachineDurationModifier() - 1) * 100)))
-                .addInfo(
-                    StatCollector.translateToLocalFormatted(
-                        "gtnl.machine.extreme_fusion_reactor.tooltip.2",
-                        (int) (getMachineEUtDiscount() * 100)))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.3"))
-                .addInfo(
-                    StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.4")
-                        + NumberFormatUtil.formatNumber(maxEUStore())
-                        + " EU")
-                .addInfo(
-                    StatCollector.translateToLocalFormatted(
-                        "gtnl.machine.extreme_fusion_reactor.tooltip.5",
-                        GTValues.TIER_COLORS[getRecipeMaxTier()] + GTValues.VN[getRecipeMaxTier()]))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.2"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.3"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.4"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.5"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.6"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.7"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.8"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.9"))
-                .addInfo(StatCollector.translateToLocal("gtnl.machine.common.wireless.tooltip.10"))
-                .addSupportAny()
-                .beginStructureBlock(39, 17, 39, true)
-                .addInputBus("0+", StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.casing"))
-                .addOutputBus(
-                    "0+",
-                    StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.casing"))
-                .addEnergyHatch(
-                    "0+",
-                    StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.casing"))
-                .addMaintenanceHatch(
-                    "0+",
-                    StatCollector.translateToLocal("gtnl.machine.extreme_fusion_reactor.tooltip.casing"))
-                .toolTipFinisher();
-            return tt;
+        protected TooltipStats readTooltipStats() {
+            return new TooltipStats(
+                getMaxParallelRecipes(),
+                getMachineDurationModifier() / Math.pow(0.75, mParallelTier),
+                getMachineEUtDiscount() - mParallelTier / 50.0,
+                false,
+                getPerfectOC());
+        }
+
+        @Override
+        public List<String> getTooltipWirelessModeLines() {
+            String mode = GTNLMultiblockTooltipBuilder.mechanicName(WIRELESS_MODE_NAME_KEY);
+            return wirelessModeLines(mode, null, WIRELESS_MODE_LINE_KEY + ".recipes");
         }
 
         @Override
@@ -964,20 +936,25 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
         }
 
         @Override
-        public void startRecipeProcessing() {
-            isRecipeProcessing = true;
-            super.startRecipeProcessing();
-        }
-
-        @Override
-        public void endRecipeProcessing() {
-            super.endRecipeProcessing();
-            isRecipeProcessing = false;
-        }
-
-        @Override
         public ProcessingLogic createProcessingLogic() {
-            return new GTNLProcessingLogic() {
+            return new TransactionalProcessingLogic() {
+
+                @Override
+                protected boolean requiresInputRollback() {
+                    return wirelessMode;
+                }
+
+                @Override
+                public @NotNull GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
+                    GTNLParallelHelper helper = super.createParallelHelper(recipe);
+                    return wirelessMode ? wirelessBatch.limit(helper, maxParallelStored) : helper;
+                }
+
+                @Override
+                public @NotNull CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
+                    return wirelessMode ? wirelessBatch.start(ownerUUID, recipe, calculatedEut, duration)
+                        : super.onRecipeStart(recipe);
+                }
 
                 @NotNull
                 @Override
@@ -985,8 +962,8 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
                     var calculator = super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
                         .setAmperageOC(true)
                         .setPerfectOC(getPerfectOC())
-                        .setEUtDiscount(0.4D - (mParallelTier / 50.0D))
-                        .setDurationModifier(1.0D / 10.0D * Math.pow(0.75D, mParallelTier));
+                        .setEUtDiscount(getMachineEUtDiscount() - mParallelTier / 50.0)
+                        .setDurationModifier(Math.pow(0.75, mParallelTier) / getMachineDurationModifier());
                     if (wirelessMode) {
                         calculator = calculator.setAmperage((8L << (2 * mParallelTier)) - 2L)
                             .setEUt(GTValues.V[Math.min(mParallelTier + 1, 14)]);
@@ -1132,25 +1109,28 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
 
             maxParallelStored = getTrueParallel();
 
-            boolean succeeded = false;
-            CheckRecipeResult finalResult = CheckRecipeResultRegistry.SUCCESSFUL;
-            for (cycleNow = 0; cycleNow < cycleNum; cycleNow++) {
-                CheckRecipeResult r = wirelessModeProcessOnce(null);
-
-                if (!r.wasSuccessful()) {
-                    finalResult = r;
-                    break;
+            wirelessBatch = new WirelessRecipeBatch();
+            try {
+                if (cycleNum <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
+                while (cycleNow < cycleNum && maxParallelStored > 0) {
+                    setupProcessingLogic(processingLogic);
+                    CheckRecipeResult result = doCheckRecipe();
+                    if (!result.wasSuccessful()) {
+                        if (cycleNow == 0) return result;
+                        break;
+                    }
+                    wirelessBatch.collect(processingLogic);
+                    maxParallelStored -= processingLogic.getCurrentParallels();
+                    cycleNow++;
+                    if (wirelessBatch.reachedParallelLimit()) break;
                 }
-                succeeded = true;
-                if (maxParallelStored <= -1) {
-                    finalResult = r;
-                    break;
-                }
-            }
-
-            if (!succeeded) {
+                mOutputItems = wirelessBatch.items();
+                mOutputFluids = wirelessBatch.fluids();
+                totalOverclockedDuration = wirelessBatch.duration();
+                costingEU = wirelessBatch.cost();
+            } finally {
+                wirelessBatch = null;
                 maxParallelStored = -1;
-                return finalResult;
             }
             updateSlots();
             costingEUText = NumberFormatUtil.formatNumber(costingEU);
@@ -1160,33 +1140,6 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
             mMaxProgresstime = totalOverclockedDuration;
             lEUt = 0;
             return CheckRecipeResultRegistry.SUCCESSFUL;
-        }
-
-        public CheckRecipeResult wirelessModeProcessOnce(ItemStack stack) {
-            if (!isRecipeProcessing) startRecipeProcessing();
-            setupProcessingLogic(processingLogic);
-
-            CheckRecipeResult result = doCheckRecipe();
-            if (!result.wasSuccessful()) {
-                return result;
-            }
-
-            BigInteger costEU = BigInteger.valueOf(processingLogic.getCalculatedEut())
-                .multiply(BigInteger.valueOf(processingLogic.getDuration()));
-
-            if (!addEUToGlobalEnergyMap(ownerUUID, costEU.multiply(MathUtils.NEGATIVE_ONE))) {
-                return CheckRecipeResultRegistry.insufficientPower(costEU.longValue());
-            }
-
-            costingEU = costingEU.add(costEU);
-
-            mOutputItems = MathUtils.mergeArray(mOutputItems, processingLogic.getOutputItems());
-            mOutputFluids = MathUtils.mergeArray(mOutputFluids, processingLogic.getOutputFluids());
-            totalOverclockedDuration += processingLogic.getDuration();
-            maxParallelStored = maxParallelStored - processingLogic.getCurrentParallels();
-
-            endRecipeProcessing();
-            return result;
         }
     }
 }

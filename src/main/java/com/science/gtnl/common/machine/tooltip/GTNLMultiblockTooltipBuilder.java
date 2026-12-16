@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.StringJoiner;
 
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
@@ -30,12 +31,14 @@ import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.structure.IStructureChannels;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.tooltip.TooltipHelper;
+import it.unimi.dsi.fastutil.ints.IntArrays;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 public class GTNLMultiblockTooltipBuilder extends MultiblockTooltipBuilder {
 
     private static final String NAME_SEPARATOR = MultiblockTooltipReader.NAME_SEPARATOR;
+    private static final int MAX_ALTERNATIVE_CHARS = 72;
     private static final String PARALLEL_KEY = "GT5U.MBTT.Parallel.Base";
     private static final String SPEED_KEY = "GT5U.MBTT.Speed.Base";
     private static final String EU_KEY = "GT5U.MBTT.EuDiscount.Base";
@@ -140,7 +143,7 @@ public class GTNLMultiblockTooltipBuilder extends MultiblockTooltipBuilder {
             .size() > 1;
 
         if (!summary.hasIndependentTiers()) {
-            addSize(summary.firstTier(), summary.allTiers(), structureTiers, summary.hollow());
+            addSize(summary.firstTier(), summary.allTiers(), summary.hollow());
             addControllerLine(summary.controller());
             for (HatchLine line : summary.hatchLines()) addHatchLine(line);
         }
@@ -156,7 +159,7 @@ public class GTNLMultiblockTooltipBuilder extends MultiblockTooltipBuilder {
                 .get(tier);
             if (section.details() != null) {
                 var details = section.details();
-                addSize(details.size(), details.size(), false, details.hollow());
+                addSize(details.size(), details.size(), details.hollow());
                 addControllerLine(details.controller());
                 for (HatchLine line : details.hatchLines()) addHatchLine(line);
             }
@@ -347,8 +350,8 @@ public class GTNLMultiblockTooltipBuilder extends MultiblockTooltipBuilder {
         };
     }
 
-    private void addSize(Size first, Size all, boolean variable, boolean hollow) {
-        if (!variable) {
+    private void addSize(Size first, Size all, boolean hollow) {
+        if (first.equals(all)) {
             beginStructureBlock(first.width(), first.height(), first.length(), hollow);
             return;
         }
@@ -369,23 +372,56 @@ public class GTNLMultiblockTooltipBuilder extends MultiblockTooltipBuilder {
     }
 
     private void addHatchLine(HatchLine line) {
-        String count = line.count() == null ? "" : EnumChatFormatting.YELLOW + line.count() + " ";
-        addStructureInfo(
-            count + EnumChatFormatting.WHITE
-                + String.join(NAME_SEPARATOR, line.names())
-                + ": "
-                + EnumChatFormatting.GRAY
-                + String.join(NAME_SEPARATOR, line.locations()));
+        String name = String.join(NAME_SEPARATOR, line.names());
+        String location = String.join(NAME_SEPARATOR, line.locations());
+        List<Integer> hints = line.dots();
+        int[] dots = IntArrays.EMPTY_ARRAY;
+        if (!hints.isEmpty()) {
+            dots = new int[hints.size()];
+            StringJoiner numbers = new StringJoiner(", ");
+            for (int i = 0; i < dots.length; i++) {
+                dots[i] = hints.get(i);
+                numbers.add(Integer.toString(dots[i]));
+            }
+            location += StatCollector.translateToLocalFormatted("GT5U.MBTT.HatchHint", numbers.toString());
+        }
+        int end = alternativeLineEnd(location);
+        String first = location.substring(0, end);
+        if (line.count() == null) addOtherStructurePart(name, first, dots);
+        else addMiscHatch(line.count(), name, first, dots);
+        addRemainingAlternatives(location, end, EnumChatFormatting.GRAY);
+    }
+
+    private void addBlockLine(BlockLine block) {
+        String name = block.name();
+        int end = alternativeLineEnd(name);
+        addCasing(block.count(), name.substring(0, end), block.tiered());
+        addRemainingAlternatives(name, end, EnumChatFormatting.WHITE);
+    }
+
+    private static int alternativeLineEnd(String names) {
+        if (names.length() <= MAX_ALTERNATIVE_CHARS) return names.length();
+        int end = names.lastIndexOf(NAME_SEPARATOR, MAX_ALTERNATIVE_CHARS);
+        if (end < 0) end = names.indexOf(NAME_SEPARATOR);
+        return end < 0 ? names.length() : end;
+    }
+
+    private void addRemainingAlternatives(String names, int end, EnumChatFormatting color) {
+        while (end < names.length()) {
+            names = names.substring(end + NAME_SEPARATOR.length());
+            end = alternativeLineEnd(names);
+            addStructureInfo("   " + color + NAME_SEPARATOR + names.substring(0, end));
+        }
     }
 
     private void addSection(Section section, boolean leadingBlank) {
         if (leadingBlank && !section.blocks()
             .isEmpty()) addStructureInfo("");
-        for (BlockLine block : section.blocks()) addCasing(block.count(), block.name(), block.tiered());
+        for (BlockLine block : section.blocks()) addBlockLine(block);
         for (MaterialTier tier : section.materialTiers()) {
             addStructureInfo("");
             addStructureInfo(tier.header());
-            for (BlockLine block : tier.blocks()) addCasing(block.count(), block.name(), block.tiered());
+            for (BlockLine block : tier.blocks()) addBlockLine(block);
         }
         for (String requirement : section.casingRequirements()) addStructureInfo(requirement);
     }

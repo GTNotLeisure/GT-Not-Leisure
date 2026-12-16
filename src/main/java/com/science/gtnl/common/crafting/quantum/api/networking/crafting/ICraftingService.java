@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
+import com.science.gtnl.common.crafting.quantum.crafting.CraftingExecutionCache;
 import com.science.gtnl.common.crafting.quantum.crafting.graph.CraftingGraph;
 
 public interface ICraftingService {
@@ -17,7 +18,13 @@ public interface ICraftingService {
         return (first, second) -> 0;
     }
 
+    /** Random-access ObjectLists are reusable snapshots and must remain stable for the calculation. */
     public Collection<IPatternDetails> getCraftingFor(AEKey whatToCraft);
+
+    /** Partial route changes require a known tie with the highest registered priority. */
+    default boolean hasTopPriority(AEKey output, IPatternDetails candidate) {
+        return false;
+    }
 
     public @Nullable AEKey getFuzzyCraftable(AEKey whatToCraft, Predicate<AEKey> filter);
 
@@ -25,6 +32,10 @@ public interface ICraftingService {
 
     public default long getRecursiveIngredientReserveAmount() {
         return 1;
+    }
+
+    public @Nullable default CraftingExecutionCache getExecutionCache() {
+        return null;
     }
 
     public default long getGraphCacheRevision() {

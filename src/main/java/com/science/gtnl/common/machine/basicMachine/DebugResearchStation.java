@@ -2,8 +2,6 @@ package com.science.gtnl.common.machine.basicMachine;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -13,6 +11,7 @@ import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.utils.item.IItemHandlerModifiable;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.common.gui.modularui.singleblock.DebugResearchStationGui;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 
 import gregtech.GTMod;
 import gregtech.api.enums.ItemList;
@@ -44,11 +43,7 @@ public class DebugResearchStation extends MTEBasicMachine {
             aNameRegional,
             aTier,
             1,
-            new String[] { StatCollector.translateToLocal("gtnl.machine.debug_research_station.tooltip.0"),
-                StatCollector.translateToLocal("GT5U.MBTT.MachineType") + ": "
-                    + EnumChatFormatting.YELLOW
-                    + StatCollector.translateToLocal("gt.blockmachines.multimachine.em.research.name")
-                    + EnumChatFormatting.RESET },
+            MachineTooltip.description("debug-research-station"),
             1,
             1,
             TextureFactory.of(

@@ -10,12 +10,16 @@ import com.science.gtnl.common.block.blocks.tile.TileEntitySuperDualInterface;
 import com.science.gtnl.common.block.blocks.tile.TileEntitySuperInterface;
 import com.science.gtnl.common.machine.hatch.SuperCraftingInputHatchME;
 import com.science.gtnl.common.machine.multiblock.AssemblerMatrix;
+import com.science.gtnl.common.me.SuperInterfaceTunnel;
+import com.science.gtnl.common.part.PartP2PSuperDualInterface;
+import com.science.gtnl.common.part.PartP2PSuperInterface;
 import com.science.gtnl.common.part.PartSuperDualInterface;
 import com.science.gtnl.common.part.PartSuperInterface;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.recipes.CraftingUnitHandler;
 
 import appeng.api.AEApi;
+import appeng.api.config.TunnelType;
 import appeng.api.config.Upgrades;
 import appeng.client.render.ItemRenderer;
 import cpw.mods.fml.relauncher.Side;
@@ -43,19 +47,29 @@ public class MELoader implements IContentLoader {
 
     @Override
     public void postInit() {
-        var interfaceTerminal = AEApi.instance()
-            .registries()
-            .interfaceTerminal();
+        var registries = AEApi.instance()
+            .registries();
+        var attunements = registries.p2pTunnel();
+        for (var variant : SuperInterfaceTunnel.VARIANTS) {
+            for (var trigger : variant.triggers()) {
+                attunements.addNewAttunement(trigger.get(1), TunnelType.ME_INTERFACE);
+            }
+        }
+
+        var interfaceTerminal = registries.interfaceTerminal();
         interfaceTerminal.register(SuperCraftingInputHatchME.class);
         interfaceTerminal.register(AssemblerMatrix.class);
         interfaceTerminal.register(PartSuperInterface.class);
+        interfaceTerminal.register(PartP2PSuperInterface.class);
         interfaceTerminal.register(TileEntitySuperInterface.class);
         interfaceTerminal.register(PartSuperDualInterface.class);
+        interfaceTerminal.register(PartP2PSuperDualInterface.class);
         interfaceTerminal.register(TileEntitySuperDualInterface.class);
 
         for (ItemStack superInterface : new ItemStack[] { GTNLItemList.PartSuperInterface.get(1),
             GTNLItemList.SuperInterface.get(1), GTNLItemList.PartSuperDualInterface.get(1),
-            GTNLItemList.SuperDualInterface.get(1) }) {
+            GTNLItemList.SuperDualInterface.get(1), GTNLItemList.PartP2PSuperInterface.get(1),
+            GTNLItemList.PartP2PSuperDualInterface.get(1) }) {
             Upgrades.ADVANCED_BLOCKING.registerItem(superInterface, 1);
             Upgrades.CRAFTING.registerItem(superInterface, 1);
             Upgrades.FAKE_CRAFTING.registerItem(superInterface, 1);

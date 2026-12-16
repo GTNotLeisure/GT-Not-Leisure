@@ -31,6 +31,7 @@ import com.science.gtnl.common.gui.modularui.multiblock.PCBFactoryGui;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 
@@ -240,37 +241,20 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
             depletePurifiedWater();
         }
 
-        List<ItemStack> expandedOutputs = new ObjectArrayList<>();
-
-        for (ItemStack is : mOutputItems) {
-            if (is == null) continue;
-
-            long doubledAmount = (long) is.stackSize * 2;
-            while (doubledAmount > 0) {
-                ItemStack copy = is.copy();
-                int currentTransfer = (int) Math.min(doubledAmount, Integer.MAX_VALUE);
-                copy.stackSize = currentTransfer;
-                expandedOutputs.add(copy);
-                doubledAmount -= currentTransfer;
-            }
-        }
-
-        mOutputItems = expandedOutputs.toArray(new ItemStack[0]);
-
+        mOutputItems = new MachineOutput.Batch().add(mOutputItems, null)
+            .itemStacks(2, 1);
         return result;
     }
 
     @Override
-    public CheckRecipeResult wirelessModeProcessOnce(ItemStack stack) {
-        CheckRecipeResult result = super.wirelessModeProcessOnce(null);
-        if (!result.wasSuccessful()) return result;
+    protected void collectWirelessOutputs() {
         depletePurifiedWater();
-        return result;
+        super.collectWirelessOutputs();
     }
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @Override
             public @NotNull CheckRecipeResult validateRecipe(@NotNull GTRecipe recipe) {
@@ -285,7 +269,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
                         }
                     }
                     if (!nanitesFound) {
-                        return SimpleCheckRecipeResult.ofFailure("nanites_missing");
+                        return SimpleCheckRecipeResult.ofFailure("gtnl.nanites_missing");
                     }
                 }
 
@@ -306,7 +290,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
                     }
                 }
 
-                maxParallel = (int) GTUtility.min(parallel, getTrueParallel());
+                maxParallel = (int) Math.min(parallel, maxParallelSupplier.get());
 
                 if (maxParallel <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
 
@@ -315,19 +299,15 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
 
             @Override
             public @NotNull GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
-                    .setHeatOC(getHeatOC())
+                return super.createOverclockCalculator(recipe).setHeatOC(getHeatOC())
                     .setMachineHeat(getMachineHeat())
                     .setHeatDiscount(getHeatDiscount())
                     .setAmperageOC(getAmperageOC())
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier())
                     .setPerfectOC(getPerfectOC())
                     .setMaxTierSkips(getMaxTierSkip())
                     .setMaxOverclocks(getMaxOverclocks());
             }
-
-        }.setMaxParallelSupplier(this::getTrueParallel);
+        };
     }
 
     @Override
@@ -503,7 +483,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
         if (isAllowedToWork() && aTick % DISTILLED_WATER_INTERVAL == 0) {
             startRecipeProcessing();
             if (!depleteWaterInput(DISTILLED_WATER)) {
-                stopMachine(ShutDownReasonRegistry.NONE);
+                stopMachine(ShutDownReasonRegistry.outOfFluid(DISTILLED_WATER));
             }
             endRecipeProcessing();
         }
@@ -541,7 +521,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
     }
 
     public void depletePurifiedWater() {
-        int tier = ((GTNLProcessingLogic) processingLogic).getLastRecipe()
+        int tier = ((GTNLProcessingLogic) processingLogic).getAppliedRecipe()
             .getMetadataOrDefault(PCBFactoryTierKey.INSTANCE, 1);
         int parallel = processingLogic.getCurrentParallels();
 

@@ -39,6 +39,7 @@ import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.science.gtnl.common.gui.GTNLMui2Textures;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
+import com.science.gtnl.common.gui.modularui.MachineOutputGui;
 import com.science.gtnl.common.machine.multiblock.AssemblerMatrix;
 
 import appeng.api.storage.data.IAEItemStack;
@@ -284,10 +285,6 @@ public class AssemblerMatrixGui extends GTNLMultiBlockBaseGui<AssemblerMatrix> {
             + GTUtility.appendRate(false, itemCount, true, multiblock.mMaxProgresstime);
         String lineText = EnumChatFormatting.AQUA + GTUtility.truncateText(itemName, 40 - itemAmountString.length())
             + itemAmountString;
-        String lineTooltip = EnumChatFormatting.AQUA + itemName
-            + "\n"
-            + GTUtility.appendRate(false, itemCount, false, multiblock.mMaxProgresstime);
-
         return Flow.row()
             .height(10)
             .fullWidth()
@@ -300,7 +297,14 @@ public class AssemblerMatrixGui extends GTNLMultiBlockBaseGui<AssemblerMatrix> {
                 new TextWidget<>(IKey.str(lineText)).textAlign(Alignment.CenterLeft)
                     .size(170, 10)
                     .marginLeft(2)
-                    .tooltipBuilder(tooltip -> tooltip.addLine(lineTooltip)));
+                    .tooltipDynamic(
+                        tooltip -> MachineOutputGui.addOutputTooltip(
+                            tooltip,
+                            EnumChatFormatting.AQUA + itemName,
+                            false,
+                            itemCount,
+                            multiblock.mMaxProgresstime))
+                    .tooltipAutoUpdate(true));
     }
 
     @Override

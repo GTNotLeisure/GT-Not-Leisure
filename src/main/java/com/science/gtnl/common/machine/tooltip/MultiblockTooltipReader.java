@@ -20,7 +20,6 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
@@ -53,7 +52,6 @@ import gregtech.api.logic.ProcessingLogic;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.structure.IStructureChannels;
-import gregtech.api.util.tooltip.MarkdownTooltipLoader;
 import gregtech.api.util.tooltip.TooltipHelper;
 import gregtech.common.misc.GTStructureChannels;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -130,6 +128,10 @@ public class MultiblockTooltipReader {
     }
 
     public static String keyPrefixOf(MTEEnhancedMultiBlockBase<?> machine) {
+        if (machine instanceof IMultiblockTooltipRules rules) {
+            String prefix = rules.getTooltipKeyPrefix();
+            if (prefix != null) return prefix;
+        }
         String nameKey = machine.getLocalNameKey();
         if (nameKey.startsWith(GTNL_KEY_PREFIX) && nameKey.endsWith(NAME_KEY_SUFFIX)) {
             return nameKey.substring(0, nameKey.length() - NAME_KEY_SUFFIX.length());
@@ -203,7 +205,8 @@ public class MultiblockTooltipReader {
             ScienceNotLeisure.LOG
                 .warn("Cannot read the numbers of {} for its tooltip: {}", nameOf(machine), e.toString());
         }
-        String machineType = keyPrefix == null ? null : translatedOrNull(keyPrefix + RECIPE_TYPE_SUFFIX);
+        String machineType = rules == null ? null : rules.getTooltipMachineType();
+        if (machineType == null && keyPrefix != null) machineType = translatedOrNull(keyPrefix + RECIPE_TYPE_SUFFIX);
         if (machineType == null) machineType = recipeMapNames(machine, controller, problems);
         List<String> lines = keyPrefix == null ? new ObjectArrayList<>()
             : ownLines(keyPrefix, tooltipVars(machine, rules, stats, problems), problems);
@@ -323,9 +326,7 @@ public class MultiblockTooltipReader {
         String name = keyPrefix.substring(keyPrefix.lastIndexOf('.') + 1)
             .replace('_', '-');
         try {
-            return new ObjectArrayList<>(
-                MarkdownTooltipLoader.STANDARD
-                    .loadStandardPath(new ResourceLocation(ScienceNotLeisure.RESOURCE_ROOT_ID, name), vars));
+            return MachineTooltip.lines(name, vars);
         } catch (RuntimeException e) {
             if (!(e.getCause() instanceof IOException)) {
                 problems.add("Tooltip markdown: " + e);
@@ -544,6 +545,9 @@ public class MultiblockTooltipReader {
 
     private static <T extends MTEEnhancedMultiBlockBase<T>> StructureSummary readPrototype(T controller,
         List<String> problems) {
+        StructureSummary wrapped = StructureWrapperReader.readIfPresent(controller);
+        if (wrapped != null) return wrapped;
+
         IStructureDefinition<T> definition = controller.getStructureDefinition();
         Set<String> channelNames = new ObjectLinkedOpenHashSet<>();
         List<List<PieceCall>> sizes = TooltipProbeFactory
@@ -564,8 +568,8 @@ public class MultiblockTooltipReader {
         boolean layered = layer != null;
         List<List<PieceCall>> tiers = layered ? sizes.subList(0, 1) : structureTiers(sizes);
         boolean independentTiers = !layered && tiers.size() > 1 && !isAdditive(sizes);
-        CheckRecord checks = independentTiers ? null : readChecks(controller, Collections.emptyMap(), problems);
         List<PieceCall> largest = sizes.get(layered || tiers.size() > 1 ? sizes.size() - 1 : 0);
+        CheckRecord checks = independentTiers ? null : readChecks(controller, largest, problems);
         List<List<Cell<T>>> tierCells = new ObjectArrayList<>();
         for (List<PieceCall> tier : tiers) tierCells.add(readCells(definition, tier, solid));
         if (layered) tierCells.add(layer);
@@ -587,7 +591,7 @@ public class MultiblockTooltipReader {
                         cells,
                         materialTiers,
                         new Object2ObjectLinkedOpenHashMap<>(),
-                        readChecks(tierController, pieceResults(sizes, pieces), problems),
+                        readChecks(tierController, pieces, problems),
                         true,
                         true,
                         problems))
@@ -648,9 +652,11 @@ public class MultiblockTooltipReader {
             layered);
     }
 
-    private static CheckRecord readChecks(MTEEnhancedMultiBlockBase<?> controller, Map<PieceCall, Boolean> pieces,
+    private static CheckRecord readChecks(MTEEnhancedMultiBlockBase<?> controller, List<PieceCall> pieces,
         List<String> problems) {
-        CheckRecord checks = StructureTooltipHooks.recordChecks(controller, pieces);
+        Map<PieceCall, Boolean> present = new Object2ObjectOpenHashMap<>(pieces.size());
+        for (PieceCall piece : pieces) present.put(piece, true);
+        CheckRecord checks = StructureTooltipHooks.recordChecks(controller, present);
         if (checks.failure() != null) problems.add("Structure requirements " + pieces + ": " + checks.failure());
         return checks;
     }
@@ -718,13 +724,6 @@ public class MultiblockTooltipReader {
             previous = calls;
         }
         return tiers;
-    }
-
-    private static Map<PieceCall, Boolean> pieceResults(List<List<PieceCall>> sizes, List<PieceCall> selected) {
-        Map<PieceCall, Boolean> results = new Object2ObjectOpenHashMap<>();
-        for (List<PieceCall> size : sizes) for (PieceCall piece : size) results.put(piece, false);
-        for (PieceCall piece : selected) results.put(piece, true);
-        return results;
     }
 
     private static <T> List<Cell<T>> layerCells(IStructureDefinition<T> definition, List<List<PieceCall>> sizes,

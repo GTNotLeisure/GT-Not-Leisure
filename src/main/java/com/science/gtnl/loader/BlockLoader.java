@@ -818,6 +818,8 @@ public class BlockLoader {
                     StatCollector.translateToLocal("gtnl.block.quantum_computer_singularity_core.tooltip.0") }));
         GTNLItemList.CompressedFurnaceCasing.set(
             MetaItemBlockCasing.initMetaBlockCasing(GTNLCasings.CompressedFurnaceCasing.getBlockMeta(), metaCasing02));
+        GTNLItemList.ZetaBeamSynthesisCasing.set(
+            MetaItemBlockCasing.initMetaBlockCasing(GTNLCasings.ZetaBeamSynthesisCasing.getBlockMeta(), metaCasing02));
     }
 
     public static void registry() {

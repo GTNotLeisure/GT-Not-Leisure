@@ -10,6 +10,7 @@ import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyAmounts;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 
+import it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
@@ -37,6 +38,7 @@ public class CraftingGraphNode {
 
     private int ordinal = -1;
     private long demandAmount = 0;
+    private long productionDemand;
     private long craftTimes = 0;
     private int localComponentId = -1;
     private @Nullable KeyCounter plannedBoundaryDemands;
@@ -76,7 +78,7 @@ public class CraftingGraphNode {
         @Nullable String localReason) {
         this.what = what;
         this.pattern = pattern;
-        this.outputs = List.copyOf(outputs);
+        this.outputs = combineOutputs(outputs);
         this.patternCandidates = List.copyOf(patternCandidates);
         this.outputPerCraft = outputPerCraft;
         if (externalLeaf) {
@@ -93,6 +95,20 @@ public class CraftingGraphNode {
             this.kind = localUnit ? Kind.LOCAL_PATTERN : Kind.NATIVE_PATTERN;
         }
         this.localReason = this.kind == Kind.LOCAL_PATTERN ? localReason : null;
+    }
+
+    private static List<GenericStack> combineOutputs(List<GenericStack> outputs) {
+        if (outputs.size() <= 1) return List.copyOf(outputs);
+        var amounts = new Object2LongLinkedOpenHashMap<AEKey>();
+        for (var output : outputs) {
+            var key = output.what();
+            amounts.put(key, KeyAmounts.add(key, amounts.getLong(key), output.amount()));
+        }
+        var combined = new ObjectArrayList<GenericStack>(amounts.size());
+        for (var entry : amounts.object2LongEntrySet()) {
+            combined.add(new GenericStack(entry.getKey(), entry.getLongValue()));
+        }
+        return List.copyOf(combined);
     }
 
     public AEKey getWhat() {
@@ -167,6 +183,14 @@ public class CraftingGraphNode {
         return demandAmount;
     }
 
+    public long getProductionDemand() {
+        return this.productionDemand;
+    }
+
+    public void setProductionDemand(long demand) {
+        this.productionDemand = demand;
+    }
+
     public int getLocalComponentId() {
         return this.localComponentId;
     }
@@ -175,7 +199,7 @@ public class CraftingGraphNode {
         this.localComponentId = componentId;
     }
 
-    public void setPlannedBoundaryDemands(KeyCounter demands) {
+    public void setPlannedBoundaryDemands(@Nullable KeyCounter demands) {
         this.plannedBoundaryDemands = demands;
     }
 
@@ -206,6 +230,7 @@ public class CraftingGraphNode {
 
     public void resetPlanningAmounts() {
         this.demandAmount = 0;
+        this.productionDemand = 0;
         this.craftTimes = 0;
         for (var edge : inputs) edge.resetPlanning();
     }

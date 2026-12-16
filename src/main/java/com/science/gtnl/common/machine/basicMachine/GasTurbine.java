@@ -1,6 +1,7 @@
 package com.science.gtnl.common.machine.basicMachine;
 
-import net.minecraft.util.StatCollector;
+import java.util.Map;
+
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.cleanroommc.modularui.factory.PosGuiData;
@@ -9,6 +10,7 @@ import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.science.gtnl.common.gui.modularui.singleblock.GTNLBasicGeneratorGui;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.Textures;
@@ -28,21 +30,13 @@ public class GasTurbine extends MTEBasicGenerator {
             aName,
             aNameRegional,
             aTier,
-            new String[] { StatCollector.translateToLocal("gtnl.machine.gas_turbine.tooltip.0"), "", "" });
-        mDescriptionArray[1] = StatCollector
-            .translateToLocalFormatted("gtnl.machine.gas_turbine.tooltip.1", getEfficiency());
-        mDescriptionArray[2] = StatCollector.translateToLocalFormatted(
-            "gtnl.machine.gas_turbine.tooltip.2",
-            NumberFormatUtil.formatNumber(getCapacity()));
+            MachineTooltip.description(
+                "gas-turbine",
+                Map.of("efficiency", efficiency(aTier), "capacity", NumberFormatUtil.formatNumber(capacity(aTier)))));
     }
 
     public GasTurbine(String aName, int aTier, String[] aDescription, ITexture[][][] aTextures) {
         super(aName, aTier, aDescription, aTextures);
-        mDescriptionArray[1] = StatCollector
-            .translateToLocalFormatted("gtnl.machine.gas_turbine.tooltip.1", getEfficiency());
-        mDescriptionArray[2] = StatCollector.translateToLocalFormatted(
-            "gtnl.machine.gas_turbine.tooltip.2",
-            NumberFormatUtil.formatNumber(getCapacity()));
     }
 
     @Override
@@ -182,14 +176,22 @@ public class GasTurbine extends MTEBasicGenerator {
         return RecipeMaps.gasTurbineFuels;
     }
 
+    private static int capacity(int tier) {
+        return 640000 * tier;
+    }
+
     @Override
     public int getCapacity() {
-        return 640000 * this.mTier;
+        return capacity(mTier);
+    }
+
+    private static int efficiency(int tier) {
+        return 115 - 15 * tier;
     }
 
     @Override
     public int getEfficiency() {
-        return 115 - 15 * this.mTier;
+        return efficiency(mTier);
     }
 
     @Override

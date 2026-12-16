@@ -23,6 +23,7 @@ public class AssemblerMatrixTasks {
     public static final String RETURNS_TAG = "INPUT_ITEMS";
 
     private final Deque<IAEItemStack> pending = new ArrayDeque<>();
+    // Container items and completed products only need delivery, never another paid crafting cycle.
     private final Deque<IAEItemStack> returns = new ArrayDeque<>();
     private final List<IAEItemStack> batch = new ObjectArrayList<>();
 
@@ -39,42 +40,33 @@ public class AssemblerMatrixTasks {
         return !this.returns.isEmpty();
     }
 
-    public void sendReturns(UnaryOperator<IAEItemStack> insert) {
+    public boolean sendReturns(UnaryOperator<IAEItemStack> insert) {
+        boolean changed = false;
         for (int i = this.returns.size(); i > 0; i--) {
-            IAEItemStack stack = this.returns.poll();
-            if (stack == null) continue;
-            IAEItemStack leftover;
-            try {
-                leftover = insert.apply(stack);
-            } catch (RuntimeException exception) {
-                this.returns.addFirst(stack);
-                throw exception;
-            }
+            IAEItemStack stack = this.returns.getFirst();
+            long amount = stack.getStackSize();
+            IAEItemStack leftover = insert.apply(stack);
+            this.returns.removeFirst();
+            if (leftover == null || leftover.getStackSize() < amount) changed = true;
             if (leftover != null && leftover.getStackSize() > 0) this.returns.add(leftover);
         }
+        return changed;
     }
 
     public long takeBatch(long parallel) {
-        requeueBatch();
         long taken = 0;
-        for (int i = this.pending.size(); i > 0 && parallel > 0; i--) {
-            IAEItemStack stack = this.pending.poll();
-            if (stack == null || stack.getStackSize() <= 0) continue;
-            long size = stack.getStackSize();
-            if (size <= parallel) {
+        while (!this.pending.isEmpty() && taken < parallel) {
+            IAEItemStack stack = this.pending.removeFirst();
+            long amount = Math.min(stack.getStackSize(), parallel - taken);
+            if (amount == stack.getStackSize()) {
                 this.batch.add(stack);
-                taken += size;
-                parallel -= size;
             } else {
                 this.batch.add(
                     stack.copy()
-                        .setStackSize(parallel));
-                this.pending.add(
-                    stack.copy()
-                        .setStackSize(size - parallel));
-                taken += parallel;
-                parallel = 0;
+                        .setStackSize(amount));
+                this.pending.add(stack.setStackSize(stack.getStackSize() - amount));
             }
+            taken += amount;
         }
         return taken;
     }
@@ -83,19 +75,9 @@ public class AssemblerMatrixTasks {
         return !this.batch.isEmpty();
     }
 
-    public void deliverBatch(UnaryOperator<IAEItemStack> insert) {
-        List<IAEItemStack> delivering = new ObjectArrayList<>(this.batch);
+    public void finishBatch() {
+        this.returns.addAll(this.batch);
         this.batch.clear();
-        for (int i = 0; i < delivering.size(); i++) {
-            IAEItemStack leftover;
-            try {
-                leftover = insert.apply(delivering.get(i));
-            } catch (RuntimeException exception) {
-                addAll(this.pending, delivering.subList(i, delivering.size()));
-                throw exception;
-            }
-            if (leftover != null && leftover.getStackSize() > 0) this.pending.add(leftover);
-        }
     }
 
     public void requeueBatch() {

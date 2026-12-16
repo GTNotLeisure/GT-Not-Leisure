@@ -5,6 +5,7 @@ import java.util.List;
 import org.jetbrains.annotations.Nullable;
 
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
+import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 import com.science.gtnl.common.crafting.quantum.crafting.CraftingCalculation;
 import com.science.gtnl.common.crafting.quantum.crafting.inv.CraftingSimulationDiff;
@@ -39,6 +40,14 @@ public class LocalComponentPlan {
 
     public KeyCounter boundaryDemands() {
         return copy(boundaryDemands);
+    }
+
+    public boolean canApplyTo(CraftingSimulationState parent) {
+        return this.diff.canApplyTo(parent);
+    }
+
+    public long realConsumption(AEKey key) {
+        return this.diff.consumedAmount(key);
     }
 
     public void commit(CraftingCalculation calculation, CraftingSimulationState inventory) {

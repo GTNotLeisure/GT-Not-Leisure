@@ -161,13 +161,7 @@ public class PrimitiveDistillationTower extends SteamMultiMachineBase<PrimitiveD
                         .hint(1)
                         .build(),
                     GTStructureUtility.buildHatchAdder(PrimitiveDistillationTower.class)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.OutputBus,
-                            HatchElement.InputHatch,
-                            HatchElement.InputBus,
-                            HatchElement.Maintenance)
+                        .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.InputHatch, HatchElement.Maintenance)
                         .casingIndex(Casings.SteelFireboxCasing.getTextureId())
                         .hint(1)
                         .build(),

@@ -6,10 +6,11 @@ import java.util.function.Function;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.Nullable;
+
+import com.google.common.collect.ImmutableList;
 
 import appeng.api.AEApi;
 import appeng.api.networking.IGridHost;
@@ -63,8 +64,9 @@ public class RecursivePatternFinder {
         this.icons = icons;
     }
 
-    public static List<Cycle> find(CraftingGridCache crafting, IAEStack<?> request, World world) {
-        return find(request, stack -> crafting.getCraftingFor(stack, null, 0, world), pattern -> {
+    public static List<Cycle> find(CraftingGridCache crafting, IAEStack<?> request) {
+        var patternsByOutput = crafting.getCraftingMultiPatterns();
+        return find(request, stack -> patternsByOutput.getOrDefault(stack, ImmutableList.of()), pattern -> {
             var machines = new ObjectArrayList<DimensionalCoord>();
             for (ICraftingMedium medium : crafting.getMediums(pattern)) {
                 var coord = locate(medium);

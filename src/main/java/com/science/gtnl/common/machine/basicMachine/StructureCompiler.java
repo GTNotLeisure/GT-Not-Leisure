@@ -2,6 +2,8 @@ package com.science.gtnl.common.machine.basicMachine;
 
 import static com.science.gtnl.utils.structure.StructureExportTask.FILE_NAME_PATTERN;
 
+import java.util.Map;
+
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -18,6 +20,7 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Rotation;
 import com.science.gtnl.common.gui.modularui.singleblock.StructureCompilerGui;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 import com.science.gtnl.utils.structure.StructureExportTask;
 import com.science.gtnl.utils.structure.StructureExportTask.Bounds;
 import com.science.gtnl.utils.structure.StructureExportTask.Selection;
@@ -272,10 +275,7 @@ public class StructureCompiler extends MTETieredMachineBlock implements IAlignme
 
     @Override
     public String[] getDescription() {
-        return new String[] { StatCollector.translateToLocal("gtnl.machine.structure_compiler.tooltip.0"),
-            StatCollector
-                .translateToLocalFormatted("gtnl.machine.structure_compiler.tooltip.1", StructureExportTask.MAX_BLOCKS),
-            StatCollector.translateToLocal("gtnl.machine.structure_compiler.tooltip.2") };
+        return MachineTooltip.description("structure-compiler", Map.of("max_blocks", StructureExportTask.MAX_BLOCKS));
     }
 
     @Override

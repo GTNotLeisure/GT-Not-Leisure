@@ -8,7 +8,6 @@ import java.util.List;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.util.ForgeDirection;
-import net.minecraftforge.fluids.FluidStack;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -19,6 +18,7 @@ import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.casing.Casings;
@@ -31,13 +31,11 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.RecipeMaps;
 import gregtech.api.recipe.check.CheckRecipeResult;
-import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.misc.GTStructureChannels;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
@@ -168,40 +166,14 @@ public class CrackerHub extends WirelessEnergyMultiMachineBase<CrackerHub> {
     @NotNull
     @Override
     public CheckRecipeResult checkProcessing() {
-        super.checkProcessing();
+        CheckRecipeResult result = super.checkProcessing();
+        if (!result.wasSuccessful()) return result;
 
-        int tier = getMCoilLevel().getTier() + 1;
-        double factor = (Math.floor(tier / 2.0) * 0.1);
-
-        ItemStack[] outputItems = processingLogic.getOutputItems();
-        if (outputItems != null) {
-            for (ItemStack itemStack : outputItems) {
-                if (itemStack != null) {
-                    itemStack.stackSize *= (int) (1 + factor);
-                }
-            }
-        }
-        mOutputItems = outputItems;
-
-        FluidStack[] outputFluids = processingLogic.getOutputFluids();
-        mOutputFluids = outputFluids;
-        if (outputFluids != null) {
-            List<FluidStack> expandedFluids = new ObjectArrayList<>();
-            for (FluidStack fluidStack : outputFluids) {
-                if (fluidStack != null) {
-                    long totalAmount = (long) (fluidStack.amount * (1 + factor));
-
-                    while (totalAmount > 0) {
-                        int stackSize = (int) Math.min(totalAmount, Integer.MAX_VALUE);
-                        expandedFluids.add(new FluidStack(fluidStack.getFluid(), stackSize));
-                        totalAmount -= stackSize;
-                    }
-                }
-            }
-            mOutputFluids = expandedFluids.toArray(new FluidStack[0]);
-        }
-
-        return CheckRecipeResultRegistry.SUCCESSFUL;
+        int multiplier = 10 + (getMCoilLevel().getTier() + 1) / 2;
+        MachineOutput.Batch batch = new MachineOutput.Batch().add(mOutputItems, mOutputFluids);
+        mOutputItems = batch.itemStacks(multiplier, 10);
+        mOutputFluids = batch.fluidStacks(multiplier, 10);
+        return result;
     }
 
     @Override

@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -44,6 +45,7 @@ import com.science.gtnl.common.gui.modularui.LargeCropBreederGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.machine.tooltip.StructureTooltipHooks;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.BreederOutputBuffer;
 import com.science.gtnl.utils.machine.crop.CropBreedingChance;
 import com.science.gtnl.utils.machine.crop.CropBreedingPlanner;
 import com.science.gtnl.utils.machine.crop.CropBreedingRecipeRules;
@@ -57,6 +59,7 @@ import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEExtendedPowerMultiBlockBase;
+import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
@@ -69,6 +72,7 @@ import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.VoidProtectionHelper;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
+import lombok.Getter;
 
 @IMetaTileEntity.SkipGenerateDescription
 public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBreeder>
@@ -84,6 +88,8 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
     private static final int WASH_TICKS = 160;
 
     private final Map<String, SeedStats> archive = new LinkedHashMap<>();
+    @Getter
+    private final BreederOutputBuffer pendingOutputs = new BreederOutputBuffer(this);
     private String targetCrop = "";
     private ItemStack activeSeed;
     private String activeCrop = "";
@@ -118,6 +124,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
     public void onPostTick(IGregTechTileEntity tile, long tick) {
         super.onPostTick(tile, tick);
         if (tile.isServerSide() && mMachine && tick % 20 == 0) {
+            pendingOutputs.retry();
             startRecipeProcessing();
             try {
                 collectSamples();
@@ -186,6 +193,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         activeSeed = null;
         activeCrop = "";
         activeWashStat = 0;
+        if (!pendingOutputs.isEmpty()) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
         collectSamples();
         if (targetCrop.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
         if (washingMode) return startWashing();
@@ -194,7 +202,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         if (!archive.containsKey(targetCrop)) {
             List<ICropMutation> route = getPlan().steps;
             if (route.isEmpty()) {
-                return SimpleCheckRecipeResult.ofFailure("gtnl_crop_no_route");
+                return SimpleCheckRecipeResult.ofFailure("gtnl.crop_no_route");
             }
             mutation = route.get(0);
             crop = mutation.getOutput();
@@ -215,17 +223,17 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         if (output == null) return CheckRecipeResultRegistry.NO_RECIPE;
         output.stackSize = 1;
         int limit = (int) Math.min(getMaxParallelRecipes(), maxInputEu / BASE_EUT);
-        limit = outputParallels(output, limit);
-        if (limit < 1) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
+        // A single attempt can finish into the pickup slot even when the buses are full.
+        limit = Math.max(1, outputParallels(output, limit));
 
         ItemStack[] catalysts = mutation == null ? new ItemStack[0] : getStoredInputs().toArray(new ItemStack[0]);
         int[] consume = mutation == null ? new int[0] : breedingConsumption(mutation, parents, catalysts);
         if (!validConsumption(consume, catalysts)) {
-            return SimpleCheckRecipeResult.ofFailure("gtnl_crop_requirements");
+            return SimpleCheckRecipeResult.ofFailure("gtnl.crop_requirements");
         }
         FluidStack fertilizer = new FluidStack(CropsNHFluids.enrichedFertilizer, FERTILIZER_PER_PARALLEL * limit);
         limit = Math.min(limit, depleteInputQuantity(fertilizer, true) / FERTILIZER_PER_PARALLEL);
-        if (limit < 1) return SimpleCheckRecipeResult.ofFailure("gtnl_crop_fertilizer");
+        if (limit < 1) return SimpleCheckRecipeResult.ofFailure("gtnl.crop_fertilizer");
         int parallels = 1;
         if (mutation == null || !consumesPerParallel(mutation, consume)) parallels = limit;
         else if (limit > 1) {
@@ -252,7 +260,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
             eut *= 4;
             duration = Math.max(1, duration / 2);
         }
-        if (!depleteInput(fertilizer)) return SimpleCheckRecipeResult.ofFailure("gtnl_crop_fertilizer");
+        if (!depleteInput(fertilizer)) return SimpleCheckRecipeResult.ofFailure("gtnl.crop_fertilizer");
         for (int i = 0; i < consume.length; i++) if (consume[i] > 0) catalysts[i].stackSize -= consume[i];
         updateSlots();
         activeCrop = crop.getId();
@@ -261,9 +269,9 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         int successes = 0;
         for (int i = 0; i < parallels; i++)
             if (getBaseMetaTileEntity().getRandomNumber(100) < activeChance) successes++;
-        output.stackSize = successes;
-        activeSeed = successes > 0 ? output.copy() : null;
-        mOutputItems = seedOutputs(activeSeed);
+        activeSeed = successes > 0 ? output : null;
+        mOutputItems = successes > 0 ? new ItemStack[] { GTUtility.copyAmountUnsafe(successes, output) }
+            : new ItemStack[0];
         mMaxProgresstime = duration;
         mEfficiency = 10000;
         mEfficiencyIncrease = 10000;
@@ -310,9 +318,9 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
 
     private CheckRecipeResult startWashing() {
         SeedStats stats = archive.get(targetCrop);
-        if (stats == null) return SimpleCheckRecipeResult.ofFailure("gtnl_crop_wash_unarchived");
+        if (stats == null) return SimpleCheckRecipeResult.ofFailure("gtnl.crop_wash_unarchived");
         int stat = chooseWashStat(stats);
-        if (stat == 0) return SimpleCheckRecipeResult.ofFailure("gtnl_crop_wash_max");
+        if (stat == 0) return SimpleCheckRecipeResult.ofFailure("gtnl.crop_wash_max");
         if (getMaxInputVoltage() < BASE_EUT || getMaxInputEu() < BASE_EUT)
             return CheckRecipeResultRegistry.insufficientPower(BASE_EUT);
         activeWashStat = stat;
@@ -348,39 +356,13 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
     }
 
     @Override
-    public boolean onRunningTick(ItemStack stack) {
-        if (activeSeed != null && mProgresstime + 1 >= mMaxProgresstime && !hasOutputSpace(activeSeed)) {
-            checkRecipeResult = CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
-            return false;
-        }
-        if (checkRecipeResult == CheckRecipeResultRegistry.ITEM_OUTPUT_FULL)
-            checkRecipeResult = CheckRecipeResultRegistry.SUCCESSFUL;
-
-        if (!super.onRunningTick(stack)) return false;
-        checkRecipeResult = CheckRecipeResultRegistry.SUCCESSFUL;
+    public boolean addItemOutputs(ItemStack[] outputItems) {
+        pendingOutputs.deliver(outputItems);
         return true;
     }
 
-    private static ItemStack[] seedOutputs(ItemStack seed) {
-        if (seed == null) return new ItemStack[0];
-        List<ItemStack> result = new ArrayList<>();
-        for (int remaining = seed.stackSize; remaining > 0;) {
-            ItemStack stack = seed.copy();
-            stack.stackSize = Math.min(remaining, stack.getMaxStackSize());
-            result.add(stack);
-            remaining -= stack.stackSize;
-        }
-        return result.toArray(new ItemStack[0]);
-    }
-
-    private boolean hasOutputSpace(ItemStack output) {
-        ItemStack seed = output.copy();
-        seed.stackSize = 1;
-        return outputParallels(seed, output.stackSize) == output.stackSize;
-    }
-
     private int outputParallels(ItemStack seed, int limit) {
-        return new VoidProtectionHelper().setMachine(this)
+        return new VoidProtectionHelper().setMachine(this, true, false)
             .setItemOutputs(new ItemStack[] { seed })
             .setMaxParallel(limit)
             .build()
@@ -454,6 +436,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         if (changed) {
             updateSlots();
             markArchiveChanged(true);
+            scheduleRecipeCheckImmediate();
             markDirty();
         }
     }
@@ -502,7 +485,9 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
 
     @Override
     protected MTEMultiBlockBaseGui<LargeCropBreeder> getGui() {
-        return new LargeCropBreederGui(this);
+        return new LargeCropBreederGui(this).withMachineModeIcons(
+            GTGuiTextures.OVERLAY_BUTTON_MACHINEMODE_DEFAULT,
+            GTGuiTextures.OVERLAY_BUTTON_MACHINEMODE_LPF_FLUID);
     }
 
     public void setTargetCrop(String value) {
@@ -511,6 +496,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         if (!targetValid || targetCrop.equals(id)) return;
         targetCrop = id;
         markPlanChanged();
+        scheduleRecipeCheckImmediate();
         markDirty();
     }
 
@@ -571,6 +557,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
     @Override
     public void loadNBTData(NBTTagCompound tag) {
         super.loadNBTData(tag);
+        pendingOutputs.load(tag.getTagList("cropPendingOutputs", 10));
         targetCrop = tag.getString("cropTarget");
         washingMode = tag.getBoolean("cropWashingMode");
         archive.clear();
@@ -598,6 +585,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
     }
 
     private void writeArchive(NBTTagCompound tag) {
+        tag.setTag("cropPendingOutputs", pendingOutputs.save());
         tag.setString("cropTarget", targetCrop);
         tag.setBoolean("cropWashingMode", washingMode);
         NBTTagList samples = new NBTTagList();
@@ -667,8 +655,42 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
     }
 
     public void toggleWashingMode() {
-        washingMode = !washingMode;
+        setMachineMode(nextMachineMode());
+    }
+
+    @Override
+    public boolean supportsMachineModeSwitch() {
+        return true;
+    }
+
+    @Override
+    public int getMachineMode() {
+        return washingMode ? 1 : 0;
+    }
+
+    @Override
+    public int nextMachineMode() {
+        return washingMode ? 0 : 1;
+    }
+
+    @Override
+    public String getMachineModeKey() {
+        return washingMode ? "gtnl.crop_breeder.mode_washing" : "gtnl.crop_breeder.mode_breeding";
+    }
+
+    @Override
+    public void setMachineMode(int mode) {
+        washingMode = mode == 1;
+        super.setMachineMode(mode);
         markDirty();
+    }
+
+    @Override
+    public void onScrewdriverRightClick(ForgeDirection side, EntityPlayer player, float x, float y, float z,
+        ItemStack tool) {
+        if (!getBaseMetaTileEntity().isServerSide()) return;
+        toggleWashingMode();
+        GTUtility.sendChatTrans(player, getMachineModeKey());
     }
 
     private void markArchiveChanged(boolean speciesChanged) {

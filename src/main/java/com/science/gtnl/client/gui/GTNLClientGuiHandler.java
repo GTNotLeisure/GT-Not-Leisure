@@ -19,15 +19,13 @@ import com.science.gtnl.client.gui.portableWorkbench.GuiPortablePortableCompress
 import com.science.gtnl.client.gui.portableWorkbench.GuiPortablePortableInfinityChest;
 import com.science.gtnl.common.block.blocks.tile.TileEntityDirePatternEncoder;
 import com.science.gtnl.common.block.blocks.tile.TileEntityMEChisel;
-import com.science.gtnl.common.block.blocks.tile.TileEntitySuperDualInterface;
-import com.science.gtnl.common.block.blocks.tile.TileEntitySuperInterface;
 import com.science.gtnl.common.gui.container.portableWorkbench.ContainerPortableAdvancedWorkbench;
 import com.science.gtnl.common.gui.portableWorkbench.PortableCellWorkbenchGuiFactory;
 import com.science.gtnl.common.item.cellworkbench.PortableCellWorkbenchHost;
+import com.science.gtnl.common.me.ISuperInterfaceHost;
+import com.science.gtnl.common.me.dual.IDualInterfaceHost;
 import com.science.gtnl.common.part.PartActiveFormationPlane;
 import com.science.gtnl.common.part.PartMECellDock;
-import com.science.gtnl.common.part.PartSuperDualInterface;
-import com.science.gtnl.common.part.PartSuperInterface;
 import com.science.gtnl.common.part.PartUniversalExportBus;
 import com.science.gtnl.common.part.PartUniversalImportBus;
 import com.science.gtnl.common.part.PartUniversalStorageBus;
@@ -98,36 +96,18 @@ public class GTNLClientGuiHandler {
                 }
                 yield null;
             }
-            case SuperInterfaceGUI -> {
-                if (t instanceof TileEntitySuperInterface si) {
-                    yield new GuiSuperInterface(player.inventory, si);
-                } else if (t instanceof IPartHost host) {
-                    IPart part = host.getPart(side);
-                    if (part instanceof PartSuperInterface si) {
-                        yield new GuiSuperInterface(player.inventory, si);
-                    }
-                }
-                yield null;
-            }
-            case SuperDualInterfaceGUI -> {
-                if (t instanceof TileEntitySuperDualInterface si) {
-                    yield new GuiSuperDualInterface(player.inventory, si);
-                } else if (t instanceof IPartHost host) {
-                    IPart part = host.getPart(side);
-                    if (part instanceof PartSuperDualInterface si) {
-                        yield new GuiSuperDualInterface(player.inventory, si);
-                    }
+            case SuperInterfaceGUI, SuperDualInterfaceGUI -> {
+                Object device = t instanceof IPartHost host ? host.getPart(side) : t;
+                if (device instanceof ISuperInterfaceHost si && gui == si.getInterfaceGui()) {
+                    yield gui == GuiType.SuperDualInterfaceGUI ? new GuiSuperDualInterface(player.inventory, si)
+                        : new GuiSuperInterface(player.inventory, si);
                 }
                 yield null;
             }
             case SuperDualInterfaceFluidGUI -> {
-                if (t instanceof TileEntitySuperDualInterface si) {
+                Object device = t instanceof IPartHost host ? host.getPart(side) : t;
+                if (device instanceof IDualInterfaceHost si) {
                     yield new GuiSuperDualInterfaceFluid(player.inventory, si);
-                } else if (t instanceof IPartHost host) {
-                    IPart part = host.getPart(side);
-                    if (part instanceof PartSuperDualInterface si) {
-                        yield new GuiSuperDualInterfaceFluid(player.inventory, si);
-                    }
                 }
                 yield null;
             }
@@ -174,30 +154,19 @@ public class GTNLClientGuiHandler {
                 IPriorityHost priorityHost = null;
                 GuiType type = null;
 
-                if (t instanceof TileEntitySuperInterface si) {
+                Object device = t instanceof IPartHost host ? host.getPart(side) : t;
+                if (device instanceof ISuperInterfaceHost si) {
                     priorityHost = si;
-                    type = GuiType.SuperInterfaceGUI;
-                } else if (t instanceof TileEntitySuperDualInterface si) {
+                    type = si.getInterfaceGui();
+                } else if (device instanceof PartActiveFormationPlane si) {
                     priorityHost = si;
-                    type = GuiType.SuperDualInterfaceGUI;
-                } else if (t instanceof IPartHost host) {
-                    IPart part = host.getPart(side);
-                    if (part instanceof PartSuperInterface si) {
-                        priorityHost = si;
-                        type = GuiType.SuperInterfaceGUI;
-                    } else if (part instanceof PartSuperDualInterface si) {
-                        priorityHost = si;
-                        type = GuiType.SuperDualInterfaceGUI;
-                    } else if (part instanceof PartActiveFormationPlane si) {
-                        priorityHost = si;
-                        type = GuiType.ActiveFormationPlaneGUI;
-                    } else if (part instanceof PartMECellDock dock) {
-                        priorityHost = dock;
-                        type = GuiType.MECellDockGUI;
-                    } else if (part instanceof PartUniversalStorageBus bus) {
-                        priorityHost = bus;
-                        type = GuiType.UniversalStorageBusGUI;
-                    }
+                    type = GuiType.ActiveFormationPlaneGUI;
+                } else if (device instanceof PartMECellDock dock) {
+                    priorityHost = dock;
+                    type = GuiType.MECellDockGUI;
+                } else if (device instanceof PartUniversalStorageBus bus) {
+                    priorityHost = bus;
+                    type = GuiType.UniversalStorageBusGUI;
                 }
 
                 if (priorityHost != null) {

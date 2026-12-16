@@ -103,9 +103,13 @@ public class TypeFilteredInputBusME extends OredictInputBusME {
     }
 
     @Override
-    public Predicate<IAEItemStack> createFilter() {
-        if (!hasFilter()) return null;
-        return ItemFilteredList.makeFilter(buildFilterString());
+    public String getFilterExpression() {
+        return hasFilter() ? buildFilterString() : null;
+    }
+
+    @Override
+    public Predicate<IAEItemStack> compileFilter(String expression) {
+        return ItemFilteredList.makeFilter(expression);
     }
 
     @Nullable
@@ -132,29 +136,24 @@ public class TypeFilteredInputBusME extends OredictInputBusME {
 
     public void setModid(@Nullable String modid) {
         this.modid = normalizeFilterValue(modid);
-        refreshItemList();
-        updateAllInformationSlots();
+        onFilterChanged();
     }
 
     public void setNameFilter(@Nullable String name) {
         this.name = normalizeFilterValue(name);
-        refreshItemList();
-        updateAllInformationSlots();
+        onFilterChanged();
     }
 
     public void setMetaFilter(int meta) {
         this.meta = meta;
-        refreshItemList();
-        updateAllInformationSlots();
+        onFilterChanged();
     }
 
     public String buildFilterString() {
         StringBuilder sb = new StringBuilder();
-        if (modid != null && !modid.isEmpty()) sb.append(modid);
-        if (name != null && !name.isEmpty()) {
-            if (!sb.isEmpty()) sb.append(":");
-            sb.append(name);
-        }
+        if (modid != null && !modid.isEmpty()) sb.append(modid)
+            .append(':');
+        if (name != null) sb.append(name);
         if (meta != GTRecipeBuilder.WILDCARD) {
             sb.append("@")
                 .append(meta);
@@ -189,24 +188,25 @@ public class TypeFilteredInputBusME extends OredictInputBusME {
 
     @Override
     public ModularPanel buildUI(PosGuiData data, PanelSyncManager syncManager, UISettings uiSettings) {
+        refreshSuperGuiStateOnOpen();
         return new TypeFilteredInputBusMEGui(this).build(data, syncManager, uiSettings);
     }
 
     @Override
     public void saveFilter(NBTTagCompound aNBT) {
         if (modid != null) aNBT.setString("modid", modid);
-        if (name != null) aNBT.setString("name", name);
+        aNBT.setString("name", getNameFilterForGui());
         aNBT.setInteger("meta", meta);
     }
 
     @Override
     public void loadFilter(NBTTagCompound aNBT) {
-        if (aNBT.hasKey("modid")) modid = aNBT.getString("modid");
-        if (aNBT.hasKey("name")) name = aNBT.getString("name");
-        if (aNBT.hasKey("meta")) meta = aNBT.getInteger("meta");
+        modid = normalizeFilterValue(aNBT.getString("modid"));
+        name = aNBT.hasKey("name") ? normalizeFilterValue(aNBT.getString("name")) : "*";
+        meta = aNBT.hasKey("meta") ? aNBT.getInteger("meta") : GTRecipeBuilder.WILDCARD;
     }
 
-    private String normalizeFilterValue(@Nullable String value) {
+    public String normalizeFilterValue(@Nullable String value) {
         if (value == null) {
             return null;
         }

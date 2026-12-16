@@ -124,7 +124,7 @@ public class CraftingCpuHelper {
         maxTotal = KeyAmounts.multiply(template.key(), template.amount(), multiplier);
         if (maxTotal == 0) return 0;
         extracted = inv.extract(template.key(), maxTotal, Actionable.MODULATE);
-        if (extracted == 0 || extracted != maxTotal) {
+        if (extracted != maxTotal) {
             throw new IllegalStateException("Failed to correctly extract whole number. Invalid simulation!");
         }
         return multiplier;

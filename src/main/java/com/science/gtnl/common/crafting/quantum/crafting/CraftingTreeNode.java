@@ -60,6 +60,7 @@ public class CraftingTreeNode {
     private final AEKey what;
     private final long amount;
     private final boolean canEmit;
+    private @Nullable String invalidInput;
     /**
      * The patterns that can make this node. Null if they haven't been computed yet.
      */
@@ -124,6 +125,12 @@ public class CraftingTreeNode {
                 for (int i = 0, size = patterns.size(); i < size; i++) {
                     var details = patterns.get(i);
                     if (this.parent == null || this.parent.notRecursive(details)) {
+                        int emptySlot = CraftingTreeProcess.emptyInputSlot(details);
+                        if (emptySlot >= 0) {
+                            if (invalidInput == null)
+                                invalidInput = "inputSlot=" + emptySlot + ", options=[], definition=" + details;
+                            continue;
+                        }
                         this.nodes.add(new CraftingTreeProcess(craftingService, job, details, this));
                     }
                 }
@@ -191,7 +198,15 @@ public class CraftingTreeNode {
                     PlayerMessages.CraftingNoNetOutput,
                     this.job.describeCycle(this.what));
             }
-            throw new CraftBranchFailure(this.what, totalRequestedItems);
+            throw CraftBranchFailure.diagnosed(
+                this.what,
+                totalRequestedItems,
+                PlayerMessages.CraftingRecursiveMissingSuppressed,
+                "key=" + this.what.toTag()
+                    + ", "
+                    + this.job.describeMissingPolicy()
+                    + ", cycle="
+                    + this.job.describeCycle(this.what));
         }
 
         this.job.pushRequest(this.what);
@@ -262,78 +277,96 @@ public class CraftingTreeNode {
 
         if (totalRequestedItems > 0) {
             if (this.job.canUseMissingItems()) {
-                job.addMissing(this.what, totalRequestedItems);
+                if (invalidInput != null) {
+                    job.unavailable(
+                        this.what,
+                        totalRequestedItems,
+                        CraftBranchFailure.diagnosed(
+                            this.what,
+                            totalRequestedItems,
+                            PlayerMessages.CraftingNoInputCandidate,
+                            invalidInput));
+                } else {
+                    job.addMissing(this.what, totalRequestedItems);
+                }
             } else {
-                throw new CraftBranchFailure(this.what, totalRequestedItems);
+                throw CraftBranchFailure.diagnosed(
+                    this.what,
+                    totalRequestedItems,
+                    PlayerMessages.CraftingMissingSuppressed,
+                    "key=" + this.what.toTag()
+                        + ", candidateCount="
+                        + this.nodes.size()
+                        + ", canEmit="
+                        + this.canEmit
+                        + ", "
+                        + this.job.describeMissingPolicy());
             }
         }
     }
 
     private void requestMissingBranches(CraftingSimulationState inv, long totalRequestedItems)
         throws CraftBranchFailure, InterruptedException {
-        boolean requestedAnyBranch = false;
+        CraftBranchFailure rejection = null;
+        Object[] processes = this.nodes.elements();
         for (int i = 0, size = this.nodes.size(); i < size; i++) {
-            var pro = this.nodes.get(i);
+            var pro = (CraftingTreeProcess) processes[i];
             if (pro.getInputCount(this.what) >= pro.getOutputCount(this.what)) {
                 continue;
             }
-            requestMissingBranch(inv, pro, totalRequestedItems);
-            requestedAnyBranch = true;
-            break;
+            var craftedPerPattern = getEffectiveOutputCount(pro);
+            var recursiveBatch = this.job.getRecursivePatternBatch(pro.details, this.what);
+            while (totalRequestedItems > 0) {
+                long times = getRequestedPatternTimes(inv, pro, totalRequestedItems, craftedPerPattern, recursiveBatch);
+                long available;
+                try {
+                    available = requestMissingBranch(inv, pro, times, totalRequestedItems);
+                } catch (CraftBranchFailure failure) {
+                    // A failed producer does not disqualify its siblings. A back edge belongs to the
+                    // ancestor it revisits, otherwise the cycle could consume its own "missing" output.
+                    if (rejection == null || failure.getCycle() != null) rejection = failure;
+                    break;
+                }
+                if (available == 0) break;
+                totalRequestedItems -= available;
+                if (totalRequestedItems == 0) return;
+            }
         }
-
-        if (!requestedAnyBranch) {
-            job.addMissing(this.what, totalRequestedItems);
-        }
+        if (rejection != null && rejection.getCycle() != null
+            && !rejection.getWhat()
+                .equals(this.what))
+            throw rejection;
+        job.unavailable(this.what, totalRequestedItems, rejection);
     }
 
-    private void requestMissingBranch(CraftingSimulationState inv, CraftingTreeProcess pro, long totalRequestedItems)
+    private long requestMissingBranch(CraftingSimulationState inv, CraftingTreeProcess pro, long times, long wanted)
         throws CraftBranchFailure, InterruptedException {
-        var craftedPerPattern = getEffectiveOutputCount(pro);
-        var recursiveBatch = this.job.getRecursivePatternBatch(pro.details, this.what);
-
-        while (totalRequestedItems > 0) {
-            long times = getRequestedPatternTimes(inv, pro, totalRequestedItems, craftedPerPattern, recursiveBatch);
-            var marker = this.job.createCalculationMarker();
-            var child = new ChildCraftingSimulationState(inv);
-            try {
-                if (this.job.isPerformanceTrackingEnabled()) {
-                    this.job.runTimedCrafting("request-missing-branch " + this.what, () -> pro.request(child, times));
-                } else {
-                    pro.request(child, times);
-                }
-            } catch (CraftBranchFailure failure) {
-                // A cycle below that cannot make an item only leaves this item missing. A request that can only come
-                // out of such a cycle still fails, see CraftingTreeNode#request.
-                if (failure.getWhat()
-                    .equals(this.job.getOutput())) {
-                    throw failure;
-                }
-                this.job.restoreCalculationMarker(marker);
-                this.job.addMissing(this.what, totalRequestedItems);
-                return;
-            }
-            child.applyDiff(inv);
-
-            // check how much was actually produced
-            var available = extractCraftedBranchOutput(inv, totalRequestedItems);
-            if (available != 0) {
-                totalRequestedItems -= available;
-
-                if (totalRequestedItems <= 0) {
-                    return;
-                }
+        var marker = this.job.createCalculationMarker();
+        var child = new ChildCraftingSimulationState(inv);
+        try {
+            if (this.job.isPerformanceTrackingEnabled()) {
+                this.job.runTimedCrafting("request-missing-branch " + this.what, () -> pro.request(child, times));
             } else {
-                return;
+                pro.request(child, times);
             }
+        } catch (CraftBranchFailure failure) {
+            this.job.restoreCalculationMarker(marker);
+            throw failure;
         }
+        long available = extractCraftedBranchOutput(child, wanted);
+        if (available == 0) {
+            this.job.restoreCalculationMarker(marker);
+            return 0;
+        }
+        child.applyDiff(inv);
+        return available;
     }
 
     long extractAvailableForCrafting(CraftingSimulationState inv, long maxAmount) throws InterruptedException {
         this.job.handlePausing();
 
         if (this.job.interceptLocalBoundaryAvailability(this.what)) {
-            return maxAmount;
+            return this.job.localBoundaryAvailability(this.what, inv, maxAmount, this.amount);
         }
 
         if (this.job.isCheckingAvailability(this.what)) {
@@ -444,6 +477,10 @@ public class CraftingTreeNode {
 
     private long extractAvailableForCraftingInner(CraftingSimulationState inv, long maxAmount)
         throws InterruptedException {
+        // A reusable preview must respect the same recursion check as request(). Otherwise stock
+        // of the requested product can make a losing conversion look like newly crafted output.
+        if (this.what.equals(this.job.getOutput()) && this.job.isRequesting(this.what)
+            && !this.job.cycleHasNetOutput(this.what)) return 0;
         long available = 0;
 
         if (!isTopLevelRequestedOutput()) {
@@ -682,6 +719,7 @@ public class CraftingTreeNode {
     }
 
     private boolean isTopLevelRequestedOutput() {
-        return this.parent == null && this.parentInput == null && this.what.equals(this.job.getOutput());
+        return this.parent == null && this.parentInput == null
+            && (this.what.equals(this.job.getOutput()) || this.job.isLocalProducedOutput(this.what));
     }
 }

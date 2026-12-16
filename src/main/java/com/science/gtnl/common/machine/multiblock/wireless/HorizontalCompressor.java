@@ -24,8 +24,6 @@ import com.science.gtnl.common.gui.modularui.multiblock.GTNLControllerUpgradeGui
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
-import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.casing.Casings;
@@ -173,7 +171,7 @@ public class HorizontalCompressor extends WirelessEnergyMultiMachineBase<Horizon
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @NotNull
             @Override
@@ -186,15 +184,7 @@ public class HorizontalCompressor extends WirelessEnergyMultiMachineBase<Horizon
                 }
                 return super.validateRecipe(recipe);
             }
-
-            @NotNull
-            @Override
-            public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier());
-            }
-        }.setMaxParallelSupplier(this::getTrueParallel);
+        };
     }
 
     @Override

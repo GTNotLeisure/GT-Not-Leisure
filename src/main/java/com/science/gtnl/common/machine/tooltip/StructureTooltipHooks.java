@@ -97,8 +97,9 @@ public class StructureTooltipHooks {
         int depthOffset) {
         Recording recording = activeFor(controller);
         if (recording == null) return null;
-        return recording.pieceResults
-            .getOrDefault(new PieceCall(piece, horizontalOffset, verticalOffset, depthOffset), true);
+        // A repeated layer must stop at the last offset recorded by construct.
+        PieceCall call = new PieceCall(piece, horizontalOffset, verticalOffset, depthOffset);
+        return recording.pieceResults.isEmpty() || recording.pieceResults.getOrDefault(call, false);
     }
 
     public static boolean onCheckCasingMin(Object controller, int required) {

@@ -408,7 +408,7 @@ public class HatchLoader {
             new SuperCraftingInputProxy(
                 GTNLMachineID.SUPER_CRAFTING_INPUT_PROXY.ID,
                 "SuperCraftingInputProxy",
-                StatCollector.translateToLocal("gtnl.hatch.super_crafting_input_proxy.name")).getStackForm(1L));
+                StatCollector.translateToLocal("gtnl.hatch.super_crafting_input_proxy.name")));
         AnimatedTooltipHandler.addItemTooltip(GTNLItemList.SuperCraftingInputProxy.get(1), AnimatedText.GT_NOT_LEISURE);
 
         GTNLItemList.SuperDataAccessHatch.set(

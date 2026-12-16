@@ -6,13 +6,13 @@ import java.util.Random;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.common.gui.modularui.singleblock.GTNLBasicMachineGui;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 import com.science.gtnl.compat.newhorizons.NHCoreItem;
 import com.science.gtnl.mixins.late.enhancedLootBags.AccessorItemLootBag;
 import com.science.gtnl.utils.enums.BlockIcons;
@@ -103,12 +103,7 @@ public class LootBagRedemption extends MTEBasicMachine {
             aNameRegional,
             aTier,
             1,
-            new String[] { StatCollector.translateToLocal("gtnl.machine.loot_bag_redemption.tooltip.0"),
-                StatCollector.translateToLocal("gtnl.machine.loot_bag_redemption.tooltip.1"),
-                StatCollector.translateToLocal("gtnl.machine.loot_bag_redemption.tooltip.2"),
-                StatCollector.translateToLocal("gtnl.machine.loot_bag_redemption.tooltip.3"),
-                StatCollector.translateToLocal("gtnl.machine.loot_bag_redemption.tooltip.4"),
-                StatCollector.translateToLocal("gtnl.machine.loot_bag_redemption.tooltip.5") },
+            MachineTooltip.description("loot-bag-redemption"),
             2,
             9,
             TextureFactory.of(

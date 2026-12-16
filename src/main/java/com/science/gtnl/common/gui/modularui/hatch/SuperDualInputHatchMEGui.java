@@ -55,6 +55,7 @@ import com.cleanroommc.modularui.widgets.slot.ModularSlot;
 import com.cleanroommc.modularui.widgets.slot.PhantomItemSlot;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
+import com.gtnewhorizon.gtnhlib.util.numberformatting.options.FormatOptions;
 import com.science.gtnl.common.gui.GTNLMui2Textures;
 import com.science.gtnl.common.machine.hatch.SuperDualInputHatchME;
 
@@ -104,6 +105,8 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
     public static final int CENTER_ARROW_X = 190;
     public static final int CENTER_ARROW_Y = 21;
     public static final int CONFIG_FIELD_WIDTH = 84;
+    private static final FormatOptions FULL_NUMBERS = new FormatOptions().disableExponentialFormatting();
+
     public static final DecimalFormat DOUBLE_FORMAT = new DecimalFormat("#,###.00");
 
     public SuperDualInputHatchMEGui(SuperDualInputHatchME hatch) {
@@ -180,25 +183,30 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
         ItemStack configTab = GTOreDictUnificator.get(OrePrefixes.gearGt, Materials.Iron, 1);
 
         return Flow.row()
-            .coverChildren()
+            .pos(machine.getGUIWidth() - 3, 0)
+            .size(GTNLMui2Textures.RIGHT_COVER_TAB.getWidth(), GTNLMui2Textures.RIGHT_COVER_TAB.getHeight() * 3)
+            .excludeAreaInRecipeViewer()
             .child(
-                new PageButton(0, controller).background(true, createTabBackground(0, true))
-                    .background(false, createTabBackground(0, false))
-                    .overlay(new ItemDrawable(itemTab).asIcon())
-                    .pos(machine.getGUIWidth() - 4, 0)
-                    .size(28, 32))
+                new PageButton(0, controller).tab(GTNLMui2Textures.RIGHT_COVER_TAB, -1)
+                    .overlay(
+                        new ItemDrawable(itemTab).asIcon()
+                            .size(16, 16)
+                            .center())
+                    .pos(0, 0))
             .child(
-                new PageButton(1, controller).background(true, createTabBackground(1, true))
-                    .background(false, createTabBackground(1, false))
-                    .overlay(new ItemDrawable(fluidTab).asIcon())
-                    .pos(machine.getGUIWidth() - 4, 28)
-                    .size(28, 32))
+                new PageButton(1, controller).tab(GTNLMui2Textures.RIGHT_COVER_TAB, -1)
+                    .overlay(
+                        new ItemDrawable(fluidTab).asIcon()
+                            .size(16, 16)
+                            .center())
+                    .pos(0, GTNLMui2Textures.RIGHT_COVER_TAB.getHeight()))
             .child(
-                new PageButton(2, controller).background(true, createTabBackground(2, true))
-                    .background(false, createTabBackground(2, false))
-                    .overlay(new ItemDrawable(configTab).asIcon())
-                    .pos(machine.getGUIWidth() - 4, 56)
-                    .size(28, 32));
+                new PageButton(2, controller).tab(GTNLMui2Textures.RIGHT_COVER_TAB, -1)
+                    .overlay(
+                        new ItemDrawable(configTab).asIcon()
+                            .size(16, 16)
+                            .center())
+                    .pos(0, GTNLMui2Textures.RIGHT_COVER_TAB.getHeight() * 2));
     }
 
     public ParentWidget<?> createItemPage(ModularPanel parent, PanelSyncManager syncManager) {
@@ -238,8 +246,7 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
             .filter(stack -> !autoPullSyncer.getBoolValue() && !machine.containsFilterItemForGui(stack))
             .changeListener((newStack, onlyAmountChanged, client, init) -> {
                 if (!client && !init) {
-                    ItemStack stack = newStack == null ? null : GTUtility.copyAmount(1, newStack);
-                    machine.setFilterItemForGui(index, stack);
+                    machine.setFilterItemForGui(index, newStack);
                 }
             });
 
@@ -256,7 +263,7 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
                         super.buildTooltip(stack, tooltip);
                         long amount = machine.getInformationItemAmountForGui(index);
                         if (amount >= 1000) {
-                            tooltip.addLine(IKey.lang("modularui2.amount", NumberFormatUtil.formatNumber(amount)));
+                            tooltip.addLine(IKey.lang("modularui2.amount", amount));
                         }
                         if (amount > Integer.MAX_VALUE) {
                             tooltip.addLine(IKey.lang("gtnl.hatch.super_dual_input_me.auto_pull.exceeds_int_max"));
@@ -393,7 +400,7 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
                             tooltip.addLine(
                                 IKey.lang(
                                     "modularui2.fluid.phantom.amount",
-                                    NumberFormatUtil.formatNumber(amount),
+                                    NumberFormatUtil.formatNumber(amount, FULL_NUMBERS),
                                     getBaseUnit()));
                             if (amount > Integer.MAX_VALUE) {
                                 tooltip.addLine(IKey.lang("gtnl.hatch.super_dual_input_me.auto_pull.exceeds_int_max"));
@@ -624,16 +631,7 @@ public class SuperDualInputHatchMEGui extends MTEHatchBaseGui<SuperDualInputHatc
     }
 
     public UITexture createTabBackground(int pageIndex, boolean selected) {
-        UITexture texture = selected ? GTGuiTextures.BUTTON_COVER_TAB_HIGHLIGHT_STANDARD
-            : GTGuiTextures.BUTTON_COVER_TAB_NORMAL_STANDARD;
-        return new UITexture(
-            texture.location,
-            texture.u1,
-            texture.v0,
-            texture.u0,
-            texture.v1,
-            texture.colorType,
-            texture.nonOpaque);
+        return GTNLMui2Textures.RIGHT_COVER_TAB.getStart(selected);
     }
 
     public class ConfigFluidTank implements IFluidTank {

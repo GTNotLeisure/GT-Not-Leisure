@@ -40,6 +40,7 @@ import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.util.EternalGregTechWorkshopUpgrade;
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.util.MilestoneFormatter;
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.util.MilestoneIcon;
+import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.loader.BlockLoader;
 import com.science.gtnl.utils.StructureUtils;
@@ -287,16 +288,8 @@ public class EternalGregTechWorkshop extends MultiMachineBase<EternalGregTechWor
 
     @Override
     public MultiblockTooltipBuilder createTooltip() {
-        MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-        tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.eternal_greg_tech_workshop.recipe_type"))
-            .beginStructureBlock(75, 96, 75, true)
-            .addInputBus("0+", StatCollector.translateToLocal("gtnl.machine.eternal_gregtech_workshop.casing"), 1)
-            .addOutputBus("0+", StatCollector.translateToLocal("gtnl.machine.eternal_gregtech_workshop.casing"), 1)
-            .addInputHatch("0+", StatCollector.translateToLocal("gtnl.machine.eternal_gregtech_workshop.casing"), 1)
-            .addOutputHatch("0+", StatCollector.translateToLocal("gtnl.machine.eternal_gregtech_workshop.casing"), 1)
-            .addSubChannelUsage(GTStructureChannels.STRUCTURE_HEIGHT)
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 
     @Override
@@ -1362,6 +1355,11 @@ public class EternalGregTechWorkshop extends MultiMachineBase<EternalGregTechWor
 
         public final List<Class<? extends IMetaTileEntity>> mteClasses;
         public final IGTHatchAdder<EternalGregTechWorkshop> adder;
+
+        @Override
+        public String getDescriptionLangKey() {
+            return "gtnl.structure.hatch.module";
+        }
 
         @SafeVarargs
         moduleElement(IGTHatchAdder<EternalGregTechWorkshop> adder, Class<? extends IMetaTileEntity>... mteClasses) {

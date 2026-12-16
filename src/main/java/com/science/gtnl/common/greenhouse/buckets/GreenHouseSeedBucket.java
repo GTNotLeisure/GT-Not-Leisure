@@ -184,7 +184,7 @@ public class GreenHouseSeedBucket extends GreenHouseBucket {
     private boolean tryConsumeCraftableSeeds(World world, GreenHouseDropTable drops, ItemStack seed, int needed) {
         List<IRecipe> recipes = CraftingManager.getInstance()
             .getRecipeList()
-            .parallelStream()
+            .stream()
             .filter(r -> GTUtility.areStacksEqual(r.getRecipeOutput(), seed))
             .toList();
 
@@ -203,11 +203,13 @@ public class GreenHouseSeedBucket extends GreenHouseBucket {
             for (IRecipe recipe : recipes) {
                 if (recipe.matches(finder, world)) {
                     int outputsPerCraft = recipe.getCraftingResult(finder).stackSize;
-                    int craftableSeeds = outputsPerCraft * count;
+                    long craftableSeeds = (long) outputsPerCraft * count;
 
                     if (needed >= craftableSeeds) {
                         it.remove();
-                        needed -= craftableSeeds;
+                        needed -= (int) craftableSeeds;
+                        if (needed == 0) return true;
+                        break;
                     } else {
                         double newValue = entry.getValue() - (double) needed / outputsPerCraft;
 
@@ -219,8 +221,6 @@ public class GreenHouseSeedBucket extends GreenHouseBucket {
                         entry.setValue(newValue);
                         return true;
                     }
-
-                    if (needed <= 0) return true;
                 }
             }
         }

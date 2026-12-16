@@ -1,10 +1,10 @@
 package com.science.gtnl.common.machine.multiblock.wireless;
 
-import static gregtech.common.misc.WirelessNetworkManager.addEUToGlobalEnergyMap;
-
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.StringJoiner;
 import java.util.stream.Stream;
 
 import net.minecraft.item.ItemStack;
@@ -27,11 +27,12 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
+import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
-import com.science.gtnl.utils.text.LanguageLoader;
+import com.science.gtnl.utils.recipes.TransactionalProcessingLogic;
 
 import bartworks.common.loaders.ItemRegistry;
 import goodgenerator.loader.Loaders;
@@ -62,7 +63,6 @@ import kubatech.loaders.BlockLoader;
 public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<NineIndustrialMultiMachine> {
 
     public NineIndustrialMultiMachineManager modeManager = new NineIndustrialMultiMachineManager();
-    public static final String[] aToolTipNames = new String[108];
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String NIMM_STRUCTURE_FILE_PATH = ScienceNotLeisure.RESOURCE_ROOT_ID + ":"
         + "multiblock/nine_industrial_multi_machine";
@@ -76,16 +76,6 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         UITexture[] icons = new UITexture[MACHINE_MODE_ICON_COUNT];
         Arrays.fill(icons, GTGuiTextures.OVERLAY_BUTTON_MACHINEMODE_DEFAULT);
         return icons;
-    }
-
-    static {
-        for (int id = 0; id < 108; id++) {
-            RecipeMap<?> recipeMap = getRecipeMap(id);
-            if (recipeMap != null) {
-                String aNEI = LanguageLoader.gtTranslation(getRecipeMap(id).unlocalizedName);
-                aToolTipNames[id] = aNEI != null ? aNEI : "BAD NEI NAME";
-            }
-        }
     }
 
     public NineIndustrialMultiMachine(final int aID, final String aName, final String aNameRegional) {
@@ -217,7 +207,18 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new TransactionalProcessingLogic() {
+
+            @Override
+            protected boolean requiresInputRollback() {
+                return wirelessMode;
+            }
+
+            @Override
+            public @NotNull CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
+                if (!wirelessMode) return super.onRecipeStart(recipe);
+                return chargeWirelessRecipe(calculatedEut, duration);
+            }
 
             private ItemStack lastCircuit = null;
             private int lastMode = -1;
@@ -323,19 +324,21 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
 
         if (!wirelessMode) return handleNonWirelessModeProcessing();
 
-        boolean succeeded = false;
-        CheckRecipeResult finalResult = CheckRecipeResultRegistry.SUCCESSFUL;
-        for (int i = 0; i < cycleNum; i++) {
-            CheckRecipeResult r = wirelessModeProcessOnce(null);
-            if (!r.wasSuccessful()) {
-                finalResult = r;
+        MachineOutput.Batch outputs = new MachineOutput.Batch();
+        if (cycleNum <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
+        for (int cycle = 0; cycle < cycleNum; cycle++) {
+            setupProcessingLogic(processingLogic);
+            CheckRecipeResult result = doCheckRecipe();
+            if (!result.wasSuccessful()) {
+                if (cycle == 0) return result;
                 break;
             }
-            succeeded = true;
+            applyBatchOutputSize();
+            outputs.add(processingLogic.getOutputItems(), processingLogic.getOutputFluids());
         }
-
         updateSlots();
-        if (!succeeded) return finalResult;
+        mOutputItems = outputs.itemStacks(1, 1);
+        mOutputFluids = outputs.fluidStacks(1, 1);
         costingEUText = NumberFormatUtil.formatNumber(costingEU);
 
         mEfficiency = 10000;
@@ -346,51 +349,16 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
-    @Override
-    public CheckRecipeResult wirelessModeProcessOnce(ItemStack stack) {
-        if (!isRecipeProcessing) startRecipeProcessing();
-        setupProcessingLogic(processingLogic);
-
-        CheckRecipeResult result = doCheckRecipe();
-        if (!result.wasSuccessful()) {
-            return result;
+    private void applyBatchOutputSize() {
+        if (!batchMode) return;
+        ItemStack[] items = processingLogic.getOutputItems();
+        if (items != null) {
+            for (ItemStack stack : items) if (stack != null) stack.stackSize = Integer.MAX_VALUE;
         }
-
-        BigInteger costEU = BigInteger.valueOf(processingLogic.getCalculatedEut())
-            .multiply(BigInteger.valueOf(processingLogic.getDuration()));
-
-        if (!addEUToGlobalEnergyMap(ownerUUID, costEU.multiply(MathUtils.NEGATIVE_ONE))) {
-            return CheckRecipeResultRegistry.insufficientPower(costEU.longValue());
+        FluidStack[] fluids = processingLogic.getOutputFluids();
+        if (fluids != null) {
+            for (FluidStack stack : fluids) if (stack != null) stack.amount = Integer.MAX_VALUE;
         }
-
-        costingEU = costingEU.add(costEU);
-
-        ItemStack[] outputItems = processingLogic.getOutputItems();
-        if (outputItems != null) {
-            for (ItemStack itemStack : outputItems) {
-                if (itemStack != null) {
-                    if (batchMode) {
-                        itemStack.stackSize = Integer.MAX_VALUE;
-                    }
-                }
-            }
-        }
-        mOutputItems = MathUtils.mergeArray(mOutputItems, outputItems);
-
-        FluidStack[] outputFluids = processingLogic.getOutputFluids();
-        if (outputFluids != null) {
-            for (FluidStack fluidStack : outputFluids) {
-                if (fluidStack != null) {
-                    if (batchMode) {
-                        fluidStack.amount = Integer.MAX_VALUE;
-                    }
-                }
-            }
-        }
-        mOutputFluids = MathUtils.mergeArray(mOutputFluids, outputFluids);
-
-        endRecipeProcessing();
-        return result;
     }
 
     @NotNull
@@ -416,73 +384,42 @@ public class NineIndustrialMultiMachine extends WirelessEnergyMultiMachineBase<N
         }
         setEnergyUsage(processingLogic);
 
-        ItemStack[] outputItems = processingLogic.getOutputItems();
-        if (outputItems != null) {
-            for (ItemStack itemStack : outputItems) {
-                if (itemStack != null) {
-                    if (batchMode) {
-                        itemStack.stackSize = Integer.MAX_VALUE;
-                    }
-                }
-            }
-        }
-        mOutputItems = outputItems;
-
-        FluidStack[] outputFluids = processingLogic.getOutputFluids();
-        if (outputFluids != null) {
-            for (FluidStack fluidStack : outputFluids) {
-                if (fluidStack != null) {
-                    if (batchMode) {
-                        fluidStack.amount = Integer.MAX_VALUE;
-                    }
-                }
-            }
-        }
-        mOutputFluids = outputFluids;
+        applyBatchOutputSize();
+        mOutputItems = processingLogic.getOutputItems();
+        mOutputFluids = processingLogic.getOutputFluids();
         return result;
     }
 
     @Override
-    public MultiblockTooltipBuilder createTooltip() {
-        String[] aBuiltStrings = new String[36];
-        for (int i = 0; i < 36; i++) {
-            int baseIndex = i * 3;
-            if (baseIndex + 2 < aToolTipNames.length) {
-                aBuiltStrings[i] = String
-                    .join(", ", aToolTipNames[baseIndex], aToolTipNames[baseIndex + 1], aToolTipNames[baseIndex + 2]);
-            } else if (baseIndex + 1 < aToolTipNames.length) {
-                aBuiltStrings[i] = String.join(", ", aToolTipNames[baseIndex], aToolTipNames[baseIndex + 1]);
-            } else if (baseIndex < aToolTipNames.length) {
-                aBuiltStrings[i] = aToolTipNames[baseIndex];
-            } else {
-                aBuiltStrings[i] = "";
-            }
-        }
+    public TooltipStats getTooltipStats() {
+        return null;
+    }
 
-        MultiblockTooltipBuilder tt = new MultiblockTooltipBuilder();
-        tt.addMachineType(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.recipe_type"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.0"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.1"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.2"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.3"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.4"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.5"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.6"))
-            .addInfo(StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.info.7"));
-        for (int i = 0; i < 36; i++) {
-            tt.addInfo(
-                StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.mode." + i) + " - "
-                    + EnumChatFormatting.YELLOW
-                    + aBuiltStrings[i]
-                    + EnumChatFormatting.RESET);
+    @Override
+    public List<String> getTooltipWirelessModeLines() {
+        String mode = GTNLMultiblockTooltipBuilder.mechanicName(WIRELESS_MODE_NAME_KEY);
+        return wirelessModeLines(mode, null, WIRELESS_MODE_LINE_KEY + ".recipes.multiple_types");
+    }
+
+    @Override
+    public List<String> getTooltipFeatureLines() {
+        List<String> lines = new ArrayList<>();
+        int modes = NineIndustrialMultiMachineManager.MACHINE_MODE_COUNT;
+        for (int first = 0; first < modes; first += 3) {
+            StringJoiner names = new StringJoiner(", ");
+            for (int id = first; id < Math.min(first + 3, modes); id++) {
+                RecipeMap<?> map = getRecipeMap(id);
+                if (map != null) names.add(StatCollector.translateToLocal(map.unlocalizedName));
+            }
+            String key = NineIndustrialMultiMachineManager.getModeLocalization(first / 3);
+            lines.add(StatCollector.translateToLocal(key) + " - " + EnumChatFormatting.YELLOW + names);
         }
-        tt.beginStructureBlock(29, 29, 29, true)
-            .addInputBus("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
-            .addOutputBus("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
-            .addInputHatch("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
-            .addOutputHatch("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
-            .addEnergyHatch("0+", StatCollector.translateToLocal("gtnl.machine.nine_industrial_multi_machine.casing"))
+        return lines;
+    }
+
+    @Override
+    public MultiblockTooltipBuilder createTooltip() {
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
             .toolTipFinisher();
-        return tt;
     }
 }

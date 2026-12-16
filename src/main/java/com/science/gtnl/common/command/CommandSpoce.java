@@ -1,6 +1,7 @@
 package com.science.gtnl.common.command;
 
 import java.util.List;
+import java.util.Locale;
 
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
@@ -48,7 +49,7 @@ public class CommandSpoce extends CommandBase {
             return;
         }
 
-        String subCommand = args[0].toLowerCase();
+        String subCommand = args[0].toLowerCase(Locale.ROOT);
 
         switch (subCommand) {
             case "stop" -> {

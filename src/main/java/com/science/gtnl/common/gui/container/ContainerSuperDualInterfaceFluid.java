@@ -47,14 +47,16 @@ public class ContainerSuperDualInterfaceFluid extends AEBaseContainer implements
         this.currentPageSync.setLocalValue(this.currentPage);
         this.maxPageSync.setLocalValue(this.maxPage);
         this.configSlotPages = new OptionalFluidSlotFakeTypeOnly[maxPage][FLUIDS_PER_PAGE];
+        var packetConfig = tile.getConfig();
+        var fluidConfig = tile.getDualityFluid()
+            .getConfig();
         int y = 35;
         for (int i = 0; i < FLUIDS_PER_PAGE * maxPage; i++) {
             int page = i / FLUIDS_PER_PAGE;
             int offset = i % FLUIDS_PER_PAGE;
             OptionalFluidSlotFakeTypeOnly slot = new OptionalFluidSlotFakeTypeOnly(
-                tile.getConfig(),
-                tile.getDualityFluid()
-                    .getConfig(),
+                packetConfig,
+                fluidConfig,
                 this,
                 i,
                 SLOT_START_X,
@@ -107,19 +109,11 @@ public class ContainerSuperDualInterfaceFluid extends AEBaseContainer implements
     public void detectAndSendChanges() {
         super.detectAndSendChanges();
         Int2ObjectOpenHashMap<IAEFluidStack> update = new Int2ObjectOpenHashMap<>();
-        for (int i = 0; i < FLUIDS_PER_PAGE * maxPage; i++) {
-            update.put(
-                i,
-                tile.getInternalFluid()
-                    .getFluidInSlot(i));
-        }
-        for (int i = 0; i < FLUIDS_PER_PAGE * maxPage; i++) {
-            update.put(
-                i + 100,
-                AEFluidStack.create(
-                    ItemFluidPacket.getFluidStack(
-                        tile.getConfig()
-                            .getStackInSlot(i))));
+        var tanks = tile.getInternalFluid();
+        var config = tile.getConfig();
+        for (int slot = 0; slot < tanks.getSlots(); slot++) {
+            update.put(slot, tanks.getFluidInSlot(slot));
+            update.put(slot + 100, AEFluidStack.create(ItemFluidPacket.getFluidStack(config.getStackInSlot(slot))));
         }
         for (Object crafter : this.crafters) {
             if (crafter instanceof EntityPlayer) {

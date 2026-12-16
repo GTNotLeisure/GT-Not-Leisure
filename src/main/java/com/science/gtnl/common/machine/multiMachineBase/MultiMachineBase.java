@@ -22,6 +22,7 @@ import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.IControllerInfo;
+import com.science.gtnl.api.IDistinctDualInputInventory;
 import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.api.IWirelessEnergy;
 import com.science.gtnl.common.gui.modularui.GTNLMultiBlockBaseGui;
@@ -36,6 +37,7 @@ import com.science.gtnl.common.machine.tooltip.StructureTooltipHooks;
 import com.science.gtnl.config.MachineConfig;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
+import com.science.gtnl.utils.recipes.GTNLProcessingLogic.DistinctInputs;
 import com.science.gtnl.utils.structure.GTNLStructureErrors;
 
 import bartworks.util.BWUtil;
@@ -86,6 +88,8 @@ public abstract class MultiMachineBase<T extends MultiMachineBase<T>> extends MT
 
     public static final Optional<Byte>[] HATCH_COLOR_OPTIONS = createHatchColorOptions();
     private static final String PARALLEL_CONTROLLER_TOOLTIP_KEY = "gtnl.structure.tooltip.parallel_controller";
+    protected static final String WIRELESS_MODE_LINE_KEY = "gtnl.machine.common.wireless.mode";
+    protected static final String WIRELESS_MODE_NAME_KEY = "gtnl.structure.tooltip.wireless_mode";
     protected static final String WIRELESS_UPGRADE_TOOLTIP_KEY = "gtnl.structure.tooltip.wireless_upgrade";
     private static final String GLASS_LIMIT_TOOLTIP_KEY = "GT5U.MBTT.Structure.EnergyHatchGlassTier";
     private static final String GLASS_LIMIT_TIER_TOOLTIP_KEY = "GT5U.MBTT.Structure.GlassEnergyLimitTier";
@@ -908,6 +912,18 @@ public abstract class MultiMachineBase<T extends MultiMachineBase<T>> extends MT
         return Collections.emptyList();
     }
 
+    protected static List<String> wirelessModeLines(String mode, String power, String recipeKey) {
+        List<String> lines = new ObjectArrayList<>(3);
+        lines.add(
+            StatCollector.translateToLocalFormatted(
+                WIRELESS_MODE_LINE_KEY + ".auto",
+                GTNLMultiblockTooltipBuilder.mechanicName(WIRELESS_UPGRADE_TOOLTIP_KEY),
+                mode));
+        if (power != null) lines.add(power);
+        lines.add(StatCollector.translateToLocalFormatted(recipeKey, mode));
+        return lines;
+    }
+
     public abstract int getCasingTextureID();
 
     public long getRealMaxInputAmps() {
@@ -1146,6 +1162,14 @@ public abstract class MultiMachineBase<T extends MultiMachineBase<T>> extends MT
         ItemStack[] inventoryItemInputs = inventory.getItemInputs();
         FluidStack[] inventoryFluidInputs = inventory.getFluidInputs();
         resetRecipeSearchBuffers();
+        if (sharedItems.length == 0 && inventory instanceof IDistinctDualInputInventory) {
+            // Custom machines can still append inputs to either buffer and resubmit it through the regular setter.
+            recipeSearchItemInputs.addElements(0, inventoryItemInputs);
+            recipeSearchFluidInputs.addElements(0, inventoryFluidInputs);
+            setProcessingInputItems(new DistinctInputs<>(inventoryItemInputs));
+            setProcessingInputFluids(new DistinctInputs<>(inventoryFluidInputs));
+            return;
+        }
         recipeSearchItemInputs.ensureCapacity(sharedItems.length + inventoryItemInputs.length + 1);
         recipeSearchFluidInputs.ensureCapacity(inventoryFluidInputs.length);
         appendRecipeSearchItems(sharedItems);
@@ -1439,8 +1463,8 @@ public abstract class MultiMachineBase<T extends MultiMachineBase<T>> extends MT
             if (aTileEntity instanceof MTEHatchInputBus) {
                 resetRecipeMapForHatch((MTEHatch) aTileEntity, getRecipeMap());
             }
-        } catch (Throwable t) {
-            t.printStackTrace();
+        } catch (RuntimeException e) {
+            ScienceNotLeisure.LOG.warn("Could not reset the recipe map for {}", aTileEntity.getInventoryName(), e);
         }
 
         if (aList.isEmpty()) {

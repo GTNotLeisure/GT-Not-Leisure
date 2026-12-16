@@ -75,12 +75,7 @@ public class SteamWoodcutter extends SteamMultiMachineBase<SteamWoodcutter> impl
                         .hint(1)
                         .build(),
                     GTStructureUtility.buildHatchAdder(SteamWoodcutter.class)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            HatchElement.InputBus,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.OutputBus,
-                            HatchElement.Maintenance)
+                        .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.Maintenance)
                         .casingIndex(GTNLCasings.BronzeReinforcedWood.getTextureId())
                         .hint(1)
                         .buildAndChain(),

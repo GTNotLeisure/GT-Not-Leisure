@@ -1,10 +1,12 @@
 package com.science.gtnl.common.crafting.quantum.crafting;
 
+import java.util.AbstractList;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.RandomAccess;
 import java.util.function.ToLongFunction;
 
 /**
@@ -24,7 +26,7 @@ public class CraftingDispatchOrder<P> {
     public record Batch<P> (List<Step<P>> steps, long repetitions, boolean ordered) {
 
         public Batch {
-            steps = List.copyOf(steps);
+            if (!(steps instanceof PackedSteps<?>)) steps = List.copyOf(steps);
             if (steps.isEmpty() || repetitions <= 0) throw new IllegalArgumentException("Invalid dispatch batch");
             if (!ordered) {
                 var patterns = new HashSet<P>();
@@ -39,6 +41,31 @@ public class CraftingDispatchOrder<P> {
     private long[] remaining = new long[0];
     private long repetitions;
     private int cursor;
+
+    static final class PackedSteps<P> extends AbstractList<Step<P>> implements RandomAccess {
+
+        private final List<Step<P>> table;
+        private final int[] indices;
+        private final int start;
+        private final int size;
+
+        PackedSteps(List<Step<P>> table, int[] indices, int start, int end) {
+            this.table = table;
+            this.indices = indices;
+            this.start = start;
+            this.size = end - start;
+        }
+
+        @Override
+        public int size() {
+            return size;
+        }
+
+        @Override
+        public Step<P> get(int index) {
+            return table.get(indices[start + Objects.checkIndex(index, size)]);
+        }
+    }
 
     public CraftingDispatchOrder(List<Batch<P>> batches) {
         this.batches.addAll(batches);

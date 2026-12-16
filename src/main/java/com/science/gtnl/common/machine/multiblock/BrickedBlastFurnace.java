@@ -76,12 +76,7 @@ public class BrickedBlastFurnace extends SteamMultiMachineBase<BrickedBlastFurna
                 GTStructureUtility.buildHatchAdder(BrickedBlastFurnace.class)
                     .casingIndex(getCasingTextureID())
                     .hint(1)
-                    .atLeast(
-                        SteamHatchElement.InputBus_Steam,
-                        HatchElement.InputBus,
-                        SteamHatchElement.OutputBus_Steam,
-                        HatchElement.OutputBus,
-                        HatchElement.Maintenance)
+                    .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.Maintenance)
                     .buildAndChain(
                         StructureUtility.onElementPass(x -> ++x.mCountCasing, Casings.Firebricks.asElement())))
             .addElement('C', GTStructureUtility.ofFrame(Materials.Bronze))

@@ -15,7 +15,6 @@ import static gregtech.api.enums.Textures.BlockIcons.MACHINE_BRONZE_SIDE;
 import static gregtech.api.enums.Textures.BlockIcons.MACHINE_BRONZE_TOP;
 import static gregtech.api.enums.Textures.BlockIcons.OVERLAY_PIPE_OUT;
 
-import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.cleanroommc.modularui.factory.PosGuiData;
@@ -24,6 +23,7 @@ import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.science.gtnl.common.machine.tooltip.MachineTooltip;
 
 import gregtech.api.enums.Dyes;
 import gregtech.api.interfaces.ITexture;
@@ -37,19 +37,7 @@ import gregtech.common.gui.modularui.singleblock.base.MTEBufferBaseGui;
 public class HydraulicSuperBuffer extends MTEBuffer {
 
     public HydraulicSuperBuffer(int aID, String aName, String aNameRegional, int aTier) {
-        super(
-            aID,
-            aName,
-            aNameRegional,
-            aTier,
-            257,
-            new String[] { StatCollector.translateToLocal("gtnl.machine.hydraulic_super_buffer.tooltip.0"),
-                StatCollector.translateToLocal("gtnl.machine.hydraulic_super_buffer.tooltip.1"),
-                StatCollector.translateToLocal("gtnl.machine.hydraulic_super_buffer.tooltip.2"),
-                StatCollector.translateToLocal("gtnl.machine.hydraulic_super_buffer.tooltip.3"),
-                StatCollector.translateToLocal("gtnl.machine.hydraulic_super_buffer.tooltip.4"),
-                StatCollector.translateToLocal("gtnl.machine.hydraulic_super_buffer.tooltip.5"),
-                StatCollector.translateToLocal("gtnl.machine.hydraulic_super_buffer.tooltip.6") });
+        super(aID, aName, aNameRegional, aTier, 257, MachineTooltip.description("hydraulic-super-buffer"));
     }
 
     public HydraulicSuperBuffer(String aName, int aTier, int aInvSlotCount, String[] aDescription,

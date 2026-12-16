@@ -37,26 +37,32 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.IControllerInfo;
 import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.common.gui.modularui.GTNLSteamMultiBlockBaseGui;
+import com.science.gtnl.common.machine.hatch.BreelSteamInputBus;
+import com.science.gtnl.common.machine.hatch.BreelSteamOutputBus;
 import com.science.gtnl.common.machine.hatch.CustomFluidHatch;
 import com.science.gtnl.common.machine.hatch.WirelessSteamEnergyHatch;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.machine.tooltip.MultiblockTooltipReader;
 import com.science.gtnl.common.machine.tooltip.StructureTooltipHooks;
 import com.science.gtnl.common.steam.SteamWirelessNetworkManager;
+import com.science.gtnl.compat.waila.MachineOutputWaila;
 import com.science.gtnl.loader.BlockLoader;
 import com.science.gtnl.utils.enums.GTNLMachineID;
 import com.science.gtnl.utils.enums.SteamTypes;
 import com.science.gtnl.utils.machine.MachineUtils;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
+import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 import com.science.gtnl.utils.structure.GTNLStructureErrors;
 import com.science.gtnl.utils.world.teams.TeamNetworkManager;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.casing.Casings;
+import gregtech.api.enums.HatchElement;
 import gregtech.api.enums.MetaTileEntityIDs;
 import gregtech.api.enums.Textures;
 import gregtech.api.enums.VoltageIndex;
+import gregtech.api.interfaces.IHatchElement;
 import gregtech.api.interfaces.IIconContainer;
 import gregtech.api.interfaces.IOutputBus;
 import gregtech.api.interfaces.metatileentity.IItemLockable;
@@ -77,9 +83,11 @@ import gregtech.api.structure.IStructureChannels;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.structure.error.StructureErrorRegistry;
 import gregtech.api.structure.error.StructureErrors;
+import gregtech.api.util.GTModHandler;
 import gregtech.api.util.GTRecipe;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.HatchElementBuilder;
+import gregtech.api.util.ItemEjectionHelper;
 import gregtech.api.util.shutdown.ShutDownReasonRegistry;
 import gregtech.api.util.tooltip.TooltipHelper;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
@@ -92,6 +100,7 @@ import gregtech.common.tileentities.machines.MTEHatchInputBusME;
 import gregtech.common.tileentities.machines.MTEHatchInputME;
 import gtPlusPlus.core.block.ModBlocks;
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSteamBusInput;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSteamBusOutput;
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTEHatchCustomFluidBase;
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTESteamMultiBlockBase;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -101,6 +110,13 @@ import mcp.mobius.waila.api.IWailaDataAccessor;
 
 public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> extends MTESteamMultiBlockBase<T>
     implements IControllerInfo, IMultiblockTooltipRules {
+
+    public static final IHatchElement<MTESteamMultiBlockBase<?>> STEAM_INPUT_BUS = SteamHatchElement.InputBus_Steam
+        .withMteClasses(List.of(MTEHatchSteamBusInput.class, BreelSteamInputBus.class))
+        .or(HatchElement.InputBus);
+    public static final IHatchElement<MTESteamMultiBlockBase<?>> STEAM_OUTPUT_BUS = SteamHatchElement.OutputBus_Steam
+        .withMteClasses(List.of(MTEHatchSteamBusOutput.class, BreelSteamOutputBus.class))
+        .or(HatchElement.OutputBus);
 
     private static final String STEAM_INPUT_LINE = "GTPP.MBTT.SteamHatch";
     private static final String RECIPE_VOLTAGE_KEY = "gtnl.structure.tooltip.steam_recipe_voltage";
@@ -126,9 +142,6 @@ public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> 
     public int mCountCasing = 0;
     public ArrayList<CustomFluidHatch> mSteamBigInputFluids = new ArrayList<>();
     public ArrayList<CustomFluidHatch> mSteamWirelessInputFluids = new ArrayList<>();
-    public long uiSteamStored = 0;
-    public long uiSteamCapacity = 0;
-    public int uiSteamStoredOfAllTypes = 0;
 
     public UUID ownerUUID;
     public UUID teamUUID;
@@ -564,6 +577,7 @@ public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> 
         IWailaConfigHandler config) {
         super.getWailaBody(itemStack, currenttip, accessor, config);
         NBTTagCompound tag = accessor.getNBTData();
+        MachineOutputWaila.appendRecipe(currenttip, tag);
         currenttip.add(
             StatCollector.translateToLocal("GTPP.machines.tier") + ": "
                 + EnumChatFormatting.YELLOW
@@ -938,6 +952,31 @@ public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> 
             if (outputBus.isValid()) output.add(outputBus);
         }
         return output;
+    }
+
+    protected CheckRecipeResult prepareSmeltingOutputs(List<ItemStack> inputs, long remaining) {
+        ItemEjectionHelper capacity = new ItemEjectionHelper(getOutputBusses(), protectsExcessItem(), true);
+        List<ItemStack> outputs = new ObjectArrayList<>();
+        boolean full = false;
+        for (ItemStack input : inputs) {
+            if (input.stackSize <= 0) continue;
+            ItemStack result = GTModHandler.getSmeltingOutput(input, false, null);
+            if (result == null) continue;
+            int runs = capacity.ejectItems(List.of(result), (int) Math.min(remaining, input.stackSize));
+            if (runs == 0) {
+                full = true;
+                continue;
+            }
+            GTNLParallelHelper.addItemsLong(outputs, result, (long) runs * result.stackSize);
+            input.stackSize -= runs;
+            remaining -= runs;
+            if (remaining == 0) break;
+        }
+        if (outputs.isEmpty()) {
+            return full ? CheckRecipeResultRegistry.ITEM_OUTPUT_FULL : CheckRecipeResultRegistry.NO_RECIPE;
+        }
+        mOutputItems = outputs.toArray(new ItemStack[0]);
+        return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
     public ArrayList<ItemStack> getStoredOutputs() {

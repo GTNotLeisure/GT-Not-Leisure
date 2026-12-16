@@ -11,6 +11,7 @@ import com.science.gtnl.common.machine.multiblock.AdvancedInfiniteDriller;
 import com.science.gtnl.common.machine.multiblock.AdvancedRareEarthCentrifugal;
 import com.science.gtnl.common.machine.multiblock.AssemblerMatrix;
 import com.science.gtnl.common.machine.multiblock.AtomicEnergyExcitationPlant;
+import com.science.gtnl.common.machine.multiblock.BeamCombiner;
 import com.science.gtnl.common.machine.multiblock.BloodSoulSacrificialArray;
 import com.science.gtnl.common.machine.multiblock.BrickedBlastFurnace;
 import com.science.gtnl.common.machine.multiblock.CheatOreProcessingFactory;
@@ -22,12 +23,14 @@ import com.science.gtnl.common.machine.multiblock.DraconicFusionCrafting;
 import com.science.gtnl.common.machine.multiblock.EdenGarden;
 import com.science.gtnl.common.machine.multiblock.ElectrocellGenerator;
 import com.science.gtnl.common.machine.multiblock.ElementCopying;
+import com.science.gtnl.common.machine.multiblock.EpsilonBECEntanglementCluster;
 import com.science.gtnl.common.machine.multiblock.EyeOfHarmonyInjector;
 import com.science.gtnl.common.machine.multiblock.FOGAlloyBlastSmelterModule;
 import com.science.gtnl.common.machine.multiblock.FOGAlloySmelterModule;
 import com.science.gtnl.common.machine.multiblock.FOGExtractorModule;
 import com.science.gtnl.common.machine.multiblock.FOGSolarMuonCatalystModule;
 import com.science.gtnl.common.machine.multiblock.FuelRefiningComplex;
+import com.science.gtnl.common.machine.multiblock.FutureCircularHadronCollider;
 import com.science.gtnl.common.machine.multiblock.GenerationEarthEngine;
 import com.science.gtnl.common.machine.multiblock.GrandAssemblyLine;
 import com.science.gtnl.common.machine.multiblock.IndustrialArcaneAssembler;
@@ -64,6 +67,7 @@ import com.science.gtnl.common.machine.multiblock.SupercomputingCenter;
 import com.science.gtnl.common.machine.multiblock.TeleportationArrayToAlfheim;
 import com.science.gtnl.common.machine.multiblock.WhiteNightGenerator;
 import com.science.gtnl.common.machine.multiblock.WoodDistillation;
+import com.science.gtnl.common.machine.multiblock.ZetaBeamSynthesisTower;
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.EGTWFusionModule;
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.ETGWEyeOfHarmonyModule;
 import com.science.gtnl.common.machine.multiblock.module.eternalGregTechWorkshop.EternalGregTechWorkshop;
@@ -1484,6 +1488,35 @@ public class MultiblockLoader {
                     StatCollector.translateToLocal("gtnl.machine.large_crop_breeder.name")));
             AnimatedTooltipHandler.addItemTooltip(GTNLItemList.LargeCropBreeder.get(1), AnimatedText.GT_NOT_LEISURE);
         }
+
+        GTNLItemList.BeamCombiner.set(
+            new BeamCombiner(
+                GTNLMachineID.BEAM_COMBINER.ID,
+                "BeamCombiner",
+                StatCollector.translateToLocal("gtnl.machine.beam_combiner.name")));
+        AnimatedTooltipHandler.addItemTooltip(GTNLItemList.BeamCombiner.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.ZetaBeamSynthesisTower.set(
+            new ZetaBeamSynthesisTower(
+                GTNLMachineID.ZETA_BEAM_SYNTHESIS_TOWER.ID,
+                "ZetaBeamSynthesisTower",
+                StatCollector.translateToLocal("gtnl.machine.zeta_beam_synthesis_tower.name")));
+        AnimatedTooltipHandler.addItemTooltip(GTNLItemList.ZetaBeamSynthesisTower.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.EpsilonBECEntanglementCluster.set(
+            new EpsilonBECEntanglementCluster(
+                GTNLMachineID.EPSILON_BEC_ENTANGLEMENT_CLUSTER.ID,
+                "gtnl.epsilon_bec_entanglement_cluster"));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.EpsilonBECEntanglementCluster.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.FutureCircularHadronCollider.set(
+            new FutureCircularHadronCollider(
+                GTNLMachineID.FUTURE_CIRCULAR_HADRON_COLLIDER.ID,
+                "FutureCircularHadronCollider",
+                StatCollector.translateToLocal("gtnl.machine.future_circular_hadron_collider.name")));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.FutureCircularHadronCollider.get(1), AnimatedText.GT_NOT_LEISURE);
 
         // Special Machine
         GTNLItemList.CheatOreProcessingFactory.set(

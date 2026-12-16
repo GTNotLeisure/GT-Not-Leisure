@@ -28,9 +28,9 @@ public enum Mixins implements IMixins {
         "gregtech.assLineRemover.MixinGTRecipeBuilder", "gregtech.assLineRemover.MixinTTRecipeAdder",
         "energyMonitor.MixinBaseMetaTileEntityEnergyMonitor", "energyMonitor.MixinCommonMetaTileEntityEnergyMonitor"),
 
-    GREGTECH_CLIENT_EARLY(
-        new MixinBuilder("Gregtech early client safety mixins").addClientMixins("gregtech.MixinGTLanguageManager")
-            .setPhase(Phase.EARLY)),
+    GREGTECH_CLIENT_EARLY(new MixinBuilder("Gregtech early client safety mixins")
+        .addClientMixins("gregtech.MixinGTLanguageManager", "gregtech.MixinGTNEIDefaultHandler")
+        .setPhase(Phase.EARLY)),
 
     NO_NHU_EARLY(
         new MixinBuilder("Early Mixins when NHUtilities is absent").addCommonMixins("noNHU.MixinBaseMetaTileEntity")
@@ -60,7 +60,8 @@ public enum Mixins implements IMixins {
 
     MINECRAFT_CLIENT(Side.CLIENT, "minecraft.AccessorEntityRenderer", "minecraft.AccessorGuiChat",
         "minecraft.MixinMinecraft", "minecraft.MixinModelBiped", "minecraft.MixinMinecraftRailgunClick",
-        "minecraft.MixinRenderPlayerFirstPersonArm", "minecraft.MixinWorldClient", "minecraft.MixinItemRendererRailgun",
+        "minecraft.MixinRenderPlayerFirstPersonArm", "minecraft.MixinRenderPlayerInfinitySword",
+        "minecraft.MixinWorldClient", "minecraft.MixinItemRendererRailgun",
         // "minecraft.MixinSimpleReloadableResourceManager",
         "minecraft.MixinGuiContainer", "minecraft.MixinGuiFlatPresets", "minecraft.AccessorGuiContainer"),
 
@@ -162,6 +163,11 @@ public enum Mixins implements IMixins {
         new MixinBuilder("ModularUI 2 screens follow live palette themes").addClientMixins("modularUI2.MixinThemeAPI")
             .setPhase(Phase.LATE)),
 
+    MODULAR_UI_MOUSE_TWEAKS(new MixinBuilder("Mouse Tweaks uses ModularUI 2 hovered slots")
+        .addClientMixins("mouseTweaks.MixinModularUIMouseTweaks")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(ModList.MouseTweaks)),
+
     ME_MINI_TERMINAL_BOGO(new MixinBuilder("ME mini portable terminal native Bogo shortcut destinations")
         .addClientMixins("inventoryBogoSorter.MixinMiniTerminalShortcuts")
         .setPhase(Phase.LATE)
@@ -174,7 +180,9 @@ public enum Mixins implements IMixins {
 
     LATE_COMMON(new MixinBuilder("General Late Mixins")
         .addCommonMixins(
+            "aeFluidCraft.MixinDualityFluidInterface",
             "aeFluidCraft.MixinItemFluidPacket",
+            "aeFluidCraft.MixinPartFluidP2PInterface",
             "appliedEnergistics.AccessorAEBaseItemBlock",
             "appliedEnergistics.AccessorContainerUpgradeable",
             "appliedEnergistics.MixinContainerUpgradeable",
@@ -183,6 +191,8 @@ public enum Mixins implements IMixins {
             "appliedEnergistics.MixinAdaptorIInventory",
             "appliedEnergistics.AccessorWrapperMCISidedInventory",
             "appliedEnergistics.MixinDualityInterface",
+            "appliedEnergistics.MixinPartP2PInterface",
+            "appliedEnergistics.MixinPartP2PTunnelNormal",
             "appliedEnergistics.MixinEntityTinyTNTPrimed",
             "appliedEnergistics.MixinTileIOPort",
             "appliedEnergistics.assembler.AccessorContainerPatternTerm",
@@ -203,6 +213,7 @@ public enum Mixins implements IMixins {
             "draconicEvolution.MixinCustomArmorHandler",
             "draconicEvolution.MixinReactorExplosion",
             "gregtech.MixinEyeOfHarmonyRecipeStorage",
+            "gregtech.MixinBusHatchBlacklist",
             "gregtech.MixinGodForgeMath",
             "gregtech.MixinGTOreDictUnificator",
             "gregtech.MixinGTRecipeConstants",
@@ -222,7 +233,10 @@ public enum Mixins implements IMixins {
             "gregtech.MixinMTEHatchOutputME",
             "gregtech.MixinMTEHatchAirIntake",
             "gregtech.MixinMTEHatchOutputBeamline",
+            "gregtech.MixinMTEHatchWirelessComputationOutput",
             "gregtech.MixinMTEPurificationUnitBaseGui",
+            "gregtech.MixinNacChatGui",
+            "gregtech.MixinNacChatTerminal",
             "gregtech.MixinMTEDigitalTankBase",
             "gregtech.MixinMTEHatchDataAccess",
             "gregtech.MixinMTEHatchSteamBusOutput",
@@ -230,6 +244,9 @@ public enum Mixins implements IMixins {
             "gregtech.MixinMTEPlasmaForge",
             "gregtech.MixinMTEMultiBlockBaseInterfaceName",
             "gregtech.MixinMTEMultiBlockBaseRecipeProcessing",
+            "gregtech.MixinMultiBlockOutputGui",
+            "gregtech.MixinMultiBlockOutputWaila",
+            "gregtech.MixinMachineOutputPacket",
             "gregtech.MixinMTETreeFarm",
             "gregtech.MixinProcessingLogic",
             "gregtech.MixinRecipeGenFluids",
@@ -282,6 +299,12 @@ public enum Mixins implements IMixins {
             "thaumicEnergistics.MixinPartEssentiaImportBus")
         .setPhase(Phase.LATE)
         .addRequiredMod(ModList.ThaumicEnergistics)),
+
+    THAUMIC_MACHINA_ASPECT_RECIPE_INDEX(new MixinBuilder("Thaumic Machina wand augmentation recipe display")
+        .addClientMixins("aspectRecipeIndex.MixinInfusionRecipeHandler")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(ModList.ThaumicMachina)
+        .addRequiredMod(ModList.AspectRecipeIndex)),
 
     THAUMCRAFT_CELESTWEAVE(new MixinBuilder("Celestweave wand capacity compatibility")
         .addCommonMixins("thaumcraft.MixinItemWandCastingCelestweave")
@@ -407,10 +430,6 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.LATE)
         .setApplyIf(() -> ItemConfig.stick.enableStickItem)),
 
-    STRUCTURE_BOUNDS(
-        new MixinBuilder("Multiblock structure bounds").addCommonMixins("gregtech.MixinStructureCenterWalker")
-            .setPhase(Phase.LATE)),
-
     AUTO_STRUCTURE_TOOLTIP(new MixinBuilder("Automatic multiblock structure tooltips")
         .addCommonMixins(
             "structureLib.MixinLazyStructureElement",
@@ -418,17 +437,15 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.LATE)),
 
     BLOCK_RENDERER_STRUCTURE_SCAN(new MixinBuilder("Multiblock structure scan optimizations")
-        .addClientMixins(
-            "blockRenderer6343.MixinGTConstructableScan",
-            "blockRenderer6343.MixinBWMetaGeneratedBlocksCasing")
+        .addClientMixins("blockRenderer6343.MixinGTConstructableScan")
         .setPhase(Phase.LATE)
         .addRequiredMod(new TargetModBuilder().setModId("blockrenderer6343"))),
 
-    ET_FUTURUM_ELYTRA(
-        new MixinBuilder("InfinityElytra EtFuturum Mixin").addCommonMixins("etFuturum.MixinStartElytraFlyingHandler")
-            .addClientMixins("etFuturum.MixinLayerBetterElytra")
-            .setPhase(Phase.LATE)
-            .addRequiredMod(ModList.EtFuturumRequiem)),
+    ET_FUTURUM_ELYTRA(new MixinBuilder("InfinityElytra EtFuturum Mixin")
+        .addCommonMixins("etFuturum.MixinStartElytraFlyingHandler", "etFuturum.MixinEntityArmourStand")
+        .addClientMixins("etFuturum.MixinLayerBetterElytra")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(ModList.EtFuturumRequiem)),
 
     WIRELESS_REMOTE_DEVICE(new MixinBuilder("Wireless card keeps remotely opened device screens in their session")
         .addCommonMixins(

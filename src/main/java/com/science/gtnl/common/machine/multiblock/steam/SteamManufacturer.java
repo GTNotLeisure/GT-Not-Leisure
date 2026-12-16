@@ -100,12 +100,7 @@ public class SteamManufacturer extends SteamMultiMachineBase<SteamManufacturer> 
                         .hint(1)
                         .build(),
                     GTStructureUtility.buildHatchAdder(SteamManufacturer.class)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            HatchElement.InputBus,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.OutputBus,
-                            HatchElement.Maintenance)
+                        .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.Maintenance)
                         .casingIndex(GTNLCasings.BreelPlatedCasing.getTextureId())
                         .hint(1)
                         .buildAndChain(),

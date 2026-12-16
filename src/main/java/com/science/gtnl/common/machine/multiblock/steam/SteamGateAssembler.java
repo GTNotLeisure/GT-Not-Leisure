@@ -110,12 +110,7 @@ public class SteamGateAssembler extends SteamMultiMachineBase<SteamGateAssembler
                         .build(),
                     buildHatchAdder(SteamGateAssembler.class).casingIndex(Casings.BronzePlatedBricks.getTextureId())
                         .hint(1)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.InputBus,
-                            HatchElement.OutputBus,
-                            HatchElement.Maintenance)
+                        .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.Maintenance)
                         .buildAndChain(
                             StructureUtility
                                 .onElementPass(x -> ++x.mCountCasing, Casings.BronzePlatedBricks.asElement()))))
@@ -137,12 +132,7 @@ public class SteamGateAssembler extends SteamMultiMachineBase<SteamGateAssembler
                     buildHatchAdder(SteamGateAssembler.class)
                         .casingIndex(Casings.SolidSteelMachineCasing.getTextureId())
                         .hint(1)
-                        .atLeast(
-                            SteamHatchElement.InputBus_Steam,
-                            SteamHatchElement.OutputBus_Steam,
-                            HatchElement.InputBus,
-                            HatchElement.OutputBus,
-                            HatchElement.Maintenance)
+                        .atLeast(STEAM_INPUT_BUS, STEAM_OUTPUT_BUS, HatchElement.Maintenance)
                         .buildAndChain(
                             StructureUtility
                                 .onElementPass(x -> ++x.mCountCasing, Casings.SolidSteelMachineCasing.asElement()))))

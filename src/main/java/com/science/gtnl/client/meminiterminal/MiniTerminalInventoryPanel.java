@@ -5,6 +5,7 @@ import static appeng.client.gui.implementations.GuiMEMonitorable.keyBindPickBloc
 import java.awt.Rectangle;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -85,6 +86,7 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
 
@@ -1020,7 +1022,7 @@ public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
 
         private static final int BLANK = 255, PIN = 5 * 16 + 14, HALF = 8, CELL = 16, SLOT = 18, SHEET = 256;
         private static final float PIN_OPACITY = 0.4F;
-        private static final Skin[] THEMED = new Skin[AE2Variant.values().length];
+        private static final Map<AE2Variant, Skin> THEMED = new Reference2ObjectOpenHashMap<>();
 
         public final AE2Variant variant;
         public final ResourceLocation states, terminal;
@@ -1034,10 +1036,7 @@ public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
 
         public static @Nullable Skin current() {
             AE2Variant variant = AE2Theme.variant(ScreenThemes.miniTerminal());
-            if (variant == null) return null;
-            Skin skin = THEMED[variant.ordinal()];
-            if (skin == null) skin = THEMED[variant.ordinal()] = new Skin(variant);
-            return skin;
+            return variant == null ? null : THEMED.computeIfAbsent(variant, Skin::new);
         }
 
         public void button(int icon, boolean enabled, int x, int y) {

@@ -14,13 +14,14 @@ import com.glodblock.github.inventory.IAEFluidTank;
 import com.glodblock.github.inventory.IDualHost;
 import com.glodblock.github.util.RenderUtil;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.api.ICustomGui;
 import com.science.gtnl.common.gui.container.ContainerSuperDualInterfaceFluid;
 import com.science.gtnl.common.packet.SwitchSuperDualInterfaceGuiPacket;
-import com.science.gtnl.common.part.PartSuperDualInterface;
 import com.science.gtnl.utils.ColorUtils;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.enums.GuiType;
 
+import appeng.api.parts.IPart;
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.client.gui.AEBaseGui;
 import appeng.client.gui.widgets.GuiTabButton;
@@ -52,7 +53,7 @@ public class GuiSuperDualInterfaceFluid extends AEBaseGui {
         this.switcher = new GuiTabButton(
             this.guiLeft + 154,
             this.guiTop,
-            this.cont.getTile() instanceof PartSuperDualInterface ? GTNLItemList.PartSuperDualInterface.get(1)
+            this.cont.getTile() instanceof ICustomGui gui ? gui.getOriginGuiIcon()
                 : GTNLItemList.SuperDualInterface.get(1),
             StatCollector.translateToLocal("gtnl.gui.super_dual_interface.tooltip.switch"),
             itemRender);
@@ -97,13 +98,14 @@ public class GuiSuperDualInterfaceFluid extends AEBaseGui {
             .getInternalFluid();
         mc.getTextureManager()
             .bindTexture(TextureMap.locationBlocksTexture);
+        var tankInfo = fluidInv.getTankInfo(ForgeDirection.UNKNOWN);
         int start = cont.currentPage * 6;
         for (int i = 0; i < 6; i++) {
             int slot = start + i;
             if (slot >= fluidInv.getSlots()) {
                 continue;
             }
-            if (!(cont.getTile() instanceof PartSuperDualInterface)) {
+            if (!(cont.getTile() instanceof IPart)) {
                 fontRendererObj.drawString(
                     String.valueOf(i + 1),
                     TANK_X + i * TANK_X_OFF + 5,
@@ -117,7 +119,7 @@ public class GuiSuperDualInterfaceFluid extends AEBaseGui {
                 TANK_WIDTH,
                 TANK_HEIGHT,
                 fluidInv.getFluidInSlot(slot),
-                fluidInv.getTankInfo(ForgeDirection.UNKNOWN)[slot].capacity);
+                tankInfo[slot].capacity);
         }
         this.prevPage.enabled = cont.currentPage > 0;
         this.nextPage.enabled = cont.currentPage < cont.maxPage - 1;

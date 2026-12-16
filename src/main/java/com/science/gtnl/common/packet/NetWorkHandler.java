@@ -81,6 +81,7 @@ public class NetWorkHandler {
         registerClientbound(RemoteDeviceOpenPacket.class);
         registerServerbound(RemoteDeviceRequestPacket.class);
         registerServerbound(MajoBroomActionPacket.class);
+        registerServerbound(NacChatRequestPacket.class);
         registerServerbound(ProjectorPlanPacket.class);
         registerServerbound(OpenProjectorPacket.class);
         registerServerbound(ProjectorBuildPacket.class);

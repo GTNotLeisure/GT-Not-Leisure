@@ -1,8 +1,8 @@
 package com.science.gtnl.common.machine.multiblock;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.inventory.InventoryCrafting;
@@ -20,27 +20,27 @@ import appeng.api.implementations.ICraftingPatternItem;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.item.AEItemStack;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 public class AssemblerMatrixPatternState {
 
     private static final String INVALID_PATTERN_TAG = "InvalidPattern";
 
-    private final Map<ItemStack, DireCraftingPatternDetails> patterns = new Reference2ObjectOpenHashMap<>();
-    private final Set<IAEItemStack> possibleOutputs = new ObjectOpenHashSet<>();
+    private final Int2ObjectOpenHashMap<DireCraftingPatternDetails> patterns = new Int2ObjectOpenHashMap<>();
+    private final Object2IntOpenHashMap<IAEItemStack> outputCounts = new Object2IntOpenHashMap<>();
     private int patternMultiply = 1;
 
     @Desugar
     public record AcceptedBatch(List<IAEItemStack> containerReturns, List<IAEItemStack> outputs) {}
 
-    public Map<ItemStack, DireCraftingPatternDetails> getPatterns() {
-        return Collections.unmodifiableMap(patterns);
+    public Collection<DireCraftingPatternDetails> getPatterns() {
+        return Collections.unmodifiableCollection(patterns.values());
     }
 
     public Set<IAEItemStack> getPossibleOutputs() {
-        return Collections.unmodifiableSet(possibleOutputs);
+        return Collections.unmodifiableSet(outputCounts.keySet());
     }
 
     public int getPatternMultiply() {
@@ -51,34 +51,18 @@ public class AssemblerMatrixPatternState {
         this.patternMultiply = Math.max(1, patternMultiply);
     }
 
-    public void addPattern(ItemStack stack, DireCraftingPatternDetails details) {
-        DireCraftingPatternDetails previous = patterns.put(stack, details);
+    public void setPattern(int slot, DireCraftingPatternDetails details) {
+        DireCraftingPatternDetails previous = details == null ? patterns.remove(slot) : patterns.put(slot, details);
         if (previous != null) {
-            rebuildPossibleOutputs();
-        } else {
-            addPossibleOutputs(details);
-        }
-    }
-
-    public boolean onPatternInventoryChanged(AssemblerMatrix machine, ItemStack removedStack, ItemStack newStack) {
-        boolean changed = false;
-        if (removedStack != null) {
-            DireCraftingPatternDetails removedPattern = patterns.remove(removedStack);
-            if (removedPattern != null) {
-                rebuildPossibleOutputs();
+            for (IAEItemStack output : previous.getCondensedAEOutputs()) {
+                if (output != null && outputCounts.addTo(output, -1) == 1) outputCounts.removeInt(output);
             }
-            changed = true;
         }
-        DireCraftingPatternDetails details = decodePattern(
-            newStack,
-            machine.getBaseMetaTileEntity()
-                .getWorld(),
-            patternMultiply);
         if (details != null) {
-            addPattern(newStack, details);
-            changed = true;
+            for (IAEItemStack output : details.getCondensedAEOutputs()) {
+                if (output != null) outputCounts.addTo(output, 1);
+            }
         }
-        return changed;
     }
 
     public static DireCraftingPatternDetails decodePattern(ItemStack stack, World world, int multiply) {
@@ -151,22 +135,7 @@ public class AssemblerMatrixPatternState {
 
     public void clearPatternData() {
         patterns.clear();
-        possibleOutputs.clear();
-    }
-
-    private void addPossibleOutputs(DireCraftingPatternDetails details) {
-        for (IAEItemStack output : details.getCondensedAEOutputs()) {
-            if (output != null) {
-                possibleOutputs.add(output);
-            }
-        }
-    }
-
-    private void rebuildPossibleOutputs() {
-        possibleOutputs.clear();
-        for (DireCraftingPatternDetails details : patterns.values()) {
-            addPossibleOutputs(details);
-        }
+        outputCounts.clear();
     }
 
     private static long multiplyStackSize(long stackSize, long multiplier) {

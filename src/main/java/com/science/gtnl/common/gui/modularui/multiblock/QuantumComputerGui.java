@@ -138,7 +138,7 @@ public class QuantumComputerGui extends GTNLMultiBlockBaseGui<QuantumComputer> {
                         "gtnl.machine.quantum_computer.info.2",
                         MathUtils.shortFormat(maximumStorageSyncer.getLongValue()),
                         usedStorageSyncer.getLongValue(),
-                        formatPercent(usedParallelSyncer.getIntValue(), maximumStorageSyncer.getLongValue())))
+                        formatPercent(usedStorageSyncer.getLongValue(), maximumStorageSyncer.getLongValue())))
                     .asWidget()
                     .textAlign(Alignment.CenterLeft)
                     .color(Color.WHITE.main)

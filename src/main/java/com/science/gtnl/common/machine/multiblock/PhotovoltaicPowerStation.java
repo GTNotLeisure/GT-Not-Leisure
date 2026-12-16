@@ -207,6 +207,17 @@ public abstract class PhotovoltaicPowerStation extends MultiMachineBase<Photovol
         return null;
     }
 
+    @Override
+    public String getTooltipKeyPrefix() {
+        return "gtnl.machine.photovoltaic_power_station";
+    }
+
+    @Override
+    public MultiblockTooltipBuilder createTooltip() {
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
+            .toolTipFinisher();
+    }
+
     @IMetaTileEntity.SkipGenerateDescription
     @IMetaTileEntity.SkipGenerateName
     public static class EnergeticPhotovoltaicPowerStation extends PhotovoltaicPowerStation {
@@ -222,14 +233,6 @@ public abstract class PhotovoltaicPowerStation extends MultiMachineBase<Photovol
         @Override
         public String getLocalNameKey() {
             return "gtnl.machine.energetic_photovoltaic_power_station.name";
-        }
-
-        @Override
-        public MultiblockTooltipBuilder createTooltip() {
-            GTNLMultiblockTooltipBuilder tt = new GTNLMultiblockTooltipBuilder();
-            tt.addAutoTooltip(this, "gtnl.machine.photovoltaic_power_station")
-                .toolTipFinisher();
-            return tt;
         }
 
         @Override
@@ -286,14 +289,6 @@ public abstract class PhotovoltaicPowerStation extends MultiMachineBase<Photovol
         }
 
         @Override
-        public MultiblockTooltipBuilder createTooltip() {
-            GTNLMultiblockTooltipBuilder tt = new GTNLMultiblockTooltipBuilder();
-            tt.addAutoTooltip(this, "gtnl.machine.photovoltaic_power_station")
-                .toolTipFinisher();
-            return tt;
-        }
-
-        @Override
         public Block getCasingBlock() {
             return GregTechAPI.sBlockCasings4;
         }
@@ -344,14 +339,6 @@ public abstract class PhotovoltaicPowerStation extends MultiMachineBase<Photovol
         @Override
         public String getLocalNameKey() {
             return "gtnl.machine.vibrant_photovoltaic_power_station.name";
-        }
-
-        @Override
-        public MultiblockTooltipBuilder createTooltip() {
-            GTNLMultiblockTooltipBuilder tt = new GTNLMultiblockTooltipBuilder();
-            tt.addAutoTooltip(this, "gtnl.machine.photovoltaic_power_station")
-                .toolTipFinisher();
-            return tt;
         }
 
         @Override

@@ -84,6 +84,7 @@ public enum GTNLCasings implements ICasing {
     AssemblerMatrixDebugCrafterCore(() -> BlockLoader.metaCasing02, 18, casingTexture(BlockLoader.metaCasing02, 18)),
     QuantumComputerSingularityCore(() -> BlockLoader.metaCasing02, 19, casingTexture(BlockLoader.metaCasing02, 19)),
     CompressedFurnaceCasing(() -> BlockLoader.metaCasing02, 20, casingTexture(BlockLoader.metaCasing02, 20)),
+    ZetaBeamSynthesisCasing(() -> BlockLoader.metaCasing02, 21, casingTexture(BlockLoader.metaCasing02, 21)),
 
     // Column shaped casings and machine frames.
     BronzeBrickCasing(() -> BlockLoader.metaBlockColumn, 0, -1),

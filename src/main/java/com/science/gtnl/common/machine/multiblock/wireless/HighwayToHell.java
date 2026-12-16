@@ -2,9 +2,7 @@ package com.science.gtnl.common.machine.multiblock.wireless;
 
 import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 import static com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase.CustomHatchElement.ParallelCon;
-import static gregtech.common.misc.WirelessNetworkManager.addEUToGlobalEnergyMap;
 
-import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -19,12 +17,10 @@ import net.minecraftforge.common.util.ForgeDirection;
 import org.jetbrains.annotations.NotNull;
 
 import com.cleanroommc.modularui.utils.item.LimitingItemStackHandler;
-import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
-import com.gtnllib.utils.MathUtils;
 import com.reavaritia.utils.item.ToolHelper;
 import com.science.gtnl.api.IMultiblockTooltipRules.TieredPart;
 import com.science.gtnl.api.casing.GTNLCasings;
@@ -33,9 +29,7 @@ import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachi
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.StructureUtils;
-import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 import com.science.gtnl.utils.structure.GTNLStructureErrors;
 
 import bartworks.common.loaders.FluidLoader;
@@ -242,10 +236,6 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
     @NotNull
     @Override
     public CheckRecipeResult checkProcessing() {
-        resetParallelTier();
-        costingEU = BigInteger.ZERO;
-        costingEUText = MathUtils.ZERO_STRING;
-        totalOverclockedDuration = 0;
         turbineTier = 0;
 
         for (MTEHatchTurbine hatch : GTUtility.validMTEList(mTurbineHatches)) {
@@ -253,71 +243,17 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
             turbineTier = GTUtility.min(turbineTier, MetaGeneratedTool.getPrimaryMaterial(turbine).mToolQuality);
         }
 
-        if (!wirelessMode) {
-            setupProcessingLogic(processingLogic);
+        return super.checkProcessing();
+    }
 
-            CheckRecipeResult result = doCheckRecipe();
-            result = postCheckRecipe(result, processingLogic);
-            // inputs are consumed at this point
-            updateSlots();
-            if (!result.wasSuccessful()) return result;
-
-            mEfficiency = (10000 - (getIdealStatus() - getRepairStatus()) * 1000);
-            mEfficiencyIncrease = 10000;
-            mMaxProgresstime = processingLogic.getDuration();
-            setEnergyUsage(processingLogic);
-
-            mOutputItems = processingLogic.getOutputItems();
-            mOutputFluids = processingLogic.getOutputFluids();
-            return result;
-        }
-
-        List<ItemStack> original = getAllStoredInputs();
-        List<ItemStack> merged = new ObjectArrayList<>();
-
-        outer: for (ItemStack stack : original) {
-            if (stack == null) continue;
-
-            for (ItemStack existing : merged) {
-                if (GTUtility.areStacksEqual(existing, stack)) {
-                    continue outer;
-                }
-            }
-
-            ItemStack copy = stack.copy();
-            copy.stackSize = 1;
-            merged.add(copy);
-        }
-
-        if (merged.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
-
-        boolean succeeded = false;
-        CheckRecipeResult finalResult = CheckRecipeResultRegistry.SUCCESSFUL;
-        for (ItemStack stack : merged) {
-            CheckRecipeResult r = wirelessModeProcessOnce(stack);
-
-            if (!r.wasSuccessful()) {
-                finalResult = r;
-                break;
-            }
-            succeeded = true;
-        }
-
-        if (!succeeded) {
-            return finalResult;
-        }
-        updateSlots();
-        costingEUText = NumberFormatUtil.formatNumber(costingEU);
-
-        mEfficiency = 10000;
-        mEfficiencyIncrease = 10000;
-        mMaxProgresstime = totalOverclockedDuration;
-        return CheckRecipeResultRegistry.SUCCESSFUL;
+    @Override
+    protected CheckRecipeResult processWirelessRecipes() {
+        return processWirelessSamples();
     }
 
     @Override
     public ProcessingLogic createProcessingLogic() {
-        return new GTNLProcessingLogic() {
+        return new WirelessProcessingLogic() {
 
             @NotNull
             @Override
@@ -340,16 +276,9 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
 
             @Override
             public @NotNull CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
-                setTurbineActive();
-                return super.onRecipeStart(recipe);
-            }
-
-            @NotNull
-            @Override
-            public GTNLOverclockCalculator createOverclockCalculator(@NotNull GTRecipe recipe) {
-                return super.createOverclockCalculator(recipe).setExtraDurationModifier(mConfigSpeedBoost)
-                    .setEUtDiscount(getEUtDiscount())
-                    .setDurationModifier(getDurationModifier());
+                CheckRecipeResult result = super.onRecipeStart(recipe);
+                if (result.wasSuccessful()) setTurbineActive();
+                return result;
             }
 
             @NotNull
@@ -357,34 +286,7 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
             public GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
                 return super.createParallelHelper(recipeWithTurbine(recipe, turbineTier));
             }
-        }.setMaxParallelSupplier(this::getTrueParallel);
-    }
-
-    @Override
-    public CheckRecipeResult wirelessModeProcessOnce(ItemStack stack) {
-        if (!isRecipeProcessing) startRecipeProcessing();
-        setupProcessingLogic(processingLogic);
-
-        CheckRecipeResult result = doCheckRecipe(stack);
-        if (!result.wasSuccessful()) {
-            return result;
-        }
-
-        BigInteger costEU = BigInteger.valueOf(processingLogic.getCalculatedEut())
-            .multiply(BigInteger.valueOf(processingLogic.getDuration()));
-
-        if (!addEUToGlobalEnergyMap(ownerUUID, costEU.multiply(MathUtils.NEGATIVE_ONE))) {
-            return CheckRecipeResultRegistry.insufficientPower(costEU.longValue());
-        }
-
-        costingEU = costingEU.add(costEU);
-
-        mOutputItems = MathUtils.mergeArray(mOutputItems, processingLogic.getOutputItems());
-        mOutputFluids = MathUtils.mergeArray(mOutputFluids, processingLogic.getOutputFluids());
-        totalOverclockedDuration += processingLogic.getDuration();
-
-        endRecipeProcessing();
-        return result;
+        };
     }
 
     public static GTRecipe recipeWithTurbine(GTRecipe recipe, int turbineTier) {
@@ -406,16 +308,6 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
         tRecipe.setOutputChances(outputChances);
 
         return tRecipe;
-    }
-
-    @NotNull
-    public CheckRecipeResult doCheckRecipe(ItemStack stack) {
-        CheckRecipeResult result = CheckRecipeResultRegistry.NO_RECIPE;
-        processingLogic.setInputItems(stack);
-        CheckRecipeResult foundResult = processingLogic.process();
-        if (foundResult.wasSuccessful()) return foundResult;
-        if (foundResult != CheckRecipeResultRegistry.NO_RECIPE) result = foundResult;
-        return result;
     }
 
     @Override

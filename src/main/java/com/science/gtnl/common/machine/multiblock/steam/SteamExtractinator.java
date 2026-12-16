@@ -82,7 +82,7 @@ public class SteamExtractinator extends SteamMultiMachineBase<SteamExtractinator
                 'J',
                 StructureUtility.ofChain(
                     GTStructureUtility.buildHatchAdder(SteamExtractinator.class)
-                        .atLeast(HatchElement.Maintenance, SteamHatchElement.OutputBus_Steam, HatchElement.OutputBus)
+                        .atLeast(HatchElement.Maintenance, STEAM_OUTPUT_BUS)
                         .casingIndex(Casings.BronzePlatedBricks.getTextureId())
                         .hint(2)
                         .buildAndChain(),
