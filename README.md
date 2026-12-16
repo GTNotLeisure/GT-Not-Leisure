@@ -35,7 +35,7 @@
 
 ## 📑 Table of Contents
 - [📑 Table of Contents](#-table-of-contents)
-- [🔧 Required Dependencies](#-required-dependencies)
+- [🔧 Optional Required Dependencies](#-optional-required-dependencies)
 - [✨ Key Mechanics](#-key-mechanics)
 - [🏭 Machinery Showcase](#-machinery-showcase)
 - [🧙‍♂️ Magic \& Cross-Mod Integration](#️-magic--cross-mod-integration)
@@ -50,10 +50,11 @@
 
 <hr>
 
-## 🔧 Required Dependencies
+## 🔧 Optional Required Dependencies
 
-*   [GTNLLib (>= 1.1.10)](https://github.com/GTNotLeisure/GTNLLib)
-*   [BetterQuestingAPI (>= 1.2.0)](https://github.com/GTNotLeisure/BetterQuestingAPI)
+* BetterQuestingAPI (1.1.5) for GTNH 2.9.0–2.9.2 [![Modrinth](https://img.shields.io/modrinth/v/better-questing-api?version=1.1.5&logo=modrinth)](https://modrinth.com/mod/better-questing-api) [![CurseForge](https://img.shields.io/curseforge/v/1562549?version=1.1.5&logo=curseforge)](https://www.curseforge.com/minecraft/mc-mods/better-questing-api)
+
+* BetterQuestingAPI (1.2.0+) for GTNH 2.9.3+ [![Modrinth](https://img.shields.io/modrinth/v/better-questing-api?version=1.2.0&logo=modrinth)](https://modrinth.com/mod/better-questing-api) [![CurseForge](https://img.shields.io/curseforge/v/1562549?version=1.2.0&logo=curseforge)](https://www.curseforge.com/minecraft/mc-mods/better-questing-api)
 
 ## ✨ Key Mechanics
 
