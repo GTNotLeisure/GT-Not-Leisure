@@ -34,9 +34,8 @@ public class CraftingGraph {
     private final Int2ObjectMap<SccPlan> sccPlans = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectMap<LocalComponentPlan> localComponentPlans = new Int2ObjectOpenHashMap<>();
     private final Object2ObjectMap<CraftingGraphNode, LocalPatternPlan> localUnitPlans = new Object2ObjectOpenHashMap<>();
-    private Object2ObjectMap<AEKey, CraftingGraphNode> nodeByWhat;
+    private final Object2ObjectMap<AEKey, CraftingGraphNode> nodeByWhat = new Object2ObjectOpenHashMap<>();
     private boolean requiresLegacyFallback;
-    private boolean hasRecursion;
     private @Nullable ObjectArrayList<IAssemblerPattern> fixedAssemblers;
     private boolean hasAlternatives;
     private long cacheRevision = Long.MIN_VALUE;
@@ -65,11 +64,9 @@ public class CraftingGraph {
     }
 
     public void putNode(NodeKey key, CraftingGraphNode node) {
-        if (nodes.containsKey(key)) {
-            return;
-        }
+        if (nodes.putIfAbsent(key, node) != null) return;
         node.assignOrdinal(nodesInCreationOrder.size());
-        nodes.put(key, node);
+        nodeByWhat.putIfAbsent(node.getWhat(), node);
         if (!node.isLocalUnit() && node.getPattern() instanceof IAssemblerPattern assembler) {
             if (fixedAssemblers == null) fixedAssemblers = new ObjectArrayList<>();
             fixedAssemblers.add(assembler);
@@ -77,7 +74,6 @@ public class CraftingGraph {
         nodesInCreationOrder.add(node);
         invalidateTopology();
         cyclicKeys.clear();
-        nodeByWhat = null;
     }
 
     /** A recipe callback can change without a provider revision, invalidating a native node's fixed flow. */
@@ -174,15 +170,8 @@ public class CraftingGraph {
         return ObjectSets.unmodifiable(this.fuzzyKeys);
     }
 
-    /**
-     * Marks that the structure contains a crafting cycle, whose material can also be supplied by net-positive loops.
-     */
-    public void markRecursion() {
-        this.hasRecursion = true;
-    }
-
     public boolean hasRecursion() {
-        return this.hasRecursion;
+        return getTopology().isCondensed();
     }
 
     public void markAlternatives() {
@@ -288,12 +277,6 @@ public class CraftingGraph {
 
     @Nullable
     public CraftingGraphNode getNodeFor(AEKey what) {
-        if (nodeByWhat == null) {
-            nodeByWhat = new Object2ObjectOpenHashMap<>();
-            for (var node : nodesInCreationOrder) {
-                nodeByWhat.putIfAbsent(node.getWhat(), node);
-            }
-        }
         return nodeByWhat.get(what);
     }
 

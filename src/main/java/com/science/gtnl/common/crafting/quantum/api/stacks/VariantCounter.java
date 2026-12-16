@@ -87,6 +87,14 @@ public abstract class VariantCounter implements Iterable<Object2LongMap.Entry<AE
         if (!records.isEmpty()) records.forEachEntry(action);
     }
 
+    boolean anyMatch(KeyCounter.EntryPredicate test) {
+        for (var it = Object2LongMaps.fastIterator(getRecords()); it.hasNext();) {
+            var entry = it.next();
+            if (test.test(entry.getKey(), entry.getLongValue())) return true;
+        }
+        return false;
+    }
+
     public abstract void forEachFuzzy(AEKey filter, FuzzyMode fuzzy, ObjLongConsumer<? super AEKey> action);
 
     public int size() {
@@ -144,7 +152,7 @@ public abstract class VariantCounter implements Iterable<Object2LongMap.Entry<AE
 
         // Most temporary crafting counters have one variant per primary key. Keep that pair inline until
         // another variant or a mutable entry view needs the map. Once exposed, retain the map for live views.
-        private @Nullable AEKey2LongMap records;
+        private AEKey2LongMap.@Nullable OpenHashMap records;
         private @Nullable AEKey singleKey;
         private long singleAmount;
 
@@ -201,6 +209,11 @@ public abstract class VariantCounter implements Iterable<Object2LongMap.Entry<AE
             Objects.requireNonNull(action, "action");
             if (records != null) records.forEachEntry(action);
             else if (singleKey != null) action.accept(singleKey, singleAmount);
+        }
+
+        @Override
+        boolean anyMatch(KeyCounter.EntryPredicate test) {
+            return records != null ? records.anyMatch(test) : singleKey != null && test.test(singleKey, singleAmount);
         }
 
         @Override

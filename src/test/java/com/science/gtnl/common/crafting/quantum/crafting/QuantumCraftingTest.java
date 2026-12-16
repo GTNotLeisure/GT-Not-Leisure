@@ -33,11 +33,16 @@ import com.science.gtnl.common.crafting.quantum.api.networking.crafting.ICraftin
 import com.science.gtnl.common.crafting.quantum.api.networking.storage.IStorageService;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKeyType;
+import com.science.gtnl.common.crafting.quantum.api.stacks.AmountOverflowException;
 import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 import com.science.gtnl.common.crafting.quantum.core.localization.PlayerMessages;
 import com.science.gtnl.common.crafting.quantum.crafting.graph.CraftingGraph;
+import com.science.gtnl.common.crafting.quantum.crafting.graph.GraphBuilder;
 import com.science.gtnl.common.crafting.quantum.crafting.inv.NetworkCraftingSimulationState;
+
+import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 
 /** Planning and CPU replay against a small in-memory network, including reuse of the cached graph. */
 @Timeout(60)
@@ -360,6 +365,315 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
                 .getLong(reverse));
     }
 
+    private static GenericStack stack(Key key, long amount) {
+        return new GenericStack(key, amount);
+    }
+
+    @Test
+    void conversionCostIsIndependentOfTheEntryIntoTheCycle() throws Exception {
+        add(new Pattern(List.of(stack(a, 1)), stack(glass, 1), stack(b, 1000)));
+        var source = add(new Pattern(List.of(stack(a, 4)), stack(ore, 16), stack(glass, 16)));
+        add(new Pattern(List.of(stack(b, 1000)), stack(a, 1)));
+        add(new Pattern(List.of(stack(goal, 1)), stack(b, 1000), stack(a, 2)));
+        var scarcity = new Object2DoubleOpenHashMap<AEKey>();
+        scarcity.put(a, 1);
+        scarcity.put(b, 1);
+        for (var start : List.of(a, b, goal)) {
+            var builder = new GraphBuilder(calculation(1));
+            var graph = builder.buildGraph(start, 1);
+            assertTrue(graph.hasRecursion());
+            assertSame(
+                source,
+                builder.choosePatterns(graph, scarcity, null)
+                    .get(a));
+        }
+    }
+
+    @Test
+    void partialSwitchRequiresTiedPriorityAndRechecksStockAfterCacheHit() throws Exception {
+        var preferred = add(new Pattern(a, raw));
+        var alternate = add(new Pattern(a, ore));
+        add(new Pattern(b, raw));
+        add(new Pattern(goal, a, b, glass));
+        stock.add(raw, 1);
+        stock.add(ore, 1);
+        var partial = plan(1);
+        assertMissing(partial, glass, 1);
+        assertEquals(
+            1,
+            partial.patternTimes()
+                .getLong(alternate));
+        stock.set(raw, 2);
+        var stocked = plan(1);
+        assertMissing(stocked, glass, 1);
+        assertEquals(
+            1,
+            stocked.patternTimes()
+                .getLong(preferred));
+        stock.set(raw, 1);
+        preferred.priority = 10;
+        var prioritized = plan(1);
+        assertEquals(
+            1,
+            prioritized.missingItems()
+                .get(raw));
+        assertEquals(
+            1,
+            prioritized.missingItems()
+                .get(glass));
+        assertEquals(
+            1,
+            prioritized.patternTimes()
+                .getLong(preferred));
+        stock.add(glass, 1);
+        var complete = plan(1);
+        assertMissing(complete, raw, 0);
+        assertEquals(
+            1,
+            complete.patternTimes()
+                .getLong(alternate));
+    }
+
+    @Test
+    void largeGraphCanBypassADeadEndWithoutLosingOtherRequirements() throws Exception {
+        var cycle = add(new Pattern(List.of(stack(a, 1)), stack(b, 1000), stack(glass, 1)));
+        var maker = add(new Pattern(List.of(stack(a, 4)), stack(ore, 16), stack(glass, 16)));
+        var drain = add(new Pattern(List.of(stack(b, 1000)), stack(a, 1)));
+        int width = 700;
+        var inputs = new ArrayList<GenericStack>();
+        for (int i = 0; i < width; i++) {
+            var part = new Key("part-" + i);
+            add(new Pattern(part, raw));
+            inputs.add(stack(part, 1));
+        }
+        inputs.addAll(List.of(stack(b, 2000), stack(a, 6), stack(c, 1)));
+        add(new Pattern(List.of(stack(goal, 1)), inputs.toArray(GenericStack[]::new)));
+        stock.add(raw, width);
+        stock.add(ore, 32);
+        stock.add(glass, 32);
+        var result = plan(1);
+        assertMissing(result, c, 1);
+        assertEquals(
+            width,
+            result.usedItems()
+                .get(raw));
+        assertEquals(
+            32,
+            result.usedItems()
+                .get(ore));
+        assertEquals(
+            32,
+            result.usedItems()
+                .get(glass));
+        assertEquals(
+            0,
+            result.patternTimes()
+                .getLong(cycle));
+        assertEquals(
+            2,
+            result.patternTimes()
+                .getLong(maker));
+        assertEquals(
+            2,
+            result.patternTimes()
+                .getLong(drain));
+    }
+
+    @Test
+    void competingBranchesCannotBothSpendTheLastSubstitute() throws Exception {
+        var spare = new Key("spare");
+        var alternate = new Key("alternate");
+        var fixed = new Key("fixed");
+        var unrelated = new Key("unrelated");
+        add(new Pattern(a, raw));
+        add(new Pattern(a, spare));
+        add(new Pattern(b, ore));
+        add(new Pattern(b, spare));
+        add(new Pattern(c, glass));
+        add(new Pattern(c, alternate));
+        add(new Pattern(fixed, raw, ore, glass));
+        add(new Pattern(goal, a, b, c, fixed, unrelated));
+        for (var key : List.of(spare, raw, ore, alternate, glass)) stock.add(key, 1);
+        var result = plan(1);
+        for (var key : List.of(spare, raw, ore, alternate, glass)) assertEquals(
+            1,
+            result.usedItems()
+                .get(key));
+        assertEquals(
+            2,
+            result.missingItems()
+                .size());
+        assertEquals(
+            1,
+            result.missingItems()
+                .get(unrelated));
+        assertEquals(
+            1,
+            result.missingItems()
+                .get(raw)
+                + result.missingItems()
+                    .get(ore));
+    }
+
+    @Test
+    void linkedSwitchesReleaseStockWhenNeitherSwitchHelpsAlone() throws Exception {
+        var shared = new Key("shared");
+        var spare = new Key("spare");
+        var scarce = new Key("scarce");
+        var fixed = new Key("fixed");
+        add(new Pattern(a, shared, shared));
+        var release = add(new Pattern(a, spare, spare, spare));
+        add(new Pattern(b, spare, spare));
+        add(new Pattern(b, shared, shared));
+        add(new Pattern(c, scarce, scarce, scarce));
+        add(new Pattern(c, shared, shared, shared));
+        add(new Pattern(fixed, shared, shared));
+        add(new Pattern(ore, scarce, scarce));
+        add(new Pattern(ore, shared, shared, shared));
+        add(new Pattern(goal, a, b, c, fixed, ore, glass));
+        stock.add(scarce, 3);
+        stock.add(spare, 5);
+        stock.add(shared, 5);
+        for (int run = 0; run < 2; run++) {
+            var result = plan(1);
+            assertMissing(result, glass, 1);
+            assertEquals(
+                1,
+                result.patternTimes()
+                    .getLong(release));
+            assertEquals(
+                5,
+                result.usedItems()
+                    .get(shared));
+            assertEquals(
+                5,
+                result.usedItems()
+                    .get(spare));
+        }
+    }
+
+    @Test
+    void closedConversionRequiresASeed() throws Exception {
+        add(new Pattern(List.of(stack(a, 1)), stack(b, 1000)));
+        add(new Pattern(List.of(stack(b, 1000)), stack(a, 1)));
+        add(new Pattern(List.of(stack(goal, 1)), stack(a, 1), stack(b, 1000)));
+        var result = plan(1);
+        assertTrue(result.simulation());
+        assertTrue(
+            result.missingItems()
+                .get(a) > 0
+                || result.missingItems()
+                    .get(b) > 0);
+        assertTrue(
+            result.usedItems()
+                .isEmpty());
+    }
+
+    @Test
+    void smallerTotalCannotMoveShortageToAnotherMaterial() throws Exception {
+        add(new Pattern(List.of(stack(goal, 1)), stack(raw, 1000)));
+        add(new Pattern(goal, ore));
+        assertMissing(plan(1), raw, 1000);
+    }
+
+    @Test
+    void materialLedgerWidensOnlyWhenNeededAndPreservesCancellation() {
+        var counts = new Object2LongOpenHashMap<IPatternDetails>();
+        var recycle = new Pattern(List.of(stack(raw, Long.MAX_VALUE - 1), stack(goal, 1)), stack(raw, Long.MAX_VALUE));
+        counts.put(recycle, 2);
+        var result = new CraftingPlan(
+            stack(goal, 2),
+            0,
+            false,
+            KeyCounter.checked(),
+            KeyCounter.checked(),
+            KeyCounter.checked(),
+            counts,
+            null);
+        assertEquals(
+            2,
+            CraftingCpuReplay.materialDeficits(result)
+                .get(raw));
+        var allowance = KeyCounter.checked();
+        allowance.add(raw, 2);
+        assertTrue(
+            CraftingCpuReplay.materialDeficits(result, allowance)
+                .isEmpty());
+        counts.clear();
+        counts.put(new Pattern(List.of(stack(goal, 1)), stack(raw, Long.MAX_VALUE)), 2);
+        assertThrows(AmountOverflowException.class, () -> CraftingCpuReplay.materialDeficits(result));
+        result.usedItems()
+            .add(raw, Long.MAX_VALUE);
+        assertEquals(
+            Long.MAX_VALUE,
+            CraftingCpuReplay.materialDeficits(result)
+                .get(raw));
+        assertEquals(
+            Long.MAX_VALUE - 2,
+            CraftingCpuReplay.materialDeficits(result, allowance)
+                .get(raw));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1 })
+    void stockConversionChecksTheHighestDependencyBit(int seed) throws Exception {
+        var keys = new Key[64];
+        keys[0] = goal;
+        for (int i = 1; i < keys.length; i++) {
+            keys[i] = new Key("key-" + i);
+            add(new Pattern(keys[i - 1], keys[i]));
+        }
+        add(new Pattern(keys[63], keys[62]));
+        stock.set(keys[63], seed);
+        var calculation = calculation(1);
+        var missing = KeyCounter.checked();
+        missing.add(goal, 1);
+        var original = new CraftingPlan(
+            stack(goal, 1),
+            0,
+            true,
+            KeyCounter.checked(),
+            KeyCounter.checked(),
+            missing,
+            new Object2LongOpenHashMap<>(),
+            null);
+        var converted = CraftingStockConversion.tryPlan(original, calculation);
+        if (seed == 0) {
+            assertNull(converted);
+        } else {
+            assertNotNull(converted);
+            assertMissing(converted, goal, 0);
+            assertEquals(
+                63,
+                converted.patternTimes()
+                    .size());
+            assertTrue(CraftingCpuReplay.runs(converted, calculation));
+        }
+    }
+
+    @Test
+    void duplicateSlotsPreserveSingleItemExtractionInEitherOrder() throws Exception {
+        add(
+            new Pattern(
+                List.of(stack(goal, 1), stack(a, 2), stack(b, 2)),
+                stack(a, 1),
+                stack(b, 6),
+                stack(a, 6),
+                stack(b, 1)));
+        stock.add(a, 17);
+        stock.add(b, 17);
+        var result = plan(3);
+        assertMissing(result, a, 0);
+        assertEquals(
+            17,
+            result.usedItems()
+                .get(a));
+        assertEquals(
+            17,
+            result.usedItems()
+                .get(b));
+    }
+
     private <T extends Pattern> T add(T pattern) {
         recipes.computeIfAbsent(
             pattern.getPrimaryOutput()
@@ -369,8 +683,8 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
         return pattern;
     }
 
-    private CraftingPlan plan(long count) throws Exception {
-        var calculation = new CraftingCalculation(null, this, this, "test", new GenericStack(goal, count)) {
+    private CraftingCalculation calculation(long count) {
+        return new CraftingCalculation(null, this, this, "test", new GenericStack(goal, count)) {
 
             @Override
             public void handlePausing() throws InterruptedException {
@@ -378,6 +692,10 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
                 if (isCalculationThread()) super.handlePausing();
             }
         };
+    }
+
+    private CraftingPlan plan(long count) throws Exception {
+        var calculation = calculation(count);
         var task = new FutureTask<>(calculation::run);
         var worker = new Thread(task);
         worker.setDaemon(true);
@@ -410,6 +728,13 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
     @Override
     public Collection<IPatternDetails> getCraftingFor(AEKey key) {
         return recipes.getOrDefault(key, List.of());
+    }
+
+    @Override
+    public boolean hasTopPriority(AEKey key, IPatternDetails candidate) {
+        var patterns = recipes.get(key);
+        return patterns.contains(candidate)
+            && ((Pattern) candidate).priority == ((Pattern) patterns.getFirst()).priority;
     }
 
     @Override
@@ -516,8 +841,16 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
 
     private static class Pattern implements IPatternDetails {
 
+        int priority;
         private final IInput[] inputs;
         private final List<GenericStack> outputs;
+
+        Pattern(List<GenericStack> products, GenericStack... ingredients) {
+            outputs = products;
+            inputs = Arrays.stream(ingredients)
+                .map(stack -> new Input(new GenericStack[] { stack }))
+                .toArray(IInput[]::new);
+        }
 
         Pattern(Key output, Key... ingredients) {
             outputs = List.of(new GenericStack(output, 1));

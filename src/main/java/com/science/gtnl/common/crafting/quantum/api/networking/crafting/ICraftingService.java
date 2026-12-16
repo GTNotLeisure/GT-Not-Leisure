@@ -18,7 +18,13 @@ public interface ICraftingService {
         return (first, second) -> 0;
     }
 
+    /** Random-access ObjectLists are reusable snapshots and must remain stable for the calculation. */
     public Collection<IPatternDetails> getCraftingFor(AEKey whatToCraft);
+
+    /** Partial route changes require a known tie with the highest registered priority. */
+    default boolean hasTopPriority(AEKey output, IPatternDetails candidate) {
+        return false;
+    }
 
     public @Nullable AEKey getFuzzyCraftable(AEKey whatToCraft, Predicate<AEKey> filter);
 

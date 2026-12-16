@@ -59,6 +59,16 @@ public interface AEKey2LongMap extends Object2LongMap<AEKey> {
                 if (keys[position] != null) action.accept((AEKey) keys[position], value[position]);
             }
         }
+
+        boolean anyMatch(KeyCounter.EntryPredicate test) {
+            if (containsNullKey && test.test(null, value[n])) return true;
+            Object[] keys = key;
+            for (int position = n; position-- != 0;) {
+                if (keys[position] != null && test.test((AEKey) keys[position], value[position])) return true;
+            }
+            return false;
+        }
+
     }
 
     /**

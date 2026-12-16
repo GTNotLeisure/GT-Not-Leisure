@@ -42,6 +42,10 @@ public class CraftingGraphEdge {
         this.extractionUnit = unit;
     }
 
+    long netInputPerCraft() {
+        return nativeAmountPerCraft - returnedPerCraft;
+    }
+
     long reusedForCrafts(long crafts) {
         if (crafts <= 1 || returnedPerCraft == 0) return 0;
         long reusable = KeyAmounts.multiply(inputKey, returnedPerCraft, crafts - 1);

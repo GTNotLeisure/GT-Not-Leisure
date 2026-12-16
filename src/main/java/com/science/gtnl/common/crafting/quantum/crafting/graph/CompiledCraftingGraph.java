@@ -8,6 +8,7 @@ import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyAmounts;
 import com.science.gtnl.common.crafting.quantum.crafting.CraftingCalculation;
 import com.science.gtnl.common.crafting.quantum.crafting.inv.CraftingSimulationState;
+import com.science.gtnl.common.crafting.quantum.crafting.inv.NetworkCraftingSimulationState;
 
 import appeng.api.config.Actionable;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -34,9 +35,9 @@ public final class CompiledCraftingGraph {
         this.root = root;
         patternNodes = new Reference2IntOpenHashMap<>(nodes.length);
         patternNodes.defaultReturnValue(-1);
-        var ids = new Object2IntOpenHashMap<AEKey>();
+        var ids = new Object2IntOpenHashMap<AEKey>(nodes.length);
         ids.defaultReturnValue(-1);
-        var keys = new ObjectArrayList<AEKey>();
+        var keys = new ObjectArrayList<AEKey>(nodes.length);
         nodeMaterials = new int[nodes.length];
         offsets = new int[nodes.length + 1];
         for (int n = 0; n < nodes.length; n++) {
@@ -78,7 +79,7 @@ public final class CompiledCraftingGraph {
             return null;
         var nodes = graph.getAllNodes()
             .toArray(CraftingGraphNode[]::new);
-        var produced = new ObjectOpenHashSet<AEKey>();
+        var produced = new ObjectOpenHashSet<AEKey>(nodes.length);
         for (var node : nodes) {
             var pattern = node.getPattern();
             if (node.getKind() != CraftingGraphNode.Kind.NATIVE_PATTERN || pattern == null
@@ -110,7 +111,19 @@ public final class CompiledCraftingGraph {
     }
 
     public Attempt newAttempt(CraftingCalculation calculation, CraftingSimulationState inventory) {
-        return new Attempt(calculation, inventory);
+        var attempt = new Attempt(calculation, false);
+        for (int i = 0; i < materials.length; i++)
+            attempt.initial[i] = inventory.extract(materials[i], Long.MAX_VALUE, Actionable.SIMULATE);
+        return attempt;
+    }
+
+    /** For a fresh child of the network snapshot. Compiled edges only consume exact keys. */
+    public Attempt newAttemptFromSnapshot(CraftingCalculation calculation, NetworkCraftingSimulationState snapshot) {
+        var attempt = new Attempt(calculation, true);
+        if (snapshot.getSnapshotEntryCount() != 0) {
+            for (int i = 0; i < materials.length; i++) attempt.initial[i] = snapshot.getSnapshotAmount(materials[i]);
+        }
+        return attempt;
     }
 
     public final class Attempt {
@@ -118,35 +131,33 @@ public final class CompiledCraftingGraph {
         private final CraftingCalculation calculation;
         private final long[] initial = new long[materials.length];
         private final long[] planning = new long[nodes.length * 2];
+        private final boolean freshInventory;
         private boolean propagated, applied, completed;
         private int activeNodes;
 
-        private Attempt(CraftingCalculation calculation, CraftingSimulationState inventory) {
+        private Attempt(CraftingCalculation calculation, boolean freshInventory) {
             this.calculation = calculation;
-            for (int i = 0; i < materials.length; i++)
-                initial[i] = inventory.extract(materials[i], Long.MAX_VALUE, Actionable.SIMULATE);
+            this.freshInventory = freshInventory;
             planning[root * 2] = nodes[root].getDemandAmount();
         }
 
         public void propagate() throws InterruptedException {
             if (propagated || applied) throw new IllegalStateException("Indexed attempt already used");
             propagated = true;
-            long[] stock = initial.clone();
             for (int n : order) {
                 calculation.handlePausing();
                 var node = nodes[n];
                 int material = nodeMaterials[n];
                 long demand = planning[n * 2];
-                if (n != root) {
-                    long take = Math.min(stock[material], demand);
-                    stock[material] -= take;
-                    demand -= take;
-                }
+                // Compilation requires distinct outputs. Each stock entry is debited by a single producer.
+                if (n != root) demand -= Math.min(initial[material], demand);
                 long unit = node.getOutputPerCraft();
-                long times = (demand == 0 ? 0 : 1 + (demand - 1) / unit);
+                long minimum = calculation.minimumCrafts(node.getPattern());
+                long times = Math.max(minimum, demand == 0 ? 0 : 1 + (demand - 1) / unit);
                 planning[n * 2 + 1] = times;
                 if (times > 0) activeNodes++;
                 node.setDemandAmount(planning[n * 2]);
+                node.setProductionDemand(Math.max(demand, KeyAmounts.multiply(node.getWhat(), minimum, unit)));
                 node.setCraftTimes(times);
                 for (int e = offsets[n]; e < offsets[n + 1]; e++) {
                     int producer = producers[e];
@@ -185,8 +196,10 @@ public final class CompiledCraftingGraph {
                 inventory.addCrafting(node.getPattern(), times);
                 inventory.addBytes(times);
             }
-            for (int i = 0; i < materials.length; i++)
+            for (int i = 0; i < materials.length; i++) {
+                if (freshInventory && initial[i] == held[i] && required[i] == 0) continue;
                 inventory.applyIndexedResult(materials[i], initial[i], held[i], required[i]);
+            }
             inventory.addStackBytes(nodes[root].getWhat(), planning[root * 2], 1);
             completed = true;
         }

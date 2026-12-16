@@ -36,6 +36,10 @@ final class CollectionLoops {
         return all;
     }
 
+    public static <T> boolean allMatch(Iterable<? extends T> source, Predicate<? super T> test) {
+        return matches(source, test, true);
+    }
+
     public static <T> boolean anyMatch(Iterable<? extends T> source, Predicate<? super T> test) {
         return matches(source, test, false);
     }

@@ -120,6 +120,23 @@ public class KeyCounter implements Iterable<Object2LongMap.Entry<AEKey>> {
             .forEach(list -> list.forEachEntry(action));
     }
 
+    @FunctionalInterface
+    public interface EntryPredicate {
+
+        boolean test(AEKey key, long amount);
+    }
+
+    /** Stops on the first match in iteration order. The predicate must not add or remove keys. */
+    public boolean anyMatch(EntryPredicate test) {
+        Objects.requireNonNull(test, "test");
+        for (var it = Reference2ObjectMaps.fastIterator(lists); it.hasNext();) {
+            if (it.next()
+                .getValue()
+                .anyMatch(test)) return true;
+        }
+        return false;
+    }
+
     /**
      * Same keys, amounts and order as findFuzzy, without constructing an iterable pipeline.
      */
