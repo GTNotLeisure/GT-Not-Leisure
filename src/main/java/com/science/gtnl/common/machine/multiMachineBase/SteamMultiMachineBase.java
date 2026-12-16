@@ -653,11 +653,8 @@ public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> 
         super.loadNBTData(aNBT);
         tierMachine = aNBT.getInteger("tierMachine");
         recipeOcCount = aNBT.getInteger("recipeOcCount");
-        try {
+        if (aNBT.hasKey("OwnerUUID")) {
             ownerUUID = UUID.fromString(aNBT.getString("OwnerUUID"));
-        } catch (IllegalArgumentException e) {
-            ScienceNotLeisure.LOG
-                .warn("[SteamMultiMachineBase] Invalid OwnerUUID in NBT: {}", aNBT.getString("OwnerUUID"), e);
         }
     }
 
