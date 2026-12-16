@@ -52,9 +52,7 @@ public class QuestLoader implements IModCompat {
         if (registered) {
             return;
         }
-        for (ChapterDefinition chapter : CHAPTERS) {
-            BQApi.register(chapter);
-        }
+        BQApi.registerAll(CHAPTERS);
         registered = true;
     }
 
