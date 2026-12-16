@@ -583,6 +583,7 @@ gtnl.gui.super_interface.tooltip.next_page=Следующая страница
 gtnl.gui.super_dual_interface.tooltip.switch=Переключиться на интерфейс Super ME
 
 channels.gtnl.subchannel.structure_render=Рендеринг структуры
+channels.gtnl.subchannel.structure_width=Ширина конструкции
 channels.gregtech.subchannel.qft_manipulator=Уровень манипулятора
 channels.gregtech.subchannel.qft_shielding=Уровень экранирования
 channels.gregtech.subchannel.heating_coil=Уровень нагревательной спирали
@@ -615,6 +616,7 @@ channels.gregtech.subchannel.les_essentia_cell=Уровень ячейки ди�
 channels.gregtech.subchannel.coke_oven_casing=Уровень корпуса коксовой печи
 
 channels.sciencenotleisure.structure_render=Решает, следует ли визуализировать и размещать структуру, предотвращая задержку, вызванную слишком большими структурами.
+channels.sciencenotleisure.width=Определяет ширину повторяющихся секций. Допустимый диапазон варьируется от мульти к мульти.
 channels.sciencenotleisure.component_casing=Определяет уровень корпуса конвейера сборки компонентов. Начинается с §6LV§r при значении 1 и заканчивается на §6MAX§r при значении 14.
 channels.sciencenotleisure.nuclear_tier=Уровень ядерного реактора: 1 = ядро ​​3x3, 2 = ядро ​​5x5, 3 = ядро ​​7x7.
 
