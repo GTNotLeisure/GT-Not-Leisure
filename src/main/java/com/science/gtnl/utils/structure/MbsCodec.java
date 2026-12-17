@@ -20,7 +20,6 @@ import java.util.zip.InflaterInputStream;
 
 public class MbsCodec {
 
-    private static final int MBS1 = 0x4D425331;
     private static final int MBS2 = 0x4D425332;
     private static final int MAX_LAYERS = 1 << 16;
     private static final int MAX_ROWS = 1 << 24;
@@ -32,9 +31,7 @@ public class MbsCodec {
 
     public static String[][] read(InputStream source) throws IOException {
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(source, 4096))) {
-            int version = input.readInt();
-            if (version == MBS1) return readLegacy(input);
-            if (version != MBS2) throw new IOException("Unknown MBS header");
+            if (input.readInt() != MBS2) throw new IOException("Expected MBS2 header");
             Inflater inflater = new Inflater();
             try (InflaterInputStream stream = new InflaterInputStream(input, inflater, 4096)) {
                 Decoder body = new Decoder(stream);
@@ -164,30 +161,6 @@ public class MbsCodec {
             if (!space) output.write(bytes, start, end - start);
             start = end;
         }
-    }
-
-    private static String[][] readLegacy(DataInputStream input) throws IOException {
-        String[] strings = new String[checked(input.readInt(), MAX_STRINGS)];
-        int remainingBytes = MAX_STRING_BYTES;
-        byte[] buffer = new byte[0];
-        for (int i = 0; i < strings.length; i++) {
-            int width = checked(input.readInt(), Math.min(MAX_WIDTH, remainingBytes));
-            remainingBytes -= width;
-            if (buffer.length < width) buffer = new byte[width];
-            input.readFully(buffer, 0, width);
-            strings[i] = new String(buffer, 0, width, StandardCharsets.UTF_8);
-        }
-        String[][] shape = new String[checked(input.readInt(), MAX_LAYERS)][];
-        int remainingRows = MAX_ROWS;
-        for (int i = 0; i < shape.length; i++) {
-            String[] rows = new String[checked(input.readInt(), remainingRows)];
-            remainingRows -= rows.length;
-            for (int j = 0; j < rows.length; j++) {
-                rows[j] = strings[checked(input.readInt(), strings.length - 1)];
-            }
-            shape[i] = rows;
-        }
-        return shape;
     }
 
     private static int checked(int value, int maximum) throws IOException {

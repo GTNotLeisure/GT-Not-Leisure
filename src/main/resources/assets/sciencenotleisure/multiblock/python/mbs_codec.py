@@ -1,9 +1,8 @@
-"""Binary structure format shared by the Python tools. See src/script/README.md."""
+"""MBS2 structure codec shared by the Python tools."""
 
 from __future__ import annotations
 
 import re
-import struct
 import zlib
 from io import BytesIO
 from pathlib import Path
@@ -133,32 +132,10 @@ def _read_layers(stream: BinaryIO) -> list[list[str]]:
     return layers
 
 
-def _read_legacy(stream: BinaryIO) -> list[list[str]]:
-    def number(maximum: int) -> int:
-        return _checked(struct.unpack(">i", _take(stream, 4))[0], maximum)
-
-    strings = []
-    remaining_bytes = _MAX_STRING_BYTES
-    for _ in range(number(_MAX_STRINGS)):
-        width = number(min(remaining_bytes, _MAX_WIDTH))
-        remaining_bytes -= width
-        strings.append(_take(stream, width).decode("utf-8"))
-    layers = []
-    remaining_rows = _MAX_ROWS
-    for _ in range(number(_MAX_LAYERS)):
-        count = number(remaining_rows)
-        remaining_rows -= count
-        layers.append([strings[number(len(strings) - 1)] for _ in range(count)])
-    return layers
-
-
 def read_mbs(path: Path) -> list[list[str]]:
     with path.open("rb") as stream:
-        magic = _take(stream, 4)
-        if magic == b"MBS1":
-            return _read_legacy(stream)
-        if magic != b"MBS2":
-            raise ValueError(f"Unknown MBS header in {path}")
+        if _take(stream, 4) != b"MBS2":
+            raise ValueError(f"Expected MBS2 header in {path}")
         inflater = zlib.decompressobj()
         body = inflater.decompress(stream.read(), 512 << 20)
         if not inflater.eof or inflater.unused_data:

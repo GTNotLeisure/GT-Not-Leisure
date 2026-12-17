@@ -6,10 +6,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.IItemRenderer;
-import net.minecraftforge.client.model.AdvancedModelLoader;
-import net.minecraftforge.client.model.IModelCustom;
 
 import org.lwjgl.opengl.GL11;
+
+import com.science.gtnl.common.render.model.PackedTriangleModel;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -17,12 +17,8 @@ import cpw.mods.fml.relauncher.SideOnly;
 @SideOnly(Side.CLIENT)
 public class ItemTwilightSwordRender implements IItemRenderer {
 
-    private final IModelCustom swordModel;
-
-    public ItemTwilightSwordRender() {
-        swordModel = AdvancedModelLoader
-            .loadModel(new ResourceLocation(RESOURCE_ROOT_ID + ":" + "models/twilight_sword.obj"));
-    }
+    private static final ResourceLocation TEXTURE = new ResourceLocation(RESOURCE_ROOT_ID, "models/twilight_sword.png");
+    private final PackedTriangleModel swordModel = new PackedTriangleModel(RESOURCE_ROOT_ID, "models/twilight_sword");
 
     @Override
     public boolean handleRenderType(ItemStack item, ItemRenderType type) {
@@ -37,26 +33,35 @@ public class ItemTwilightSwordRender implements IItemRenderer {
     @Override
     public void renderItem(ItemRenderType type, ItemStack item, Object... data) {
         GL11.glPushMatrix();
+        GL11.glPushAttrib(GL11.GL_LIGHTING_BIT);
+        try {
+            GL11.glEnable(GL11.GL_LIGHTING);
+            transform(type);
+            Minecraft.getMinecraft().renderEngine.bindTexture(TEXTURE);
+            swordModel.render();
+        } finally {
+            GL11.glPopAttrib();
+            GL11.glPopMatrix();
+        }
+    }
 
-        GL11.glEnable(GL11.GL_LIGHTING);
-
+    private static void transform(ItemRenderType type) {
         switch (type) {
-            case EQUIPPED: // 第三人称手持时的渲染
+            case EQUIPPED:
                 GL11.glScalef(10f, 10f, 10f);
-                GL11.glTranslatef(0f, 0f, 0f);
                 GL11.glRotatef(-90, 0f, 1f, 0f);
                 GL11.glRotatef(90, 1f, 0f, 0f);
                 break;
-            case EQUIPPED_FIRST_PERSON: // 第一人称视角手持时的渲染
+            case EQUIPPED_FIRST_PERSON:
                 GL11.glScalef(2f, 2f, 2f);
                 GL11.glTranslatef(0.3f, -0.1f, 0.3f);
                 GL11.glRotatef(-90, 0f, 1f, 0f);
                 break;
-            case ENTITY: // 掉落物的渲染
+            case ENTITY:
                 GL11.glScalef(20f, 20f, 20f);
                 GL11.glTranslatef(0f, -0.5f, 0f);
                 break;
-            case INVENTORY: // 物品栏中的渲染
+            case INVENTORY:
                 GL11.glScalef(10f, 10f, 10f);
                 GL11.glTranslatef(0.5f, 1f, 1.5f);
                 GL11.glRotatef(180, 1f, 0f, 0f);
@@ -66,12 +71,5 @@ public class ItemTwilightSwordRender implements IItemRenderer {
             default:
                 break;
         }
-
-        Minecraft.getMinecraft().renderEngine
-            .bindTexture(new ResourceLocation(RESOURCE_ROOT_ID + ":" + "models/twilight_sword.png"));
-        swordModel.renderAll();
-
-        GL11.glPopMatrix();
     }
-
 }

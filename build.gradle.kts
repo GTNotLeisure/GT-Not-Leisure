@@ -4,6 +4,8 @@ plugins {
     id("com.gtnewhorizons.gtnhconvention")
 }
 
+apply(from = "gradle/packed-models.gradle.kts")
+
 val gtnllibVersion = providers.gradleProperty("gtnllibVersion")
 val dependencySources = layout.buildDirectory.dir("generated/sources/gtnlDependencies/java")
 val generateDependencyVersions = tasks.register("generateDependencyVersions") {
