@@ -166,7 +166,7 @@ public class ProjectorSpotScreen extends ModularScreen {
         Choice choice = group < 0 ? null : shown.choices.get(group);
         TreeMap<Integer, ItemStack> tiers = choice == null ? ProjectorChannels.tiers(channel)
             : ProjectorChannels.tiers(choice);
-        int current = working.channels.getOrDefault(channel, 0);
+        int current = working.channel(channel);
         Integer clickedTier = clicked == null ? null : tierOf(choice, clicked, channel);
         int preselected = clickedTier != null ? clickedTier : current;
         int need = group < 0 ? shown.countChannel(channel) : shown.countOf(group);

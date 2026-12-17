@@ -317,7 +317,6 @@ public class ProjectorGui extends ModularPanel {
                 () -> StatCollector.translateToLocal(LANG + (preview.showsChunks() ? "hide_chunks" : "chunks")),
                 step -> preview.toggleChunks(),
                 preview::showsChunks).tooltipBuilder(lines -> {
-                    lines.addLine(IKey.lang(LANG + (preview.showsChunks() ? "hide_chunks" : "chunks")));
                     lines.addLine(IKey.lang(LANG + "chunk_drag"));
                     lines.addLine(IKey.lang(LANG + "chunk_camera"));
                 }));

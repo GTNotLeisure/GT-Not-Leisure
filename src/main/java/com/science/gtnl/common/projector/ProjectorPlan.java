@@ -73,12 +73,12 @@ public class ProjectorPlan {
 
     public int machine;
     public int master = 1;
-    public final TreeMap<String, Integer> channels = new TreeMap<>();
+    private final TreeMap<String, Integer> channels = new TreeMap<>();
     public int hatchTier = DEFAULT_HATCH_TIER;
     // For each hatch role, the hatch chosen for its spots in rank order; 0 keeps the spot's default.
     private final TreeMap<String, List<Integer>> hatches = new TreeMap<>();
-    public final TreeMap<String, String> choices = new TreeMap<>();
-    public final TreeMap<Long, String> cellChoices = new TreeMap<>();
+    private final TreeMap<String, String> choices = new TreeMap<>();
+    private final TreeMap<Long, String> cellChoices = new TreeMap<>();
     public ExtendedFacing facing = ExtendedFacing.DEFAULT;
     public State state = State.IDLE;
     public int dimension, x, y, z;
@@ -119,17 +119,8 @@ public class ProjectorPlan {
 
     public Settings settings() {
         Settings last = settings;
-        if (last != null && last.machine() == machine
-            && last.master() == master
-            && last.channels()
-                .equals(channels)
-            && last.hatches()
-                .equals(hatches)
-            && last.choices()
-                .equals(choices)
-            && last.cellChoices()
-                .equals(cellChoices))
-            return last;
+        // Collection edits invalidate the snapshot at the write site. Preview queries only check scalar inputs.
+        if (last != null && last.machine() == machine && last.master() == master) return last;
         return settings = new Settings(
             machine,
             master,
@@ -141,6 +132,7 @@ public class ProjectorPlan {
 
     public void selectMachine(int id) {
         if (machine == id) return;
+        settings = null;
         machine = id;
         master = 1;
         channels.clear();
@@ -158,7 +150,7 @@ public class ProjectorPlan {
     }
 
     public Map<String, List<Integer>> hatches() {
-        return Collections.unmodifiableMap(hatches);
+        return settings().hatches();
     }
 
     public int hatchAt(String role, int rank) {
@@ -172,6 +164,8 @@ public class ProjectorPlan {
 
     public void setHatch(String role, int rank, int id) {
         if (role == null || role.isEmpty() || role.length() > MAX_ROLE_KEY || rank < 0) return;
+        if (hatchAt(role, rank) == Math.max(CASING, id)) return;
+        settings = null;
         List<Integer> ids = hatches.get(role);
         if (id <= CASING) {
             if (ids == null || rank >= ids.size()) return;
@@ -191,6 +185,7 @@ public class ProjectorPlan {
     }
 
     public void clearHatches() {
+        settings = null;
         hatches.clear();
     }
 
@@ -223,11 +218,32 @@ public class ProjectorPlan {
     }
 
     public void chooseBlock(Choice choice, String blockKey) {
-        if (blockKey.equals(blockKey(choice.base()))) choices.remove(choice.key());
-        else choices.put(choice.key(), blockKey);
+        if (blockKey.equals(blockKey(choice.base()))) clearChoice(choice.key());
+        else if (!blockKey.equals(choices.put(choice.key(), blockKey))) settings = null;
+    }
+
+    public void clearChoice(String group) {
+        if (choices.remove(group) != null) settings = null;
+    }
+
+    public void chooseCell(long position, String blockKey) {
+        if (blockKey == null) {
+            if (cellChoices.remove(position) != null) settings = null;
+        } else if (!blockKey.equals(cellChoices.put(position, blockKey))) settings = null;
+    }
+
+    public int channel(String name) {
+        return channels.getOrDefault(name, 0);
+    }
+
+    public void clearChannels() {
+        channels.clear();
+        settings = null;
     }
 
     public void setChannel(String channel, int value) {
+        if (channel(channel) == value) return;
+        settings = null;
         if (value == 0) channels.remove(channel);
         else channels.put(channel, value);
     }
@@ -435,6 +451,7 @@ public class ProjectorPlan {
     }
 
     public void readFromNBT(NBTTagCompound tag) {
+        settings = null;
         machine = Math.max(0, tag.getInteger("Machine"));
         if (tag.hasKey("MachineClass")) machine = remap(machine, tag.getString("MachineClass"));
         master = MathHelper.clamp_int(tag.getInteger("Master"), 1, MAX_MASTER);

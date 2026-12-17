@@ -27,6 +27,7 @@ public class ProjectorSite {
     public final int perCopy;
     public final int[] worldX, worldY, worldZ;
     private final boolean[] shadowed;
+    private final LongOpenHashSet controllers;
 
     // Cells of copy n follow those of copy n - 1, each copy laid out like a single structure.
     public ProjectorSite(ProjectorStructure structure, ExtendedFacing facing, int x, int y, int z, int[] offsets) {
@@ -62,6 +63,11 @@ public class ProjectorSite {
             }
         }
         shadowed = copies() > 1 ? findShadowed() : null;
+        controllers = copies() > 1 ? new LongOpenHashSet(copies()) : null;
+        if (controllers != null) {
+            for (int i = 0; i < offsets.length; i += 3)
+                controllers.add(ProjectorPlan.pack(offsets[i], offsets[i + 1], offsets[i + 2]));
+        }
     }
 
     // Copies stacked with a negative gap overlap. A spot two copies want a block in goes to the earlier copy, and a
@@ -101,11 +107,8 @@ public class ProjectorSite {
     }
 
     public boolean isController(int x, int y, int z) {
-        for (int copy = 0; copy < copies(); copy++) {
-            if (x == originX + offsets[copy * 3] && y == originY + offsets[copy * 3 + 1]
-                && z == originZ + offsets[copy * 3 + 2]) return true;
-        }
-        return false;
+        if (controllers == null) return x == originX && y == originY && z == originZ;
+        return controllers.contains(ProjectorPlan.pack(x - originX, y - originY, z - originZ));
     }
 
     // Chunks the server has not loaded count as unloaded instead of being loaded from disk for the check.
@@ -120,15 +123,16 @@ public class ProjectorSite {
         if (chunk instanceof EmptyChunk || !chunk.isChunkLoaded) return UNLOADED;
         Block block = chunk.getBlock(x & 15, y, z & 15);
         if (cell >= structure.size) return block.isAir(world, x, y, z) ? CORRECT : WRONG;
-        boolean free = block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z);
+        if (block == Blocks.air) return structure.blocks[cell] == Blocks.air ? CORRECT : MISSING;
         int meta = chunk.getBlockMetadata(x & 15, y, z & 15);
         if (structure.blocks[cell] == Blocks.air) {
+            boolean free = block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z);
             Choice choice = structure.choiceAt(cell);
             if (choice == null || free) return CORRECT;
             return matches(world, cell, block, meta, x, y, z) ? CORRECT : WRONG;
         }
         if (matches(world, cell, block, meta, x, y, z)) return facesWrong(world, index) ? WRONG : CORRECT;
-        return free ? MISSING : WRONG;
+        return block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z) ? MISSING : WRONG;
     }
 
     // A controller of the right machine turned the wrong way cannot form, but the build can turn it in place.

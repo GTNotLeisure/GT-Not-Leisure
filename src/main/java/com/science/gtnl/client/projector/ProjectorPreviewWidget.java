@@ -1,9 +1,8 @@
 package com.science.gtnl.client.projector;
 
+import java.awt.Color;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
-import java.util.Arrays;
-import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
@@ -23,6 +22,7 @@ import org.jetbrains.annotations.NotNull;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.util.glu.GLU;
 
 import com.cleanroommc.modularui.api.UpOrDown;
@@ -54,6 +54,7 @@ import com.science.gtnl.config.ClientConfig.Projector.LayerStart;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 @SideOnly(Side.CLIENT)
@@ -64,12 +65,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         FRAME_PADDING = 23f, EYE_MARGIN = 16f;
     private static final int LEFT = 1, RIGHT = 2, MIDDLE = 4;
     private static final long COMPILE_NANOS = 6_000_000L;
-    private static final int BACKGROUND = 0xFF101016, DRAG_THRESHOLD = 5, MAX_MARKED = 4096, PLAIN_TEXT = 0xFFFFFFFF;
+    private static final int BACKGROUND = 0xFF101016, DRAG_THRESHOLD = 5, PLAIN_TEXT = 0xFFFFFFFF;
     private static final int STRUCTURE_COLOR = 0x7BDBFF, CHUNK_COLOR = 0x9CBED4;
     private static final int DIMENSION_ALPHA = 200, X_COLOR = 0xE86464, Y_COLOR = 0x64C864, Z_COLOR = 0xE8C850;
     private static final double DIMENSION_GAP = 6, DIMENSION_OVERSHOOT = 3, DIMENSION_LABEL_GAP = 12;
-    private static final int SELECTED = 0xFFD040, HOVERED = 0xFFFFFF, MARKED = 0x4080FF, OVERRIDDEN = 0x40E060,
-        FOCUSED = 0xFF60E0;
+    private static final int SELECTED = 0xFFD040, HOVERED = 0xFFFFFF, OVERRIDDEN = 0xFFB54A, FOCUSED = 0xFF60E0;
 
     private final Supplier<ProjectorStructure> source;
     private final FxBlockMesh mesh = new FxBlockMesh();
@@ -79,13 +79,16 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private final IntBuffer viewport = BufferUtils.createIntBuffer(16);
     private ProjectorStructure structure;
     private IntSupplier selection = () -> -1, focusKind = () -> -1;
-    private float[] focusLines = new float[0];
-    private Object focusInputs;
+    // Match BlockRenderer's dot order, with brighter dark shades for the preview background.
+    private static final int[] HINT_COLORS = { 0xFF5050, 0x48F878, 0x518CFF, 0xFFF350, 0xFF55FF, 0x42F5FF, 0xFFA02F,
+        0xB078FA, 0x19AD55, 0xC54454, 0x5558E8, 0x15B5B5 };
+    private final OutlineList slots = new OutlineList(), focus = new OutlineList();
+    private int focusedKind = -1;
     private IntConsumer onSelect = cell -> {};
     private BooleanSupplier showOutlines = () -> false;
     private ProjectorPlan plan = new ProjectorPlan();
-    private Object markerInputs;
-    private float[] slotLines = new float[0], changedLines = new float[0];
+    private ProjectorPlan.Settings markedSettings;
+    private boolean markersShown, markersMerged;
     private Supplier<ExtendedFacing> facingSource = () -> null;
     private final FloatBuffer orientation = BufferUtils.createFloatBuffer(16);
     private ExtendedFacing facing, storedFacing, followedFacing;
@@ -178,6 +181,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     public void release() {
         heldButtons = 0;
         mesh.release();
+        slots.release();
+        focus.release();
+        markedSettings = null;
         structure = null;
     }
 
@@ -332,7 +338,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     private void applyLayer() {
-        markerInputs = focusInputs = null;
+        markedSettings = null;
+        focusedKind = Integer.MIN_VALUE;
         pressedCell = hovered = -1;
         if (structure.size > FxBlockMesh.MAX_BLOCKS) return;
         if (layer == ALL_LAYERS) {
@@ -509,6 +516,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             GL11.glPopMatrix();
             hovered = !chunks && isHovering() ? pick(context) : -1;
             if (!chunks) drawMarkers();
+            if (!controls.moving()) drawController();
             GL11.glPopMatrix();
             if (chunks) {
                 controls.project(
@@ -849,13 +857,22 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         else GL11.glEnable(GL11.GL_DEPTH_TEST);
         updateMarkers();
         Tessellator tessellator = Tessellator.instance;
+        if (markersShown) {
+            // At overview scale many edges project onto the same pixel.
+            GL11.glLineWidth(zoom > 65f ? 1f : 2f);
+            if (zoom > 65f && ClientConfig.projector.outlinesThroughBlocks) {
+                GL11.glEnable(GL11.GL_BLEND);
+                GL14.glBlendColor(1f, 1f, 1f, 0.32f);
+                GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
+            }
+            slots.draw();
+            GL11.glDisable(GL11.GL_BLEND);
+        }
         GL11.glLineWidth(2f);
-        FxVoxelOutline.draw(tessellator, slotLines, MARKED, 255);
-        FxVoxelOutline.draw(tessellator, changedLines, OVERRIDDEN, 255);
         GL11.glDepthMask(true);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         updateFocus();
-        FxVoxelOutline.draw(tessellator, focusLines, FOCUSED, 255);
+        if (focusedKind >= 0) focus.draw();
         tessellator.startDrawing(GL11.GL_LINES);
         int selected = selection.getAsInt();
         if (selected >= 0 && selected < structure.size && visible(selected)) box(tessellator, selected, SELECTED, 0.02);
@@ -863,59 +880,120 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         tessellator.draw();
     }
 
-    private record MarkerInputs(ProjectorStructure structure, int layer, boolean shown, boolean merge, int hatches,
-        int cellChoices, int choices) {}
-
-    private void updateMarkers() {
-        boolean shown = showOutlines.getAsBoolean(), merge = ClientConfig.projector.mergeOutlines;
-        MarkerInputs inputs = new MarkerInputs(
-            structure,
-            layer,
-            shown,
-            merge,
-            plan.hatches()
-                .hashCode(),
-            plan.cellChoices.hashCode(),
-            plan.choices.hashCode());
-        if (inputs.equals(markerInputs)) return;
-        markerInputs = inputs;
-        LongOpenHashSet slotCells = new LongOpenHashSet(), changedCells = new LongOpenHashSet();
-        if (shown) {
-            for (int cell = 0; !plan.hatches()
-                .isEmpty() && cell < structure.size; cell++) {
-                HatchSlot slot = structure.slotAt(cell);
-                if (slot != null && plan.hasHatch(slot.role(), structure.rankOf(cell)) && visible(cell))
-                    changedCells.add(outlineKey(cell));
-            }
-            markChanged(plan.cellChoices.keySet(), changedCells);
-            for (int cell = 0; !plan.choices.isEmpty() && cell < structure.size; cell++) {
-                Choice choice = structure.choiceAt(cell);
-                if (choice != null && choice.channel() == null
-                    && plan.choices.containsKey(choice.key())
-                    && visible(cell)) changedCells.add(outlineKey(cell));
-            }
-        }
-        for (int cell = 0; shown && cell < structure.size && slotCells.size() < MAX_MARKED; cell++) {
-            if (structure.slots[cell] < 0 || !visible(cell)) continue;
-            long key = outlineKey(cell);
-            if (!changedCells.contains(key)) slotCells.add(key);
-        }
-        slotLines = merge ? FxVoxelOutline.mergedLines(slotCells) : FxVoxelOutline.boxLines(slotCells);
-        changedLines = merge ? FxVoxelOutline.mergedLines(changedCells) : FxVoxelOutline.boxLines(changedCells);
+    private void drawController() {
+        int cell = structure.indexOf(0, 0, 0);
+        if (cell < 0 || !visible(cell)) return;
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthMask(false);
+        GL11.glLineWidth(3f);
+        Tessellator lines = Tessellator.instance;
+        lines.startDrawing(GL11.GL_LINES);
+        float hue = Minecraft.getSystemTime() % 4800L / 4800f;
+        box(lines, cell, Color.HSBtoRGB(hue, 0.8f, 1f), -0.07);
+        lines.draw();
+        GL11.glDepthMask(true);
     }
 
-    // Outlines every visible block of the material picked in the materials list, drawn through the others.
+    private void updateMarkers() {
+        markersShown = showOutlines.getAsBoolean();
+        if (!markersShown) return;
+        boolean merge = ClientConfig.projector.mergeOutlines;
+        ProjectorPlan.Settings settings = plan.settings();
+        if (markedSettings == settings && markersMerged == merge) return;
+        markedSettings = settings;
+        markersMerged = merge;
+        Int2ObjectLinkedOpenHashMap<LongOpenHashSet> groups = new Int2ObjectLinkedOpenHashMap<>();
+        LongOpenHashSet changed = new LongOpenHashSet();
+        markChanged(
+            settings.cellChoices()
+                .keySet(),
+            changed);
+        boolean hasHatches = !settings.hatches()
+            .isEmpty(),
+            hasChoices = !settings.choices()
+                .isEmpty();
+        for (int cell = 0; cell < structure.size; cell++) {
+            if (!visible(cell)) continue;
+            HatchSlot slot = structure.slotAt(cell);
+            Choice choice = hasChoices ? structure.choiceAt(cell) : null;
+            if (hasHatches && slot != null && plan.hasHatch(slot.role(), structure.rankOf(cell))
+                || choice != null && choice.channel() == null
+                    && settings.choices()
+                        .containsKey(choice.key())) {
+                changed.add(outlineKey(cell));
+            } else if (slot != null) {
+                long key = outlineKey(cell);
+                if (changed.contains(key)) continue;
+                int hint = slot.hint() > 0 ? slot.hint()
+                    : slot.role()
+                        .hashCode();
+                int color = HINT_COLORS[Math.floorMod(hint, HINT_COLORS.length)];
+                groups.computeIfAbsent(color, ignored -> new LongOpenHashSet())
+                    .add(key);
+            }
+        }
+        slots.compile(() -> {
+            for (var group : groups.int2ObjectEntrySet()) OutlineList.emit(group.getValue(), group.getIntKey(), merge);
+            OutlineList.emit(changed, OVERRIDDEN, merge);
+        });
+    }
+
     private void updateFocus() {
         int kind = focusKind.getAsInt();
-        List<Object> inputs = Arrays.asList(structure, layer, kind, facing);
-        if (inputs.equals(focusInputs)) return;
-        focusInputs = inputs;
+        if (focusedKind == kind) return;
+        focusedKind = kind;
+        if (kind < 0) return;
         LongOpenHashSet cells = new LongOpenHashSet();
-        for (int cell = 0; kind >= 0 && cell < structure.size && cells.size() < MAX_MARKED; cell++) {
+        for (int cell = 0; cell < structure.size; cell++) {
             ItemStack item = structure.items[cell];
             if (item != null && Choice.idOf(item) == kind && visible(cell)) cells.add(outlineKey(cell));
         }
-        focusLines = FxVoxelOutline.mergedLines(cells);
+        focus.compile(() -> OutlineList.emit(cells, FOCUSED, true));
+    }
+
+    // Keep the vertices on the GPU between layer or plan changes, even while the camera rotates.
+    private static class OutlineList {
+
+        private int id;
+
+        private void compile(Runnable build) {
+            if (id == 0) id = GL11.glGenLists(1);
+            GL11.glNewList(id, GL11.GL_COMPILE);
+            try {
+                build.run();
+            } finally {
+                GL11.glEndList();
+            }
+        }
+
+        private static void emit(LongOpenHashSet cells, int color, boolean merge) {
+            if (cells.isEmpty()) return;
+            Tessellator lines = Tessellator.instance;
+            if (merge) {
+                FxVoxelOutline.merged(lines, cells, color, 255);
+                return;
+            }
+            lines.startDrawing(GL11.GL_LINES);
+            lines.setColorRGBA_I(color, 255);
+            var iterator = cells.iterator();
+            while (iterator.hasNext()) {
+                long cell = iterator.nextLong();
+                int x = FxVoxelOutline.unpackX(cell), y = FxVoxelOutline.unpackY(cell),
+                    z = FxVoxelOutline.unpackZ(cell);
+                FxVoxelOutline.box(lines, x - 0.003, y - 0.003, z - 0.003, x + 1.003, y + 1.003, z + 1.003);
+            }
+            lines.draw();
+        }
+
+        private void draw() {
+            GL11.glCallList(id);
+        }
+
+        private void release() {
+            if (id != 0) GL11.glDeleteLists(id, 1);
+            id = 0;
+        }
     }
 
     private void markChanged(Iterable<Long> keys, LongOpenHashSet changedCells) {

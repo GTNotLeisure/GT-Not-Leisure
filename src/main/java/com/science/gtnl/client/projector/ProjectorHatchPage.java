@@ -291,7 +291,7 @@ public class ProjectorHatchPage {
         Choice channel = channelChoice();
         if (current != null && channel != null) {
             ItemStack tier = ProjectorChannels.tiers(channel)
-                .get(working.channels.getOrDefault(channel.channel(), 0));
+                .get(working.channel(channel.channel()));
             return ProjectorPlan.blockKey(tier != null ? tier : channel.base());
         }
         Choice choice = choice();
@@ -299,7 +299,9 @@ public class ProjectorHatchPage {
             HatchSlot slot = slot();
             return slot == null || slot.casing() == null ? null : ProjectorPlan.blockKey(slot.casing());
         }
-        String own = working.cellChoices.get(key(current, selected.getAsInt()));
+        String own = working.settings()
+            .cellChoices()
+            .get(key(current, selected.getAsInt()));
         return own != null ? own : working.chosenBlock(choice);
     }
 
@@ -326,14 +328,19 @@ public class ProjectorHatchPage {
         int cell = selected.getAsInt();
         if (current == null || choice == null) return;
         if (!ClientConfig.projector.sameCasing) {
-            if (blockKey.equals(working.chosenBlock(choice))) working.cellChoices.remove(key(current, cell));
-            else working.cellChoices.put(key(current, cell), blockKey);
+            working.chooseCell(key(current, cell), blockKey.equals(working.chosenBlock(choice)) ? null : blockKey);
             return;
         }
         working.chooseBlock(choice, blockKey);
         int group = current.choiceOf[cell];
-        for (int other = 0; other < current.size; other++) {
-            if (current.choiceOf[other] == group) working.cellChoices.remove(key(current, other));
+        for (long position : working.settings()
+            .cellChoices()
+            .keySet()) {
+            int other = current.indexOf(
+                ProjectorPlan.unpackA(position),
+                ProjectorPlan.unpackB(position),
+                ProjectorPlan.unpackC(position));
+            if (other >= 0 && current.choiceOf[other] == group) working.chooseCell(position, null);
         }
     }
 
@@ -386,7 +393,9 @@ public class ProjectorHatchPage {
         ProjectorStructure current = structure.get();
         if (current == null) return casings;
         int cell = selected.getAsInt();
-        for (Map.Entry<Long, String> entry : working.cellChoices.entrySet()) {
+        for (Map.Entry<Long, String> entry : working.settings()
+            .cellChoices()
+            .entrySet()) {
             long position = entry.getKey();
             int spot = current.indexOf(
                 ProjectorPlan.unpackA(position),
@@ -396,15 +405,17 @@ public class ProjectorHatchPage {
             if (choice == null) continue;
             casings.add(
                 choiceRow(choice, entry.getValue(), place(current, spot, "slot_place_short"), spot, cell)
-                    .onRightClick(() -> working.cellChoices.remove(position)));
+                    .onRightClick(() -> working.chooseCell(position, null)));
         }
-        for (Map.Entry<String, String> entry : working.choices.entrySet()) {
+        for (Map.Entry<String, String> entry : working.settings()
+            .choices()
+            .entrySet()) {
             int group = groupOf(current, entry.getKey());
             int first = group < 0 ? -1 : firstCellOf(current, group);
             if (first < 0) continue;
             String detail = StatCollector.translateToLocalFormatted(LANG + "whole_group", current.countOf(group));
             Row row = choiceRow(current.choices.get(group), entry.getValue(), detail, first, cell)
-                .onRightClick(() -> working.choices.remove(entry.getKey()));
+                .onRightClick(() -> working.clearChoice(entry.getKey()));
             (current.slots[first] >= 0 ? casings : blocks).add(row);
         }
         List<Row> rows = new ArrayList<>();

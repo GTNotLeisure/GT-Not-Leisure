@@ -51,6 +51,7 @@ public class ProjectorRenderer {
     private static final long COMPILE_NANOS = 4_000_000L;
     private static final int GHOST_BLOCKS = 200_000;
     private static final List<FxBlockMesh> GHOSTS = new ArrayList<>();
+    private static final List<List<FxBlockMesh.Section>> VISIBLE = new ArrayList<>();
     private static final FloatBuffer MATRIX = BufferUtils.createFloatBuffer(16);
     private static ProjectorStructure projected;
     private static ExtendedFacing orientation;
@@ -66,6 +67,7 @@ public class ProjectorRenderer {
     public static void release() {
         for (FxBlockMesh mesh : GHOSTS) mesh.release();
         GHOSTS.clear();
+        VISIBLE.clear();
         releaseOutline();
         checkRevision = -1;
         TRANSLUCENT.clear();
@@ -84,7 +86,6 @@ public class ProjectorRenderer {
     public static void render(RenderWorldLastEvent event) {
         ProjectorPlan plan = ProjectorClient.plan;
         if (!ProjectorClient.visible || plan == null || StructureAnimations.ownActive()) return;
-        FxCamera.capture();
         Minecraft mc = Minecraft.getMinecraft();
         Entity camera = mc.renderViewEntity;
         if (camera == null) return;
@@ -113,6 +114,7 @@ public class ProjectorRenderer {
         try {
             GL11.glTranslated(x - cameraX, y - cameraY, z - cameraZ);
             if (structure != null && !structure.isEmpty() && plan.display != ProjectorPlan.Display.BOX) {
+                FxCamera.capture();
                 drawGhosts(
                     structure,
                     plan.display == ProjectorPlan.Display.DIFFERENCE && ProjectorClient.placed,
@@ -207,14 +209,18 @@ public class ProjectorRenderer {
         } else if (check.revision != checkRevision) {
             checkRevision = check.revision;
             for (int copy = 0; copy < meshes; copy++) {
-                boolean[] missing = new boolean[structure.size];
+                FxBlockMesh mesh = GHOSTS.get(copy);
+                boolean[] missing = mesh.view.shown;
+                boolean changed = missing == null;
+                if (changed) missing = new boolean[structure.size];
                 int first = copy * check.site.perCopy;
                 for (int cell = 0; cell < structure.size; cell++) {
                     byte state = check.status[first + cell];
-                    missing[cell] = state == ProjectorSite.MISSING || state == ProjectorSite.UNKNOWN;
+                    boolean show = state == ProjectorSite.MISSING || state == ProjectorSite.UNKNOWN;
+                    changed |= missing[cell] != show;
+                    missing[cell] = show;
                 }
-                GHOSTS.get(copy)
-                    .show(missing);
+                if (changed) mesh.show(missing);
             }
         }
         // Parts in view compile first; the rest waits until the camera turns to them.
@@ -232,6 +238,10 @@ public class ProjectorRenderer {
             GHOSTS.get(mesh)
                 .compile(Math.max(0, deadline - System.nanoTime()), ready);
         }
+        // Depth, color and translucent passes use the same visible sections in the same order.
+        while (VISIBLE.size() < visibleCopies) VISIBLE.add(new ArrayList<>());
+        for (int i = 0; i < VISIBLE.size(); i++) VISIBLE.get(i)
+            .clear();
         Minecraft.getMinecraft()
             .getTextureManager()
             .bindTexture(TextureMap.locationBlocksTexture);
@@ -253,22 +263,18 @@ public class ProjectorRenderer {
         // Only solid texels may hide projected blocks behind them.
         GL11.glColorMask(false, false, false, false);
         GL11.glDepthMask(true);
-        drawCopies(structure, difference, offsets, views);
+        drawCopies(structure, difference, offsets, views, false);
         GL11.glColorMask(true, true, true, true);
         GL11.glDepthMask(false);
         GL11.glEnable(GL11.GL_BLEND);
         GL14.glBlendColor(1f, 1f, 1f, GHOST_ALPHA);
         GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
-        drawCopies(structure, difference, offsets, views);
+        drawCopies(structure, difference, offsets, null, false);
         if (translucent) {
             // Keep the texture alpha of glass and fluids without replacing the depth of the solid preview.
             GL11.glAlphaFunc(GL11.GL_LESS, 1f);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            for (int i = 0; i < views.size(); i++) views.set(
-                i,
-                views.get(i)
-                    .and(ProjectorRenderer::needsAlpha));
-            drawCopies(structure, difference, offsets, views);
+            drawCopies(structure, difference, offsets, null, true);
         }
         GL11.glAlphaFunc(GL11.GL_GREATER, 0.1f);
         GL11.glDepthMask(true);
@@ -292,15 +298,26 @@ public class ProjectorRenderer {
     }
 
     private static void drawCopies(ProjectorStructure structure, boolean difference, int[] offsets,
-        List<Predicate<FxBlockMesh.Section>> views) {
-        for (int copy = 0; copy < views.size(); copy++) {
+        List<Predicate<FxBlockMesh.Section>> views, boolean alpha) {
+        int copies = difference ? GHOSTS.size() : offsets.length / 3;
+        for (int copy = 0; copy < copies; copy++) {
+            List<FxBlockMesh.Section> visible = VISIBLE.get(copy);
+            if (views == null && visible.isEmpty()) continue;
             int offset = copy * 3;
             GL11.glPushMatrix();
             GL11.glTranslated(offsets[offset] + 0.5, offsets[offset + 1] + 0.5, offsets[offset + 2] + 0.5);
             GL11.glMultMatrix(MATRIX);
             GL11.glTranslatef(-structure.originX - 0.5f, -structure.originY - 0.5f, -structure.originZ - 0.5f);
-            GHOSTS.get(difference ? copy : 0)
-                .draw(views.get(copy));
+            if (views != null) {
+                Predicate<FxBlockMesh.Section> test = views.get(copy);
+                GHOSTS.get(difference ? copy : 0)
+                    .draw(section -> test.test(section) && visible.add(section));
+            } else {
+                for (int i = 0; i < visible.size(); i++) {
+                    FxBlockMesh.Section section = visible.get(i);
+                    if (!alpha || needsAlpha(section)) GL11.glCallList(section.list);
+                }
+            }
             GL11.glPopMatrix();
         }
     }

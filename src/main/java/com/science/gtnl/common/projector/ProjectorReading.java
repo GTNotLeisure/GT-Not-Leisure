@@ -256,7 +256,7 @@ public class ProjectorReading {
         ProjectorPlan plan = ProjectorPlan.read(stack);
         if (plan.machine != reading.machine || plan.x != reading.x || plan.y != reading.y || plan.z != reading.z)
             return;
-        plan.channels.clear();
+        plan.clearChannels();
         for (Map.Entry<String, Integer> entry : reading.channels.entrySet())
             plan.setChannel(entry.getKey(), entry.getValue());
         int hatches = reading.result == null ? 0 : readHatches(owner.worldObj, reading, plan, reading.result);

@@ -1,7 +1,11 @@
 package com.science.gtnl.common.projector;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import net.minecraft.block.Block;
@@ -13,10 +17,12 @@ import net.minecraftforge.common.util.ForgeDirection;
 import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.IStructureElement.BlocksToPlace;
+import com.gtnewhorizon.structurelib.structure.IStructureElementChain;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
+import gregtech.api.util.HatchElementBuilder;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
@@ -91,8 +97,39 @@ public class ProjectorHatchProbe {
             if (ProjectorMachines.allowedAt(id, spotKinds, simulation.machine)) allowed.add(id);
         }
         if (allowed.isEmpty()) return -1;
-        simulation.hatchSlots.add(HatchSlot.of(allowed.toIntArray(), candidates.toIntArray(), casing));
+        int hint = hintOf(element, Collections.newSetFromMap(new IdentityHashMap<>()));
+        simulation.hatchSlots.add(HatchSlot.of(allowed.toIntArray(), candidates.toIntArray(), casing, hint));
         return simulation.hatchSlots.size() - 1;
+    }
+
+    // GT keeps the dot number on the enclosing builder. Resolve it once per distinct hatch element.
+    private static int hintOf(IStructureElement<?> element, Set<IStructureElement<?>> visited) {
+        if (!visited.add(element)) return 0;
+        if (element instanceof IStructureElementChain<?>chain) {
+            for (IStructureElement<?> child : chain.fallbacks()) {
+                int hint = hintOf(child, visited);
+                if (hint > 0) return hint;
+            }
+            return 0;
+        }
+        for (Field field : element.getClass()
+            .getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            Class<?> type = field.getType();
+            if (type != HatchElementBuilder.class && !IStructureElement.class.isAssignableFrom(type)) continue;
+            try {
+                field.setAccessible(true);
+                Object value = field.get(element);
+                if (value instanceof HatchElementBuilder<?>builder) return builder.getHint();
+                if (value instanceof IStructureElement<?>nested) {
+                    int hint = hintOf(nested, visited);
+                    if (hint > 0) return hint;
+                }
+            } catch (IllegalAccessException ignored) {
+                // Custom elements without an accessible builder use a role color.
+            }
+        }
+        return 0;
     }
 
     private List<String> describe(IStructureElement<Object> element) {

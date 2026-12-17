@@ -1028,6 +1028,7 @@ public class ProjectorBuilder {
         private final Job job;
         private final World world;
         private final Int2ObjectOpenHashMap<Material> materials = new Int2ObjectOpenHashMap<>();
+        private final List<BlockSnapshot> captured = new ArrayList<>(1);
         private final BlockSnapshot[] pending;
         private final Material[] costs;
         private final Replacement[] replacements;
@@ -1037,7 +1038,12 @@ public class ProjectorBuilder {
             this.player = player;
             this.job = job;
             world = player.worldObj;
-            int capacity = Math.min(LIMIT, job.cells.length);
+            int remaining = job.cells.length - job.next
+                + job.retry.size()
+                - job.retried
+                + job.controllers.size()
+                - job.controllersPlaced;
+            int capacity = Math.min(LIMIT, remaining);
             pending = new BlockSnapshot[capacity];
             costs = new Material[capacity];
             replacements = new Replacement[capacity];
@@ -1199,7 +1205,9 @@ public class ProjectorBuilder {
         Block previous = world.getBlock(x, y, z);
         if (previous.hasTileEntity(world.getBlockMetadata(x, y, z))) return OCCUPIED;
         Replacement replacement = state == ProjectorSite.WRONG ? new Replacement() : null;
-        List<BlockSnapshot> snapshots = new ArrayList<>(1);
+        // Multi-block events expose their list to other mods. Only reuse the single-block scratch list.
+        List<BlockSnapshot> snapshots = batch.captured;
+        snapshots.clear();
         boolean keep = false;
         try {
             if (replacement != null) {
@@ -1234,6 +1242,7 @@ public class ProjectorBuilder {
                 ProjectorBlocks.finishCapture(world, firstSnapshot, snapshots);
             }
             if (!placed || world.getBlock(x, y, z) != block) return FAILED;
+            if (snapshots.size() > 1) snapshots = new ArrayList<>(snapshots);
             if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) {
                 if (tile.getMetaTileID() != damage) return FAILED;
                 orient(job, cell, tile);

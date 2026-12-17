@@ -138,7 +138,7 @@ public class ProjectorParameterTab {
                 0,
                 ProjectorChannels.max(channel),
                 0,
-                () -> working.channels.getOrDefault(channel, 0),
+                () -> working.channel(channel),
                 next -> working.setChannel(channel, (int) next));
         } else {
             List<Integer> choices = new ArrayList<>();
@@ -149,7 +149,7 @@ public class ProjectorParameterTab {
                 .dropdown(
                     "channel_" + Math.min(index, CHANNEL_MENUS - 1),
                     Integer.class,
-                    () -> working.channels.getOrDefault(channel, 0),
+                    () -> working.channel(channel),
                     value -> working.setChannel(channel, value == null ? 0 : value),
                     value -> value == null || value == 0 ? CycleDropdown.iconOption(null, fallback)
                         : CycleDropdown.iconOption(tiers.get(value), ProjectorChannels.name(tiers.get(value))))

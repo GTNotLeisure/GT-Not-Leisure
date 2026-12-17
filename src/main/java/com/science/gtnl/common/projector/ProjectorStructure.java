@@ -23,9 +23,9 @@ public class ProjectorStructure {
 
     // The role names the kind of spot by the kinds of hatch it accepts, not by their ids, so it survives the structure
     // growing or shrinking and a pack update adding or removing a hatch of a kind it already takes.
-    public record HatchSlot(int[] candidates, int[] accepted, ItemStack casing, String role) {
+    public record HatchSlot(int[] candidates, int[] accepted, ItemStack casing, String role, int hint) {
 
-        public static HatchSlot of(int[] candidates, int[] accepted, ItemStack casing) {
+        public static HatchSlot of(int[] candidates, int[] accepted, ItemStack casing, int hint) {
             TreeSet<String> kinds = new TreeSet<>();
             for (int id : accepted) {
                 HatchElement kind = ProjectorMachines.kindOf(id);
@@ -35,7 +35,7 @@ public class ProjectorStructure {
                             .getClass()
                             .getSimpleName());
             }
-            return new HatchSlot(candidates, accepted, casing, String.join(",", kinds));
+            return new HatchSlot(candidates, accepted, casing, String.join(",", kinds), hint);
         }
     }
 
