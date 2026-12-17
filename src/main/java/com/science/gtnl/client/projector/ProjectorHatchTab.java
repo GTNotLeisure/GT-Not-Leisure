@@ -173,17 +173,17 @@ public class ProjectorHatchTab {
         rows.add(
             Row.checkbox(
                 StatCollector.translateToLocal(LANG + "hatch_outlines"),
-                ClientConfig.projectorHatchOutlines,
+                ClientConfig.projector.hatchOutlines,
                 () -> {
-                    ClientConfig.projectorHatchOutlines = !ClientConfig.projectorHatchOutlines;
+                    ClientConfig.projector.hatchOutlines = !ClientConfig.projector.hatchOutlines;
                     gui.configChanged = true;
                 }));
         rows.add(
             Row.checkbox(
                 StatCollector.translateToLocal(LANG + "outline_merge"),
-                ClientConfig.projectorMergeOutlines,
+                ClientConfig.projector.mergeOutlines,
                 () -> {
-                    ClientConfig.projectorMergeOutlines = !ClientConfig.projectorMergeOutlines;
+                    ClientConfig.projector.mergeOutlines = !ClientConfig.projector.mergeOutlines;
                     gui.configChanged = true;
                 }));
         rows.addAll(hatches.spotRows());

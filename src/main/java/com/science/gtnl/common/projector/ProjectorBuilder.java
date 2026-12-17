@@ -212,7 +212,7 @@ public class ProjectorBuilder {
     }
 
     private static void prepare(EntityPlayerMP player, int location, boolean fromOrder, boolean dismantle) {
-        if (!MachineConfig.projectorBuildEnabled) {
+        if (!MachineConfig.projector.buildEnabled) {
             ProjectorServer.refuse(player, "disabled");
             return;
         }
@@ -418,7 +418,7 @@ public class ProjectorBuilder {
             return;
         }
         preparation.site = new ProjectorSite(structure, plan.facing, plan.x, plan.y, plan.z, offsets);
-        int range = MachineConfig.projectorBuildRange;
+        int range = MachineConfig.projector.buildRange;
         int[] bounds = ProjectorPlan.stackedBounds(single, offsets);
         if (range > 0 && ProjectorServer.distanceSq(
             owner,

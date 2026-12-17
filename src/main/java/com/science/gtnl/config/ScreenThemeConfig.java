@@ -103,9 +103,4 @@ public class ScreenThemeConfig {
             property.setValidValues(choices.toArray(new String[0]));
         }
     }
-
-    @Comment("Theme of the multiblock projector screen. DEFAULT: the ModularUI 2 default theme; AE2_LIGHT: the light AE2 1.21 theme; AE2_DARK: the dark AE2 1.21 theme; AE2_DARK_PURPLE: the dark AE2 1.21 theme with purple highlights")
-    @LangKey("gtnl.gui.config.screen_theme.projector")
-    @DefaultEnum("AE2_DARK")
-    public static ScreenTheme projector = ScreenTheme.AE2_DARK;
 }

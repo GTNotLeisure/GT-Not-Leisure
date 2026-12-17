@@ -105,7 +105,7 @@ public class ProjectorServer {
         READS.prune();
         QUOTES.prune();
         Budget budget = new Budget(
-            MachineConfig.projectorPlaceBudgetMillis * 1_000_000L,
+            MachineConfig.projector.placeBudgetMillis * 1_000_000L,
             ProjectorBuilder.running() + ProjectorDismantler.running() + ProjectorReading.running());
         ProjectorBuilder.tick(budget);
         ProjectorDismantler.tick(budget);

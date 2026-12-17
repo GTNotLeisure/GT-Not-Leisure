@@ -114,8 +114,13 @@ public class ProjectorOrientation {
     }
 
     public static ForgeDirection nextFront(ForgeDirection front) {
-        return front == ForgeDirection.UP ? ForgeDirection.DOWN
-            : front == ForgeDirection.DOWN ? ForgeDirection.NORTH : ForgeDirection.UP;
+        return nextFront(front, 1);
+    }
+
+    public static ForgeDirection nextFront(ForgeDirection front, int step) {
+        if (front == ForgeDirection.UP) return step > 0 ? ForgeDirection.DOWN : ForgeDirection.NORTH;
+        if (front == ForgeDirection.DOWN) return step > 0 ? ForgeDirection.NORTH : ForgeDirection.UP;
+        return step > 0 ? ForgeDirection.UP : ForgeDirection.DOWN;
     }
 
     public static ExtendedFacing withFront(ExtendedFacing facing, ForgeDirection front,
@@ -129,9 +134,13 @@ public class ProjectorOrientation {
     }
 
     public static ExtendedFacing nextRotation(ExtendedFacing facing, Predicate<ExtendedFacing> valid) {
+        return nextRotation(facing, valid, 1);
+    }
+
+    public static ExtendedFacing nextRotation(ExtendedFacing facing, Predicate<ExtendedFacing> valid, int step) {
         Rotation rotation = facing.getRotation();
         for (int i = 1; i <= Rotation.VALUES.length; i++) {
-            Rotation next = Rotation.VALUES[(rotation.ordinal() + i) % Rotation.VALUES.length];
+            Rotation next = Rotation.VALUES[Math.floorMod(rotation.ordinal() + i * step, Rotation.VALUES.length)];
             ExtendedFacing candidate = facing.with(next);
             if (valid.test(candidate)) return candidate;
         }

@@ -6,6 +6,7 @@ import com.gtnllib.gui.theme.AE2Theme;
 import com.gtnllib.gui.theme.ScreenTheme;
 import com.gtnllib.gui.theme.ae2.AE2Variant;
 import com.science.gtnl.common.gui.equipment.EquipmentTheme;
+import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ScreenThemeConfig;
 import com.science.gtnl.utils.enums.EquipmentScreenTheme;
 
@@ -38,7 +39,7 @@ public class ScreenThemes {
     }
 
     public static @Nullable String projector() {
-        return ScreenThemeConfig.projector.themeId;
+        return ClientConfig.projector.theme.themeId;
     }
 
     public static @Nullable String of(EquipmentScreenTheme theme) {

@@ -248,17 +248,14 @@ public class ProjectorStructure {
     }
 
     public int[] worldBounds(ExtendedFacing facing) {
-        int[] bounds = { Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE,
-            Integer.MIN_VALUE };
-        int[] corner = new int[3];
-        for (int i = 0; i < 8; i++) {
-            facing.getWorldOffset(
-                new int[] { (i & 1) == 0 ? minA : maxA, (i & 2) == 0 ? minB : maxB, (i & 4) == 0 ? minC : maxC },
-                corner);
-            for (int axis = 0; axis < 3; axis++) {
-                bounds[axis] = Math.min(bounds[axis], corner[axis]);
-                bounds[axis + 3] = Math.max(bounds[axis + 3], corner[axis]);
-            }
+        // ExtendedFacing only permutes and reverses axes. Opposite corners still span the full box.
+        int[] first = new int[3], last = new int[3];
+        facing.getWorldOffset(new int[] { minA, minB, minC }, first);
+        facing.getWorldOffset(new int[] { maxA, maxB, maxC }, last);
+        int[] bounds = new int[6];
+        for (int axis = 0; axis < 3; axis++) {
+            bounds[axis] = Math.min(first[axis], last[axis]);
+            bounds[axis + 3] = Math.max(first[axis], last[axis]);
         }
         return bounds;
     }

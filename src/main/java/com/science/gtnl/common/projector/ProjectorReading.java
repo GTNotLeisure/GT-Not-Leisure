@@ -85,7 +85,7 @@ public class ProjectorReading {
         if (!ProjectorServer.READS.take(player)) return;
         READINGS.remove(player.getUniqueID());
         World world = player.worldObj;
-        int range = MachineConfig.projectorBuildRange > 0 ? MachineConfig.projectorBuildRange : FALLBACK_RANGE;
+        int range = MachineConfig.projector.buildRange > 0 ? MachineConfig.projector.buildRange : FALLBACK_RANGE;
         if (ProjectorServer.distanceSq(player, x, y, z, x, y, z) > (double) range * range) {
             ProjectorServer.refuse(player, "too_far", range);
             return;

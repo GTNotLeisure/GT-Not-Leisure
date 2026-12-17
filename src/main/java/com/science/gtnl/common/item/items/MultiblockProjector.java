@@ -22,6 +22,7 @@ import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.client.projector.ProjectorClient;
 import com.science.gtnl.client.projector.ProjectorGui;
+import com.science.gtnl.client.projector.ProjectorHud;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
 
@@ -122,8 +123,12 @@ public class MultiblockProjector extends Item implements IBaubleExpanded, IGuiHo
         }
         tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "bauble_hint"));
         if (GuiScreen.isShiftKeyDown()) {
-            for (int line = 0; line < 7; line++)
-                tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "tooltip." + line));
+            for (int line = 0; line < 7; line++) {
+                String key = LANG + "tooltip." + line;
+                tooltip.add(
+                    GRAY + (line == 4 ? StatCollector.translateToLocalFormatted(key, ProjectorHud.keyHint())
+                        : StatCollector.translateToLocal(key)));
+            }
         } else {
             tooltip.add(YELLOW + StatCollector.translateToLocal(LANG + "more_hint"));
         }

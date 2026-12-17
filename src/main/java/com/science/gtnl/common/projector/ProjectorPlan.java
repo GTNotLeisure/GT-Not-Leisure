@@ -294,9 +294,13 @@ public class ProjectorPlan {
     }
 
     public static <E extends Enum<E>> E next(E value) {
+        return cycle(value, 1);
+    }
+
+    public static <E extends Enum<E>> E cycle(E value, int step) {
         E[] values = value.getDeclaringClass()
             .getEnumConstants();
-        return values[(value.ordinal() + 1) % values.length];
+        return values[Math.floorMod(value.ordinal() + step, values.length)];
     }
 
     public ProjectorPlan copy() {

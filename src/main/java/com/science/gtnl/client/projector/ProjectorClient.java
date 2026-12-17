@@ -39,6 +39,7 @@ import com.science.gtnl.common.projector.ProjectorServer;
 import com.science.gtnl.common.projector.ProjectorSimulation;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
+import com.science.gtnl.config.ClientConfig;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -372,29 +373,34 @@ public class ProjectorClient {
         placed = plan.isPlaced();
         facing = placed ? plan.facing : followFacing(plan.facing, player);
         int[] single = structure == null ? new int[6] : structure.worldBounds(facing);
-        int[] next = plan.stackOffsets(single);
-        if (structure != null && !ProjectorBuilder.fits(structure, single, next)) next = new int[3];
-        if (!Arrays.equals(next, offsets)) offsets = next;
+        if (plan.isStacked()) {
+            int[] next = plan.stackOffsets(single);
+            if (structure != null && !ProjectorBuilder.fits(structure, single, next)) next = new int[3];
+            if (!Arrays.equals(next, offsets)) offsets = next;
+        } else if (offsets.length > 3) offsets = new int[3];
+        int[] all = offsets.length == 3 ? single : ProjectorPlan.stackedBounds(single, offsets);
         if (placed) {
             followed = false;
             x = plan.x;
             y = plan.y;
             z = plan.z;
-            int[] all = ProjectorPlan.stackedBounds(single, offsets);
             tooHigh = y + all[4] > ProjectorPlan.MAX_Y;
             tooLow = y + all[1] < 0;
             visible = true;
             return;
         }
-        MovingObjectPosition hit = trace(mc.theWorld, player);
-        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {
-            visible = followed;
-            return;
-        }
+        Vec3 start = eye(player), look = player.getLook(1f);
+        int reach = ClientConfig.projector.reach;
+        MovingObjectPosition hit = trace(mc.theWorld, start, look, reach);
         int[] bounds = single;
         int pivotX = plan.centerPivot ? Math.floorDiv(bounds[0] + bounds[3], 2) : 0;
         int pivotZ = plan.centerPivot ? Math.floorDiv(bounds[2] + bounds[5], 2) : 0;
-        if (plan.groundSnap) {
+        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {
+            // Keep the endpoint in the air even when ground snapping is enabled.
+            x = MathHelper.floor_double(start.xCoord + look.xCoord * reach) - pivotX;
+            y = MathHelper.floor_double(start.yCoord + look.yCoord * reach) + plan.verticalOffset;
+            z = MathHelper.floor_double(start.zCoord + look.zCoord * reach) - pivotZ;
+        } else if (plan.groundSnap) {
             snap(mc.theWorld, hit.blockX - pivotX, hit.blockZ - pivotZ, hit.blockY, bounds);
         } else {
             ForgeDirection side = ForgeDirection.getOrientation(hit.sideHit);
@@ -402,7 +408,6 @@ public class ProjectorClient {
             z = hit.blockZ + side.offsetZ - pivotZ;
             y = hit.blockY + side.offsetY + plan.verticalOffset;
         }
-        int[] all = ProjectorPlan.stackedBounds(bounds, offsets);
         tooHigh = y + all[4] > ProjectorPlan.MAX_Y;
         tooLow = y + all[1] < 0;
         followed = visible = true;
@@ -435,15 +440,17 @@ public class ProjectorClient {
     }
 
     public static Vec3 eye(EntityPlayer player) {
-        return Vec3.createVectorHelper(player.posX, player.posY + player.getEyeHeight(), player.posZ);
+        return player.getPosition(1f);
     }
 
     public static MovingObjectPosition trace(World world, EntityPlayer player) {
-        Vec3 start = eye(player);
-        Vec3 look = player.getLook(1.0f);
-        for (int from = 0; from < REACH; from += SEGMENT) {
+        return trace(world, eye(player), player.getLook(1f), REACH);
+    }
+
+    private static MovingObjectPosition trace(World world, Vec3 start, Vec3 look, int reach) {
+        for (int from = 0; from < reach; from += SEGMENT) {
             Vec3 segmentStart = start.addVector(look.xCoord * from, look.yCoord * from, look.zCoord * from);
-            int to = Math.min(REACH, from + SEGMENT);
+            int to = Math.min(reach, from + SEGMENT);
             Vec3 segmentEnd = start.addVector(look.xCoord * to, look.yCoord * to, look.zCoord * to);
             MovingObjectPosition hit = world.func_147447_a(segmentStart, segmentEnd, false, true, false);
             if (hit != null) return hit;

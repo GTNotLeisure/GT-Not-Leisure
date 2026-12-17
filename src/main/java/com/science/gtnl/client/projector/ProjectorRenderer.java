@@ -57,6 +57,7 @@ public class ProjectorRenderer {
     private static boolean translucent;
     private static final Map<FxBlockMesh.Section, Boolean> TRANSLUCENT = new IdentityHashMap<>();
     private static int[] bounds = new int[6], rotation;
+    private static int outlineList, outlineAccent;
     private static int checkRevision = -1, wrongRevision = -1, wrongX, wrongY, wrongZ;
     private static float[] wrongLines = new float[0];
 
@@ -65,6 +66,8 @@ public class ProjectorRenderer {
     public static void release() {
         for (FxBlockMesh mesh : GHOSTS) mesh.release();
         GHOSTS.clear();
+        releaseOutline();
+        checkRevision = -1;
         TRANSLUCENT.clear();
         projected = null;
         orientation = null;
@@ -75,7 +78,6 @@ public class ProjectorRenderer {
     public static void texturesReloaded(TextureStitchEvent.Post event) {
         if (event.map.getTextureType() != 0) return;
         release();
-        checkRevision = -1;
     }
 
     @SubscribeEvent
@@ -94,6 +96,7 @@ public class ProjectorRenderer {
         int x = ProjectorClient.x, y = ProjectorClient.y, z = ProjectorClient.z;
         if (projected != structure || orientation != ProjectorClient.facing) {
             if (projected != structure) translucent = hasTranslucentBlocks(structure);
+            releaseOutline();
             projected = structure;
             orientation = ProjectorClient.facing;
             bounds = structure == null ? new int[6] : structure.worldBounds(orientation);
@@ -123,31 +126,16 @@ public class ProjectorRenderer {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             int accent = ProjectorClient.completeTicks > 0 ? GREEN
                 : check.wrong > 0 || ProjectorClient.tooHigh || ProjectorClient.tooLow ? RED : YELLOW;
+            if (outlineList == 0 || outlineAccent != accent) compileOutline(accent);
+            GL11.glDepthMask(false);
             for (int pass = 0; pass < 2; pass++) {
-                boolean hidden = pass == 0;
-                if (hidden) GL11.glDisable(GL11.GL_DEPTH_TEST);
+                if (pass == 0) GL11.glDisable(GL11.GL_DEPTH_TEST);
                 else GL11.glEnable(GL11.GL_DEPTH_TEST);
-                GL11.glDepthMask(false);
-                GL11.glLineWidth(hidden ? 2f : 3f);
-                int alpha = hidden ? 90 : 255;
+                GL11.glLineWidth(pass == 0 ? 2f : 3f);
                 for (int copy = 0; copy < offsets.length; copy += 3) {
                     GL11.glPushMatrix();
-                    GL11.glTranslated(offsets[copy], offsets[copy + 1], offsets[copy + 2]);
-                    Tessellator tessellator = Tessellator.instance;
-                    tessellator.startDrawing(GL11.GL_LINES);
-                    drawHazardBox(
-                        bounds[0] - INSET,
-                        bounds[1] - INSET,
-                        bounds[2] - INSET,
-                        bounds[3] + 1 + INSET,
-                        bounds[4] + 1 + INSET,
-                        bounds[5] + 1 + INSET,
-                        accent,
-                        alpha);
-                    tessellator.setColorRGBA_I(CYAN, alpha);
-                    FxVoxelOutline.box(tessellator, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9);
-                    drawArrow(tessellator, orientation.getDirection());
-                    tessellator.draw();
+                    GL11.glTranslatef(offsets[copy], offsets[copy + 1], offsets[copy + 2]);
+                    GL11.glCallList(outlineList + pass);
                     GL11.glPopMatrix();
                 }
             }
@@ -156,6 +144,31 @@ public class ProjectorRenderer {
         } finally {
             GL11.glPopAttrib();
             GL11.glPopMatrix();
+        }
+    }
+
+    private static void releaseOutline() {
+        if (outlineList != 0) GL11.glDeleteLists(outlineList, 2);
+        outlineList = 0;
+    }
+
+    private static void compileOutline(int accent) {
+        if (outlineList == 0) outlineList = GL11.glGenLists(2);
+        outlineAccent = accent;
+        for (int pass = 0; pass < 2; pass++) {
+            int alpha = pass == 0 ? 90 : 255;
+            GL11.glNewList(outlineList + pass, GL11.GL_COMPILE);
+            try {
+                Tessellator tessellator = Tessellator.instance;
+                tessellator.startDrawing(GL11.GL_LINES);
+                drawHazardBox(tessellator, accent, alpha);
+                tessellator.setColorRGBA_I(CYAN, alpha);
+                FxVoxelOutline.box(tessellator, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9);
+                drawArrow(tessellator, orientation.getDirection());
+                tessellator.draw();
+            } finally {
+                GL11.glEndList();
+            }
         }
     }
 
@@ -188,11 +201,10 @@ public class ProjectorRenderer {
             }
         }
         boolean current = check.structure == structure && check.copies() == copies;
-        if (!difference) {
-            GHOSTS.get(0)
-                .show(null);
+        if (!difference || !current) {
+            for (FxBlockMesh mesh : GHOSTS) mesh.show(null);
             checkRevision = -1;
-        } else if (check.revision != checkRevision && current) {
+        } else if (check.revision != checkRevision) {
             checkRevision = check.revision;
             for (int copy = 0; copy < meshes; copy++) {
                 boolean[] missing = new boolean[structure.size];
@@ -324,16 +336,17 @@ public class ProjectorRenderer {
         buffer.flip();
     }
 
-    private static void drawHazardBox(double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
-        int accent, int alpha) {
-        Tessellator tessellator = Tessellator.instance;
-        double[] xs = { minX, maxX }, ys = { minY, maxY }, zs = { minZ, maxZ };
-        for (double py : ys) {
-            for (double pz : zs) stripe(tessellator, minX, py, pz, maxX, py, pz, accent, alpha);
-            for (double px : xs) stripe(tessellator, px, py, minZ, px, py, maxZ, accent, alpha);
-        }
-        for (double px : xs) {
-            for (double pz : zs) stripe(tessellator, px, minY, pz, px, maxY, pz, accent, alpha);
+    private static void drawHazardBox(Tessellator tessellator, int accent, int alpha) {
+        double minX = bounds[0] - INSET, minY = bounds[1] - INSET, minZ = bounds[2] - INSET;
+        double maxX = bounds[3] + 1 + INSET, maxY = bounds[4] + 1 + INSET, maxZ = bounds[5] + 1 + INSET;
+        for (int corner = 0; corner < 4; corner++) {
+            double x = (corner & 1) == 0 ? minX : maxX;
+            double y = (corner & 2) == 0 ? minY : maxY;
+            double z = (corner & 1) == 0 ? minZ : maxZ;
+            stripe(tessellator, minX, y, z, maxX, y, z, accent, alpha);
+            stripe(tessellator, x, y, minZ, x, y, maxZ, accent, alpha);
+            z = (corner & 2) == 0 ? minZ : maxZ;
+            stripe(tessellator, x, minY, z, x, maxY, z, accent, alpha);
         }
     }
 

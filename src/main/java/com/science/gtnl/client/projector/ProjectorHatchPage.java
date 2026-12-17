@@ -106,11 +106,11 @@ public class ProjectorHatchPage {
     }
 
     public boolean sameKind() {
-        return ClientConfig.projectorSameKind;
+        return ClientConfig.projector.sameKind;
     }
 
     public void toggleSameKind() {
-        ClientConfig.projectorSameKind = !ClientConfig.projectorSameKind;
+        ClientConfig.projector.sameKind = !ClientConfig.projector.sameKind;
         configChanged = true;
     }
 
@@ -236,11 +236,11 @@ public class ProjectorHatchPage {
     }
 
     public boolean sameCasing() {
-        return ClientConfig.projectorSameCasing;
+        return ClientConfig.projector.sameCasing;
     }
 
     public void toggleSameCasing() {
-        ClientConfig.projectorSameCasing = !ClientConfig.projectorSameCasing;
+        ClientConfig.projector.sameCasing = !ClientConfig.projector.sameCasing;
         configChanged = true;
     }
 
@@ -316,7 +316,7 @@ public class ProjectorHatchPage {
         Choice choice = choice();
         int cell = selected.getAsInt();
         if (current == null || choice == null) return;
-        if (!ClientConfig.projectorSameCasing) {
+        if (!ClientConfig.projector.sameCasing) {
             if (blockKey.equals(working.chosenBlock(choice))) working.cellChoices.remove(key(current, cell));
             else working.cellChoices.put(key(current, cell), blockKey);
             return;
@@ -563,7 +563,7 @@ public class ProjectorHatchPage {
     private void setModel(ProjectorStructure current, int cell, int id) {
         put(current, cell, id);
         REMEMBERED.put(kindKey(id), id);
-        if (!ClientConfig.projectorSameKind) return;
+        if (!ClientConfig.projector.sameKind) return;
         Object kind = kindKey(id);
         for (int spot : spots(current)) {
             int held = current.machines[spot];

@@ -3545,7 +3545,7 @@ public class AssemblerRecipes implements IRecipePool {
                     .orNull())
             .itemOutputs(
                 ItemUtils
-                    .getItemStack(ItemList.Hatch_Output_Bus_ME.get(1L), "{baseCapacity:"+ Long.MAX_VALUE +"L}", null))
+                    .getItemStack(ItemList.Hatch_Output_Bus_ME.get(1L), "{baseCapacity:" + Long.MAX_VALUE + "L}", null))
             .duration(300)
             .eut(TierEU.RECIPE_HV)
             .addTo(As);
@@ -3569,8 +3569,10 @@ public class AssemblerRecipes implements IRecipePool {
                     .maybeStack(1)
                     .orNull())
             .itemOutputs(
-                ItemUtils
-                    .getItemStack(GTNLItemList.OutputHatchMEProxy.get(1L), "{baseCapacity:"+ Long.MAX_VALUE +"L}", null))
+                ItemUtils.getItemStack(
+                    GTNLItemList.OutputHatchMEProxy.get(1L),
+                    "{baseCapacity:" + Long.MAX_VALUE + "L}",
+                    null))
             .duration(300)
             .eut(TierEU.RECIPE_HV)
             .addTo(As);
@@ -3594,8 +3596,10 @@ public class AssemblerRecipes implements IRecipePool {
                     .maybeStack(1)
                     .orNull())
             .itemOutputs(
-                ItemUtils
-                    .getItemStack(GTNLItemList.OutputBusMEProxy.get(1L), "{baseCapacity:"+ Long.MAX_VALUE +"L}", null))
+                ItemUtils.getItemStack(
+                    GTNLItemList.OutputBusMEProxy.get(1L),
+                    "{baseCapacity:" + Long.MAX_VALUE + "L}",
+                    null))
             .duration(300)
             .eut(TierEU.RECIPE_HV)
             .addTo(As)
@@ -3609,7 +3613,8 @@ public class AssemblerRecipes implements IRecipePool {
                     .maybeStack(2)
                     .orNull())
             .itemOutputs(
-                ItemUtils.getItemStack(ItemList.Hatch_Output_ME.get(1L), "{baseCapacity:"+ Long.MAX_VALUE +"L}", null))
+                ItemUtils
+                    .getItemStack(ItemList.Hatch_Output_ME.get(1L), "{baseCapacity:" + Long.MAX_VALUE + "L}", null))
             .duration(300)
             .eut(TierEU.RECIPE_HV)
             .addTo(As)

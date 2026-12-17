@@ -3,11 +3,11 @@ package com.science.gtnl.client.projector;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -19,12 +19,17 @@ import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
+import com.gtnllib.gui.theme.ae2.IconSource;
+import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.CycleDropdown;
+import com.gtnllib.gui.widget.IconButton;
 import com.gtnllib.gui.widget.ListRow;
 import com.gtnllib.gui.widget.VerticalButtonBar;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
+import com.science.gtnl.config.ClientConfig;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -67,7 +72,15 @@ public class ProjectorWidgets {
 
     public static <T> CycleDropdown<T> dropdown(String menu, Class<T> type, Supplier<T> get, Consumer<T> set,
         Function<T, IWidget> option) {
-        CycleDropdown<T> dropdown = new CycleDropdown<>(MENU + menu, type).wheel(true);
+        CycleDropdown<T> dropdown = new CycleDropdown<T>(MENU + menu, type) {
+
+            @Override
+            public void openMenu(boolean soft) {
+                boolean opening = !isOpen();
+                super.openMenu(soft);
+                if (opening && getMenu().isValid()) PanelScale.bindMenu(getMenu(), () -> ClientConfig.projector.guiScale);
+            }
+        }.wheel(true);
         dropdown.optionToWidget((value, forShown) -> option.apply(value))
             .value(new ObjectValue.Dynamic<>(type, get, set))
             .size(CONTROL, SMALL);
@@ -89,38 +102,54 @@ public class ProjectorWidgets {
         return StatCollector.translateToLocal(ProjectorGui.LANG + "style." + style.name());
     }
 
+    private static boolean cycle(int button, IntConsumer action) {
+        if (button != 0 && button != 1) return false;
+        action.accept(button == 0 ? 1 : -1);
+        return true;
+    }
+
+    public static AE2Button mode(Supplier<String> label, IntConsumer action) {
+        return new AE2Button(label, () -> {}).onMousePressed(button -> cycle(button, action));
+    }
+
+    public static IconButton mode(Supplier<? extends IconSource> icon, Supplier<String> tooltip, IntConsumer action) {
+        return new IconButton(icon, () -> {}).tooltipAutoUpdate(true)
+            .tooltipBuilder(lines -> lines.addLine(tooltip.get()))
+            .onMousePressed(button -> cycle(button, action));
+    }
+
     // The turn, mirror, flip, front and rotate buttons the full screen and the HUD share. front is the side the
     // machine is shown facing, and turn applies a change to the plan.
     public static VerticalButtonBar poseButtons(VerticalButtonBar bar, Supplier<ForgeDirection> front,
         Consumer<Turn> turn) {
-        return bar.button(() -> AE2Icon.SHIFT_BACKWARD, tooltip -> {
-            tooltip.addLine(StatCollector.translateToLocal(ProjectorGui.LANG + "turn"));
-            tooltip.addLine(
-                EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal(ProjectorGui.LANG + "turn_hint"));
-        }, mouse -> {
-            if (mouse != 0 && mouse != 1) return false;
-            int quarterTurns = mouse == 0 ? 1 : -1;
-            turn.accept((facing, valid) -> ProjectorOrientation.rotateY(facing, quarterTurns, valid));
-            return true;
-        })
-            .button(
-                () -> AE2Icon.REVERSE,
-                () -> StatCollector.translateToLocal(POSE + "mirror"),
-                () -> turn.accept(ProjectorOrientation::mirror))
-            .button(
-                () -> AE2Icon.FLIP_VERTICAL,
-                () -> StatCollector.translateToLocal(POSE + "flip"),
-                () -> turn.accept(ProjectorOrientation::flipVertical))
-            .button(
-                () -> frontIcon(front.get()),
-                () -> ProjectorClient.frontLabel(front.get()),
-                () -> turn.accept(
-                    (facing, valid) -> ProjectorOrientation
-                        .withFront(facing, ProjectorOrientation.nextFront(facing.getDirection()), valid)))
-            .button(
-                () -> AE2Icon.REFRESH,
-                () -> StatCollector.translateToLocal(POSE + "rotate"),
-                () -> turn.accept(ProjectorOrientation::nextRotation));
+        return bar
+            .add(
+                mode(
+                    () -> AE2Icon.SHIFT_BACKWARD,
+                    () -> StatCollector.translateToLocal(ProjectorGui.LANG + "turn"),
+                    step -> turn.accept((facing, valid) -> ProjectorOrientation.rotateY(facing, step, valid))))
+            .add(
+                mode(
+                    () -> AE2Icon.REVERSE,
+                    () -> StatCollector.translateToLocal(POSE + "mirror"),
+                    step -> turn.accept(ProjectorOrientation::mirror)))
+            .add(
+                mode(
+                    () -> AE2Icon.FLIP_VERTICAL,
+                    () -> StatCollector.translateToLocal(POSE + "flip"),
+                    step -> turn.accept(ProjectorOrientation::flipVertical)))
+            .add(
+                mode(
+                    () -> frontIcon(front.get()),
+                    () -> ProjectorClient.frontLabel(front.get()),
+                    step -> turn.accept(
+                        (facing, valid) -> ProjectorOrientation
+                            .withFront(facing, ProjectorOrientation.nextFront(facing.getDirection(), step), valid))))
+            .add(
+                mode(
+                    () -> AE2Icon.REFRESH,
+                    () -> StatCollector.translateToLocal(POSE + "rotate"),
+                    step -> turn.accept((facing, valid) -> ProjectorOrientation.nextRotation(facing, valid, step))));
     }
 
     public static AE2Icon frontIcon(ForgeDirection front) {

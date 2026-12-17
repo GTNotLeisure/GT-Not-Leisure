@@ -11,7 +11,6 @@ import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
-import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.item.ItemStack;
@@ -20,21 +19,28 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.glu.GLU;
 
 import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.drawable.GuiDraw;
+import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
+import com.cleanroommc.modularui.theme.WidgetTheme;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.widget.Widget;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.client.fx.world.FxVoxelOutline;
+import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.AE2Theme;
 import com.gtnllib.gui.theme.ae2.AE2Draw;
+import com.gtnllib.gui.theme.ae2.AE2Look;
 import com.gtnllib.gui.theme.ae2.AE2Variant;
+import com.gtnllib.gui.theme.ae2.IconSource;
+import com.gtnllib.gui.widget.IconButton;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorStructure;
@@ -51,7 +57,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     public static final int ALL_LAYERS = Integer.MIN_VALUE;
     private static final float ISOMETRIC_PITCH = 30f, MIN_ZOOM = 1f, MAX_ZOOM = 2000f, ZOOM_STEP = 1.12f,
-        FRAME_MARGIN = 1.12f, EYE_MARGIN = 16f;
+        FRAME_PADDING = 23f, EYE_MARGIN = 16f;
+    private static final int ROTATE = 1 << 0, PAN = (1 << 1) | (1 << 2);
     private static final long COMPILE_NANOS = 6_000_000L;
     private static final int BACKGROUND = 0xFF101016, DRAG_THRESHOLD = 3, MAX_MARKED = 4096, PLAIN_TEXT = 0xFFFFFFFF;
     private static final int DIMENSION_ALPHA = 200, X_COLOR = 0xE86464, Y_COLOR = 0x64C864, Z_COLOR = 0xE8C850;
@@ -63,7 +70,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private final FxBlockMesh mesh = new FxBlockMesh();
     private final FloatBuffer modelview = BufferUtils.createFloatBuffer(16),
         projection = BufferUtils.createFloatBuffer(16), point = BufferUtils.createFloatBuffer(3),
-        labelView = BufferUtils.createFloatBuffer(16), labelLens = BufferUtils.createFloatBuffer(16);
+        labelView = BufferUtils.createFloatBuffer(16);
     private final IntBuffer viewport = BufferUtils.createIntBuffer(16);
     private ProjectorStructure structure;
     private IntSupplier selection = () -> -1, focusKind = () -> -1;
@@ -79,8 +86,38 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private ExtendedFacing facing;
     private int[] rotation = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
     private Supplier<String> hoverText = () -> "";
-    private float yaw = 45f, homeYaw = 45f, pitch = ISOMETRIC_PITCH, zoom = 10f, centerX, centerY, centerZ;
-    private int layer = ALL_LAYERS, restoredLayer = ALL_LAYERS, hovered = -1, lastX, lastY, travel, edge;
+    private float yaw, pitch, targetYaw, targetPitch, zoom = 10f, centerX, centerY, centerZ;
+    private long lastFrame;
+    private int[] bounds, canonicalBounds;
+    private Guides guides = Guides.SIZE;
+
+    private enum Guides {
+
+        SIZE,
+        GRID,
+        OFF;
+
+        private final IconSource icon = this::drawIcon;
+
+        private void drawIcon(GuiContext context, WidgetTheme theme, AE2Look look, int x, int y, boolean enabled) {
+            int color = look.listMuted();
+            for (int i = 2; i <= 14; i += this == GRID ? 4 : 12) {
+                GuiDraw.drawRect(x + i, y + 2, 1, 13, color);
+                GuiDraw.drawRect(x + 2, y + i, 13, 1, color);
+            }
+            if (this == SIZE) {
+                for (int i = 5; i < 14; i += 3) {
+                    GuiDraw.drawRect(x + i, y + 2, 1, 3, color);
+                    GuiDraw.drawRect(x + 2, y + i, 3, 1, color);
+                }
+            } else if (this == OFF) {
+                for (int i = 2; i <= 14; i++) GuiDraw.drawRect(x + i, y + 16 - i, 1, 1, color);
+            }
+        }
+    }
+
+    private int layer = ALL_LAYERS, restoredLayer = ALL_LAYERS, hovered = -1, edge;
+    private int heldButtons, lastX, lastY, travel;
     private final float[] dimensionX = new float[3], dimensionY = new float[3];
     private final String[] dimensionText = new String[3];
     private final int[] dimensionColors = new int[3];
@@ -131,24 +168,41 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void release() {
+        heldButtons = 0;
         mesh.release();
         structure = null;
     }
 
     public void stepLayer(int step) {
         if (structure == null || structure.isEmpty()) return;
-        int[] bounds = structure.worldBounds(facing);
         if (layer == ALL_LAYERS) layer = step > 0 ? bounds[1] : bounds[4];
         else layer += step;
         if (layer < bounds[1] || layer > bounds[4]) layer = ALL_LAYERS;
         applyLayer();
     }
 
+    public IconButton guidesButton() {
+        return ProjectorWidgets.mode(
+            () -> guides.icon,
+            () -> StatCollector.translateToLocal(ProjectorGui.LANG + "guides." + guides.name()),
+            step -> guides = ProjectorPlan.cycle(guides, step));
+    }
+
+    public void clearViewState() {
+        guides = Guides.SIZE;
+        restoredLayer = ALL_LAYERS;
+        if (layer != ALL_LAYERS) {
+            layer = ALL_LAYERS;
+            applyLayer();
+        }
+    }
+
     public void resetCamera() {
         if (structure == null) return;
         recenter();
-        yaw = homeYaw = frontYaw();
-        pitch = ISOMETRIC_PITCH;
+        yaw = targetYaw = frontYaw();
+        pitch = targetPitch = ISOMETRIC_PITCH;
+        lastFrame = System.nanoTime();
         zoom = fittedZoom();
     }
 
@@ -159,7 +213,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     private float fittedZoom() {
-        int[] bounds = structure.worldBounds(facing);
         double yawRadians = Math.toRadians(yaw), pitchRadians = Math.toRadians(pitch);
         double sinYaw = Math.sin(yawRadians), cosYaw = Math.cos(yawRadians), sinPitch = Math.sin(pitchRadians),
             cosPitch = Math.cos(pitchRadians);
@@ -171,17 +224,18 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             across = Math.max(across, Math.abs(x * sinYaw - z * cosYaw));
             up = Math.max(up, Math.abs(-x * sinPitch * cosYaw + y * cosPitch - z * sinPitch * sinYaw));
         }
-        float aspect = Math.max(1, getArea().width - 2 * edge) / (float) Math.max(1, getArea().height - 2 * edge);
-        return Math.max(MIN_ZOOM, (float) Math.max(up, across / aspect) * FRAME_MARGIN);
+        float width = getArea().width - 2 * edge, height = getArea().height - 2 * edge;
+        // Reserve space for the rulers and their labels even on long, narrow structures.
+        double horizontal = across / Math.max(1, width - 2 * FRAME_PADDING);
+        double vertical = up / Math.max(1, height - 2 * FRAME_PADDING);
+        return Math.max(MIN_ZOOM, (float) (Math.max(horizontal, vertical) * height));
     }
 
     private float eyeDistance() {
-        int[] bounds = structure.worldBounds(facing);
         return bounds[3] - bounds[0] + bounds[4] - bounds[1] + bounds[5] - bounds[2] + EYE_MARGIN;
     }
 
     private void recenter() {
-        int[] bounds = structure.worldBounds(facing);
         centerX = (bounds[0] + bounds[3] + 1) / 2f;
         centerY = (bounds[1] + bounds[4] + 1) / 2f;
         centerZ = (bounds[2] + bounds[5] + 1) / 2f;
@@ -205,6 +259,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private void orient(ExtendedFacing next) {
         facing = next;
+        bounds = structure.worldBounds(next);
         rotation = ProjectorOrientation.matrix(structure.canonical, next);
         ProjectorRenderer.fillMatrix(orientation, rotation);
     }
@@ -227,11 +282,13 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         dimensions = 0;
         if (variant == null) GuiDraw.drawRect(0, 0, getArea().width, getArea().height, BACKGROUND);
         else variant.inset.draw(0, 0, getArea().width, getArea().height);
+        if (heldButtons != 0) pollDrag();
         drawStructure(context);
         FontRenderer font = Minecraft.getMinecraft().fontRenderer;
         for (int i = 0; i < dimensions; i++) {
             int textWidth = font.getStringWidth(dimensionText[i]);
-            int x = Math.round(dimensionX[i]) - textWidth / 2, y = Math.round(dimensionY[i]) - 4;
+            int x = Math.round(dimensionX[i] - textWidth * 0.5f);
+            int y = Math.round(dimensionY[i] - font.FONT_HEIGHT * 0.5f);
             boolean inside = x >= edge && y >= edge
                 && x + textWidth <= getArea().width - edge
                 && y + font.FONT_HEIGHT <= getArea().height - edge;
@@ -269,12 +326,13 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             if (next == null) {
                 mesh.release();
             } else {
+                canonicalBounds = next.worldBounds(next.canonical);
                 int[][] positions = next.simulationPositions();
                 mesh.prepare(next, next.world, positions[0], positions[1], positions[2]);
                 orient(wantedFacing());
                 if (sameMachine) {
+                    recenter();
                     if (layer != ALL_LAYERS) {
-                        int[] bounds = next.worldBounds(facing);
                         if (next.isEmpty() || bounds[1] > bounds[4]) layer = ALL_LAYERS;
                         else if (layer < bounds[1] || layer > bounds[4])
                             layer = Math.max(bounds[1], Math.min(bounds[4], layer));
@@ -282,7 +340,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                     applyLayer();
                 } else {
                     resetCamera();
-                    int[] bounds = next.worldBounds(facing);
                     if (restoredLayer >= bounds[1] && restoredLayer <= bounds[4]) {
                         layer = restoredLayer;
                         applyLayer();
@@ -306,13 +363,24 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private void render(ModularGuiContext context) {
         Minecraft mc = Minecraft.getMinecraft();
-        ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-        int scale = resolution.getScaleFactor();
-        int width = getArea().width - 2 * edge, height = getArea().height - 2 * edge;
-        int windowX = (context.transformX(0, 0) + edge) * scale, windowWidth = width * scale,
-            windowHeight = height * scale;
-        int windowY = mc.displayHeight - (context.transformY(0, 0) + edge + height) * scale;
-        float aspect = width / (float) Math.max(1, height), depth = eyeDistance();
+        long now = System.nanoTime();
+        double dt = Math.min(0.1, (now - lastFrame) * 1e-9);
+        lastFrame = now;
+        float blend = (float) -Math.expm1(-22 * dt);
+        yaw = approach(yaw, targetYaw, blend);
+        pitch = approach(pitch, targetPitch, blend);
+
+        // Project both widget corners through the active GUI transform, including panel animation and UI scaling.
+        viewport.clear();
+        GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
+        captureCamera();
+        GLU.gluProject(edge, edge, 0, modelview, projection, viewport, point);
+        int windowX = Math.round(point.get(0)), top = Math.round(point.get(1));
+        GLU.gluProject(getArea().width - edge, getArea().height - edge, 0, modelview, projection, viewport, point);
+        int windowY = Math.round(point.get(1)), windowWidth = Math.round(point.get(0)) - windowX,
+            windowHeight = top - windowY;
+        if (windowWidth < 1 || windowHeight < 1) return;
+        float aspect = windowWidth / (float) windowHeight, depth = eyeDistance();
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPushMatrix();
@@ -325,6 +393,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             GL11.glViewport(windowX, windowY, windowWidth, windowHeight);
             GL11.glEnable(GL11.GL_SCISSOR_TEST);
             GL11.glScissor(windowX, windowY, windowWidth, windowHeight);
+            GL11.glDepthMask(true);
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
             double yawRadians = Math.toRadians(yaw), pitchRadians = Math.toRadians(pitch);
             float eyeX = centerX + (float) (depth * Math.cos(pitchRadians) * Math.cos(yawRadians));
@@ -335,7 +404,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             GL11.glTranslatef(0.5f, 0.5f, 0.5f);
             GL11.glMultMatrix(orientation);
             GL11.glTranslatef(-0.5f, -0.5f, -0.5f);
-            captureMatrices(windowX, windowY, windowWidth, windowHeight);
+            viewport.put(0, windowX)
+                .put(1, windowY)
+                .put(2, windowWidth)
+                .put(3, windowHeight);
+            captureCamera();
             mc.entityRenderer.disableLightmap(0);
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glEnable(GL11.GL_CULL_FACE);
@@ -355,10 +428,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             GL11.glTranslatef(-structure.originX, -structure.originY, -structure.originZ);
             mesh.draw();
             GL11.glPopMatrix();
-            hovered = isHovering() ? pick(context, scale) : -1;
+            hovered = isHovering() ? pick(context) : -1;
             drawMarkers();
             GL11.glPopMatrix();
-            drawDimensions(context, scale);
+            if (guides == Guides.GRID) drawGrid();
+            if (guides != Guides.OFF) drawDimensions();
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
         } finally {
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
@@ -370,25 +444,41 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
     }
 
-    private void captureMatrices(int x, int y, int width, int height) {
+    private static float approach(float current, float target, float blend) {
+        return Math.abs(target - current) < 0.01f ? target : current + (target - current) * blend;
+    }
+
+    private void captureCamera() {
         modelview.clear();
         projection.clear();
         GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, modelview);
         GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, projection);
-        viewport.clear();
-        viewport.put(x)
-            .put(y)
-            .put(width)
-            .put(height);
-        viewport.flip();
     }
 
-    private void drawDimensions(ModularGuiContext context, int scale) {
-        int[] bounds = structure.worldBounds(facing);
+    private void drawGrid() {
+        double floor = bounds[1] - 0.005;
+        int maxX = bounds[3] + 1, maxZ = bounds[5] + 1;
+        int stride = Math.max(1, (int) Math.ceil(5 * zoom / (getArea().height - 2 * edge)));
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthMask(false);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glLineWidth(1f);
+        Tessellator tessellator = Tessellator.instance;
+        tessellator.startDrawing(GL11.GL_LINES);
+        tessellator.setColorRGBA_I(0xAABBD0, 150);
+        for (int x = bounds[0]; x < maxX; x += stride) line(tessellator, x, floor, bounds[2], x, floor, maxZ);
+        for (int z = bounds[2]; z < maxZ; z += stride) line(tessellator, bounds[0], floor, z, maxX, floor, z);
+        line(tessellator, maxX, floor, bounds[2], maxX, floor, maxZ);
+        line(tessellator, bounds[0], floor, maxZ, maxX, floor, maxZ);
+        tessellator.draw();
+        GL11.glDepthMask(true);
+    }
+
+    private void drawDimensions() {
         double minX = bounds[0], minY = bounds[1], minZ = bounds[2], maxX = bounds[3] + 1, maxY = bounds[4] + 1,
             maxZ = bounds[5] + 1;
-        double homeRadians = Math.toRadians(homeYaw);
-        int towardX = Math.cos(homeRadians) >= 0 ? 1 : -1, towardZ = Math.sin(homeRadians) >= 0 ? 1 : -1;
+        double yawRadians = Math.toRadians(yaw);
+        int towardX = Math.cos(yawRadians) >= 0 ? 1 : -1, towardZ = Math.sin(yawRadians) >= 0 ? 1 : -1;
         double nearX = towardX > 0 ? maxX : minX, nearZ = towardZ > 0 ? maxZ : minZ, farZ = towardZ > 0 ? minZ : maxZ,
             floor = minY;
         double perPixel = 2 * zoom / Math.max(1, getArea().height - 2 * edge);
@@ -414,10 +504,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         for (double y : new double[] { minY, maxY })
             line(tessellator, nearX, y, farZ, lineX + towardX * overshoot, y, farZ);
         tessellator.draw();
-        dimensions = 0;
-        label(context, scale, (minX + maxX) / 2, floor, lineZ + towardZ * labelGap, maxX - minX, X_COLOR);
-        label(context, scale, lineX + towardX * labelGap, floor, (minZ + maxZ) / 2, maxZ - minZ, Z_COLOR);
-        label(context, scale, lineX + towardX * labelGap, (minY + maxY) / 2, farZ, maxY - minY, Y_COLOR);
+        labelView.clear();
+        GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, labelView);
+        label((minX + maxX) / 2, floor, lineZ + towardZ * labelGap, maxX - minX, X_COLOR);
+        label(lineX + towardX * labelGap, floor, (minZ + maxZ) / 2, maxZ - minZ, Z_COLOR);
+        label(lineX + towardX * labelGap, (minY + maxY) / 2, farZ, maxY - minY, Y_COLOR);
     }
 
     private static void line(Tessellator tessellator, double x1, double y1, double z1, double x2, double y2,
@@ -426,16 +517,12 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         tessellator.addVertex(x2, y2, z2);
     }
 
-    private void label(ModularGuiContext context, int scale, double x, double y, double z, double length, int color) {
-        labelView.clear();
-        labelLens.clear();
-        GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, labelView);
-        GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, labelLens);
-        point.clear();
-        if (!GLU.gluProject((float) x, (float) y, (float) z, labelView, labelLens, viewport, point)) return;
-        Minecraft mc = Minecraft.getMinecraft();
-        dimensionX[dimensions] = point.get(0) / scale - context.transformX(0, 0);
-        dimensionY[dimensions] = (mc.displayHeight - point.get(1)) / scale - context.transformY(0, 0);
+    private void label(double x, double y, double z, double length, int color) {
+        if (!GLU.gluProject((float) x, (float) y, (float) z, labelView, projection, viewport, point)) return;
+        dimensionX[dimensions] = edge
+            + (point.get(0) - viewport.get(0)) / viewport.get(2) * (getArea().width - 2 * edge);
+        dimensionY[dimensions] = edge
+            + (1 - (point.get(1) - viewport.get(1)) / viewport.get(3)) * (getArea().height - 2 * edge);
         dimensionColors[dimensions] = color;
         dimensionText[dimensions++] = Integer.toString((int) Math.round(length));
     }
@@ -444,7 +531,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_BLEND);
         GL11.glDepthMask(false);
-        if (ClientConfig.projectorOutlinesThroughBlocks) GL11.glDisable(GL11.GL_DEPTH_TEST);
+        if (ClientConfig.projector.outlinesThroughBlocks) GL11.glDisable(GL11.GL_DEPTH_TEST);
         else GL11.glEnable(GL11.GL_DEPTH_TEST);
         updateMarkers();
         Tessellator tessellator = Tessellator.instance;
@@ -466,7 +553,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         int cellChoices, int choices) {}
 
     private void updateMarkers() {
-        boolean shown = showOutlines.getAsBoolean(), merge = ClientConfig.projectorMergeOutlines;
+        boolean shown = showOutlines.getAsBoolean(), merge = ClientConfig.projector.mergeOutlines;
         MarkerInputs inputs = new MarkerInputs(
             structure,
             layer,
@@ -545,14 +632,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             .box(tessellator, minX, minY, minZ, minX + 1 - 2 * inset, minY + 1 - 2 * inset, minZ + 1 - 2 * inset);
     }
 
-    private int pick(ModularGuiContext context, int scale) {
-        Minecraft mc = Minecraft.getMinecraft();
-        float mouseX = context.getAbsMouseX() * scale, mouseY = mc.displayHeight - context.getAbsMouseY() * scale;
+    private int pick(ModularGuiContext context) {
+        float u = (context.getMouseX() - edge + 0.5f) / (getArea().width - 2 * edge);
+        float v = (context.getMouseY() - edge + 0.5f) / (getArea().height - 2 * edge);
+        float mouseX = viewport.get(0) + u * viewport.get(2), mouseY = viewport.get(1) + (1 - v) * viewport.get(3);
         float[] near = unproject(mouseX, mouseY, 0f), far = unproject(mouseX, mouseY, 1f);
         if (near == null || far == null) return -1;
         double dx = far[0] - near[0], dy = far[1] - near[1], dz = far[2] - near[2];
-        int[] bounds = structure.worldBounds(structure.canonical);
-        double[] range = clip(near, dx, dy, dz, bounds);
+        double[] range = clip(near, dx, dy, dz, canonicalBounds);
         if (range == null) return -1;
         return march(near, dx, dy, dz, range[0], range[1]);
     }
@@ -611,22 +698,44 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     @Override
     public @NotNull Result onMousePressed(int mouseButton) {
-        lastX = getContext().getAbsMouseX();
-        lastY = getContext().getAbsMouseY();
-        travel = 0;
+        if (mouseButton < 0 || mouseButton > 2) return Result.IGNORE;
+        if (heldButtons == 0) {
+            lastX = getContext().getAbsMouseX();
+            lastY = getContext().getAbsMouseY();
+            travel = 0;
+        } else {
+            drag();
+            travel = DRAG_THRESHOLD;
+        }
+        heldButtons |= 1 << mouseButton;
         return Result.SUCCESS;
+    }
+
+    // ModularUI dispatches drags to the last pressed button only. Keep the other buttons alive across releases.
+    private void pollDrag() {
+        for (int button = 0; button < 3; button++) {
+            if (!Mouse.isButtonDown(button)) heldButtons &= ~(1 << button);
+        }
+        if (heldButtons != 0) drag();
     }
 
     @Override
     public void onMouseDrag(int mouseButton, long timeSinceClick) {
+        if (heldButtons != 0) drag();
+    }
+
+    private void drag() {
         int mouseX = getContext().getAbsMouseX(), mouseY = getContext().getAbsMouseY();
         int dx = mouseX - lastX, dy = mouseY - lastY;
+        if (dx == 0 && dy == 0) return;
         travel += Math.abs(dx) + Math.abs(dy);
-        if (mouseButton == 0) {
-            yaw = (yaw + dx + 360f) % 360f;
-            pitch = Math.max(-89f, Math.min(89f, pitch + dy));
-        } else if (mouseButton == 1 || mouseButton == 2) {
-            float step = 2 * zoom / Math.max(1, getArea().height - 2 * edge);
+        float scale = PanelScale.fit(getPanel(), ClientConfig.projector.guiScale);
+        if ((heldButtons & ROTATE) != 0) {
+            targetYaw += dx / scale;
+            targetPitch = Math.max(-89f, Math.min(89f, targetPitch + dy / scale));
+        }
+        if ((heldButtons & PAN) != 0) {
+            float step = 2 * zoom / (scale * Math.max(1, getArea().height - 2 * edge));
             double yawRadians = Math.toRadians(yaw), pitchRadians = Math.toRadians(pitch);
             double sinYaw = Math.sin(yawRadians), cosYaw = Math.cos(yawRadians), sinPitch = Math.sin(pitchRadians);
             centerX += (float) ((-sinYaw * dx - sinPitch * cosYaw * dy) * step);
@@ -639,12 +748,16 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     @Override
     public boolean onMouseRelease(int mouseButton) {
+        if (mouseButton < 0 || mouseButton > 2 || (heldButtons & (1 << mouseButton)) == 0) return false;
+        drag();
+        heldButtons &= ~(1 << mouseButton);
         if (mouseButton == 0 && travel < DRAG_THRESHOLD && hovered >= 0) onSelect.accept(hovered);
         return true;
     }
 
     @Override
     public boolean onMouseScroll(UpOrDown scrollDirection, int amount) {
+        if (heldButtons != 0) travel = DRAG_THRESHOLD;
         zoom = Math
             .max(MIN_ZOOM, Math.min(MAX_ZOOM, scrollDirection.modifier > 0 ? zoom / ZOOM_STEP : zoom * ZOOM_STEP));
         return true;

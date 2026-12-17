@@ -24,14 +24,14 @@ public class ProjectorBuildRequest {
 
     public static boolean canBuild() {
         ProjectorCheck check = ProjectorClient.CHECK;
-        return MachineConfig.projectorBuildEnabled && check.isActive()
+        return MachineConfig.projector.buildEnabled && check.isActive()
             && check.buildable()
             && !StructureAnimations.ownActive();
     }
 
     public static boolean canDismantle() {
         ProjectorPlan plan = ProjectorClient.plan;
-        return MachineConfig.projectorBuildEnabled && plan != null
+        return MachineConfig.projector.buildEnabled && plan != null
             && plan.isPlaced()
             && !StructureAnimations.ownActive();
     }

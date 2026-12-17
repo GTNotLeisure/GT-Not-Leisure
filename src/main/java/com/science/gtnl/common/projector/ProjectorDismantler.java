@@ -120,7 +120,7 @@ public class ProjectorDismantler {
 
     // Undo takes back only the last build: the blocks it placed that are still as it left them.
     public static void undo(EntityPlayerMP player, int location) {
-        if (!MachineConfig.projectorBuildEnabled) {
+        if (!MachineConfig.projector.buildEnabled) {
             ProjectorServer.refuse(player, "disabled");
             return;
         }
@@ -294,7 +294,7 @@ public class ProjectorDismantler {
     private static List<Cell> collect(EntityPlayerMP player, List<ProjectorLedger.Build> builds,
         ProjectorLedger.Build kept, ProjectorLedger.Build leftover) {
         World world = player.worldObj;
-        int range = MachineConfig.projectorBuildRange;
+        int range = MachineConfig.projector.buildRange;
         LongOpenHashSet seen = new LongOpenHashSet();
         List<Cell> cells = new ArrayList<>();
         for (int b = builds.size() - 1; b >= 0; b--) {
@@ -473,8 +473,8 @@ public class ProjectorDismantler {
                 removeSome(owner, job, share);
                 report(job);
                 if (job.next < job.cells.size() || !job.held.isEmpty()) continue;
-                iterator.remove();
                 finish(job, owner);
+                iterator.remove();
             } catch (RuntimeException e) {
                 ScienceNotLeisure.LOG.warn("Projector dismantle {} stopped", job.id, e);
                 iterator.remove();
@@ -511,7 +511,7 @@ public class ProjectorDismantler {
     private static void abort(Job job, EntityPlayerMP owner) {
         release(job);
         send(job, new StructureAnimationStatePacket(job.id, StructureAnimationStatePacket.ABORTED, 0));
-        World world = owner != null ? owner.worldObj : DimensionManager.getWorld(job.dimension);
+        World world = DimensionManager.getWorld(job.dimension);
         Cell first = job.cells.get(0);
         for (ItemStack stack : job.held) {
             if (owner != null) ProjectorBlocks.give(owner, stack);
@@ -575,8 +575,11 @@ public class ProjectorDismantler {
             }
             deliver(owner, job);
         } finally {
-            for (BlockSnapshot snapshot : changes) ProjectorBlocks.publish(world, snapshot);
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            try {
+                for (BlockSnapshot snapshot : changes) ProjectorBlocks.publish(world, snapshot);
+            } finally {
+                RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            }
         }
     }
 

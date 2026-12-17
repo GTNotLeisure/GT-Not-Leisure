@@ -1,7 +1,5 @@
 package com.science.gtnl.client.projector;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -35,6 +33,7 @@ import com.cleanroommc.modularui.widget.sizer.StandardResizer;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
+import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.theme.ae2.AE2Look;
 import com.gtnllib.gui.theme.ae2.AE2PanelPainter;
@@ -56,6 +55,7 @@ import com.science.gtnl.config.MachineConfig;
 
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.InputEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -93,14 +93,27 @@ public class ProjectorHud {
         return !plan.isPlaced() || plan.dimension == mc.thePlayer.dimension;
     }
 
+    // A short tap can begin and end between client ticks.
+    @SubscribeEvent
+    public static void key(InputEvent.KeyInputEvent event) {
+        if (!ClientConfig.projector.toggleHud || !Keyboard.getEventKeyState() || Keyboard.isRepeatEvent()) return;
+        int code = HOLD.getKeyCode();
+        if (code > 0 && Keyboard.getEventKey() == code && Minecraft.getMinecraft().currentScreen == null && shown())
+            open();
+    }
+
     @SubscribeEvent
     public static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
         boolean held = held();
-        if (held && !wasHeld && mc.currentScreen == null && shown()) open();
+        if (held && !wasHeld && (!ClientConfig.projector.toggleHud || HOLD.getKeyCode() < 0)) {
+            if (mc.currentScreen == null && shown()) open();
+            else if (ClientConfig.projector.toggleHud && ModularScreen.getCurrent() instanceof Interactive hud)
+                hud.close();
+        }
         wasHeld = held;
-        if (floating != null && shown()) floating.onUpdate();
+        if (floating != null && mc.currentScreen == null && shown()) floating.onUpdate();
     }
 
     @SubscribeEvent
@@ -120,7 +133,7 @@ public class ProjectorHud {
         String theme = ScreenThemes.projector();
         int width = resolution.getScaledWidth(), height = resolution.getScaledHeight();
         if (floating == null || !Objects.equals(theme, floatingTheme)) {
-            floating = new ModularScreen(ScienceNotLeisure.MODID, panel(false, new ArrayList<>())).useTheme(theme);
+            floating = new ModularScreen(ScienceNotLeisure.MODID, panel(null)).useTheme(theme);
             floating.constructOverlay(new GuiScreen());
             floatingTheme = theme;
             floatingWidth = -1;
@@ -146,7 +159,7 @@ public class ProjectorHud {
     }
 
     private static void open() {
-        ClientGUI.open(new Interactive(ScreenThemes.projector(), new ArrayList<>()));
+        ClientGUI.open(new Interactive(ScreenThemes.projector()));
     }
 
     private static boolean held() {
@@ -155,14 +168,23 @@ public class ProjectorHud {
         return code < 0 ? Mouse.isButtonDown(code + 100) : Keyboard.isKeyDown(code);
     }
 
-    private static ModularPanel panel(boolean interactive, List<NumberEntryWidget> entries) {
+    private static ModularPanel panel(ProjectorSettings settings) {
+        boolean interactive = settings != null;
         int muted = AE2Look.ofTheme(ScreenThemes.projector())
             .listMuted();
         ModularPanel panel = new ModularPanel(interactive ? "projector_hud" : "projector_hud_floating");
         panel.background(AE2PanelPainter.panelBackground(panel, BODY, 0))
             .disableThemeBackground(true)
+            .disableHoverThemeBackground(true)
             .width(BODY + WIDTH)
+            .paddingBottom(3)
             .coverChildrenHeight();
+        panel.transform(
+            (widget, stack) -> PanelScale.scaleAround(
+                stack,
+                hudScale(widget),
+                (float) ClientConfig.projector.hudX * widget.getArea().width,
+                (float) ClientConfig.projector.hudY * widget.getArea().height));
         Flow content = Flow.column()
             .crossAxisAlignment(Alignment.CrossAxis.START)
             .pos(BODY, 0)
@@ -189,7 +211,7 @@ public class ProjectorHud {
                         label(LANG + "stack_gap", muted).alignment(Alignment.Center)
                             .size(SMALL, LINE)));
         String[] axes = { "X", "Y", "Z" };
-        for (int axis = 0; axis < 3; axis++) content.child(axisRow(axis, axes[axis], entries));
+        for (int axis = 0; axis < 3; axis++) content.child(axisRow(axis, axes[axis]));
         content.child(
             IKey.dynamic(ProjectorHud::stackSummary)
                 .asWidget()
@@ -200,7 +222,7 @@ public class ProjectorHud {
             .child(
                 buttons(
                     explained(
-                        new AE2Button(ProjectorHud::lockLabel, ProjectorHud::toggleLock)
+                        ProjectorWidgets.mode(ProjectorHud::lockLabel, step -> toggleLock())
                             .available(ProjectorHud::movable),
                         null,
                         ProjectorHud::moveBlocked),
@@ -213,7 +235,7 @@ public class ProjectorHud {
                             ProjectorHud::build).available(ProjectorHud::canBuild),
                         null,
                         ProjectorHud::buildBlocked),
-                    new AE2Button(ProjectorHud::styleLabel, ProjectorHud::cycleStyle)
+                    ProjectorWidgets.mode(ProjectorHud::styleLabel, ProjectorHud::cycleStyle)
                         .available(ProjectorHud::editable)))
             .child(
                 row(BUTTON).child(action(ProjectorActionPacket.UNDO, "undo"))
@@ -224,7 +246,23 @@ public class ProjectorHud {
         DragBar drag = new DragBar().pos(BODY, 0)
             .size(WIDTH, PAD + LINE);
         if (interactive) drag.addTooltipLine(StatCollector.translateToLocal(LANG + "drag"));
-        panel.child(toolbar(interactive))
+        Flow options = null;
+        if (interactive) {
+            options = ProjectorWidgets.column()
+                .pos(BODY, 0)
+                .width(WIDTH)
+                .coverChildrenHeight()
+                .padding(PAD)
+                .childPadding(6)
+                .child(
+                    IKey.lang(ProjectorGui.LANG + "settings")
+                        .asWidget()
+                        .size(INNER, LINE))
+                .child(settings);
+            options.setEnabled(false);
+            panel.child(options);
+        }
+        panel.child(toolbar(content, options))
             .child(content)
             .child(drag);
         place(panel);
@@ -264,7 +302,7 @@ public class ProjectorHud {
 
     private static String commonBlocked() {
         ProjectorPlan plan = ProjectorClient.plan;
-        if (!MachineConfig.projectorBuildEnabled) return "disabled";
+        if (!MachineConfig.projector.buildEnabled) return "disabled";
         if (plan == null || !plan.isPlaced()) return "not_placed";
         return StructureAnimations.ownActive() ? "running" : null;
     }
@@ -302,17 +340,17 @@ public class ProjectorHud {
             .color(color);
     }
 
-    private static Flow axisRow(int axis, String name, List<NumberEntryWidget> entries) {
-        NumberEntryWidget position = entry(entries)
+    private static Flow axisRow(int axis, String name) {
+        NumberEntryWidget position = entry()
             .bounds(axis == 1 ? 0 : -WORLD_EDGE, axis == 1 ? ProjectorPlan.MAX_Y : WORLD_EDGE)
             .fineStep(() -> positionStep(axis))
             .follow(() -> coordinate(axis))
             .onChange(value -> move(axis, (int) value));
-        NumberEntryWidget count = entry(entries).arrows(false)
+        NumberEntryWidget count = entry().arrows(false)
             .bounds(-ProjectorPlan.MAX_STACK, ProjectorPlan.MAX_STACK)
             .follow(() -> stackCount(axis))
             .onChange(value -> setStack(axis, nextCount(axis, (int) value), stackGap(axis)));
-        NumberEntryWidget gap = entry(entries).arrows(false)
+        NumberEntryWidget gap = entry().arrows(false)
             .bounds(-ProjectorPlan.MAX_STACK_GAP, ProjectorPlan.MAX_STACK_GAP)
             .follow(() -> stackGap(axis))
             .onChange(value -> setStack(axis, stackCount(axis), (int) value));
@@ -325,11 +363,10 @@ public class ProjectorHud {
             .child(gap.size(SMALL, FIELD));
     }
 
-    private static NumberEntryWidget entry(List<NumberEntryWidget> entries) {
+    private static NumberEntryWidget entry() {
         NumberEntryWidget entry = new NumberEntryWidget().wheel(true)
             .textAlignment(Alignment.Center);
         entry.available(ProjectorHud::movable);
-        entries.add(entry);
         return entry;
     }
 
@@ -395,29 +432,47 @@ public class ProjectorHud {
             bounds[5] - bounds[2] + 1);
     }
 
-    private static VerticalButtonBar toolbar(boolean interactive) {
+    private static VerticalButtonBar toolbar(Flow content, Flow options) {
         return ProjectorWidgets
             .poseButtons(new VerticalButtonBar(), () -> ProjectorClient.facing.getDirection(), ProjectorHud::turn)
-            .toggle(
-                () -> AE2Icon.DOWNLOAD,
-                () -> StatCollector.translateToLocal(ProjectorGui.LANG + "ground_snap"),
-                () -> ProjectorClient.plan != null && ProjectorClient.plan.groundSnap,
-                ProjectorHud::toggleGround)
+            .add(
+                ProjectorWidgets
+                    .mode(
+                        () -> AE2Icon.DOWNLOAD,
+                        () -> StatCollector.translateToLocal(ProjectorGui.LANG + "ground_snap"),
+                        step -> toggleGround())
+                    .selected(() -> ProjectorClient.plan != null && ProjectorClient.plan.groundSnap))
             .button(
                 () -> AE2Icon.CLOSE,
                 () -> StatCollector.translateToLocal(LANG + "stack_clear"),
                 ProjectorHud::clearStack)
             .button(() -> AE2Icon.HELP, tooltip -> {
-                for (int line = 0; line < HELP_LINES; line++)
-                    tooltip.addLine(StatCollector.translateToLocal(LANG + "help." + line));
-            }, mouse -> false)
+                if (!content.isEnabled()) {
+                    tooltip.addLine(IKey.lang(LANG + "back"));
+                    return;
+                }
+                tooltip.addLine(IKey.lang(ProjectorGui.LANG + "settings"));
+                for (int line = 0; line < HELP_LINES; line++) {
+                    String key = line == 1 && ClientConfig.projector.toggleHud ? "help.toggle" : "help." + line;
+                    tooltip.addLine(line == 1 ? boundHint(key) : StatCollector.translateToLocal(LANG + key));
+                }
+            }, mouse -> {
+                if (options == null || mouse != 0 && mouse != 1) return false;
+                options.setEnabled(content.isEnabled());
+                content.setEnabled(!options.isEnabled());
+                return true;
+            })
             // MUI2 refuses recipe viewer exclusion areas on screens drawn as overlays, which the floating panel is.
-            .excludeAreaInRecipeViewer(interactive)
+            .excludeAreaInRecipeViewer(options != null)
             .pos(0, 0);
     }
 
+    private static float hudScale(ModularPanel panel) {
+        return PanelScale.fit(panel, ClientConfig.projector.hudScale);
+    }
+
     public static void place(ModularPanel panel) {
-        float x = (float) ClientConfig.projectorHudX, y = (float) ClientConfig.projectorHudY;
+        float x = (float) ClientConfig.projector.hudX, y = (float) ClientConfig.projector.hudY;
         panel.resizer(StandardResizer::resetPosition)
             .leftRelAnchor(x, x)
             .topRelAnchor(y, y);
@@ -476,8 +531,8 @@ public class ProjectorHud {
         return ProjectorWidgets.styleName(plan == null ? StructureAnimationStyle.REVEAL : plan.buildStyle);
     }
 
-    private static void cycleStyle() {
-        if (editable()) ProjectorInput.edit(copy -> copy.buildStyle = ProjectorPlan.next(copy.buildStyle));
+    private static void cycleStyle(int step) {
+        if (editable()) ProjectorInput.edit(copy -> copy.buildStyle = ProjectorPlan.cycle(copy.buildStyle, step));
     }
 
     private static void toggleGround() {
@@ -529,10 +584,14 @@ public class ProjectorHud {
             .height(LINE - 2);
     }
 
-    private static String keyHint() {
+    public static String keyHint() {
+        return boundHint(ClientConfig.projector.toggleHud ? "hint_toggle" : "hint");
+    }
+
+    private static String boundHint(String key) {
         int code = HOLD.getKeyCode();
         return code == Keyboard.KEY_NONE ? StatCollector.translateToLocal(LANG + "hint_unbound")
-            : StatCollector.translateToLocalFormatted(LANG + "hint", GameSettings.getKeyDisplayString(code));
+            : StatCollector.translateToLocalFormatted(LANG + key, GameSettings.getKeyDisplayString(code));
     }
 
     // What to do next for the projection as it stands.
@@ -560,8 +619,9 @@ public class ProjectorHud {
         public @NotNull Result onMousePressed(int mouseButton) {
             if (mouseButton != 0) return Result.IGNORE;
             ModularPanel panel = getPanel();
-            grabX = getContext().getAbsMouseX() - panel.getArea().x;
-            grabY = getContext().getAbsMouseY() - panel.getArea().y;
+            float scale = hudScale(panel);
+            grabX = Math.round(getContext().getMouseX() * scale);
+            grabY = Math.round(getContext().getMouseY() * scale);
             dragging = true;
             return Result.SUCCESS;
         }
@@ -572,12 +632,13 @@ public class ProjectorHud {
             ModularPanel panel = getPanel();
             Area screen = panel.getScreen()
                 .getScreenArea();
-            ClientConfig.projectorHudX = fraction(
+            float scale = hudScale(panel);
+            ClientConfig.projector.hudX = fraction(
                 getContext().getAbsMouseX() - grabX,
-                screen.width - panel.getArea().width);
-            ClientConfig.projectorHudY = fraction(
+                screen.width - Math.round(panel.getArea().width * scale));
+            ClientConfig.projector.hudY = fraction(
                 getContext().getAbsMouseY() - grabY,
-                screen.height - panel.getArea().height);
+                screen.height - Math.round(panel.getArea().height * scale));
             place(panel);
             panel.scheduleResize();
             moved = true;
@@ -587,7 +648,7 @@ public class ProjectorHud {
         public boolean onMouseRelease(int mouseButton) {
             if (!dragging) return false;
             dragging = false;
-            savePosition();
+            saveConfig(false);
             return true;
         }
 
@@ -598,11 +659,15 @@ public class ProjectorHud {
 
     public static class Interactive extends ModularScreen {
 
-        private final List<NumberEntryWidget> entries;
+        private final ProjectorSettings settings;
 
-        public Interactive(String theme, List<NumberEntryWidget> entries) {
-            super(ScienceNotLeisure.MODID, panel(true, entries));
-            this.entries = entries;
+        public Interactive(String theme) {
+            this(theme, new ProjectorSettings(INNER));
+        }
+
+        private Interactive(String theme, ProjectorSettings settings) {
+            super(ScienceNotLeisure.MODID, panel(settings));
+            this.settings = settings;
             useTheme(theme);
             drawDarkBackground(false);
             pausesGame(false);
@@ -613,27 +678,40 @@ public class ProjectorHud {
         @Override
         public void onUpdate() {
             super.onUpdate();
-            if (moved && !Mouse.isButtonDown(0)) savePosition();
-            if (!shown()) {
+            if (moved && !Mouse.isButtonDown(0)) saveConfig(false);
+            if (!shown() || !ClientConfig.projector.toggleHud && !held() && !getContext().isFocused()) close();
+        }
+
+        @Override
+        public boolean onKeyPressed(char typedChar, int keyCode) {
+            if (keyCode == Keyboard.KEY_ESCAPE) {
+                if (Keyboard.isRepeatEvent()) return true;
+                if (getContext().isFocused()) {
+                    // Let the field apply its own Escape policy before the screen handles a second press.
+                    super.onKeyPressed(typedChar, keyCode);
+                    return true;
+                }
                 close();
-                return;
+                return true;
             }
-            if (held()) return;
-            for (NumberEntryWidget entry : entries) if (entry.isEditing()) return;
-            close();
+            if (ClientConfig.projector.toggleHud && keyCode > 0 && keyCode == HOLD.getKeyCode()) {
+                if (!Keyboard.isRepeatEvent()) close();
+                return true;
+            }
+            return super.onKeyPressed(typedChar, keyCode);
         }
 
         @Override
         public void onClose() {
             super.onClose();
-            savePosition();
+            saveConfig(settings.changed());
         }
     }
 
-    private static void savePosition() {
-        if (!moved) return;
+    private static void saveConfig(boolean settingsChanged) {
+        if (!moved && !settingsChanged) return;
+        if (moved) floating = null;
         moved = false;
         ConfigRegistry.save(ClientConfig.class);
-        floating = null;
     }
 }
