@@ -26,9 +26,7 @@ import org.lwjgl.util.glu.GLU;
 import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.drawable.GuiDraw;
-import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
-import com.cleanroommc.modularui.theme.WidgetTheme;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.widget.Widget;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -37,9 +35,8 @@ import com.gtnllib.client.fx.world.FxVoxelOutline;
 import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.AE2Theme;
 import com.gtnllib.gui.theme.ae2.AE2Draw;
-import com.gtnllib.gui.theme.ae2.AE2Look;
+import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.theme.ae2.AE2Variant;
-import com.gtnllib.gui.theme.ae2.IconSource;
 import com.gtnllib.gui.widget.IconButton;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
@@ -93,26 +90,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private enum Guides {
 
-        SIZE,
-        GRID,
-        OFF;
+        SIZE(AE2Icon.DIMENSIONS),
+        GRID(AE2Icon.GRID),
+        OFF(AE2Icon.GUIDES_OFF);
 
-        private final IconSource icon = this::drawIcon;
+        private final AE2Icon icon;
 
-        private void drawIcon(GuiContext context, WidgetTheme theme, AE2Look look, int x, int y, boolean enabled) {
-            int color = look.listMuted();
-            for (int i = 2; i <= 14; i += this == GRID ? 4 : 12) {
-                GuiDraw.drawRect(x + i, y + 2, 1, 13, color);
-                GuiDraw.drawRect(x + 2, y + i, 13, 1, color);
-            }
-            if (this == SIZE) {
-                for (int i = 5; i < 14; i += 3) {
-                    GuiDraw.drawRect(x + i, y + 2, 1, 3, color);
-                    GuiDraw.drawRect(x + 2, y + i, 3, 1, color);
-                }
-            } else if (this == OFF) {
-                for (int i = 2; i <= 14; i++) GuiDraw.drawRect(x + i, y + 16 - i, 1, 1, color);
-            }
+        Guides(AE2Icon icon) {
+            this.icon = icon;
         }
     }
 

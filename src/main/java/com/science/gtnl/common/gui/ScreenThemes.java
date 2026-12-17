@@ -3,6 +3,7 @@ package com.science.gtnl.common.gui;
 import org.jetbrains.annotations.Nullable;
 
 import com.gtnllib.gui.theme.AE2Theme;
+import com.gtnllib.gui.theme.PaletteThemes;
 import com.gtnllib.gui.theme.ScreenTheme;
 import com.gtnllib.gui.theme.ae2.AE2Variant;
 import com.science.gtnl.common.gui.equipment.EquipmentTheme;
@@ -57,7 +58,7 @@ public class ScreenThemes {
     }
 
     private static @Nullable String selected(String customTheme, @Nullable String fallback) {
-        String id = customTheme.trim();
+        String id = PaletteThemes.resolveConfigurationValue(customTheme.trim());
         AE2Variant variant = AE2Theme.variant(id);
         return variant != null && variant.id.equals(id) ? id : fallback;
     }
