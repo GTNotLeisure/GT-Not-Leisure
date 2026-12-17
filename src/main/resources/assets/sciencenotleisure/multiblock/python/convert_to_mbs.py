@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import struct
 from pathlib import Path
 
+from mbs_codec import write_mbs
 
-MAGIC = b"MBS1"
+
 PYTHON_DIR = Path(__file__).resolve().parent
 RESOURCE_MULTIBLOCK_ROOT = PYTHON_DIR.parent
 SOURCE_MULTIBLOCK_ROOT = PYTHON_DIR.parents[6] / "multiblock"
@@ -12,36 +12,12 @@ INPUT_FILE = PYTHON_DIR / "input.txt"
 
 
 def parse_mb_text(text: str) -> list[list[str]]:
-    """将现有 .mb 文本解析为二维结构数组。"""
+    """Parse an existing .mb source."""
     rows = []
     for line in text.splitlines():
         if line:
             rows.append(line.split(","))
     return rows
-
-
-def write_mbs(path: Path, structure: list[list[str]]) -> None:
-    """将结构写入 .mbs 二进制文件，使用字符串表减少重复内容。"""
-    string_table: list[str] = []
-    string_indexes: dict[str, int] = {}
-    for row in structure:
-        for cell in row:
-            if cell not in string_indexes:
-                string_indexes[cell] = len(string_table)
-                string_table.append(cell)
-
-    with path.open("wb") as handle:
-        handle.write(MAGIC)
-        handle.write(struct.pack(">i", len(string_table)))
-        for cell in string_table:
-            encoded = cell.encode("utf-8")
-            handle.write(struct.pack(">i", len(encoded)))
-            handle.write(encoded)
-        handle.write(struct.pack(">i", len(structure)))
-        for row in structure:
-            handle.write(struct.pack(">i", len(row)))
-            for cell in row:
-                handle.write(struct.pack(">i", string_indexes[cell]))
 
 
 def convert_existing_mb_file(path: Path) -> Path:

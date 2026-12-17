@@ -1,45 +1,21 @@
 from __future__ import annotations
 
-import struct
 from pathlib import Path
 
+from mbs_codec import write_mbs
 
-MAGIC = b"MBS1"
+
 PYTHON_DIR = Path(__file__).resolve().parent
 RESOURCE_MULTIBLOCK_ROOT = PYTHON_DIR.parent
 
 
 def parse_txt_text(text: str) -> list[list[str]]:
-    """将 decompile_mbs.py 输出的文本解析为二维结构数组。"""
+    """Parse text emitted by decompile_mbs.py."""
     rows: list[list[str]] = []
     for line in text.splitlines():
         if line:
             rows.append(line.split(","))
     return rows
-
-
-def write_mbs(path: Path, structure: list[list[str]]) -> None:
-    """将二维结构数组写入 .mbs 二进制文件。"""
-    string_table: list[str] = []
-    string_indexes: dict[str, int] = {}
-    for row in structure:
-        for cell in row:
-            if cell not in string_indexes:
-                string_indexes[cell] = len(string_table)
-                string_table.append(cell)
-
-    with path.open("wb") as handle:
-        handle.write(MAGIC)
-        handle.write(struct.pack(">i", len(string_table)))
-        for cell in string_table:
-            encoded = cell.encode("utf-8")
-            handle.write(struct.pack(">i", len(encoded)))
-            handle.write(encoded)
-        handle.write(struct.pack(">i", len(structure)))
-        for row in structure:
-            handle.write(struct.pack(">i", len(row)))
-            for cell in row:
-                handle.write(struct.pack(">i", string_indexes[cell]))
 
 
 def compile_file(path: Path) -> Path:

@@ -8,6 +8,8 @@ import java.util.List;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import com.gtnewhorizon.structurelib.alignment.IAlignmentLimits;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
@@ -46,7 +48,8 @@ public class GenerationEarthEngine extends MultiMachineBase<GenerationEarthEngin
     private static final int DEPTH_OFF_SET = 17;
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String GEE_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/generation_earth_engine";
-    private static final String[][] shape = StructureUtils.readStructureFromFile(GEE_STRUCTURE_FILE_PATH);
+    private static final Supplier<IStructureDefinition<GenerationEarthEngine>> STRUCTURE = Suppliers
+        .memoize(GenerationEarthEngine::buildStructure);
 
     public GenerationEarthEngine(String aName) {
         super(aName);
@@ -73,6 +76,11 @@ public class GenerationEarthEngine extends MultiMachineBase<GenerationEarthEngin
 
     @Override
     public IStructureDefinition<GenerationEarthEngine> getStructureDefinition() {
+        return STRUCTURE.get();
+    }
+
+    private static IStructureDefinition<GenerationEarthEngine> buildStructure() {
+        String[][] shape = StructureUtils.loadStructure(GEE_STRUCTURE_FILE_PATH);
         return StructureDefinition.<GenerationEarthEngine>builder()
             .addShape(STRUCTURE_PIECE_MAIN, StructureUtility.transpose(shape))
             .addElement('A', Casings.AdvancedIridiumPlatedMachineCasing.asElement())
