@@ -495,10 +495,15 @@ public class ProjectorHud {
     }
 
     private static void move(int axis, int value) {
-        if (!movable() || value == coordinate(axis)) return;
+        if (!movable()) return;
+        int previous = coordinate(axis);
+        if (value == previous) return;
         ProjectorPlan plan = ProjectorClient.plan;
         Minecraft mc = Minecraft.getMinecraft();
-        ProjectorInput.edit(copy -> {
+        int step = ModularScreen.getCurrent()
+            .getContext()
+            .isFocused() ? 0 : value - previous;
+        ProjectorInput.edit(axis, step, copy -> {
             if (plan.state == ProjectorPlan.State.FOLLOW) {
                 copy.facing = ProjectorClient.facing;
                 copy.dimension = mc.thePlayer.dimension;
@@ -678,12 +683,17 @@ public class ProjectorHud {
         @Override
         public void onUpdate() {
             super.onUpdate();
+            if (!getContext().isFocused()) ProjectorHistory.finishTyping();
             if (moved && !Mouse.isButtonDown(0)) saveConfig(false);
             if (!shown() || !ClientConfig.projector.toggleHud && !held() && !getContext().isFocused()) close();
         }
 
         @Override
         public boolean onKeyPressed(char typedChar, int keyCode) {
+            if (!getContext().isFocused() && ProjectorInput.historyKey(keyCode)) {
+                ProjectorInput.restore(keyCode);
+                return true;
+            }
             if (keyCode == Keyboard.KEY_ESCAPE) {
                 if (Keyboard.isRepeatEvent()) return true;
                 if (getContext().isFocused()) {
@@ -704,6 +714,7 @@ public class ProjectorHud {
         @Override
         public void onClose() {
             super.onClose();
+            ProjectorHistory.finishTyping();
             saveConfig(settings.changed());
         }
     }

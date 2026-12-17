@@ -358,6 +358,29 @@ public class ClientConfig {
     @Comment("Multiblock projector")
     public static class Projector {
 
+        public enum LayerStart {
+
+            BOTTOM(1, false),
+            TOP(1, true),
+            NORTH(2, false),
+            SOUTH(2, true),
+            WEST(0, false),
+            EAST(0, true);
+
+            public final int axis;
+            public final boolean fromMax;
+
+            LayerStart(int axis, boolean fromMax) {
+                this.axis = axis;
+                this.fromMax = fromMax;
+            }
+        }
+
+        @Comment("World face from which the projector preview counts layers")
+        @LangKey("gtnl.gui.config.client.projector_layer_start")
+        @DefaultEnum("BOTTOM")
+        public LayerStart layerStart = LayerStart.BOTTOM;
+
         @Comment("Projector preview: outline connected hatch spots as one shape instead of one box per block")
         @LangKey("gtnl.gui.config.client.projector_merge_outlines")
         @DefaultBoolean(true)

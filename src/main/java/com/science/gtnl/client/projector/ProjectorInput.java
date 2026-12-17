@@ -5,6 +5,7 @@ import java.util.function.UnaryOperator;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.player.EntityPlayer;
@@ -23,6 +24,7 @@ import com.gtnewhorizon.gtnhlib.eventbus.Phase;
 import com.gtnewhorizon.gtnhlib.util.AboveHotbarHUD;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.packet.OpenProjectorPacket;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
@@ -63,6 +65,13 @@ public class ProjectorInput {
         boolean rotate = ROTATE.isPressed(), display = DISPLAY.isPressed(), open = OPEN.isPressed(),
             lock = LOCK.isPressed();
         if (mc.currentScreen != null || mc.thePlayer == null) return;
+        if (Keyboard.getEventKeyState() && historyKey(Keyboard.getEventKey())) {
+            ItemStack held = mc.thePlayer.getCurrentEquippedItem();
+            if (held != null && held.getItem() instanceof MultiblockProjector && ProjectorClient.location == 0) {
+                restore(Keyboard.getEventKey());
+                return;
+            }
+        }
         KeyBinding pickBlock = mc.gameSettings.keyBindPickBlock;
         if (pickBlock.getKeyCode() > 0 && Keyboard.getEventKeyState()
             && Keyboard.getEventKey() == pickBlock.getKeyCode()
@@ -178,9 +187,28 @@ public class ProjectorInput {
         edit(copy -> ProjectorClient.reorient(copy, next, ProjectorClient.structure));
     }
 
+    public static boolean historyKey(int code) {
+        return (code == Keyboard.KEY_Z || code == Keyboard.KEY_Y) && GuiScreen.isCtrlKeyDown();
+    }
+
+    public static void restore(int code) {
+        ProjectorPlan plan = ProjectorClient.plan;
+        if (Keyboard.isRepeatEvent() || plan == null || !plan.hasMachine() || plan.isPlaced() && !ProjectorHud.shown())
+            return;
+        ProjectorHistory history = ProjectorHistory.open(ProjectorClient.location, plan);
+        if (history.restore(plan, code == Keyboard.KEY_Y)) ProjectorClient.send(plan);
+    }
+
     public static void edit(Consumer<ProjectorPlan> change) {
-        ProjectorPlan next = ProjectorClient.plan.copy();
+        edit(-1, 0, change);
+    }
+
+    public static void edit(int axis, int step, Consumer<ProjectorPlan> change) {
+        ProjectorPlan plan = ProjectorClient.plan;
+        ProjectorPlan next = plan.copy();
         change.accept(next);
+        ProjectorHistory.open(ProjectorClient.location, plan)
+            .recordMove(next, axis, step);
         ProjectorClient.send(next);
     }
 

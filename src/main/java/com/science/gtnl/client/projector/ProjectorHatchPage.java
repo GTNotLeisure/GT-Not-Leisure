@@ -27,6 +27,7 @@ import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 import com.science.gtnl.config.ClientConfig;
+import com.science.gtnl.config.ClientConfig.Projector.LayerStart;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -51,7 +52,9 @@ public class ProjectorHatchPage {
     private boolean configChanged;
     private ProjectorStructure ordered;
     private int[] spots = new int[0];
+    private Supplier<ExtendedFacing> facing;
     private ExtendedFacing placedFor;
+    private LayerStart orderedFrom;
     private String[] places = new String[0];
     private int[] layers = new int[0];
     private HatchSlot groupedFor;
@@ -61,8 +64,14 @@ public class ProjectorHatchPage {
         IntConsumer select) {
         this.structure = structure;
         this.working = working;
+        facing = () -> working.facing;
         this.selected = selected;
         this.select = select;
+    }
+
+    public ProjectorHatchPage facing(Supplier<ExtendedFacing> facing) {
+        this.facing = facing;
+        return this;
     }
 
     public void step(int direction) {
@@ -689,21 +698,28 @@ public class ProjectorHatchPage {
     }
 
     private int[] spots(ProjectorStructure current) {
-        if (current != ordered || working.facing != placedFor) {
+        LayerStart start = ClientConfig.projector.layerStart;
+        ExtendedFacing next = facing.get();
+        if (current != ordered || next != placedFor || orderedFrom != start) {
             ordered = current;
-            placedFor = working.facing;
-            int[] bounds = current.worldBounds(working.facing);
+            placedFor = next;
+            orderedFrom = start;
+            int[] bounds = current.worldBounds(next);
             int[] offset = new int[3];
             IntArrayList cells = new IntArrayList();
             for (int cell = 0; cell < current.size; cell++) {
                 if (current.slots[cell] >= 0) cells.add(cell);
             }
             int[][] world = new int[current.size][];
+            layers = new int[current.size];
             for (int cell : cells) {
-                working.facing.getWorldOffset(new int[] { current.a[cell], current.b[cell], current.c[cell] }, offset);
+                next.getWorldOffset(new int[] { current.a[cell], current.b[cell], current.c[cell] }, offset);
                 world[cell] = offset.clone();
+                int axis = start.axis;
+                layers[cell] = start.fromMax ? bounds[axis + 3] - offset[axis] + 1 : offset[axis] - bounds[axis] + 1;
             }
             cells.sort((first, second) -> {
+                if (layers[first] != layers[second]) return Integer.compare(layers[first], layers[second]);
                 int[] one = world[first], two = world[second];
                 if (one[1] != two[1]) return Integer.compare(one[1], two[1]);
                 if (one[2] != two[2]) return Integer.compare(one[2], two[2]);
@@ -711,11 +727,7 @@ public class ProjectorHatchPage {
             });
             spots = cells.toIntArray();
             places = new String[current.size];
-            layers = new int[current.size];
-            for (int cell : spots) {
-                places[cell] = placeWords(world[cell], bounds);
-                layers[cell] = world[cell][1] - bounds[1] + 1;
-            }
+            for (int cell : spots) places[cell] = placeWords(world[cell], bounds);
         }
         return spots;
     }
@@ -727,7 +739,7 @@ public class ProjectorHatchPage {
     }
 
     private String placeWords(int[] world, int[] bounds) {
-        ForgeDirection front = working.facing.getDirection();
+        ForgeDirection front = placedFor.getDirection();
         if (front.offsetY != 0) return StatCollector.translateToLocal(LANG + "place.center");
         double x = world[0] - (bounds[0] + bounds[3]) / 2.0, z = world[2] - (bounds[2] + bounds[5]) / 2.0;
         double depth = x * front.offsetX + z * front.offsetZ, side = x * front.offsetZ - z * front.offsetX;

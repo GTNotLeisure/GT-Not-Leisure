@@ -142,6 +142,7 @@ public class ProjectorClient {
         plan = null;
         planTag = null;
         inFlight.clear();
+        ProjectorHistory.clear();
         lastClick = -CLICK_GAP;
         spot = null;
         focus = new int[0];
@@ -294,6 +295,7 @@ public class ProjectorClient {
         next.y = hit.blockY;
         next.z = hit.blockZ;
         next.state = ProjectorPlan.State.LOCKED;
+        ProjectorHistory.clear();
         send(next);
         ScienceNotLeisure.network.sendToServer(new ProjectorReadPacket(location, hit.blockX, hit.blockY, hit.blockZ));
         ItemStack stack = ProjectorMachines.stackOf(id);
@@ -329,6 +331,8 @@ public class ProjectorClient {
                     next.y = y;
                     next.z = z;
                     next.state = ProjectorPlan.State.LOCKED;
+                    ProjectorHistory.open(location, plan)
+                        .record(next);
                     send(next);
                 }
             }
@@ -336,6 +340,8 @@ public class ProjectorClient {
                 if (sneaking) {
                     next.facing = ProjectorOrientation.rotateY(plan.facing, -quadrant(player), validFacings());
                     next.state = ProjectorPlan.State.FOLLOW;
+                    ProjectorHistory.open(location, plan)
+                        .record(next);
                     send(next);
                 } else open();
             }
@@ -389,31 +395,56 @@ public class ProjectorClient {
             visible = true;
             return;
         }
-        Vec3 start = eye(player), look = player.getLook(1f);
-        int reach = ClientConfig.projector.reach;
-        MovingObjectPosition hit = trace(mc.theWorld, start, look, reach);
-        int[] bounds = single;
-        int pivotX = plan.centerPivot ? Math.floorDiv(bounds[0] + bounds[3], 2) : 0;
-        int pivotZ = plan.centerPivot ? Math.floorDiv(bounds[2] + bounds[5], 2) : 0;
-        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {
-            // Keep the endpoint in the air even when ground snapping is enabled.
-            x = MathHelper.floor_double(start.xCoord + look.xCoord * reach) - pivotX;
-            y = MathHelper.floor_double(start.yCoord + look.yCoord * reach) + plan.verticalOffset;
-            z = MathHelper.floor_double(start.zCoord + look.zCoord * reach) - pivotZ;
-        } else if (plan.groundSnap) {
-            snap(mc.theWorld, hit.blockX - pivotX, hit.blockZ - pivotZ, hit.blockY, bounds);
-        } else {
-            ForgeDirection side = ForgeDirection.getOrientation(hit.sideHit);
-            x = hit.blockX + side.offsetX - pivotX;
-            z = hit.blockZ + side.offsetZ - pivotZ;
-            y = hit.blockY + side.offsetY + plan.verticalOffset;
-        }
+        Placement target = followTarget(mc, plan, all);
+        x = target.x;
+        y = target.y;
+        z = target.z;
+        floating = target.floating;
+        unloadedGround = target.unloadedGround;
         tooHigh = y + all[4] > ProjectorPlan.MAX_Y;
         tooLow = y + all[1] < 0;
         followed = visible = true;
     }
 
-    private static void snap(World world, int column, int row, int hitY, int[] bounds) {
+    public record Placement(int x, int y, int z, int floating, boolean unloadedGround) {}
+
+    public record Aim(int x, int y, int z, boolean ground, ForgeDirection side) {}
+
+    public static Aim aim(Minecraft mc, ProjectorPlan plan, int[] bounds) {
+        EntityPlayer player = mc.thePlayer;
+        Vec3 start = eye(player), look = player.getLook(1f);
+        int reach = ClientConfig.projector.reach;
+        MovingObjectPosition hit = trace(mc.theWorld, start, look, reach);
+        int pivotX = plan.centerPivot ? Math.floorDiv(bounds[0] + bounds[3], 2) : 0;
+        int pivotZ = plan.centerPivot ? Math.floorDiv(bounds[2] + bounds[5], 2) : 0;
+        boolean onBlock = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
+        boolean ground = onBlock && plan.groundSnap;
+        ForgeDirection side = onBlock ? ForgeDirection.getOrientation(hit.sideHit) : ForgeDirection.UNKNOWN;
+        int x, y, z;
+        if (onBlock) {
+            x = hit.blockX + (ground ? 0 : side.offsetX);
+            y = hit.blockY + (ground ? 0 : side.offsetY);
+            z = hit.blockZ + (ground ? 0 : side.offsetZ);
+        } else {
+            x = MathHelper.floor_double(start.xCoord + look.xCoord * reach);
+            y = MathHelper.floor_double(start.yCoord + look.yCoord * reach);
+            z = MathHelper.floor_double(start.zCoord + look.zCoord * reach);
+        }
+        return new Aim(x - pivotX, y, z - pivotZ, ground, side);
+    }
+
+    public static Placement followTarget(Minecraft mc, ProjectorPlan plan, int[] bounds) {
+        Aim aim = aim(mc, plan, bounds);
+        // Sample terrain under the final footprint, then apply the vertical section alignment.
+        int x = plan.chunkSnap[0].align(aim.x + plan.offsetX, bounds[0], bounds[3]);
+        int z = plan.chunkSnap[2].align(aim.z + plan.offsetZ, bounds[2], bounds[5]);
+        if (aim.ground) return snap(mc.theWorld, x, z, aim.y, bounds, plan);
+        int y = plan.chunkSnap[1].align(aim.y + plan.verticalOffset, bounds[1], bounds[4]);
+        return new Placement(x, y, z, 0, false);
+    }
+
+    private static Placement snap(World world, int column, int row, int hitY, int[] bounds, ProjectorPlan plan) {
+        boolean unloadedGround = false;
         GROUND.fit((bounds[3] - bounds[0] + 1) * (bounds[5] - bounds[2] + 1));
         int highest = Integer.MIN_VALUE, lowest = Integer.MAX_VALUE;
         for (int gx = column + bounds[0]; gx <= column + bounds[3]; gx++) {
@@ -428,10 +459,10 @@ public class ProjectorClient {
             }
         }
         if (highest == Integer.MIN_VALUE) highest = lowest = hitY;
-        x = column;
-        z = row;
-        y = highest + 1 - bounds[1] + Math.max(0, plan.verticalOffset);
-        floating = y + bounds[1] - (lowest + 1);
+        int base = highest + 1 - bounds[1];
+        int y = plan.chunkSnap[1].align(base + Math.max(0, plan.verticalOffset), bounds[1], bounds[4]);
+        if (y < base) y += 16;
+        return new Placement(column, y, row, y + bounds[1] - (lowest + 1), unloadedGround);
     }
 
     public static void chunkReceived(int chunkX, int chunkZ) {

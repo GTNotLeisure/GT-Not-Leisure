@@ -78,7 +78,8 @@ public class ProjectorWidgets {
             public void openMenu(boolean soft) {
                 boolean opening = !isOpen();
                 super.openMenu(soft);
-                if (opening && getMenu().isValid()) PanelScale.bindMenu(getMenu(), () -> ClientConfig.projector.guiScale);
+                if (opening && getMenu().isValid())
+                    PanelScale.bindMenu(getMenu(), () -> ClientConfig.projector.guiScale);
             }
         }.wheel(true);
         dropdown.optionToWidget((value, forShown) -> option.apply(value))

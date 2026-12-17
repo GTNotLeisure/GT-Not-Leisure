@@ -36,6 +36,32 @@ public class ProjectorPlan {
         ANCHORED
     }
 
+    public enum ChunkSnap {
+
+        OFF,
+        EDGE,
+        BOUNDARY_CENTER,
+        CHUNK_CENTER;
+
+        public int align(int origin, int min, int max) {
+            if (this == OFF) return origin;
+            if (this == EDGE) {
+                int low = nearestEdge(origin + min) - min;
+                int high = nearestEdge(origin + max + 1) - max - 1;
+                return Math.abs(low - origin) <= Math.abs(high - origin) ? low : high;
+            }
+            // Work in half blocks so odd spans keep the side of the pivot targeted by the player.
+            int center = 2 * origin + min + max + 1;
+            int shift = this == CHUNK_CENTER ? 16 : 0;
+            int delta = Math.floorDiv(center - shift + 16, 32) * 32 + shift - center;
+            return origin + delta / 2;
+        }
+
+        private static int nearestEdge(int coordinate) {
+            return Math.floorDiv(coordinate + 8, 16) * 16;
+        }
+    }
+
     public enum Display {
         BOX,
         DIFFERENCE,
@@ -57,7 +83,9 @@ public class ProjectorPlan {
     public State state = State.IDLE;
     public int dimension, x, y, z;
     public boolean groundSnap = true, centerPivot;
-    public int verticalOffset;
+    public final ChunkSnap[] chunkSnap = { ChunkSnap.OFF, ChunkSnap.OFF, ChunkSnap.OFF };
+    private static final String[] SNAP_KEYS = { "ChunkSnapX", "ChunkSnapY", "ChunkSnapZ" };
+    public int offsetX, verticalOffset, offsetZ;
     public Display display = Display.DIFFERENCE;
     public StructureAnimationStyle buildStyle = StructureAnimationStyle.REVEAL;
     // Copies along world X, Y and Z; a negative count stacks towards the negative side, and -1 means the same as 1.
@@ -271,6 +299,8 @@ public class ProjectorPlan {
 
     public void clear() {
         selectMachine(0);
+        offsetX = offsetZ = 0;
+        for (int axis = 0; axis < 3; axis++) chunkSnap[axis] = ChunkSnap.OFF;
         state = State.IDLE;
     }
 
@@ -390,7 +420,12 @@ public class ProjectorPlan {
         tag.setInteger("Y", y);
         tag.setInteger("Z", z);
         tag.setBoolean("Ground", groundSnap);
+        for (int axis = 0; axis < 3; axis++) {
+            if (chunkSnap[axis] != ChunkSnap.OFF) tag.setString(SNAP_KEYS[axis], chunkSnap[axis].name());
+        }
         tag.setBoolean("Center", centerPivot);
+        if (offsetX != 0) tag.setInteger("OffsetX", offsetX);
+        if (offsetZ != 0) tag.setInteger("OffsetZ", offsetZ);
         tag.setInteger("Offset", verticalOffset);
         tag.setString("Display", display.name());
         tag.setString("BuildStyle", buildStyle.name());
@@ -446,7 +481,14 @@ public class ProjectorPlan {
         y = clampY(tag.getInteger("Y"));
         z = tag.getInteger("Z");
         groundSnap = !tag.hasKey("Ground") || tag.getBoolean("Ground");
+        for (int axis = 0; axis < 3; axis++) {
+            chunkSnap[axis] = tag.hasKey(SNAP_KEYS[axis])
+                ? parse(ChunkSnap.class, tag.getString(SNAP_KEYS[axis]), ChunkSnap.OFF)
+                : ChunkSnap.OFF;
+        }
         centerPivot = tag.getBoolean("Center");
+        offsetX = MathHelper.clamp_int(tag.getInteger("OffsetX"), -MAX_OFFSET, MAX_OFFSET);
+        offsetZ = MathHelper.clamp_int(tag.getInteger("OffsetZ"), -MAX_OFFSET, MAX_OFFSET);
         verticalOffset = MathHelper.clamp_int(tag.getInteger("Offset"), -MAX_OFFSET, MAX_OFFSET);
         display = parse(Display.class, tag.getString("Display"), Display.DIFFERENCE);
         buildStyle = parse(StructureAnimationStyle.class, tag.getString("BuildStyle"), StructureAnimationStyle.REVEAL);

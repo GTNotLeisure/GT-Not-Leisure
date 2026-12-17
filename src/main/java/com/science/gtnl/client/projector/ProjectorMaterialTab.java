@@ -40,7 +40,8 @@ public class ProjectorMaterialTab {
     }
 
     public Widget<?> build() {
-        return new IconRowList(this::rows).sizeRel(1f);
+        return new IconRowList(this::rows).scrollLabels(true)
+            .sizeRel(1f);
     }
 
     public void refreshInventory(EntityPlayer player) {

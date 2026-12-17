@@ -8,12 +8,19 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
 import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.text;
 
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
+import java.util.function.Supplier;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
+
+import org.lwjgl.input.Keyboard;
 
 import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
@@ -33,6 +40,8 @@ import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.AE2Theme;
+import com.gtnllib.gui.theme.PaletteThemes;
+import com.gtnllib.gui.theme.ae2.AE2ButtonPainter;
 import com.gtnllib.gui.theme.ae2.AE2Draw;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.theme.ae2.AE2Look;
@@ -54,6 +63,7 @@ import com.science.gtnl.common.projector.ProjectorSimulation;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.config.ClientConfig;
+import com.science.gtnl.config.ClientConfig.Projector.LayerStart;
 import com.science.gtnl.config.ConfigRegistry;
 
 import cpw.mods.fml.relauncher.Side;
@@ -64,7 +74,7 @@ public class ProjectorGui extends ModularPanel {
 
     public static final String LANG = "gtnl.projector.gui.";
     public static final int MACHINES = 0, PARAMETERS = 1, HATCHES = 2, MATERIALS = 3;
-    private static final int SETTINGS = 4;
+    private static final int SETTINGS = 4, CHUNKS = 5;
     private static final String NAME = "multiblock_projector";
     private static final int WIDTH = MultiblockProjector.GUI_WIDTH, HEIGHT = MultiblockProjector.GUI_HEIGHT;
     private static final int BODY_LEFT = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP,
@@ -75,25 +85,27 @@ public class ProjectorGui extends ModularPanel {
     public static final int RIGHT_WIDTH = 176, PAGE_HEIGHT = BODY_HEIGHT - LINE - BUTTON - 8;
     private static final int PREVIEW_WIDTH = CONTENT_WIDTH - RIGHT_WIDTH - 6;
     private static final String[] TAB_NAMES = { "tab_machines", "tab_parameters", "tab_hatches", "tab_materials",
-        "settings" };
+        "settings", "tab_chunks" };
     private static final AE2Icon[] TAB_ICONS = { AE2Icon.BLOCK, AE2Icon.GEAR, AE2Icon.PROCESSOR, AE2Icon.FILE };
+    private static LayerStart lastLayerStart;
     private static int lastPage = -1, lastLayerMachine, lastLayer = ProjectorPreviewWidget.ALL_LAYERS;
 
     public final ProjectorPlan working;
     public final ProjectorHatchPage hatches;
-    public final AE2Look look;
-    public final AE2Variant variant;
-    public final int muted, wellWidth;
+    public AE2Look look;
+    public AE2Variant variant;
+    public int muted, wellWidth;
     public boolean configChanged;
     private final int location;
     private final ProjectorPlan stored;
-    private final String themeId = ScreenThemes.projector();
+    private final ProjectorHistory history;
+    private String themeId;
     private final ProjectorPreviewWidget preview;
     private final ProjectorMachineTab machines;
     private final ProjectorSettings settings = new ProjectorSettings(RIGHT_WIDTH);
     private final ProjectorMaterialTab materials = new ProjectorMaterialTab(this);
     private ProjectorStructure shown;
-    private int page, ticks;
+    private int page, ticks, positionedMachine;
     private final FadingNotice notice = new FadingNotice().duration(NOTICE_MILLIS);
     private boolean hasSelection, displayChosen;
     private int selectedA, selectedB, selectedC;
@@ -104,16 +116,14 @@ public class ProjectorGui extends ModularPanel {
         PanelScale.bindCentered(this, () -> ClientConfig.projector.guiScale);
         background(AE2PanelPainter.panelBackground(this, BODY_LEFT, BODY_RIGHT)).disableThemeBackground(true)
             .disableHoverThemeBackground(true);
-        look = AE2Look.ofTheme(themeId);
-        variant = look.variant();
-        muted = look.listMuted();
-        wellWidth = look.isAE2() ? RIGHT_WIDTH - IconRowList.AE2_SCROLL_COLUMN : RIGHT_WIDTH;
         EntityPlayer player = data.getPlayer();
         int index = data.getSlotIndex();
         location = data.getInventoryType() == InventoryTypes.BAUBLES ? -index - 1
             : index == player.inventory.currentItem ? 0 : index + 1;
         stored = ProjectorPlan.read(data.getUsedItemStack());
         working = stored.copy();
+        history = ProjectorHistory.open(location, working);
+        positionedMachine = stored.machine;
         machines = new ProjectorMachineTab(this);
         refreshInventory(player);
         if (!working.hasMachine() && machines.firstCarried() > 0) selectMachine(machines.firstCarried());
@@ -127,11 +137,23 @@ public class ProjectorGui extends ModularPanel {
             page = HATCHES;
         }
         preview = new ProjectorPreviewWidget(this::structure).selection(this::selectedCell, this::select)
-            .markers(() -> ClientConfig.projector.hatchOutlines || page == HATCHES, working)
+            .history(history)
+            .markers(() -> ClientConfig.projector.hatchOutlines || activePage() == HATCHES, working)
             .facing(() -> working.hasMachine() ? working.facing : null)
-            .focusKind(() -> page == MATERIALS ? materials.focusKind : -1);
-        if (working.machine == lastLayerMachine) preview.restoreLayer(lastLayer);
-        hatches = new ProjectorHatchPage(this::structure, working, this::selectedCell, this::select);
+            .focusKind(() -> activePage() == MATERIALS ? materials.focusKind : -1);
+        if (working.machine == lastLayerMachine && ClientConfig.projector.layerStart == lastLayerStart)
+            preview.restoreLayer(lastLayer);
+        hatches = new ProjectorHatchPage(this::structure, working, this::selectedCell, this::select)
+            .facing(preview::previewFacing);
+        buildContent();
+    }
+
+    private void buildContent() {
+        themeId = ScreenThemes.projector();
+        look = AE2Look.ofTheme(themeId);
+        variant = look.variant();
+        muted = look.listMuted();
+        wellWidth = look.isAE2() ? RIGHT_WIDTH - IconRowList.AE2_SCROLL_COLUMN : RIGHT_WIDTH;
         child(
             column().pos(BODY_LEFT + PAD, TOP)
                 .size(CONTENT_WIDTH, CONTENT_HEIGHT)
@@ -147,7 +169,7 @@ public class ProjectorGui extends ModularPanel {
         child(toolbar());
     }
 
-    public ModularScreen screen() {
+    private void themeMenus() {
         int channelMenus = ProjectorParameterTab.CHANNEL_MENUS;
         String[] menus = new String[channelMenus + 5];
         for (int i = 0; i < channelMenus; i++) menus[i] = MENU + "channel_" + i;
@@ -157,6 +179,10 @@ public class ProjectorGui extends ModularPanel {
         menus[channelMenus + 3] = MENU + "casing";
         menus[channelMenus + 4] = MENU + "block";
         AE2Theme.useMenuTheme(themeId, ScienceNotLeisure.MODID, NAME, menus);
+    }
+
+    public ModularScreen screen() {
+        themeMenus();
         return new ModularScreen(ScienceNotLeisure.MODID, this) {
 
             @Override
@@ -213,7 +239,10 @@ public class ProjectorGui extends ModularPanel {
                 Flow.row()
                     .size(PREVIEW_WIDTH, BUTTON)
                     .childPadding(2)
-                    .child(new IconButton(() -> AE2Icon.REMOVE, () -> preview.stepLayer(-1)))
+                    .child(new IconButton(() -> AE2Icon.REMOVE, () -> {
+                        if (GuiScreen.isShiftKeyDown()) preview.showAllLayers();
+                        else preview.stepLayer(-1);
+                    }).addTooltipLine(IKey.lang(LANG + "all_layers_hint")))
                     .child(new LayerLabel())
                     .child(new IconButton(() -> AE2Icon.ADD, () -> preview.stepLayer(1)))
                     .child(
@@ -233,10 +262,11 @@ public class ProjectorGui extends ModularPanel {
         pages.child(onPage(new ProjectorHatchTab(this).build(), HATCHES));
         pages.child(onPage(materials.build(), MATERIALS));
         pages.child(onPage(settings, SETTINGS));
+        pages.child(onPage(new ProjectorChunkTab(this, preview), CHUNKS));
         return column().size(RIGHT_WIDTH, BODY_HEIGHT)
             .childPadding(4)
             .child(
-                IKey.dynamic(() -> StatCollector.translateToLocal(LANG + TAB_NAMES[page]))
+                IKey.dynamic(() -> StatCollector.translateToLocal(LANG + TAB_NAMES[activePage()]))
                     .asWidget()
                     .alignment(Alignment.CenterLeft)
                     .widthRel(1f)
@@ -272,19 +302,61 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private void buildTabs() {
-        PageTabs tabs = new PageTabs(() -> page, index -> page = index).excludeAreaInRecipeViewer(false);
+        PageTabs tabs = new PageTabs(this::activePage, this::openPage).excludeAreaInRecipeViewer(false);
         for (int i = 0; i < TAB_ICONS.length; i++) {
             int index = i;
             tabs.tab(() -> TAB_ICONS[index], () -> StatCollector.translateToLocal(LANG + TAB_NAMES[index]));
         }
-        child(tabs.pos(WIDTH - BODY_RIGHT - AE2Theme.PAGE_TAB_INSET, TABS_TOP));
+        int x = WIDTH - BODY_RIGHT - AE2Theme.PAGE_TAB_INSET;
+        child(tabs.pos(x, TABS_TOP));
+        int top = TABS_TOP + TAB_ICONS.length * AE2Theme.PAGE_TAB_PITCH + 8;
+        PageTabs tools = new PageTabs(() -> -1, index -> {}).excludeAreaInRecipeViewer(false);
+        tools.child(
+            option(
+                AE2Icon.CHUNKS,
+                () -> StatCollector.translateToLocal(LANG + (preview.showsChunks() ? "hide_chunks" : "chunks")),
+                step -> preview.toggleChunks(),
+                preview::showsChunks).tooltipBuilder(lines -> {
+                    lines.addLine(IKey.lang(LANG + (preview.showsChunks() ? "hide_chunks" : "chunks")));
+                    lines.addLine(IKey.lang(LANG + "chunk_drag"));
+                    lines.addLine(IKey.lang(LANG + "chunk_camera"));
+                }));
+        tools.child(
+            option(
+                AE2Icon.LAYERS,
+                () -> StatCollector.translateToLocal(LANG + "layer_start." + ClientConfig.projector.layerStart.name()),
+                step -> {
+                    ClientConfig.projector.layerStart = ProjectorPlan.cycle(ClientConfig.projector.layerStart, step);
+                    preview.showAllLayers();
+                    configChanged = true;
+                },
+                () -> preview.layer() != ProjectorPreviewWidget.ALL_LAYERS));
+        tools.child(option(AE2Icon.THEME, this::themeLabel, step -> {
+            ClientConfig.projector.theme = ProjectorPlan.cycle(ClientConfig.projector.theme, step);
+            configChanged = true;
+        }, () -> false));
+        child(tools.pos(x, top));
+    }
+
+    private static IconButton option(AE2Icon icon, Supplier<String> tooltip, IntConsumer action,
+        BooleanSupplier selected) {
+        IconButton button = ProjectorWidgets.mode(() -> icon, tooltip, action);
+        IDrawable frame = AE2ButtonPainter.pageTab(button, () -> icon, selected);
+        return button.background(frame)
+            .hoverBackground(frame)
+            .disableHoverThemeBackground(true);
+    }
+
+    private String themeLabel() {
+        String key = themeId == null ? "gtnllib.widget_gallery.theme.plain" : PaletteThemes.configurationValue(themeId);
+        return StatCollector.translateToLocalFormatted(LANG + "theme", StatCollector.translateToLocal(key));
     }
 
     private class LayerLabel extends TextWidget<LayerLabel> implements Interactable {
 
         private LayerLabel() {
             super(IKey.dynamic(ProjectorGui.this::layerLabel));
-            alignment(Alignment.Center).size(32, BUTTON);
+            alignment(Alignment.Center).size(56, BUTTON);
         }
 
         @Override
@@ -298,6 +370,12 @@ public class ProjectorGui extends ModularPanel {
         if (GuiScreen.isShiftKeyDown()) {
             hasSelection = false;
             materials.focusKind = -1;
+            working.offsetX = working.offsetZ = 0;
+            if (working.hasMachine() && working.state != ProjectorPlan.State.ANCHORED) {
+                ExtendedFacing initial = ProjectorClient.initialFacing(working.machine);
+                if (initial != working.facing) ProjectorClient.reorient(working, initial, structure());
+            }
+            history.record(working);
             preview.clearViewState();
         }
         preview.resetCamera();
@@ -322,43 +400,81 @@ public class ProjectorGui extends ModularPanel {
             .button(() -> AE2Icon.ARROW_DOWN, () -> StatCollector.translateToLocal(LANG + "lower_one"), () -> raise(-1))
             .add(
                 ProjectorWidgets
-                    .mode(
-                        () -> AE2Icon.DOWNLOAD,
-                        () -> StatCollector.translateToLocal(LANG + "ground_snap"),
-                        step -> working.toggleGroundSnap())
+                    .mode(() -> AE2Icon.DOWNLOAD, () -> StatCollector.translateToLocal(LANG + "ground_snap"), step -> {
+                        working.toggleGroundSnap();
+                        history.record(working);
+                    })
                     .selected(() -> working.groundSnap));
         return ProjectorWidgets.poseButtons(bar, () -> working.facing.getDirection(), this::turnMachine)
             .add(
                 ProjectorWidgets
-                    .mode(
-                        () -> AE2Icon.MINIMIZE,
-                        () -> StatCollector.translateToLocal(LANG + "center_pivot"),
-                        step -> working.centerPivot = !working.centerPivot)
+                    .mode(() -> AE2Icon.MINIMIZE, () -> StatCollector.translateToLocal(LANG + "center_pivot"), step -> {
+                        working.centerPivot = !working.centerPivot;
+                        history.record(working);
+                    })
                     .selected(() -> working.centerPivot))
             .add(
-                new IconButton(() -> AE2Icon.GEAR, () -> page = SETTINGS).selected(() -> page == SETTINGS)
+                new IconButton(() -> AE2Icon.GEAR, () -> openPage(SETTINGS)).selected(() -> activePage() == SETTINGS)
                     .addTooltipLine(StatCollector.translateToLocal(LANG + "settings")))
             .pos(0, 0);
     }
 
+    private int activePage() {
+        return preview.showsChunks() ? CHUNKS : page;
+    }
+
+    private void openPage(int index) {
+        if (preview.showsChunks()) preview.toggleChunks();
+        page = index;
+    }
+
+    @Override
+    public boolean onKeyPressed(char typedChar, int keyCode) {
+        if (!getContext().isFocused() && ProjectorInput.historyKey(keyCode)) {
+            if (!Keyboard.isRepeatEvent()) {
+                preview.finishDrag();
+                if (history.restore(working, keyCode == Keyboard.KEY_Y)) preview.restorePlacement();
+            }
+            return true;
+        }
+        if (keyCode == Keyboard.KEY_ESCAPE && preview.showsChunks() && !getContext().isFocused()) {
+            preview.toggleChunks();
+            return true;
+        }
+        return super.onKeyPressed(typedChar, keyCode);
+    }
+
     private Widget<?> onPage(Widget<?> widget, int index) {
-        return widget.setEnabledIf(w -> page == index);
+        return widget.setEnabledIf(w -> activePage() == index);
     }
 
     @Override
     public void onUpdate() {
         super.onUpdate();
+        if (!getContext().isFocused()) ProjectorHistory.finishTyping();
+        // Replace themed widgets after input dispatch, keeping the plan and preview mesh alive.
+        if (!Objects.equals(themeId, ScreenThemes.projector())) {
+            removeAll();
+            getScreen().useTheme(ScreenThemes.projector());
+            themeOverride(ScreenThemes.projector());
+            buildContent();
+            themeMenus();
+            scheduleResize();
+        }
         if (++ticks % REFRESH_TICKS == 0) refreshInventory(Minecraft.getMinecraft().thePlayer);
-        if (page == MATERIALS) materials.tick(ticks);
+        if (activePage() == MATERIALS) materials.tick(ticks);
     }
 
     private void closed() {
         lastPage = page;
         lastLayerMachine = working.machine;
         lastLayer = preview.layer();
+        lastLayerStart = ClientConfig.projector.layerStart;
+        ProjectorHistory.finishTyping();
+        preview.finishDrag();
         preview.release();
         if (configChanged || hatches.configChanged() || settings.changed()) ConfigRegistry.save(ClientConfig.class);
-        if (working.isPlaced() && working.machine != stored.machine) working.state = ProjectorPlan.State.FOLLOW;
+        if (working.isPlaced() && working.machine != positionedMachine) working.state = ProjectorPlan.State.FOLLOW;
         if (edited()) ProjectorClient.send(location, working);
     }
 
@@ -378,6 +494,9 @@ public class ProjectorGui extends ModularPanel {
         if (id == working.machine) return;
         working.selectMachine(id);
         working.facing = ProjectorClient.initialFacing(id);
+        if (id != stored.machine && working.state == ProjectorPlan.State.LOCKED)
+            working.state = ProjectorPlan.State.FOLLOW;
+        history.reset(working);
         hasSelection = false;
         machines.showMachine();
     }
@@ -386,12 +505,19 @@ public class ProjectorGui extends ModularPanel {
         notice.show(StatCollector.translateToLocal(LANG + key), look.bad() & 0xFFFFFF);
     }
 
+    public void setCoordinate(int axis, int value) {
+        int step = value - preview.coordinate(axis);
+        if (!preview.setCoordinate(axis, value)) return;
+        positionedMachine = working.machine;
+        history.recordMove(working, axis, getContext().isFocused() ? 0 : step);
+    }
+
     private void project() {
         if (!working.hasMachine()) {
             notice("no_machine");
             return;
         }
-        if (!working.isPlaced() || working.machine != stored.machine) {
+        if (!working.isPlaced() || working.machine != positionedMachine) {
             if (working.state == ProjectorPlan.State.IDLE || working.machine != stored.machine) {
                 ProjectorStructure structure = structure();
                 if (!displayChosen)
@@ -400,6 +526,7 @@ public class ProjectorGui extends ModularPanel {
                         : ProjectorPlan.Display.DIFFERENCE;
             }
             working.state = ProjectorPlan.State.FOLLOW;
+            history.record(working);
         }
         sendWorking();
         getScreen().close();
@@ -436,6 +563,7 @@ public class ProjectorGui extends ModularPanel {
     private void clearPlan() {
         if (!ProjectorBuildRequest.confirm(ProjectorBuildRequest.CLEAR_PLAN)) return;
         working.clear();
+        history.reset(working);
         hasSelection = false;
         machines.showMachine();
         sendWorking();
@@ -447,15 +575,21 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private void raise(int step) {
-        if (working.state == ProjectorPlan.State.LOCKED) working.y = ProjectorPlan.clampY(working.y + step);
-        else working.verticalOffset = Math.max(
-            working.groundSnap ? 0 : -ProjectorPlan.MAX_OFFSET,
-            Math.min(ProjectorPlan.MAX_OFFSET, working.verticalOffset + step));
+        setHeight((working.isPlaced() ? working.y : working.verticalOffset) + step);
+    }
+
+    public void setHeight(int value) {
+        if (working.state == ProjectorPlan.State.ANCHORED) return;
+        int previous = working.isPlaced() ? working.y : working.verticalOffset;
+        if (working.isPlaced()) working.y = ProjectorPlan.clampY(value);
+        else working.verticalOffset = Math
+            .max(working.groundSnap ? 0 : -ProjectorPlan.MAX_OFFSET, Math.min(ProjectorPlan.MAX_OFFSET, value));
+        history.recordMove(working, 1, getContext().isFocused() ? 0 : value - previous);
     }
 
     private String projectLabel() {
-        return StatCollector
-            .translateToLocal(LANG + (working.isPlaced() && working.machine == stored.machine ? "apply" : "project"));
+        return StatCollector.translateToLocal(
+            LANG + (working.isPlaced() && working.machine == positionedMachine ? "apply" : "project"));
     }
 
     private void refreshInventory(EntityPlayer player) {
@@ -474,6 +608,7 @@ public class ProjectorGui extends ModularPanel {
             notice("invalid_facing");
         } else {
             ProjectorClient.reorient(working, next, structure());
+            history.record(working);
         }
     }
 
@@ -489,6 +624,7 @@ public class ProjectorGui extends ModularPanel {
         selectedA = structure.a[cell];
         selectedB = structure.b[cell];
         selectedC = structure.c[cell];
+        if (preview.showsChunks()) return;
         Choice choice = structure.choiceAt(cell);
         if (structure.slotAt(cell) != null || choice != null && choice.channel() == null) page = HATCHES;
         else if (choice != null) page = PARAMETERS;

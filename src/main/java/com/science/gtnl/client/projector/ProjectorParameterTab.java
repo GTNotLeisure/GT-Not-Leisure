@@ -118,7 +118,7 @@ public class ProjectorParameterTab {
                     ProjectorPlan.MAX_Y,
                     MathHelper.floor_double(Minecraft.getMinecraft().thePlayer.posY),
                     () -> working.y,
-                    value -> working.y = (int) value)));
+                    value -> gui.setHeight((int) value))));
         else add.accept(
             gui.controlRow(
                 LANG + "raise",
@@ -127,7 +127,7 @@ public class ProjectorParameterTab {
                     ProjectorPlan.MAX_OFFSET,
                     0,
                     () -> working.verticalOffset,
-                    value -> working.verticalOffset = working.groundSnap ? Math.max(0, (int) value) : (int) value)));
+                    value -> gui.setHeight((int) value))));
     }
 
     private ListRow channelRow(String channel, int index) {
