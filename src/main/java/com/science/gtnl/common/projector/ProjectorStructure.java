@@ -106,6 +106,7 @@ public class ProjectorStructure {
     public final List<String> channels;
     public final boolean formed, checked;
     public final List<String> errors;
+    public final long[] errorPositions;
     public final String limit;
     public final String failure;
     public final int rounds;
@@ -138,6 +139,7 @@ public class ProjectorStructure {
         formed = simulation.formed;
         checked = simulation.checked;
         errors = Collections.unmodifiableList(simulation.errors);
+        errorPositions = simulation.errorPositions.toLongArray();
         limit = simulation.limit;
         failure = simulation.failure;
         rounds = simulation.rounds;

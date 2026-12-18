@@ -35,6 +35,7 @@ import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
+import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -747,9 +748,16 @@ public class ProjectorGui extends ModularPanel {
             AE2Draw
                 .drawTintedIcon(good ? AE2Icon.CHECKMARK : AE2Icon.EXCLAMATION, x, y, good ? look.good() : look.bad());
         };
-        return new Widget<>().size(AE2Theme.ICON_SIZE, AE2Theme.ICON_SIZE)
+        return new ButtonWidget<>().size(AE2Theme.ICON_SIZE, AE2Theme.ICON_SIZE)
             .top(STATUS_INSET)
             .right(STATUS_INSET)
+            .onMousePressed(button -> {
+                ProjectorStructure structure = finishedStructure();
+                if (button > 1 || structure == null || structure.errorPositions.length == 0) return false;
+                ClientConfig.projector.errorOutlines = !ClientConfig.projector.errorOutlines;
+                configChanged = true;
+                return true;
+            })
             // Sibling backgrounds are all drawn before the preview, which would paint over this one.
             .overlay(icon)
             .disableThemeBackground(true)
@@ -780,6 +788,10 @@ public class ProjectorGui extends ModularPanel {
         else {
             tooltip.addLine(EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + "not_formed"));
             for (String error : structure.errors) tooltip.addLine(EnumChatFormatting.GRAY + error);
+            if (structure.errorPositions.length > 0) {
+                String action = ClientConfig.projector.errorOutlines ? "hide_errors" : "show_errors";
+                tooltip.addLine(EnumChatFormatting.YELLOW + StatCollector.translateToLocal(LANG + action));
+            }
         }
     }
 

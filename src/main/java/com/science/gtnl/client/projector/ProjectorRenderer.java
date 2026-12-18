@@ -147,10 +147,40 @@ public class ProjectorRenderer {
             }
             if (plan.display != ProjectorPlan.Display.BOX) drawWrong(check, x, y, z);
             if (ProjectorClient.placed) drawFocus(check, x, y, z);
+            if (structure != null) drawErrors(structure, orientation, offsets, -1, 0);
         } finally {
             GL11.glPopAttrib();
             GL11.glPopMatrix();
         }
+    }
+
+    // Both callers already translate to the controller and save the line, depth and enable state.
+    public static void drawErrors(ProjectorStructure structure, ExtendedFacing facing, int[] offsets, int axis,
+        int layerCoordinate) {
+        if (!ClientConfig.projector.errorOutlines || structure.errorPositions.length == 0) return;
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthMask(false);
+        GL11.glLineWidth(4f);
+        GL11.glLineStipple(4, (short) 0xAAAA);
+        GL11.glEnable(GL11.GL_LINE_STIPPLE);
+        Tessellator lines = Tessellator.instance;
+        lines.startDrawing(GL11.GL_LINES);
+        lines.setColorRGBA_I(0xFF2424, 255);
+        int[] abc = new int[3], pos = new int[3];
+        for (long cell : structure.errorPositions) {
+            abc[0] = ProjectorPlan.unpackA(cell);
+            abc[1] = ProjectorPlan.unpackB(cell);
+            abc[2] = ProjectorPlan.unpackC(cell);
+            facing.getWorldOffset(abc, pos);
+            if (axis >= 0 && pos[axis] != layerCoordinate) continue;
+            for (int i = 0; i < offsets.length; i += 3) {
+                int x = pos[0] + offsets[i], y = pos[1] + offsets[i + 1], z = pos[2] + offsets[i + 2];
+                FxVoxelOutline.box(lines, x - INSET, y - INSET, z - INSET, x + 1 + INSET, y + 1 + INSET, z + 1 + INSET);
+            }
+        }
+        lines.draw();
+        GL11.glDisable(GL11.GL_LINE_STIPPLE);
     }
 
     private static void releaseOutline() {
@@ -197,7 +227,7 @@ public class ProjectorRenderer {
             checkRevision = -1;
             TRANSLUCENT.clear();
         }
-        while (GHOSTS.size() < meshes) GHOSTS.add(new FxBlockMesh());
+        while (GHOSTS.size() < meshes) GHOSTS.add(new ProjectorMesh());
         while (GHOSTS.size() > meshes) GHOSTS.remove(GHOSTS.size() - 1)
             .release();
         int[][] positions = structure.simulationPositions();

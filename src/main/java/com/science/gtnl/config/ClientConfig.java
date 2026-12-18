@@ -396,6 +396,11 @@ public class ClientConfig {
         @DefaultBoolean(true)
         public boolean hatchOutlines = true;
 
+        @Comment("Show dashed red outlines at reported structure errors in the preview and world projection")
+        @LangKey("gtnl.gui.config.client.projector_error_outlines")
+        @DefaultBoolean(true)
+        public boolean errorOutlines = true;
+
         @Comment("Projector: changing a hatch's model or tier also changes the other spots of the same kind")
         @LangKey("gtnl.gui.config.client.projector_same_kind")
         @DefaultBoolean(true)

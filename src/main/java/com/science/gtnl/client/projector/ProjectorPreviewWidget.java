@@ -61,6 +61,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> implements Interactable {
 
     public static final int ALL_LAYERS = Integer.MIN_VALUE;
+    private static final int[] SINGLE_COPY = new int[3];
     private static final float ISOMETRIC_PITCH = 30f, MIN_ZOOM = 1f, MAX_ZOOM = 2000f, ZOOM_STEP = 1.12f,
         FRAME_PADDING = 23f, EYE_MARGIN = 16f;
     private static final int LEFT = 1, RIGHT = 2, MIDDLE = 4;
@@ -72,7 +73,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private static final int SELECTED = 0xFFD040, HOVERED = 0xFFFFFF, OVERRIDDEN = 0xFFB54A, FOCUSED = 0xFF60E0;
 
     private final Supplier<ProjectorStructure> source;
-    private final FxBlockMesh mesh = new FxBlockMesh();
+    private final FxBlockMesh mesh = new ProjectorMesh();
     private final FloatBuffer modelview = BufferUtils.createFloatBuffer(16),
         projection = BufferUtils.createFloatBuffer(16), point = BufferUtils.createFloatBuffer(3),
         labelView = BufferUtils.createFloatBuffer(16);
@@ -361,13 +362,17 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
         LayerStart start = ClientConfig.projector.layerStart;
         int axis = start.axis;
-        int coordinate = start.fromMax ? bounds[axis + 3] - layer + 1 : bounds[axis] + layer - 1;
+        int coordinate = layerCoordinate(start);
         if (layerMask == null || layerMask.length != structure.size) layerMask = new boolean[structure.size];
         for (int cell = 0; cell < structure.size; cell++) {
             layerMask[cell] = rotation[axis] * relativeX(cell) + rotation[axis + 3] * relativeY(cell)
                 + rotation[axis + 6] * relativeZ(cell) == coordinate;
         }
         mesh.show(layerMask);
+    }
+
+    private int layerCoordinate(LayerStart start) {
+        return start.fromMax ? bounds[start.axis + 3] - layer + 1 : bounds[start.axis] + layer - 1;
     }
 
     @Override
@@ -549,6 +554,15 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 if (guides == Guides.GRID) drawGrid();
                 if (guides != Guides.OFF) drawDimensions();
             }
+            LayerStart start = ClientConfig.projector.layerStart;
+            boolean sliced = layer != ALL_LAYERS;
+            ProjectorRenderer.drawErrors(
+                structure,
+                facing,
+                SINGLE_COPY,
+                sliced ? start.axis : -1,
+                sliced ? layerCoordinate(start) : 0);
+            GL11.glDepthMask(true);
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
         } finally {
             GL11.glMatrixMode(GL11.GL_MODELVIEW);

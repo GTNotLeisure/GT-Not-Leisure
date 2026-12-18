@@ -37,6 +37,7 @@ import com.science.gtnl.common.me.InterfaceNameControllerContext;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 import com.science.gtnl.common.projector.ProjectorStructure.Material;
+import com.science.gtnl.mixins.early.gregtech.AccessorPositionedStructureError;
 import com.science.gtnl.utils.enums.GTNLStructureChannels;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -48,6 +49,7 @@ import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.misc.GTStructureChannels;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 
 @EventBusSubscriber
 public class ProjectorSimulation {
@@ -73,6 +75,7 @@ public class ProjectorSimulation {
     public final List<Choice> choices = new ArrayList<>();
     public final LongArrayList emptyCells = new LongArrayList();
     public final List<String> errors = new ArrayList<>();
+    public final LongLinkedOpenHashSet errorPositions = new LongLinkedOpenHashSet();
     public boolean formed, checked;
     public List<Material> materials = new ArrayList<>();
     public final List<String> channels = new ArrayList<>();
@@ -283,7 +286,13 @@ public class ProjectorSimulation {
         multiblock.checkMachine(base, multiblock.mInventory[1], found);
         checked = true;
         formed = found.isEmpty();
+        int[] abc = new int[3];
         for (StructureError error : found) {
+            // Missing blocks have no mesh index. Keep their position in the same local axes as the structure.
+            if (error instanceof AccessorPositionedStructureError position) {
+                relative(position.gtnl$errorX(), position.gtnl$errorY(), position.gtnl$errorZ(), abc);
+                errorPositions.add(ProjectorPlan.pack(abc[0], abc[1], abc[2]));
+            }
             String line;
             try {
                 line = error.getDisplayString();
