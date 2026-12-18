@@ -5,6 +5,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import com.gtnewhorizon.gtnhlib.util.ServerThreadUtil;
 import com.gtnllib.network.ServerboundPacket;
 import com.science.gtnl.common.projector.ProjectorBuilder;
+import com.science.gtnl.common.projector.ProjectorCraftService;
 import com.science.gtnl.common.projector.ProjectorDismantler;
 import com.science.gtnl.common.projector.ProjectorOrders;
 import com.science.gtnl.common.projector.ProjectorServer;
@@ -44,7 +45,8 @@ public class ProjectorActionPacket extends ServerboundPacket {
                 case DISMANTLE -> ProjectorBuilder.requestDismantle(player, location);
                 case CANCEL -> {
                     boolean stopped = ProjectorBuilder.cancel(player) | ProjectorDismantler.cancel(player)
-                        | ProjectorOrders.cancel(player, true);
+                        | ProjectorOrders.cancel(player, true)
+                        | ProjectorCraftService.cancel(player);
                     if (!stopped) ProjectorServer.refuse(player, "nothing_running");
                 }
                 default -> {}

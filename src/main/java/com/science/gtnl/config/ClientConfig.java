@@ -445,5 +445,10 @@ public class ClientConfig {
         @LangKey("gtnl.gui.config.client.projector_toggle_hud")
         @DefaultBoolean(false)
         public boolean toggleHud = false;
+
+        @Comment("Highlight the multiblock controller block in the preview and world projection")
+        @LangKey("gtnl.gui.config.client.projector_controller_highlight")
+        @DefaultBoolean(true)
+        public boolean controllerHighlight = true;
     }
 }

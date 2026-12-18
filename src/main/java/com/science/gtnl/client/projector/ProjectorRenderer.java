@@ -31,6 +31,7 @@ import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
+import com.science.gtnl.config.ClientConfig;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
@@ -59,6 +60,7 @@ public class ProjectorRenderer {
     private static final Map<FxBlockMesh.Section, Boolean> TRANSLUCENT = new IdentityHashMap<>();
     private static int[] bounds = new int[6], rotation;
     private static int outlineList, outlineAccent;
+    private static boolean outlineController;
     private static int checkRevision = -1, wrongRevision = -1, wrongX, wrongY, wrongZ;
     private static float[] wrongLines = new float[0];
 
@@ -128,7 +130,9 @@ public class ProjectorRenderer {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             int accent = ProjectorClient.completeTicks > 0 ? GREEN
                 : check.wrong > 0 || ProjectorClient.tooHigh || ProjectorClient.tooLow ? RED : YELLOW;
-            if (outlineList == 0 || outlineAccent != accent) compileOutline(accent);
+            boolean highlight = ClientConfig.projector.controllerHighlight;
+            if (outlineList == 0 || outlineAccent != accent || outlineController != highlight)
+                compileOutline(accent, highlight);
             GL11.glDepthMask(false);
             for (int pass = 0; pass < 2; pass++) {
                 if (pass == 0) GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -154,9 +158,10 @@ public class ProjectorRenderer {
         outlineList = 0;
     }
 
-    private static void compileOutline(int accent) {
+    private static void compileOutline(int accent, boolean highlight) {
         if (outlineList == 0) outlineList = GL11.glGenLists(2);
         outlineAccent = accent;
+        outlineController = highlight;
         for (int pass = 0; pass < 2; pass++) {
             int alpha = pass == 0 ? 90 : 255;
             GL11.glNewList(outlineList + pass, GL11.GL_COMPILE);
@@ -165,7 +170,7 @@ public class ProjectorRenderer {
                 tessellator.startDrawing(GL11.GL_LINES);
                 drawHazardBox(tessellator, accent, alpha);
                 tessellator.setColorRGBA_I(CYAN, alpha);
-                FxVoxelOutline.box(tessellator, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9);
+                if (highlight) FxVoxelOutline.box(tessellator, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9);
                 drawArrow(tessellator, orientation.getDirection());
                 tessellator.draw();
             } finally {

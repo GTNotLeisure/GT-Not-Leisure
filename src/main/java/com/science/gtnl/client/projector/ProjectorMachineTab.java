@@ -15,7 +15,10 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 
+import org.jetbrains.annotations.NotNull;
+
 import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widgets.layout.Flow;
@@ -60,8 +63,22 @@ public class ProjectorMachineTab {
             .filter(this::acceptsController)
             .onChange(item -> gui.selectMachine(ProjectorMachines.supportedIdOf(item.toStack())));
         showMachine();
-        TextFieldWidget field = new TextFieldWidget().setMaxLength(64)
+        TextFieldWidget field = new TextFieldWidget() {
+
+            @Override
+            public @NotNull Result onMousePressed(int mouseButton) {
+                if (mouseButton == 1 && isHovering()) {
+                    setText("");
+                    search = "";
+                    machineList.scrollToTop();
+                    Interactable.playButtonClickSound();
+                    return Result.SUCCESS;
+                }
+                return super.onMousePressed(mouseButton);
+            }
+        }.setMaxLength(64)
             .hintText(StatCollector.translateToLocal(LANG + "search"));
+        field.addTooltipLine(IKey.lang(LANG + "search_hint"));
         field.autoUpdateOnChange(true)
             .value(new StringValue.Dynamic(() -> search, text -> {
                 if (search.equals(text)) return;
@@ -137,7 +154,9 @@ public class ProjectorMachineTab {
             for (int id : ProjectorMachines.supported()) {
                 ItemStack stack = ProjectorMachines.stackOf(id);
                 String name = stack.getDisplayName();
-                order.add(new Machine(id, stack, name, name.toLowerCase(Locale.ROOT)));
+                String unloc = stack.getUnlocalizedName();
+                String searchKey = (name + " " + id + " " + (unloc == null ? "" : unloc)).toLowerCase(Locale.ROOT);
+                order.add(new Machine(id, stack, name, searchKey));
             }
             order.sort(Comparator.comparing(Machine::name));
             machineOrder = order;
@@ -157,8 +176,11 @@ public class ProjectorMachineTab {
             for (Int2IntLinkedOpenHashMap.Entry entry : carried.int2IntEntrySet()) {
                 ItemStack stack = ProjectorMachines.stackOf(entry.getIntKey());
                 String name = stack.getDisplayName();
-                if (name.toLowerCase(Locale.ROOT)
-                    .contains(wanted)) rows.add(machineRow(entry.getIntKey(), stack, name, "x" + entry.getIntValue()));
+                String unloc = stack.getUnlocalizedName();
+                String searchKey = (name + " " + entry.getIntKey() + " " + (unloc == null ? "" : unloc))
+                    .toLowerCase(Locale.ROOT);
+                if (searchKey.contains(wanted))
+                    rows.add(machineRow(entry.getIntKey(), stack, name, "x" + entry.getIntValue()));
             }
         }
         rows.add(Row.header(StatCollector.translateToLocal(LANG + "all_machines")));
@@ -170,6 +192,10 @@ public class ProjectorMachineTab {
     }
 
     private Row machineRow(int id, ItemStack stack, String name, String detail) {
-        return Row.item(stack, name, detail, id == gui.working.machine, () -> gui.selectMachine(id));
+        return Row.item(stack, name, detail, id == gui.working.machine, () -> gui.selectMachine(id))
+            .onDoubleClick(() -> {
+                gui.selectMachine(id);
+                gui.openParameters();
+            });
     }
 }

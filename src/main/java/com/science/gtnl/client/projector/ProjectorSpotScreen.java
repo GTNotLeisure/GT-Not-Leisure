@@ -15,6 +15,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
 
+import org.lwjgl.input.Keyboard;
+
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.screen.ModularPanel;
@@ -45,9 +47,9 @@ public class ProjectorSpotScreen extends ModularScreen {
 
     public static final String LANG = "gtnl.projector.spot.";
     private static final String NAME = "projector_spot";
-    private static final int PAD = 7, TOP = 6, LINE = 10, ROW = IconRowList.ROW, VISIBLE = 7, KIND_WIDTH = 76,
-        MODEL_WIDTH = 150, TIER_WIDTH = 40, AMPERES_WIDTH = 64, CHOICE_WIDTH = 160, GAP = 2, BUTTON = 16,
-        BUTTON_WIDTH = 60, CONFIRM_WIDTH = 50, SWITCH_ROW_WIDTH = 120, CROSSHAIR_GAP = 12, SCREEN_MARGIN = 4,
+    private static final int PAD = 7, TOP = 6, LINE = 10, HEADER = 10, ROW = IconRowList.ROW, VISIBLE = 7,
+        KIND_WIDTH = 76, MODEL_WIDTH = 150, TIER_WIDTH = 40, AMPERES_WIDTH = 64, CHOICE_WIDTH = 160, GAP = 2,
+        BUTTON = 16, BUTTON_WIDTH = 60, CONFIRM_WIDTH = 50, CROSSHAIR_GAP = 12, SCREEN_MARGIN = 4,
         HATCH_COLOR = 0x40D8FF, GROUP_COLOR = 0xB070FF;
     private static final int SCROLL = IconRowList.AE2_SCROLL_COLUMN;
 
@@ -74,35 +76,53 @@ public class ProjectorSpotScreen extends ModularScreen {
         int kinds = KIND_WIDTH + SCROLL, models = MODEL_WIDTH + SCROLL, tiers = TIER_WIDTH + SCROLL,
             amperes = AMPERES_WIDTH + SCROLL;
         int inner = kinds + GAP + models + GAP + tiers + GAP + amperes, listHeight = 2 + VISIBLE * ROW;
-        ModularPanel panel = panel(inner, listHeight + 4 + ROW);
+        ModularPanel panel = panel(inner, HEADER + 2 + listHeight + 4 + ROW);
         title(panel, inner, StatCollector.translateToLocal(LANG + "hatch"), hatches.placeLine());
-        int top = TOP + LINE + 4;
+        int headTop = TOP + LINE + 4, top = headTop + HEADER + 2;
+        panel.child(
+            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_kind")).alignment(Alignment.CenterLeft)
+                .pos(PAD + 2, headTop)
+                .size(kinds - 2, HEADER));
+        panel.child(
+            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_variant")).alignment(Alignment.CenterLeft)
+                .pos(PAD + kinds + GAP + 2, headTop)
+                .size(models - 2, HEADER));
+        panel.child(
+            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_level")).alignment(Alignment.CenterLeft)
+                .pos(PAD + kinds + GAP + models + GAP + 2, headTop)
+                .size(tiers - 2, HEADER));
+        panel.child(
+            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_amperes")).alignment(Alignment.CenterLeft)
+                .pos(PAD + kinds + GAP + models + GAP + tiers + GAP + 2, headTop)
+                .size(amperes - 2, HEADER));
+        Runnable confirmAction = () -> confirm(panel);
         panel.child(
             new IconRowList(() -> kindRows(hatches)).revealSelected()
                 .pos(PAD, top)
                 .size(kinds, listHeight));
         panel.child(
-            new IconRowList(() -> modelRows(hatches)).revealSelected()
+            new IconRowList(() -> modelRows(hatches, confirmAction)).revealSelected()
                 .pos(PAD + kinds + GAP, top)
                 .size(models, listHeight));
         panel.child(
-            new IconRowList(() -> tierRows(hatches)).revealSelected()
+            new IconRowList(() -> tierRows(hatches, confirmAction)).revealSelected()
                 .pos(PAD + kinds + GAP + models + GAP, top)
                 .size(tiers, listHeight));
         panel.child(
-            new IconRowList(() -> amperesRows(hatches)).revealSelected()
+            new IconRowList(() -> amperesRows(hatches, confirmAction)).revealSelected()
                 .pos(PAD + kinds + GAP + models + GAP + tiers + GAP, top)
                 .size(amperes, listHeight));
         int bottom = top + listHeight + 4;
+        int leftFooterWidth = inner - CONFIRM_WIDTH - BUTTON_WIDTH - 2 * GAP;
         panel.child(
             ProjectorWidgets.sameRow(hatches, LANG)
                 .pos(PAD, bottom)
-                .size(SWITCH_ROW_WIDTH, ROW)
+                .size(leftFooterWidth, ROW)
                 .setEnabledIf(w -> !hatches.channelCasing()));
         panel.child(
             muted(StatCollector.translateToLocal(LANG + "channel_casing")).alignment(Alignment.CenterLeft)
                 .pos(PAD + ListRow.TEXT_INSET, bottom)
-                .size(inner - CONFIRM_WIDTH - BUTTON_WIDTH - 2 * GAP - ListRow.TEXT_INSET, ROW)
+                .size(leftFooterWidth - ListRow.TEXT_INSET, ROW)
                 .setEnabledIf(w -> hatches.channelCasing()));
         panel.child(new AE2Button(() -> StatCollector.translateToLocal(LANG + "full"), () -> {
             confirm(panel);
@@ -110,7 +130,7 @@ public class ProjectorSpotScreen extends ModularScreen {
         }).pos(PAD + inner - CONFIRM_WIDTH - GAP - BUTTON_WIDTH, bottom + 1)
             .size(BUTTON_WIDTH, BUTTON));
         panel.child(
-            new AE2Button(() -> StatCollector.translateToLocal(LANG + "confirm"), () -> confirm(panel))
+            new AE2Button(() -> StatCollector.translateToLocal(LANG + "confirm"), confirmAction)
                 .pos(PAD + inner - CONFIRM_WIDTH, bottom + 1)
                 .size(CONFIRM_WIDTH, BUTTON));
         open(panel, working, null, hatches, new int[] { cell }, HATCH_COLOR);
@@ -222,6 +242,11 @@ public class ProjectorSpotScreen extends ModularScreen {
 
     @Override
     public boolean onKeyPressed(char typedChar, int keyCode) {
+        if (hatches != null && (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER)) {
+            confirmed = true;
+            close();
+            return true;
+        }
         int pick = Minecraft.getMinecraft().gameSettings.keyBindPickBlock.getKeyCode();
         if (pick > 0 && keyCode == pick) {
             pickAgain();
@@ -308,7 +333,7 @@ public class ProjectorSpotScreen extends ModularScreen {
         return rows;
     }
 
-    private static List<Row> modelRows(ProjectorHatchPage hatches) {
+    private static List<Row> modelRows(ProjectorHatchPage hatches, Runnable confirm) {
         List<Row> rows = new ArrayList<>();
         if (ProjectorHatchPage.CASING.equals(hatches.kind())) {
             String chosen = hatches.casingKey();
@@ -320,7 +345,8 @@ public class ProjectorSpotScreen extends ModularScreen {
                         ProjectorChannels.name(block),
                         null,
                         key.equals(chosen),
-                        () -> hatches.chooseCasing(key)));
+                        () -> hatches.chooseCasing(key))
+                        .onDoubleClick(confirm));
             }
             return rows;
         }
@@ -331,26 +357,29 @@ public class ProjectorSpotScreen extends ModularScreen {
                 hatches.variantLabel(id),
                 null,
                 current != null && current == id,
-                () -> hatches.chooseVariant(id)));
+                () -> hatches.chooseVariant(id))
+                .onDoubleClick(confirm));
         return rows;
     }
 
-    private static List<Row> amperesRows(ProjectorHatchPage hatches) {
-        return levelRows(hatches, hatches::amperes, ProjectorHatchPage::amperesName, hatches::chooseAmperes);
+    private static List<Row> amperesRows(ProjectorHatchPage hatches, Runnable confirm) {
+        return levelRows(hatches, hatches::amperes, ProjectorHatchPage::amperesName, hatches::chooseAmperes, confirm);
     }
 
-    private static List<Row> tierRows(ProjectorHatchPage hatches) {
-        return levelRows(hatches, hatches::tiers, ProjectorHatchPage::tierName, hatches::chooseTier);
+    private static List<Row> tierRows(ProjectorHatchPage hatches, Runnable confirm) {
+        return levelRows(hatches, hatches::tiers, ProjectorHatchPage::tierName, hatches::chooseTier, confirm);
     }
 
     private static List<Row> levelRows(ProjectorHatchPage hatches, Supplier<List<Integer>> levels,
-        IntFunction<String> name, IntConsumer choose) {
+        IntFunction<String> name, IntConsumer choose, Runnable confirm) {
         List<Integer> ids = ProjectorHatchPage.CASING.equals(hatches.kind()) ? List.of() : levels.get();
         if (ids.size() < 2)
             return List.of(Row.item(null, StatCollector.translateToLocal(LANG + "no_tier"), null, false, null));
         List<Row> rows = new ArrayList<>();
         int held = hatches.held();
-        for (int id : ids) rows.add(Row.item(null, name.apply(id), null, id == held, () -> choose.accept(id)));
+        for (int id : ids) rows.add(
+            Row.item(null, name.apply(id), null, id == held, () -> choose.accept(id))
+                .onDoubleClick(confirm));
         return rows;
     }
 

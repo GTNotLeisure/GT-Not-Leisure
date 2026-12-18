@@ -21,15 +21,20 @@ import net.minecraft.world.WorldSavedData;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.Constants;
 
-import com.gtnewhorizon.structurelib.util.InventoryUtility;
 import com.gtnllib.utils.HotbarMessages;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.item.items.MultiblockProjector;
+import com.science.gtnl.common.projector.ProjectorNetwork.Bound;
+import com.science.gtnl.common.projector.ProjectorNetwork.Link;
+import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 
 import appeng.api.AEApi;
 import appeng.api.config.SecurityPermissions;
+import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.crafting.ICraftingJob;
 import appeng.api.storage.data.IAEItemStack;
+import it.unimi.dsi.fastutil.ints.Int2IntMap;
 
 // One order per player: every missing material the ME network can make is requested at once, and the build starts by
 // itself once all of them can be taken. The order outlives a restart; the crafts themselves are AE's to keep.
@@ -67,6 +72,7 @@ public class ProjectorOrders {
         public final List<Queued> queued = new ArrayList<>();
         public long nextTry;
         public int submitted;
+        private IGrid calculationGrid;
 
         public Order(UUID owner, int location, int dimension, long deadline, List<ItemStack> wanted) {
             this.owner = owner;
@@ -162,9 +168,18 @@ public class ProjectorOrders {
         return world == null ? 0 : world.getTotalWorldTime();
     }
 
-    public static boolean place(EntityPlayerMP owner, int location, List<ItemStack> missing) {
-        ProjectorNetwork.Link link = ProjectorNetwork
-            .link(owner, SecurityPermissions.CRAFT, SecurityPermissions.EXTRACT);
+    private static Link craftingLink(EntityPlayerMP owner, int location) {
+        ItemStack projector = ProjectorServer.projectorAt(owner, location);
+        if (projector == null) return null;
+        if (!MultiblockProjector.hasNetwork(projector))
+            return ProjectorNetwork.link(owner, SecurityPermissions.CRAFT, SecurityPermissions.EXTRACT);
+        Bound bound = ProjectorNetwork
+            .linkBound(owner, projector, SecurityPermissions.CRAFT, SecurityPermissions.EXTRACT);
+        return bound == null ? null : new Link(bound.grid(), bound.source());
+    }
+
+    public static boolean place(EntityPlayerMP owner, int location, List<ItemStack> missing, Int2IntMap required) {
+        Link link = craftingLink(owner, location);
         if (link == null) return false;
         ICraftingGrid crafting = link.grid()
             .getCache(ICraftingGrid.class);
@@ -175,6 +190,7 @@ public class ProjectorOrders {
             owner.dimension,
             worldTime() + ORDER_TICKS,
             new ArrayList<>());
+        order.calculationGrid = link.grid();
         for (ItemStack stack : missing) {
             IAEItemStack wanted = AEApi.instance()
                 .storage()
@@ -183,7 +199,7 @@ public class ProjectorOrders {
                 .isEmpty()) continue;
             order.pending.add(crafting.beginCraftingJob(owner.worldObj, link.grid(), link.source(), wanted, null));
             order.pendingStacks.add(stack.copy());
-            order.wanted.add(stack.copy());
+            order.wanted.add(ProjectorBlocks.single(stack, required.get(Choice.idOf(stack))));
         }
         if (order.wanted.isEmpty()) return false;
         ORDERS.put(order.owner, order);
@@ -272,9 +288,8 @@ public class ProjectorOrders {
         }
         if (!order.queued.isEmpty() && now >= order.nextTry) {
             order.nextTry = now + CPU_RETRY_TICKS;
-            ProjectorNetwork.Link link = ProjectorNetwork
-                .link(owner, SecurityPermissions.CRAFT, SecurityPermissions.EXTRACT);
-            ICraftingGrid crafting = link == null ? null
+            Link link = craftingLink(owner, order.location);
+            ICraftingGrid crafting = link == null || link.grid() != order.calculationGrid ? null
                 : link.grid()
                     .getCache(ICraftingGrid.class);
             Iterator<Queued> queued = order.queued.iterator();
@@ -293,6 +308,7 @@ public class ProjectorOrders {
             }
         }
         if (!order.pending.isEmpty() || !order.queued.isEmpty()) return;
+        order.calculationGrid = null;
         if (order.submitted > 0) owner
             .addChatMessage(new ChatComponentTranslation(ProjectorServer.LANG + "order_submitted", order.submitted));
         order.submitted = 0;
@@ -311,10 +327,10 @@ public class ProjectorOrders {
     }
 
     private static int readyKinds(EntityPlayerMP owner, Order order) {
+        ProjectorSupply supply = ProjectorSupply.at(owner, order.location);
         int ready = 0;
         for (ItemStack stack : order.wanted) {
-            if (InventoryUtility.takeFromInventory(owner, ProjectorBlocks.single(stack, stack.stackSize), true)
-                >= stack.stackSize) ready++;
+            if (supply.available(stack, stack.stackSize) >= stack.stackSize) ready++;
         }
         return ready;
     }

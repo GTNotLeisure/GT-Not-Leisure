@@ -31,7 +31,6 @@ import net.minecraftforge.event.world.BlockEvent;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
-import com.gtnewhorizon.structurelib.util.InventoryUtility;
 import com.gtnllib.utils.HotbarMessages;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket;
@@ -127,6 +126,7 @@ public class ProjectorBuilder {
         public int next, retried, ticks, denied, controllersPlaced, reportedBuilt = -1, cleared, clearsDone;
         public final int placingTick, fluidStart;
         private final FluidFill fill;
+        private final int location;
         public final LongOpenHashSet targets, held = new LongOpenHashSet();
         public long[] releasing;
         public int released;
@@ -141,6 +141,7 @@ public class ProjectorBuilder {
             ledgerSite = ProjectorLedger.Site.of(owner, preparation.plan);
             record = cells.length == 0 ? new ProjectorLedger.Build() : ProjectorLedger.begin(ledgerSite);
             dimension = preparation.dimension;
+            location = preparation.location;
             site = preparation.site;
             facing = site.facing;
             this.box = box;
@@ -235,7 +236,8 @@ public class ProjectorBuilder {
             return;
         }
         if (!dismantle) ProjectorOrders.cancel(player, false);
-        PREPARING.put(id, new Preparation(player.dimension, plan, location, fromOrder, dismantle));
+        int slot = location == 0 ? player.inventory.currentItem + 1 : location;
+        PREPARING.put(id, new Preparation(player.dimension, plan, slot, fromOrder, dismantle));
         HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "preparing"));
     }
 
@@ -539,18 +541,11 @@ public class ProjectorBuilder {
             int kind = Choice.idOf(stack);
             if (wanted.addTo(kind, 1) == 0) stacks.put(kind, stack);
         }
-        boolean free = owner.capabilities.isCreativeMode;
+        ProjectorSupply supply = ProjectorSupply.at(owner, preparation.location);
         Int2IntOpenHashMap available = new Int2IntOpenHashMap();
         for (Int2IntLinkedOpenHashMap.Entry entry : wanted.int2IntEntrySet()) {
             int kind = entry.getIntKey(), count = entry.getIntValue();
-            available.put(
-                kind,
-                free || StructurePlaceLayers.of(
-                    stacks.get(kind)
-                        .getItem())
-                    == StructurePlaceLayers.FLUID ? count
-                        : InventoryUtility
-                            .takeFromInventory(owner, ProjectorBlocks.single(stacks.get(kind), count), true));
+            available.put(kind, supply.available(stacks.get(kind), count));
         }
         IntArrayList admitted = new IntArrayList(order.length);
         Int2IntLinkedOpenHashMap shortage = new Int2IntLinkedOpenHashMap();
@@ -591,8 +586,8 @@ public class ProjectorBuilder {
         if (!missing.isEmpty()) owner.addChatMessage(new ChatComponentTranslation(ProjectorServer.LANG + "short_note"));
         // An order waits for the crafts and builds everything at once; a build that an order started does not order
         // again, so materials the network fails to make end in a partial build instead of an endless wait.
-        if (!missing.isEmpty() && !preparation.fromOrder && ProjectorOrders.place(owner, preparation.location, missing))
-            return;
+        if (!missing.isEmpty() && !preparation.fromOrder
+            && ProjectorOrders.place(owner, preparation.location, missing, wanted)) return;
         if (admitted.isEmpty()) {
             if (preparation.clears.isEmpty() && preparation.turns.isEmpty()) ProjectorServer.refuse(owner, "nothing");
             else {
@@ -1026,6 +1021,7 @@ public class ProjectorBuilder {
         private static final int LIMIT = 8192;
         private final EntityPlayerMP player;
         private final Job job;
+        private final ProjectorSupply supply;
         private final World world;
         private final Int2ObjectOpenHashMap<Material> materials = new Int2ObjectOpenHashMap<>();
         private final List<BlockSnapshot> captured = new ArrayList<>(1);
@@ -1037,6 +1033,7 @@ public class ProjectorBuilder {
         private PlacementBatch(EntityPlayerMP player, Job job) {
             this.player = player;
             this.job = job;
+            supply = ProjectorSupply.at(player, job.location);
             world = player.worldObj;
             int remaining = job.cells.length - job.next
                 + job.retry.size()
@@ -1118,8 +1115,7 @@ public class ProjectorBuilder {
 
             private Material(ItemStack stack) {
                 this.stack = stack;
-                available = InventoryUtility
-                    .takeFromInventory(player, ProjectorBlocks.single(stack, pending.length), true);
+                available = supply.available(stack, pending.length);
             }
 
             // A wireless terminal can afford a smaller request even when it refuses a full stack.
@@ -1128,8 +1124,7 @@ public class ProjectorBuilder {
                 while (paid < count) {
                     int taken;
                     try {
-                        taken = InventoryUtility
-                            .takeFromInventory(player, ProjectorBlocks.single(stack, request), false);
+                        taken = supply.take(stack, request);
                     } catch (RuntimeException e) {
                         ScienceNotLeisure.LOG.warn("Projector build {} could not take {}", job.id, stack, e);
                         return;
@@ -1197,8 +1192,7 @@ public class ProjectorBuilder {
                 if (state == ProjectorSite.CORRECT) return EXISTING;
                 if (state == ProjectorSite.UNLOADED) return UNLOADED;
             }
-            if (!free && InventoryUtility.takeFromInventory(player, ProjectorBlocks.single(stack, 1), true) < 1)
-                return SHORT;
+            if (!free && batch.supply.available(stack, 1) < 1) return SHORT;
         }
         if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), stack))
             return BLOCKED;
@@ -1266,8 +1260,7 @@ public class ProjectorBuilder {
                 }
             }
             batch.flush();
-            if (!free && InventoryUtility.takeFromInventory(player, ProjectorBlocks.single(cell.stack(), 1), false) < 1)
-                return SHORT;
+            if (!free && batch.supply.take(cell.stack(), 1) < 1) return SHORT;
             keep = true;
             record(world, job, cell.stack(), x, y, z);
             if (replacement != null) {

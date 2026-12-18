@@ -29,18 +29,18 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
         EnumChatFormatting.YELLOW };
 
     public ProjectorChunkTab(ProjectorGui gui, ProjectorPreviewWidget preview) {
-        size(ProjectorGui.RIGHT_WIDTH, ProjectorGui.PAGE_HEIGHT);
-        background(gui.well()).disableHoverThemeBackground(true);
+        int width = ProjectorGui.RIGHT_WIDTH;
+        size(width, ProjectorGui.PAGE_HEIGHT);
+        background(gui.fullWell()).disableHoverThemeBackground(true);
         Flow rows = ProjectorWidgets.column()
             .pos(0, 1)
-            .size(gui.wellWidth, ProjectorGui.PAGE_HEIGHT - 2);
+            .size(width, ProjectorGui.PAGE_HEIGHT - 2);
         for (int i = 0; i < AXES.length; i++) {
             int axis = i;
             Supplier<String> mode = () -> StatCollector
                 .translateToLocal(LANG + "snap." + gui.working.chunkSnap[axis].name());
             rows.child(
-                new ListRow(() -> StatCollector.translateToLocalFormatted(LANG + "snap_axis", AXES[axis]))
-                    .width(gui.wellWidth)
+                new ListRow(() -> StatCollector.translateToLocalFormatted(LANG + "snap_axis", AXES[axis])).width(width)
                     .control(
                         ProjectorWidgets.mode(mode, step -> preview.cycleSnap(axis, step))
                             .available(
@@ -53,7 +53,9 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
                         VALUE_WIDTH,
                         SMALL));
         }
-        rows.child(gui.header(LANG + "snap_controller"));
+        rows.child(
+            ListRow.header(() -> StatCollector.translateToLocal(LANG + "snap_controller"))
+                .width(width));
         for (int i = 0; i < AXES.length; i++) {
             int axis = i;
             NumberEntryWidget coordinate = new NumberEntryWidget().plusMinus()
@@ -68,16 +70,18 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
                 .fieldHint(IKey.lang(LANG + "snap_edit_hint"))
                 .onChange(value -> gui.setCoordinate(axis, (int) value));
             rows.child(
-                new ListRow(() -> StatCollector.translateToLocalFormatted(LANG + "snap_coord", AXES[axis]))
-                    .width(gui.wellWidth)
+                new ListRow(() -> StatCollector.translateToLocalFormatted(LANG + "snap_coord", AXES[axis])).width(width)
                     .control(coordinate, COORDINATE_WIDTH, SMALL));
         }
-        rows.child(gui.header(LANG + "snap_group"));
-        rows.child(value(gui, () -> StatCollector.translateToLocal(LANG + "snap_size"), () -> preview.spans(false)));
-        rows.child(value(gui, () -> StatCollector.translateToLocal(LANG + "snap_sections"), () -> preview.spans(true)));
+        rows.child(
+            ListRow.header(() -> StatCollector.translateToLocal(LANG + "snap_group"))
+                .width(width));
+        rows.child(value(width, () -> StatCollector.translateToLocal(LANG + "snap_size"), () -> preview.spans(false)));
+        rows.child(
+            value(width, () -> StatCollector.translateToLocal(LANG + "snap_sections"), () -> preview.spans(true)));
         rows.child(
             value(
-                gui,
+                width,
                 () -> StatCollector.translateToLocal(ProjectorHud.LANG + "facing"),
                 () -> gui.working.hasMachine() ? facingLabel(preview) : "–"));
         child(rows);
@@ -90,8 +94,8 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
         return COLORS[axis] + StatCollector.translateToLocal(LANG + "snap_face." + front.name());
     }
 
-    private static ListRow value(ProjectorGui gui, Supplier<String> label, Supplier<String> value) {
-        return new ListRow(label).width(gui.wellWidth)
+    private static ListRow value(int width, Supplier<String> label, Supplier<String> value) {
+        return new ListRow(label).width(width)
             .control(
                 IKey.dynamic(value)
                     .asWidget()

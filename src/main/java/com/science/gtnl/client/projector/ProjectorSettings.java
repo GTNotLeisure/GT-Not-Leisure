@@ -1,22 +1,24 @@
 package com.science.gtnl.client.projector;
 
-import static com.science.gtnl.client.projector.ProjectorWidgets.BUTTON;
-import static com.science.gtnl.client.projector.ProjectorWidgets.LINE;
+import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.IntConsumer;
 
+import net.minecraft.util.StatCollector;
+
 import com.cleanroommc.modularui.api.GuiAxis;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.gtnllib.gui.theme.ae2.AE2PanelPainter;
 import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.DecimalEntryWidget;
+import com.gtnllib.gui.widget.ListRow;
 import com.gtnllib.gui.widget.NumberEntryWidget;
-import com.gtnllib.gui.widget.SlideSwitch;
 import com.science.gtnl.config.ClientConfig;
 
 import cpw.mods.fml.relauncher.Side;
@@ -37,19 +39,20 @@ public class ProjectorSettings extends Flow {
     private boolean changed;
 
     public ProjectorSettings(int width) {
+        this(width, null);
+    }
+
+    public ProjectorSettings(int width, Runnable onResetHud) {
         super(GuiAxis.Y);
         crossAxisAlignment(Alignment.CrossAxis.START).width(width)
             .coverChildrenHeight()
-            .childPadding(6);
-        IKey hint = IKey.lang(ProjectorGui.LANG + "reach_hint");
-        child(
-            IKey.lang("gtnl.gui.config.client.projector_reach")
-                .asWidget()
-                .size(width, LINE)
-                .addTooltipLine(hint));
+            .padding(0, 0, 1, 1)
+            .background(AE2PanelPainter.well(this, width))
+            .disableHoverThemeBackground(true);
+        IKey reachHint = IKey.lang(ProjectorGui.LANG + "reach_hint");
         reach.arrows(false)
             .wheel(true)
-            .fieldHint(hint)
+            .fieldHint(reachHint)
             .bounds(1, 100)
             .textAlignment(Alignment.Center)
             .resetValue(10)
@@ -58,7 +61,10 @@ public class ProjectorSettings extends Flow {
                 ClientConfig.projector.reach = (int) value;
                 changed = true;
             });
-        stepper(reach, reach::step);
+        child(
+            new ListRow(() -> StatCollector.translateToLocal("gtnl.gui.config.client.projector_reach")).width(width)
+                .control(stepper(reach, reach::step), CONTROL_WIDTH, SMALL)
+                .addTooltipLine(reachHint));
         scaleRow(width, "gui_scale", guiScale);
         scaleRow(width, "hud_scale", hudScale);
         toggleRow(
@@ -67,6 +73,12 @@ public class ProjectorSettings extends Flow {
             ProjectorGui.LANG + "toggle_hud_hint",
             () -> ClientConfig.projector.toggleHud,
             () -> ClientConfig.projector.toggleHud = !ClientConfig.projector.toggleHud);
+        toggleRow(
+            width,
+            "gtnl.gui.config.client.projector_controller_highlight",
+            ProjectorGui.LANG + "controller_highlight_hint",
+            () -> ClientConfig.projector.controllerHighlight,
+            () -> ClientConfig.projector.controllerHighlight = !ClientConfig.projector.controllerHighlight);
         String shake = "gtnl.gui.config.client.structure_landing_shake";
         toggleRow(
             width,
@@ -74,47 +86,53 @@ public class ProjectorSettings extends Flow {
             shake + ".tooltip",
             () -> ClientConfig.structureLandingShake,
             () -> ClientConfig.structureLandingShake = !ClientConfig.structureLandingShake);
+        child(
+            new ListRow(() -> StatCollector.translateToLocal(ProjectorGui.LANG + "reset_hud_pos")).width(width)
+                .control(new AE2Button(() -> StatCollector.translateToLocal(ProjectorGui.LANG + "reset_btn"), () -> {
+                    ClientConfig.projector.hudX = 1.0;
+                    ClientConfig.projector.hudY = 0.3;
+                    changed = true;
+                    if (onResetHud != null) onResetHud.run();
+                    else ProjectorHud.resetFloating();
+                }), CONTROL_WIDTH, SMALL));
     }
 
     private void toggleRow(int width, String label, String hint, BooleanSupplier value, Runnable toggle) {
         child(
-            new SlideSwitch().value(value)
-                .label(IKey.lang(label))
-                .size(width, BUTTON)
-                .addTooltipLine(IKey.lang(hint))
-                .onMousePressed(button -> {
-                    if (button != 0 && button != 1) return false;
+            new ListRow(() -> StatCollector.translateToLocal(label)).width(width)
+                .checkbox(value, () -> {
                     toggle.run();
                     changed = true;
-                    return true;
-                }));
+                })
+                .addTooltipLine(IKey.lang(hint)));
     }
 
     private void scaleRow(int width, String key, DecimalEntryWidget field) {
         IKey hint = IKey.lang(ProjectorGui.LANG + "scale_hint");
         child(
-            IKey.lang("gtnl.gui.config.client.projector_" + key)
-                .asWidget()
-                .size(width, LINE)
+            new ListRow(() -> StatCollector.translateToLocal("gtnl.gui.config.client.projector_" + key)).width(width)
+                .control(stepper(field.addTooltipLine(hint), field::step), CONTROL_WIDTH, SMALL)
                 .addTooltipLine(hint));
-        stepper(field.addTooltipLine(hint), field::step);
     }
 
-    private void stepper(Widget<?> field, IntConsumer step) {
-        child(
-            Flow.row()
-                .size(CONTROL_WIDTH, BUTTON)
-                .childPadding(GAP)
-                .child(new AE2Button(() -> "-", () -> step.accept(-1)).size(STEP_WIDTH, BUTTON))
-                .child(field.size(CONTROL_WIDTH - 2 * (STEP_WIDTH + GAP), BUTTON))
-                .child(new AE2Button(() -> "+", () -> step.accept(1)).size(STEP_WIDTH, BUTTON)));
+    private static Flow stepper(Widget<?> field, IntConsumer step) {
+        return Flow.row()
+            .size(CONTROL_WIDTH, SMALL)
+            .childPadding(GAP)
+            .child(
+                new AE2Button(() -> "-", () -> step.accept(-1)).repeat()
+                    .size(STEP_WIDTH, SMALL))
+            .child(field.size(CONTROL_WIDTH - 2 * (STEP_WIDTH + GAP), SMALL))
+            .child(
+                new AE2Button(() -> "+", () -> step.accept(1)).repeat()
+                    .size(STEP_WIDTH, SMALL));
     }
 
     private DecimalEntryWidget scale(DoubleSupplier source, DoubleConsumer save) {
         return new DecimalEntryWidget(source, value -> {
             save.accept(value);
             changed = true;
-        }, 0.50, 1.50, 2, 0.10, 0.01);
+        }, 0.50, 1.50, 2, 0.10, 0.01).resetValue(1.0);
     }
 
     public boolean changed() {

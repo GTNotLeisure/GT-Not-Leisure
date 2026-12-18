@@ -13,9 +13,11 @@ import java.util.function.LongSupplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
 
+import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.ParentWidget;
@@ -77,7 +79,8 @@ public class ProjectorParameterTab {
         add.accept(
             gui.controlRow(
                 LANG + "master",
-                entry(1, ProjectorPlan.MAX_MASTER, 1, () -> working.master, value -> working.master = (int) value)));
+                entry(1, ProjectorPlan.MAX_MASTER, 1, () -> working.master, value -> working.master = (int) value))
+                .addTooltipLine(IKey.lang(LANG + "master_hint")));
         add.accept(gui.controlRow(LANG + "hatch_tier", hatchTierDropdown()));
         if (!layout.channels()
             .isEmpty()) {
@@ -105,6 +108,7 @@ public class ProjectorParameterTab {
                 tier -> working.hatchTier = tier,
                 tier -> CycleDropdown
                     .iconOption(null, tier == null ? "" : ProjectorHatchPage.coloredTier(tier), Alignment.Center))
+            .ascendingWheel(true)
             .choices(tiers);
     }
 
@@ -153,11 +157,18 @@ public class ProjectorParameterTab {
                     value -> working.setChannel(channel, value == null ? 0 : value),
                     value -> value == null || value == 0 ? CycleDropdown.iconOption(null, fallback)
                         : CycleDropdown.iconOption(tiers.get(value), ProjectorChannels.name(tiers.get(value))))
+                .ascendingWheel(true)
                 .choices(choices);
         }
-        String label = ProjectorChannels.label(channel);
-        return new ListRow(() -> label).width(gui.wellWidth)
+        String description = ProjectorChannels.description(channel);
+        ListRow row = new ListRow(() -> channel).width(gui.parameterRowWidth())
             .control(control, CONTROL, SMALL);
+        if (description != null && !description.isEmpty()) {
+            String gray = EnumChatFormatting.GRAY.toString();
+            String text = description.replace(EnumChatFormatting.RESET.toString(), gray);
+            for (String line : text.split("\\r?\\n")) row.addTooltipLine(gray + line);
+        }
+        return row;
     }
 
     private static NumberEntryWidget entry(long min, long max, long reset, LongSupplier current, LongConsumer set) {

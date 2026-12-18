@@ -54,20 +54,20 @@ public class ProjectorHatchTab {
     }
 
     public Flow build() {
-        int wellWidth = gui.wellWidth;
+        int cardWidth = ProjectorGui.RIGHT_WIDTH;
         BooleanSupplier editable = hatches::editable, block = hatches::blockCell,
             casing = () -> editable.getAsBoolean() && ProjectorHatchPage.CASING.equals(hatches.kind()),
             model = () -> editable.getAsBoolean() && !casing.getAsBoolean(),
             casings = () -> casing.getAsBoolean() && hatches.casings()
                 .size() > 1;
-        Flow card = column().size(wellWidth, CARD_HEIGHT)
+        Flow card = column().size(cardWidth, CARD_HEIGHT)
             .padding(0, 0, 1, 1)
-            .background(gui.well())
-            .child(new SpotHeader())
+            .background(gui.fullWell())
+            .child(new SpotHeader(cardWidth))
             .child(
                 new ListRow(
                     () -> StatCollector.translateToLocal(LANG + (block.getAsBoolean() ? "block" : "hatch_kind")))
-                        .width(wellWidth)
+                        .width(cardWidth)
                         .control(
                             overlay(
                                 kindDropdown().setEnabledIf(w -> editable.getAsBoolean()),
@@ -76,36 +76,42 @@ public class ProjectorHatchTab {
                             CONTROL,
                             SMALL))
             .child(
-                gui.controlRow(
-                    LANG + "hatch_variant",
-                    overlay(
-                        variantDropdown().setEnabledIf(w -> model.getAsBoolean()),
-                        casingDropdown().setEnabledIf(w -> casings.getAsBoolean()))
-                            .setEnabledIf(w -> model.getAsBoolean() || casings.getAsBoolean())))
+                new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_variant")).width(cardWidth)
+                    .control(
+                        overlay(
+                            variantDropdown().setEnabledIf(w -> model.getAsBoolean()),
+                            casingDropdown().setEnabledIf(w -> casings.getAsBoolean()))
+                                .setEnabledIf(w -> model.getAsBoolean() || casings.getAsBoolean()),
+                        CONTROL,
+                        SMALL))
             .child(
-                gui.controlRow(
-                    LANG + "hatch_level",
-                    new ValueStepper(hatches::tierLabel, hatches::stepTier).wheel(true)
-                        .size(CONTROL, SMALL)
-                        .setEnabledIf(w -> model.getAsBoolean() && hatches.hasTiers())))
+                new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_level")).width(cardWidth)
+                    .control(
+                        new ValueStepper(hatches::tierLabel, hatches::stepTier).wheel(true)
+                            .size(CONTROL, SMALL)
+                            .setEnabledIf(w -> model.getAsBoolean() && hatches.hasTiers()),
+                        CONTROL,
+                        SMALL))
             .child(
-                gui.controlRow(
-                    LANG + "hatch_amperes",
-                    new ValueStepper(hatches::amperesLabel, hatches::stepAmperes).wheel(true)
-                        .size(CONTROL, SMALL)
-                        .setEnabledIf(w -> model.getAsBoolean() && hatches.hasAmperes())))
+                new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_amperes")).width(cardWidth)
+                    .control(
+                        new ValueStepper(hatches::amperesLabel, hatches::stepAmperes).wheel(true)
+                            .size(CONTROL, SMALL)
+                            .setEnabledIf(w -> model.getAsBoolean() && hatches.hasAmperes()),
+                        CONTROL,
+                        SMALL))
             .child(
-                new ParentWidget<>().size(wellWidth, ROW)
+                new ParentWidget<>().size(cardWidth, ROW)
                     .child(
                         ProjectorWidgets.sameRow(hatches, LANG)
-                            .width(wellWidth)
+                            .width(cardWidth)
                             .setEnabledIf(w -> !block.getAsBoolean() && !hatches.channelCasing()))
                     .child(
                         new ListRow(
                             () -> block.getAsBoolean()
                                 ? StatCollector.translateToLocalFormatted(LANG + "group_cells", hatches.groupSize())
                                 : StatCollector.translateToLocal(ProjectorSpotScreen.LANG + "channel_casing"))
-                                    .width(wellWidth)
+                                    .width(cardWidth)
                                     .setEnabledIf(w -> block.getAsBoolean() || hatches.channelCasing())));
         int width = ProjectorGui.RIGHT_WIDTH, height = ProjectorGui.PAGE_HEIGHT;
         return column().size(width, height)
@@ -169,6 +175,8 @@ public class ProjectorHatchTab {
 
     private List<Row> hatchRows() {
         List<Row> rows = new ArrayList<>();
+        rows.addAll(hatches.spotRows());
+        rows.addAll(hatches.choiceRows());
         rows.add(Row.header(StatCollector.translateToLocal(LANG + "outline")));
         rows.add(
             Row.checkbox(
@@ -186,21 +194,21 @@ public class ProjectorHatchTab {
                     ClientConfig.projector.mergeOutlines = !ClientConfig.projector.mergeOutlines;
                     gui.configChanged = true;
                 }));
-        rows.addAll(hatches.spotRows());
-        rows.addAll(hatches.choiceRows());
         return rows;
     }
 
     private class SpotHeader extends ParentWidget<SpotHeader> {
 
-        private SpotHeader() {
-            size(gui.wellWidth, HEADER_HEIGHT);
+        private SpotHeader(int width) {
+            size(width, HEADER_HEIGHT);
             child(
-                new AE2Button(() -> "<", () -> hatches.step(-1)).size(ValueStepper.ARROW_WIDTH, ProjectorWidgets.BUTTON)
+                new AE2Button(() -> "<", () -> hatches.step(-1)).repeat()
+                    .size(ValueStepper.ARROW_WIDTH, ProjectorWidgets.BUTTON)
                     .left(2)
                     .top(3));
             child(
-                new AE2Button(() -> ">", () -> hatches.step(1)).size(ValueStepper.ARROW_WIDTH, ProjectorWidgets.BUTTON)
+                new AE2Button(() -> ">", () -> hatches.step(1)).repeat()
+                    .size(ValueStepper.ARROW_WIDTH, ProjectorWidgets.BUTTON)
                     .right(2)
                     .top(3));
         }

@@ -27,7 +27,7 @@ public class ProjectorChannels {
 
     private ProjectorChannels() {}
 
-    public static String label(String channel) {
+    public static String description(String channel) {
         if (ChannelDescription.has(channel)) {
             for (String key : ChannelDescription.get(channel)
                 .getDescriptions()
@@ -35,7 +35,12 @@ public class ProjectorChannels {
                 if (StatCollector.canTranslate(key)) return StatCollector.translateToLocal(key);
             }
         }
-        return channel;
+        return null;
+    }
+
+    public static String label(String channel) {
+        String description = description(channel);
+        return description != null ? description : channel;
     }
 
     public static String title(String channel) {

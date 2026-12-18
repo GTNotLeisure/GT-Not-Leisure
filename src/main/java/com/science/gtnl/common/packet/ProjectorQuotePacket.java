@@ -10,11 +10,13 @@ import io.netty.buffer.ByteBuf;
 
 public class ProjectorQuotePacket extends ServerboundPacket {
 
+    private int location;
     private int[] items = new int[0], damages = new int[0], counts = new int[0];
 
     public ProjectorQuotePacket() {}
 
-    public ProjectorQuotePacket(int[] items, int[] damages, int[] counts) {
+    public ProjectorQuotePacket(int location, int[] items, int[] damages, int[] counts) {
+        this.location = location;
         this.items = items;
         this.damages = damages;
         this.counts = counts;
@@ -22,6 +24,7 @@ public class ProjectorQuotePacket extends ServerboundPacket {
 
     @Override
     protected void read(ByteBuf buf) {
+        location = buf.readInt();
         int size = buf.readInt();
         if (size < 0 || size > ProjectorQuote.MAX_KINDS || size * 12 > buf.readableBytes())
             throw new IllegalArgumentException("Invalid projector quote");
@@ -37,6 +40,7 @@ public class ProjectorQuotePacket extends ServerboundPacket {
 
     @Override
     protected void write(ByteBuf buf) {
+        buf.writeInt(location);
         buf.writeInt(items.length);
         for (int i = 0; i < items.length; i++) {
             buf.writeInt(items[i]);
@@ -47,6 +51,6 @@ public class ProjectorQuotePacket extends ServerboundPacket {
 
     @Override
     public void handleServer(EntityPlayerMP player) {
-        ServerThreadUtil.addScheduledTask(() -> ProjectorQuote.answer(player, items, damages, counts));
+        ServerThreadUtil.addScheduledTask(() -> ProjectorQuote.answer(player, location, items, damages, counts));
     }
 }

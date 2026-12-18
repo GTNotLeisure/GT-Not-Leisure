@@ -32,9 +32,10 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 public class ProjectorServer {
 
     public static final String LANG = "gtnl.projector.build.";
-    public static final int BUILD_COOLDOWN_TICKS = 40, READ_COOLDOWN_TICKS = 100, QUOTE_COOLDOWN_TICKS = 20;
+    public static final int BUILD_COOLDOWN_TICKS = 40, READ_COOLDOWN_TICKS = 100, QUOTE_COOLDOWN_TICKS = 20,
+        CRAFT_COOLDOWN_TICKS = 40;
     public static final Cooldown BUILDS = new Cooldown(BUILD_COOLDOWN_TICKS), READS = new Cooldown(READ_COOLDOWN_TICKS),
-        QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS);
+        QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), CRAFTS = new Cooldown(CRAFT_COOLDOWN_TICKS);
 
     // Ticks since a player's last request, so one player cannot start heavy work every tick.
     public static class Cooldown {
@@ -104,6 +105,7 @@ public class ProjectorServer {
         BUILDS.prune();
         READS.prune();
         QUOTES.prune();
+        CRAFTS.prune();
         Budget budget = new Budget(
             MachineConfig.projector.placeBudgetMillis * 1_000_000L,
             ProjectorBuilder.running() + ProjectorDismantler.running() + ProjectorReading.running());
@@ -111,6 +113,7 @@ public class ProjectorServer {
         ProjectorDismantler.tick(budget);
         ProjectorReading.tick(budget);
         ProjectorOrders.tick();
+        ProjectorCraftService.tick();
         ProjectorBuilder.releaseChunks();
     }
 
@@ -119,10 +122,12 @@ public class ProjectorServer {
         ProjectorDismantler.clear();
         ProjectorBuilder.clear();
         ProjectorOrders.clear();
+        ProjectorCraftService.clear();
         ProjectorReading.clear();
         BUILDS.clear();
         READS.clear();
         QUOTES.clear();
+        CRAFTS.clear();
     }
 
     public static boolean busy(UUID id) {

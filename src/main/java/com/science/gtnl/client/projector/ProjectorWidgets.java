@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -72,7 +73,7 @@ public class ProjectorWidgets {
 
     public static <T> CycleDropdown<T> dropdown(String menu, Class<T> type, Supplier<T> get, Consumer<T> set,
         Function<T, IWidget> option) {
-        CycleDropdown<T> dropdown = new CycleDropdown<T>(MENU + menu, type) {
+        CycleDropdown<T> dropdown = new CycleDropdown<>(MENU + menu, type) {
 
             @Override
             public void openMenu(boolean soft) {
@@ -128,17 +129,17 @@ public class ProjectorWidgets {
                 mode(
                     () -> AE2Icon.SHIFT_BACKWARD,
                     () -> StatCollector.translateToLocal(ProjectorGui.LANG + "turn"),
-                    step -> turn.accept((facing, valid) -> ProjectorOrientation.rotateY(facing, step, valid))))
+                    step -> turn.accept((facing, valid) -> ProjectorOrientation.rotateY(facing, step, valid)))
+                        .tooltipBuilder(
+                            lines -> lines.addLine(StatCollector.translateToLocal(ProjectorGui.LANG + "turn_hint"))))
             .add(
                 mode(
-                    () -> AE2Icon.REVERSE,
-                    () -> StatCollector.translateToLocal(POSE + "mirror"),
-                    step -> turn.accept(ProjectorOrientation::mirror)))
-            .add(
-                mode(
-                    () -> AE2Icon.FLIP_VERTICAL,
-                    () -> StatCollector.translateToLocal(POSE + "flip"),
-                    step -> turn.accept(ProjectorOrientation::flipVertical)))
+                    () -> GuiScreen.isShiftKeyDown() ? AE2Icon.FLIP_VERTICAL : AE2Icon.MIRROR_HORIZONTAL,
+                    () -> StatCollector.translateToLocal(POSE + (GuiScreen.isShiftKeyDown() ? "flip" : "mirror")),
+                    step -> turn.accept(
+                        GuiScreen.isShiftKeyDown() ? ProjectorOrientation::flipVertical : ProjectorOrientation::mirror))
+                            .tooltipBuilder(
+                                lines -> lines.addLine(StatCollector.translateToLocal(POSE + "mirror_hint"))))
             .add(
                 mode(
                     () -> frontIcon(front.get()),

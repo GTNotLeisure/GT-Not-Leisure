@@ -208,6 +208,19 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         applyLayer();
     }
 
+    public void ensureCellVisible(int cell) {
+        if (layer == ALL_LAYERS || structure == null || cell < 0 || cell >= structure.size || visible(cell)) return;
+        LayerStart start = ClientConfig.projector.layerStart;
+        int axis = start.axis;
+        int coord = rotation[axis] * relativeX(cell) + rotation[axis + 3] * relativeY(cell)
+            + rotation[axis + 6] * relativeZ(cell);
+        int target = start.fromMax ? bounds[axis + 3] - coord + 1 : coord - bounds[axis] + 1;
+        if (target >= 1 && target <= layerCount()) {
+            layer = target;
+            applyLayer();
+        }
+    }
+
     public boolean showsChunks() {
         return chunks;
     }
@@ -397,12 +410,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 variant == null);
         }
         String text = hoverText.get();
-        if (!text.isEmpty()) AE2Draw.text(
-            font.trimStringToWidth(text, getArea().width - 8),
-            4,
-            AE2Theme.INSET_TOP + 2,
-            textColor,
-            variant == null);
+        if (!text.isEmpty()) {
+            int maxWidth = Math.max(0, getArea().width - 28);
+            String shown = font.trimStringToWidth(text, maxWidth);
+            int labelWidth = font.getStringWidth(shown);
+            int y = AE2Theme.INSET_TOP + 2;
+            GuiDraw.drawRect(3, y - 1, labelWidth + 4, font.FONT_HEIGHT + 2, variant == null ? 0x99000000 : 0x77000000);
+            AE2Draw.text(shown, 5, y, variant == null ? PLAIN_TEXT : 0xFFF0F4FA, false);
+        }
     }
 
     private void drawStructure(ModularGuiContext context) {
@@ -516,7 +531,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             GL11.glPopMatrix();
             hovered = !chunks && isHovering() ? pick(context) : -1;
             if (!chunks) drawMarkers();
-            if (!controls.moving()) drawController();
+            if (!controls.moving() && ClientConfig.projector.controllerHighlight) drawController();
             GL11.glPopMatrix();
             if (chunks) {
                 controls.project(
@@ -1006,6 +1021,10 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private long outlineKey(int cell) {
         return FxVoxelOutline.pack(relativeX(cell), relativeY(cell), relativeZ(cell));
+    }
+
+    public boolean isCellVisible(int cell) {
+        return visible(cell);
     }
 
     private boolean visible(int cell) {

@@ -405,6 +405,7 @@ public class ProjectorHatchPage {
             if (choice == null) continue;
             casings.add(
                 choiceRow(choice, entry.getValue(), place(current, spot, "slot_place_short"), spot, cell)
+                    .withTooltip(StatCollector.translateToLocal(LANG + "row_reset_hint"))
                     .onRightClick(() -> working.chooseCell(position, null)));
         }
         for (Map.Entry<String, String> entry : working.settings()
@@ -415,6 +416,7 @@ public class ProjectorHatchPage {
             if (first < 0) continue;
             String detail = StatCollector.translateToLocalFormatted(LANG + "whole_group", current.countOf(group));
             Row row = choiceRow(current.choices.get(group), entry.getValue(), detail, first, cell)
+                .withTooltip(StatCollector.translateToLocal(LANG + "row_reset_hint"))
                 .onRightClick(() -> working.clearChoice(entry.getKey()));
             (current.slots[first] >= 0 ? casings : blocks).add(row);
         }
@@ -529,12 +531,28 @@ public class ProjectorHatchPage {
             if (working.hasHatch(roleOf(current, spot), current.rankOf(spot))) chosen.add(spot);
         }
         rows.add(Row.header(StatCollector.translateToLocalFormatted(LANG + "chosen_slots", chosen.size())));
-        for (int spot : chosen) {
-            ItemStack item = current.items[spot];
-            String name = item == null ? current.blocks[spot].getLocalizedName() : item.getDisplayName();
+        if (!chosen.isEmpty()) {
+            String resetHint = StatCollector.translateToLocal(LANG + "row_reset_hint");
+            for (int spot : chosen) {
+                ItemStack item = current.items[spot];
+                String name = item == null ? current.blocks[spot].getLocalizedName() : item.getDisplayName();
+                rows.add(
+                    Row.item(
+                        item,
+                        name,
+                        place(current, spot, "slot_place_short"),
+                        spot == cell,
+                        () -> select.accept(spot))
+                        .withTooltip(resetHint)
+                        .onRightClick(() -> put(current, spot, ProjectorPlan.CASING)));
+            }
             rows.add(
-                Row.item(item, name, place(current, spot, "slot_place_short"), spot == cell, () -> select.accept(spot))
-                    .onRightClick(() -> put(current, spot, ProjectorPlan.CASING)));
+                Row.item(
+                    null,
+                    StatCollector.translateToLocal(LANG + "clear_hatches"),
+                    "",
+                    false,
+                    working::clearHatches));
         }
         return rows;
     }

@@ -65,7 +65,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class ProjectorHud {
 
     public static final String LANG = "gtnl.projector.hud.", ELLIPSIS = "...";
-    public static final int WIDTH = 150, PAD = 6, LINE = 12, FIELD = 14, SMALL = 24, AXIS = 8, GAP = 2, BUTTON = 16,
+    public static final int WIDTH = 164, PAD = 6, LINE = 12, FIELD = 14, SMALL = 24, AXIS = 8, GAP = 2, BUTTON = 16,
         SHIFT_STEP = 10, HELP_LINES = 6, HIDDEN_MOUSE = -10_000, WORLD_EDGE = 30_000_000,
         BODY = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP, INNER = WIDTH - PAD * 2,
         NAME = INNER - SMALL * 2 - GAP, COORDINATE = INNER - AXIS - SMALL * 2 - GAP * 3;
@@ -241,8 +241,18 @@ public class ProjectorHud {
                 row(BUTTON).child(action(ProjectorActionPacket.UNDO, "undo"))
                     .child(action(ProjectorActionPacket.DISMANTLE, "dismantle"))
                     .child(action(ProjectorActionPacket.CANCEL, "cancel")));
-        if (!interactive) content.child(hintLine(ProjectorHud::nextStep, muted))
-            .child(hintLine(ProjectorHud::keyHint, muted));
+        if (interactive) {
+            content
+                .child(
+                    row(BUTTON).child(
+                        new AE2Button(ProjectorHud::snapClearLabel, ProjectorHud::clearSnap).expanded()
+                            .height(BUTTON))
+                        .setEnabledIf(w -> hasChunkSnap()))
+                .child(hintLine(ProjectorHud::nextStep, muted).setEnabledIf(w -> !hasChunkSnap()));
+        } else {
+            content.child(hintLine(ProjectorHud::nextStep, muted))
+                .child(hintLine(ProjectorHud::keyHint, muted));
+        }
         DragBar drag = new DragBar().pos(BODY, 0)
             .size(WIDTH, PAD + LINE);
         if (interactive) drag.addTooltipLine(StatCollector.translateToLocal(LANG + "drag"));
@@ -289,7 +299,7 @@ public class ProjectorHud {
     }
 
     // A greyed-out button says why it cannot be used right now.
-    private static AE2Button explained(AE2Button button, String description, Supplier<String> blocked) {
+    static AE2Button explained(AE2Button button, String description, Supplier<String> blocked) {
         button.tooltipAutoUpdate(true)
             .tooltipBuilder(tooltip -> {
                 if (description != null) tooltip.addLine(StatCollector.translateToLocal(description));
@@ -307,7 +317,7 @@ public class ProjectorHud {
         return StructureAnimations.ownActive() ? "running" : null;
     }
 
-    private static String buildBlocked() {
+    static String buildBlocked() {
         String common = commonBlocked();
         if (common != null) return common;
         ProjectorCheck check = ProjectorClient.CHECK;
@@ -415,6 +425,35 @@ public class ProjectorHud {
 
     private static void clearStack() {
         if (movable() && ProjectorClient.plan.isStacked()) ProjectorInput.edit(ProjectorPlan::clearStack);
+    }
+
+    private static boolean hasChunkSnap() {
+        ProjectorPlan plan = ProjectorClient.plan;
+        if (plan == null) return false;
+        for (ProjectorPlan.ChunkSnap snap : plan.chunkSnap) {
+            if (snap != ProjectorPlan.ChunkSnap.OFF) return true;
+        }
+        return false;
+    }
+
+    private static String snapClearLabel() {
+        ProjectorPlan plan = ProjectorClient.plan;
+        if (plan == null) return "";
+        StringBuilder axes = new StringBuilder();
+        String[] names = { "X", "Y", "Z" };
+        for (int i = 0; i < 3; i++) {
+            if (plan.chunkSnap[i] != ProjectorPlan.ChunkSnap.OFF) axes.append(names[i]);
+        }
+        return StatCollector.translateToLocalFormatted(LANG + "snap_active", axes.toString());
+    }
+
+    private static void clearSnap() {
+        if (!movable() || !hasChunkSnap()) return;
+        ProjectorInput.edit(copy -> { for (int i = 0; i < 3; i++) copy.chunkSnap[i] = ProjectorPlan.ChunkSnap.OFF; });
+    }
+
+    public static void resetFloating() {
+        floating = null;
     }
 
     private static String stackSummary() {
@@ -667,7 +706,14 @@ public class ProjectorHud {
         private final ProjectorSettings settings;
 
         public Interactive(String theme) {
-            this(theme, new ProjectorSettings(INNER));
+            this(theme, new ProjectorSettings(INNER, () -> {
+                if (ModularScreen.getCurrent() instanceof Interactive hud) {
+                    place(hud.getMainPanel());
+                    hud.getMainPanel()
+                        .scheduleResize();
+                }
+                floating = null;
+            }));
         }
 
         private Interactive(String theme, ProjectorSettings settings) {

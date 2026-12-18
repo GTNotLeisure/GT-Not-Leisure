@@ -199,6 +199,7 @@ public enum Mixins implements IMixins {
             "appliedEnergistics.assembler.AccessorInvTracker",
             "appliedEnergistics.assembler.MixinContainerInterfaceTerminal",
             "appliedEnergistics.MixinCraftingCPUCluster",
+            "appliedEnergistics.MixinProjectorPatterns",
             "appliedEnergistics.AccessorTaskProgress",
             "appliedEnergistics.MixinSessionCraftCount",
             "appliedEnergistics.quantum.AccessorOptimizePattern",

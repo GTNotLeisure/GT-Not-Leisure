@@ -59,6 +59,7 @@ import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
+import com.science.gtnl.common.projector.ProjectorServer;
 import com.science.gtnl.common.projector.ProjectorSimulation;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
@@ -86,7 +87,7 @@ public class ProjectorGui extends ModularPanel {
     private static final int PREVIEW_WIDTH = CONTENT_WIDTH - RIGHT_WIDTH - 6;
     private static final String[] TAB_NAMES = { "tab_machines", "tab_parameters", "tab_hatches", "tab_materials",
         "settings", "tab_chunks" };
-    private static final AE2Icon[] TAB_ICONS = { AE2Icon.BLOCK, AE2Icon.GEAR, AE2Icon.PROCESSOR, AE2Icon.FILE };
+    private static final AE2Icon[] TAB_ICONS = { AE2Icon.BLOCK, AE2Icon.EDIT, AE2Icon.PROCESSOR, AE2Icon.FILE };
     private static LayerStart lastLayerStart;
     private static int lastPage = -1, lastLayerMachine, lastLayer = ProjectorPreviewWidget.ALL_LAYERS;
 
@@ -105,7 +106,7 @@ public class ProjectorGui extends ModularPanel {
     private final ProjectorSettings settings = new ProjectorSettings(RIGHT_WIDTH);
     private final ProjectorMaterialTab materials = new ProjectorMaterialTab(this);
     private ProjectorStructure shown;
-    private int page, ticks, positionedMachine;
+    private int page, previousPage = PARAMETERS, ticks, positionedMachine;
     private final FadingNotice notice = new FadingNotice().duration(NOTICE_MILLIS);
     private boolean hasSelection, displayChosen;
     private int selectedA, selectedB, selectedC;
@@ -197,14 +198,23 @@ public class ProjectorGui extends ModularPanel {
         return AE2PanelPainter.well(this, wellWidth);
     }
 
+    public IDrawable fullWell() {
+        return AE2PanelPainter.well(this, RIGHT_WIDTH);
+    }
+
+    public int parameterRowWidth() {
+        // Vanilla draws the scrollbar inside the well. AE2 already reserves a separate column.
+        return Math.min(wellWidth, RIGHT_WIDTH - look.scrollbarWidth());
+    }
+
     public ListRow controlRow(String key, Widget<?> control) {
-        return new ListRow(() -> StatCollector.translateToLocal(key)).width(wellWidth)
+        return new ListRow(() -> StatCollector.translateToLocal(key)).width(parameterRowWidth())
             .control(control, CONTROL, SMALL);
     }
 
     public ListRow header(String key) {
         return ListRow.header(() -> StatCollector.translateToLocal(key))
-            .width(wellWidth);
+            .width(parameterRowWidth());
     }
 
     private IWidget titleRow() {
@@ -242,9 +252,13 @@ public class ProjectorGui extends ModularPanel {
                     .child(new IconButton(() -> AE2Icon.REMOVE, () -> {
                         if (GuiScreen.isShiftKeyDown()) preview.showAllLayers();
                         else preview.stepLayer(-1);
-                    }).addTooltipLine(IKey.lang(LANG + "all_layers_hint")))
+                    }).repeat()
+                        .available(() -> !preview.showsChunks())
+                        .addTooltipLine(IKey.lang(LANG + "all_layers_hint")))
                     .child(new LayerLabel())
-                    .child(new IconButton(() -> AE2Icon.ADD, () -> preview.stepLayer(1)))
+                    .child(
+                        new IconButton(() -> AE2Icon.ADD, () -> preview.stepLayer(1)).repeat()
+                            .available(() -> !preview.showsChunks()))
                     .child(
                         ProjectorWidgets
                             .mode(
@@ -280,25 +294,35 @@ public class ProjectorGui extends ModularPanel {
                         new AE2Button(this::projectLabel, this::project).expanded()
                             .height(BUTTON))
                     .child(
-                        new AE2Button(() -> StatCollector.translateToLocal(LANG + "build"), this::build)
-                            .available(this::canBuild)
-                            .width(RIGHT_WIDTH / 4)
+                        ProjectorHud
+                            .explained(
+                                new AE2Button(() -> StatCollector.translateToLocal(LANG + "build"), this::build)
+                                    .available(this::canBuild),
+                                null,
+                                this::guiBuildBlocked)
+                            .width(42)
                             .height(BUTTON))
                     .child(
                         ProjectorWidgets
                             .mode(
                                 () -> ProjectorWidgets.styleName(working.buildStyle),
                                 step -> working.buildStyle = ProjectorPlan.cycle(working.buildStyle, step))
-                            .width(RIGHT_WIDTH / 6)
+                            .width(40)
                             .height(BUTTON))
                     .child(
-                        new AE2Button(
-                            () -> StatCollector.translateToLocal(
-                                ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN)
-                                    ? ProjectorHud.LANG + "confirm"
-                                    : LANG + "clear"),
-                            this::clearPlan).width(RIGHT_WIDTH / 4)
-                                .height(BUTTON)));
+                        new IconButton(
+                            () -> ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN) ? AE2Icon.CHECKMARK
+                                : AE2Icon.CLOSE,
+                            this::clearPlan)
+                                .selected(() -> ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN))
+                                .tooltipAutoUpdate(true)
+                                .tooltipBuilder(
+                                    lines -> lines.addLine(
+                                        StatCollector.translateToLocal(
+                                            ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN)
+                                                ? ProjectorHud.LANG + "confirm"
+                                                : LANG + "clear")))
+                                .size(BUTTON, BUTTON)));
     }
 
     private void buildTabs() {
@@ -320,16 +344,6 @@ public class ProjectorGui extends ModularPanel {
                     lines.addLine(IKey.lang(LANG + "chunk_drag"));
                     lines.addLine(IKey.lang(LANG + "chunk_camera"));
                 }));
-        tools.child(
-            option(
-                AE2Icon.LAYERS,
-                () -> StatCollector.translateToLocal(LANG + "layer_start." + ClientConfig.projector.layerStart.name()),
-                step -> {
-                    ClientConfig.projector.layerStart = ProjectorPlan.cycle(ClientConfig.projector.layerStart, step);
-                    preview.showAllLayers();
-                    configChanged = true;
-                },
-                () -> preview.layer() != ProjectorPreviewWidget.ALL_LAYERS));
         tools.child(option(AE2Icon.THEME, this::themeLabel, step -> {
             ClientConfig.projector.theme = ProjectorPlan.cycle(ClientConfig.projector.theme, step);
             configChanged = true;
@@ -360,6 +374,7 @@ public class ProjectorGui extends ModularPanel {
 
         @Override
         public boolean onMouseScroll(UpOrDown direction, int amount) {
+            if (preview.showsChunks()) return false;
             preview.stepLayer(direction.modifier);
             return true;
         }
@@ -395,8 +410,25 @@ public class ProjectorGui extends ModularPanel {
                         lines.addLine(IKey.lang(LANG + "reset_hint"));
                     }))
             .add(preview.guidesButton())
-            .button(() -> AE2Icon.ARROW_UP, () -> StatCollector.translateToLocal(LANG + "raise_one"), () -> raise(1))
-            .button(() -> AE2Icon.ARROW_DOWN, () -> StatCollector.translateToLocal(LANG + "lower_one"), () -> raise(-1))
+            .add(
+                ProjectorWidgets.mode(
+                    () -> AE2Icon.LAYERS,
+                    () -> StatCollector
+                        .translateToLocal(LANG + "layer_start." + ClientConfig.projector.layerStart.name()),
+                    step -> {
+                        ClientConfig.projector.layerStart = ProjectorPlan
+                            .cycle(ClientConfig.projector.layerStart, step);
+                        preview.showAllLayers();
+                        configChanged = true;
+                    })
+                    .selected(() -> preview.layer() != ProjectorPreviewWidget.ALL_LAYERS))
+            .gap()
+            .add(
+                new IconButton(() -> AE2Icon.ARROW_UP, () -> raise(1)).repeat()
+                    .addTooltipLine(StatCollector.translateToLocal(LANG + "raise_one")))
+            .add(
+                new IconButton(() -> AE2Icon.ARROW_DOWN, () -> raise(-1)).repeat()
+                    .addTooltipLine(StatCollector.translateToLocal(LANG + "lower_one")))
             .add(
                 ProjectorWidgets
                     .mode(() -> AE2Icon.DOWNLOAD, () -> StatCollector.translateToLocal(LANG + "ground_snap"), step -> {
@@ -412,10 +444,41 @@ public class ProjectorGui extends ModularPanel {
                         history.record(working);
                     })
                     .selected(() -> working.centerPivot))
+            .gap()
             .add(
-                new IconButton(() -> AE2Icon.GEAR, () -> openPage(SETTINGS)).selected(() -> activePage() == SETTINGS)
+                new IconButton(() -> AE2Icon.GEAR, this::toggleSettings).selected(() -> activePage() == SETTINGS)
                     .addTooltipLine(StatCollector.translateToLocal(LANG + "settings")))
             .pos(0, 0);
+    }
+
+    public void openParameters() {
+        openPage(PARAMETERS);
+    }
+
+    private void toggleSettings() {
+        if (activePage() == SETTINGS) openPage(previousPage);
+        else {
+            if (page != SETTINGS) previousPage = page;
+            openPage(SETTINGS);
+        }
+    }
+
+    public void focusMaterial(int kind) {
+        materials.focusKind = materials.focusKind == kind ? -1 : kind;
+        if (materials.focusKind >= 0 && preview.layer() != ProjectorPreviewWidget.ALL_LAYERS) {
+            ProjectorStructure structure = structure();
+            if (structure != null) {
+                boolean anyVisible = false;
+                for (int cell = 0; cell < structure.size; cell++) {
+                    ItemStack item = structure.items[cell];
+                    if (item != null && Choice.idOf(item) == kind && preview.isCellVisible(cell)) {
+                        anyVisible = true;
+                        break;
+                    }
+                }
+                if (!anyVisible) preview.showAllLayers();
+            }
+        }
     }
 
     private int activePage() {
@@ -500,8 +563,21 @@ public class ProjectorGui extends ModularPanel {
         machines.showMachine();
     }
 
+    public int location() {
+        return location;
+    }
+
+    public boolean hasNetwork() {
+        return MultiblockProjector
+            .hasNetwork(ProjectorServer.projectorAt(Minecraft.getMinecraft().thePlayer, location));
+    }
+
     public void notice(String key) {
         notice.show(StatCollector.translateToLocal(LANG + key), look.bad() & 0xFFFFFF);
+    }
+
+    public void info(String key) {
+        notice.show(StatCollector.translateToLocal(LANG + key), look.good() & 0xFFFFFF);
     }
 
     public void setCoordinate(int axis, int value) {
@@ -535,6 +611,13 @@ public class ProjectorGui extends ModularPanel {
         return location == ProjectorClient.location && working.isPlaced()
             && working.machine == stored.machine
             && ProjectorBuildRequest.canBuild();
+    }
+
+    private String guiBuildBlocked() {
+        if (!working.hasMachine() || !working.isPlaced()
+            || working.machine != stored.machine
+            || location != ProjectorClient.location) return "not_placed";
+        return ProjectorHud.buildBlocked();
     }
 
     private void build() {
@@ -627,6 +710,7 @@ public class ProjectorGui extends ModularPanel {
         Choice choice = structure.choiceAt(cell);
         if (structure.slotAt(cell) != null || choice != null && choice.channel() == null) page = HATCHES;
         else if (choice != null) page = PARAMETERS;
+        preview.ensureCellVisible(cell);
     }
 
     private String layerLabel() {

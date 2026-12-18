@@ -2,6 +2,8 @@ package com.science.gtnl.common.item.items;
 
 import static net.minecraft.util.EnumChatFormatting.AQUA;
 import static net.minecraft.util.EnumChatFormatting.GRAY;
+import static net.minecraft.util.EnumChatFormatting.GREEN;
+import static net.minecraft.util.EnumChatFormatting.RED;
 import static net.minecraft.util.EnumChatFormatting.YELLOW;
 
 import java.util.List;
@@ -11,6 +13,7 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
@@ -26,16 +29,20 @@ import com.science.gtnl.client.projector.ProjectorHud;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
 
+import appeng.api.features.INetworkEncodable;
 import baubles.api.BaubleType;
 import baubles.api.expanded.BaubleExpandedSlots;
 import baubles.api.expanded.IBaubleExpanded;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
-public class MultiblockProjector extends Item implements IBaubleExpanded, IGuiHolder<PlayerInventoryGuiData> {
+public class MultiblockProjector extends Item
+    implements IBaubleExpanded, IGuiHolder<PlayerInventoryGuiData>, INetworkEncodable {
 
     public static final String LANG = "item.gtnl.multiblock_projector.";
-    public static final int GUI_WIDTH = 480, GUI_HEIGHT = 300;
+    public static final String ENCRYPTION_KEY = "encryptionKey";
+    public static final String ENCRYPTION_NAME = "encryptionName";
+    public static final int GUI_WIDTH = 480, GUI_HEIGHT = 303;
 
     public MultiblockProjector() {
         setMaxStackSize(1);
@@ -108,6 +115,54 @@ public class MultiblockProjector extends Item implements IBaubleExpanded, IGuiHo
     }
 
     @Override
+    public String getEncryptionKey(ItemStack item) {
+        if (item == null || !item.hasTagCompound()) return null;
+        String key = item.getTagCompound()
+            .getString(ENCRYPTION_KEY);
+        return key.isEmpty() ? null : key;
+    }
+
+    @Override
+    public void setEncryptionKey(ItemStack item, String encKey, String name) {
+        if (item == null) return;
+        NBTTagCompound tag = item.getTagCompound();
+        if (tag == null) {
+            tag = new NBTTagCompound();
+            item.setTagCompound(tag);
+        }
+        if (encKey == null || encKey.isEmpty()) {
+            tag.removeTag(ENCRYPTION_KEY);
+            tag.removeTag(ENCRYPTION_NAME);
+        } else {
+            tag.setString(ENCRYPTION_KEY, encKey);
+            if (name != null && !name.isEmpty()) tag.setString(ENCRYPTION_NAME, name);
+            else tag.removeTag(ENCRYPTION_NAME);
+        }
+    }
+
+    public static Long parseEncryptionKey(ItemStack stack) {
+        if (stack == null || !stack.hasTagCompound()) return null;
+        String key = stack.getTagCompound()
+            .getString(ENCRYPTION_KEY);
+        if (key.isEmpty()) return null;
+        try {
+            return Long.parseLong(key);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    public static boolean hasNetwork(ItemStack stack) {
+        return parseEncryptionKey(stack) != null;
+    }
+
+    public static String networkName(ItemStack stack) {
+        if (stack == null || !stack.hasTagCompound()) return "";
+        return stack.getTagCompound()
+            .getString(ENCRYPTION_NAME);
+    }
+
+    @Override
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, EntityPlayer player, List<String> tooltip, boolean advanced) {
         ProjectorPlan plan = ProjectorPlan.read(stack);
@@ -120,6 +175,14 @@ public class MultiblockProjector extends Item implements IBaubleExpanded, IGuiHo
                     StatCollector.translateToLocal(LANG + "state." + plan.state.name())));
         } else {
             tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "no_machine"));
+        }
+        if (hasNetwork(stack)) {
+            String name = networkName(stack);
+            tooltip.add(
+                GREEN + (name.isEmpty() ? StatCollector.translateToLocal(LANG + "ae_linked")
+                    : StatCollector.translateToLocalFormatted(LANG + "ae_linked_named", name)));
+        } else {
+            tooltip.add(RED + StatCollector.translateToLocal(LANG + "ae_unlinked"));
         }
         tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "bauble_hint"));
         if (GuiScreen.isShiftKeyDown()) {
