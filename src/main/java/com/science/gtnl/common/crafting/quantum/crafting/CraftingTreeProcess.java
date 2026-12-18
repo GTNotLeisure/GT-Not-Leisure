@@ -15,6 +15,7 @@
 
 package com.science.gtnl.common.crafting.quantum.crafting;
 
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -63,6 +64,7 @@ public class CraftingTreeProcess {
      * have to be there for the first craft of a batch, the later ones take back what the earlier ones returned.
      */
     private final CraftingTreeNode[] slotNodes;
+    private final @Nullable List<GenericStack> craftableInputs;
     private long[] catalystReturns;
     private @Nullable AEKey[] slotContainers;
     private boolean batchedSlots;
@@ -86,12 +88,19 @@ public class CraftingTreeProcess {
         this.outputs = patternOutputs instanceof RandomAccess ? patternOutputs : new ObjectArrayList<>(patternOutputs);
         this.slotNodes = new CraftingTreeNode[this.inputs.length];
 
+        GenericStack[] replacements = null;
         for (int x = 0; x < this.inputs.length; ++x) {
             var input = this.inputs[x];
             var firstInput = input.possibleInputs()[0];
             var node = new CraftingTreeNode(cc, job, firstInput.what(), firstInput.amount(), this, x);
             this.slotNodes[x] = node;
+            if (this.assemblerSimulation != null && !node.getWhat()
+                .equals(firstInput.what())) {
+                if (replacements == null) replacements = new GenericStack[this.inputs.length];
+                replacements[x] = new GenericStack(node.getWhat(), firstInput.amount());
+            }
         }
+        this.craftableInputs = replacements == null ? null : Arrays.asList(replacements);
         updateLimitQty();
     }
 
@@ -540,7 +549,7 @@ public class CraftingTreeProcess {
             var step = new ChildCraftingSimulationState(inventory);
             try {
                 var selected = Objects.requireNonNull(this.assemblerSimulation)
-                    .select(step, true);
+                    .selectForPlanning(step, this.craftableInputs);
                 if (selected == null) throw this.assemblerSimulation
                     .selectionFailure(this.parent.getWhat(), requested - done, "select-with-missing");
                 var keys = acquisitionOrder(selected.consumed());
