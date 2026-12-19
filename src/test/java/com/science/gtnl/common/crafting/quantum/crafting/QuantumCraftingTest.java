@@ -59,7 +59,185 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
     private final Key alternative = new Key("alternative", a);
     private final Map<AEKey, List<IPatternDetails>> recipes = new HashMap<>();
     private final KeyCounter stock = KeyCounter.checked();
+    private final CraftingExecutionCache executionCache = new CraftingExecutionCache();
     private CraftingGraph cached;
+    private int subsetCopies;
+    private int cacheAccesses;
+    private boolean requestLocal;
+    private Key emitter;
+
+    private void fillLargeNetwork() {
+        for (int i = 0; i < NetworkCraftingSimulationState.SNAPSHOT_SUBSET_THRESHOLD; i++) {
+            stock.add(new Key("unused-" + i), 1);
+        }
+    }
+
+    @Test
+    void requestLocalEmitterCannotSupplyTheNextRequest() throws Exception {
+        add(new Pattern(goal, raw));
+        requestLocal = true;
+        emitter = raw;
+        var local = plan(1);
+        assertMissing(local, raw, 0);
+        assertEquals(
+            1,
+            local.emittedItems()
+                .get(raw));
+        assertNull(cached);
+        assertEquals(0, cacheAccesses);
+
+        requestLocal = false;
+        emitter = null;
+        assertMissing(plan(1), raw, 1);
+        assertNotNull(cached);
+    }
+
+    @Test
+    void requestLocalProducerCannotReadOrReplaceSharedCaches() throws Exception {
+        fillLargeNetwork();
+        var ordinary = add(new Pattern(goal, raw));
+        stock.add(raw, 1);
+        stock.add(ore, 1);
+        assertMissing(plan(1), raw, 0);
+        var shared = cached;
+        assertNotNull(shared);
+        int accesses = cacheAccesses;
+
+        requestLocal = true;
+        var local = new Pattern(goal, ore);
+        recipes.put(goal, List.of(local));
+        var result = plan(1);
+        assertMissing(result, ore, 0);
+        assertEquals(
+            1,
+            result.patternTimes()
+                .getLong(local));
+        assertEquals(accesses, cacheAccesses);
+        assertSame(shared, cached);
+        assertEquals(0, subsetCopies);
+
+        requestLocal = false;
+        recipes.put(goal, List.of(ordinary));
+        assertEquals(
+            1,
+            plan(1).patternTimes()
+                .getLong(ordinary));
+        assertSame(shared, cached);
+        assertEquals(1, subsetCopies);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void cachedSubstitutionUsesCurrentVariants(boolean large) throws Exception {
+        if (large) fillLargeNetwork();
+        var first = add(new Grid(goal, a));
+        first.substitute = true;
+        stock.add(a, 1);
+        assertMissing(plan(1), a, 0);
+        var shared = cached;
+        assertMissing(plan(1), a, 0);
+        assertSame(shared, cached);
+        assertEquals(large ? 1 : 0, subsetCopies);
+        var current = new Grid(goal, a);
+        current.substitute = true;
+        current.getInputs()[0] = new Input(new GenericStack[] { stack(a, 1), stack(alternative, 1) }, alternative);
+        recipes.put(goal, List.of(current));
+        stock.set(a, 0);
+        stock.add(alternative, 1);
+        var result = plan(1);
+        assertEquals(large ? 1 : 0, subsetCopies);
+        assertMissing(result, a, 0);
+        assertEquals(
+            1,
+            result.patternTimes()
+                .getLong(current));
+        assertEquals(
+            1,
+            result.usedItems()
+                .get(alternative));
+    }
+
+    @Test
+    void initialStockCountsAPartialSupplyOnceAndIgnoresLaterChanges() throws Exception {
+        add(new Pattern(List.of(stack(goal, 1)), stack(raw, 5), stack(ore, 1), stack(glass, 1)));
+        stock.add(raw, 3);
+        stock.add(ore, 4);
+        var calculation = calculation(1);
+        var result = plan(calculation);
+        assertEquals(
+            2,
+            result.missingItems()
+                .get(raw));
+        assertEquals(
+            1,
+            result.missingItems()
+                .get(glass));
+        stock.set(raw, 8);
+        stock.set(ore, 0);
+        stock.set(glass, 1);
+        var initial = KeyCounter.checked();
+        calculation.forEachInitialStock(result, initial::add);
+        assertEquals(3, initial.get(raw));
+        assertEquals(4, initial.get(ore));
+        assertEquals(0, initial.get(glass));
+    }
+
+    @Test
+    void siblingDemandsShareStockAndReportOnlyTheCombinedShortfall() throws Exception {
+        add(new Pattern(List.of(stack(a, 1)), stack(raw, 2)));
+        add(new Pattern(List.of(stack(b, 1)), stack(raw, 3)));
+        add(new Pattern(goal, a, b));
+        for (int available = 0; available <= 6; available++) {
+            stock.set(raw, available);
+            var result = plan(1);
+            assertMissing(result, raw, Math.max(0, 5 - available));
+            assertEquals(
+                Math.min(available, 5),
+                result.usedItems()
+                    .get(raw));
+        }
+    }
+
+    @Test
+    void oneIntermediateBatchSuppliesBothBranchesEvenWhenOreIsMissing() throws Exception {
+        var smelt = add(new Pattern(List.of(stack(c, 4)), stack(ore, 1)));
+        add(new Pattern(a, c, c));
+        add(new Pattern(b, c, c));
+        add(new Pattern(goal, a, b));
+        for (int available = 0; available <= 2; available++) {
+            stock.set(ore, available);
+            var result = plan(1);
+            assertMissing(result, ore, available == 0 ? 1 : 0);
+            assertEquals(
+                1,
+                result.patternTimes()
+                    .getLong(smelt));
+            assertEquals(
+                Math.min(available, 1),
+                result.usedItems()
+                    .get(ore));
+        }
+    }
+
+    @Test
+    void cachedGraphStillFindsByproductWhenPrimaryOutputIsInStock() throws Exception {
+        var both = add(new Pattern(List.of(stack(a, 1), stack(b, 1)), stack(raw, 1)));
+        add(new Pattern(goal, a, b));
+        stock.add(raw, 1);
+        stock.add(a, 1);
+        for (int run = 0; run < 2; run++) {
+            var result = plan(1);
+            assertMissing(result, b, 0);
+            assertEquals(
+                1,
+                result.patternTimes()
+                    .getLong(both));
+            assertEquals(
+                1,
+                result.usedItems()
+                    .get(raw));
+        }
+    }
 
     private Grid ring(boolean substitutes, boolean custom) {
         var ring = new Grid(goal, a, a, a, a, a, a, a, a) {
@@ -871,7 +1049,10 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
     }
 
     private CraftingPlan plan(long count) throws Exception {
-        var calculation = calculation(count);
+        return plan(calculation(count));
+    }
+
+    private CraftingPlan plan(CraftingCalculation calculation) throws Exception {
         var task = new FutureTask<>(calculation::run);
         var worker = new Thread(task);
         worker.setDaemon(true);
@@ -923,7 +1104,7 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
 
     @Override
     public boolean canEmitFor(AEKey key) {
-        return false;
+        return key == emitter;
     }
 
     @Override
@@ -945,11 +1126,39 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
 
     @Override
     public KeyCounter copyInventory(Collection<AEKey> keys, Set<AEKey> fuzzy) {
-        return copyInventory();
+        subsetCopies++;
+        var copy = KeyCounter.checked();
+        for (var key : keys) {
+            if (fuzzy.contains(key)) {
+                for (var entry : stock) {
+                    if (entry.getKey()
+                        .getPrimaryKey() == key.getPrimaryKey()) copy.set(entry.getKey(), entry.getLongValue());
+                }
+            } else if (stock.get(key) > 0) copy.set(key, stock.get(key));
+        }
+        return copy;
+    }
+
+    @Override
+    public long getGraphCacheRevision() {
+        return requestLocal ? UNCACHED_REVISION : 1;
+    }
+
+    @Override
+    public CraftingExecutionCache getExecutionCache() {
+        cacheAccesses++;
+        return executionCache;
+    }
+
+    @Override
+    public CraftingGraph peekCachedGraph(AEKey key) {
+        cacheAccesses++;
+        return cached;
     }
 
     @Override
     public CraftingGraph takeCachedGraph(AEKey key) {
+        cacheAccesses++;
         var graph = cached;
         cached = null;
         return graph;
@@ -957,6 +1166,7 @@ class QuantumCraftingTest implements ICraftingService, IStorageService {
 
     @Override
     public void putCachedGraph(AEKey key, CraftingGraph graph) {
+        cacheAccesses++;
         cached = graph;
     }
 

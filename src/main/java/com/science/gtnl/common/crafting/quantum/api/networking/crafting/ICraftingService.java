@@ -13,6 +13,9 @@ import com.science.gtnl.common.crafting.quantum.crafting.graph.CraftingGraph;
 
 public interface ICraftingService {
 
+    /** A request with local patterns or providers has no shared network revision. */
+    long UNCACHED_REVISION = Long.MIN_VALUE;
+
     /** Supplies the execution platform's task order; an unspecified order preserves the replay's stable order. */
     public default Comparator<IPatternDetails> getCpuTaskComparator() {
         return (first, second) -> 0;
@@ -38,8 +41,9 @@ public interface ICraftingService {
         return null;
     }
 
+    /** Only return a shared revision if it describes all producers and emitters visible to this request. */
     public default long getGraphCacheRevision() {
-        return Long.MIN_VALUE;
+        return UNCACHED_REVISION;
     }
 
     public @Nullable default CraftingGraph takeCachedGraph(AEKey output) {

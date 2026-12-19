@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.RandomAccess;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -120,6 +121,9 @@ public class CraftingCalculation {
     private final Set<AEKey> recursiveFinalOutputInputs = new ObjectOpenHashSet<>();
     private final KeyCounter recursiveReserveCandidates = KeyCounter.checked();
     private @Nullable CraftingGraph graph;
+    private final long cacheRevision;
+    private @Nullable CraftingGraph graphToCache;
+    private @Nullable Set<AEKey> cachedMaterialKeys;
     private final long recursiveIngredientReserveAmount;
     // The initially requested amount of "output", may be reduced depending on the strategy used
     private final long requestedAmount;
@@ -171,6 +175,8 @@ public class CraftingCalculation {
             .isCraftingPerformanceLogEnabled() ? new CraftingPerformanceLog() : null;
 
         this.craftingService = craftingService;
+        // Decide before taking the inventory snapshot. Local producers can change both the graph and its keys.
+        this.cacheRevision = craftingService.getGraphCacheRevision();
         this.networkInv = createNetworkInventory(storage);
         this.recursiveIngredientReserveAmount = Math.max(0, craftingService.getRecursiveIngredientReserveAmount());
         this.processHashPrefixes.add(0);
@@ -178,13 +184,24 @@ public class CraftingCalculation {
 
     }
 
+    private boolean canShareCaches() {
+        return this.cacheRevision != ICraftingService.UNCACHED_REVISION;
+    }
+
+    private boolean matchesRequest(CraftingGraph graph) {
+        if (graph.cacheRevision() != this.cacheRevision) return false;
+        var closure = graph.getMaterialClosure();
+        return closure == null || closure.matchesVariants(this);
+    }
+
     /**
      * Copies only the keys of the cached graph when there is one for the output, the whole inventory otherwise. A graph
      * built without the alternative patterns of its keys cannot tell what the legacy tree reads.
      */
     private NetworkCraftingSimulationState createNetworkInventory(IStorageService storage) {
-        if (storage.getInventorySize() > NetworkCraftingSimulationState.SNAPSHOT_SUBSET_THRESHOLD) {
+        if (canShareCaches() && storage.getInventorySize() > NetworkCraftingSimulationState.SNAPSHOT_SUBSET_THRESHOLD) {
             var graph = this.craftingService.peekCachedGraph(this.output);
+            if (graph != null && !matchesRequest(graph)) graph = null;
             if (graph != null && graph.getMaterialClosure() != null) {
                 var closure = graph.getMaterialClosure();
                 var keys = closure.keys();
@@ -379,7 +396,7 @@ public class CraftingCalculation {
 
     @Nullable
     CraftingExecutionCache executionCache() {
-        return this.craftingService.getExecutionCache();
+        return canShareCaches() ? this.craftingService.getExecutionCache() : null;
     }
 
     long executionSession() {
@@ -403,6 +420,12 @@ public class CraftingCalculation {
     }
 
     public Set<IPatternDetails> getMissingProducers(KeyCounter missing) {
+        // A graph hit skips the lookups that normally populate patternCache. Restore them only if repair
+        // needs to find a secondary output whose primary product may already have been in stock.
+        if (this.cachedMaterialKeys != null) {
+            for (var key : this.cachedMaterialKeys) getCraftingFor(key);
+            this.cachedMaterialKeys = null;
+        }
         var result = new ObjectOpenHashSet<IPatternDetails>();
         for (var entry : missing) {
             if (entry.getLongValue() > 0) result.addAll(getCraftingFor(entry.getKey()));
@@ -721,6 +744,8 @@ public class CraftingCalculation {
             }
             if (plan != null && unavailableReasons != null) plan.recordUnavailableReasons(unavailableReasons);
             this.logCraftingJob(plan);
+            // Repair still consults the mutable graph. Only release the original graph after its last use.
+            if (this.graphToCache != null) this.craftingService.putCachedGraph(this.output, this.graphToCache);
             return plan;
         } catch (InterruptedException ex) {
             Thread.currentThread()
@@ -990,14 +1015,14 @@ public class CraftingCalculation {
         this.simulate = false;
         this.allowMissing = true;
 
-        var service = this.craftingService;
-        long graphRevision = service.getGraphCacheRevision();
-        var graph = service.takeCachedGraph(this.output);
-        if (graph == null || !graph.fixedAssemblersStillValid(this)) {
+        var graph = canShareCaches() ? this.craftingService.takeCachedGraph(this.output) : null;
+        if (graph == null || !matchesRequest(graph) || !graph.fixedAssemblersStillValid(this)) {
             var graphBuilder = new GraphBuilder(this);
             graph = timed("buildGraph", () -> graphBuilder.buildGraph(this.output, productionAmount));
-            graph.setCacheRevision(graphRevision);
+            graph.setCacheRevision(this.cacheRevision);
         } else {
+            var closure = graph.getMaterialClosure();
+            this.cachedMaterialKeys = closure == null ? graph.getSnapshotKeys() : closure.keys();
             // Structural reuse: clear all per-attempt planning state, then re-anchor the root demand.
             graph.resetForReuse();
             var cachedRoot = graph.getRootNode();
@@ -1007,16 +1032,13 @@ public class CraftingCalculation {
             cachedRoot.setDemandAmount(productionAmount);
             recordPerformanceCount("graphCacheHit", 1);
         }
+        if (canShareCaches()) this.graphToCache = graph;
         this.graph = graph;
-        try {
-            if (needsLegacyTree(graph)) {
-                graph.requireLegacyFallback();
-                return runLegacyGraphAttempt(graph, productionAmount);
-            }
-            return runGraphBasedAttemptBody(graph, productionAmount, graphCalculationStart);
-        } finally {
-            service.putCachedGraph(this.output, graph);
+        if (needsLegacyTree(graph)) {
+            graph.requireLegacyFallback();
+            return runLegacyGraphAttempt(graph, productionAmount);
         }
+        return runGraphBasedAttemptBody(graph, productionAmount, graphCalculationStart);
     }
 
     private static boolean needsLegacyTree(CraftingGraph graph) {
@@ -2935,6 +2957,21 @@ public class CraftingCalculation {
 
     public long getNetworkAmount(AEKey what) {
         return this.networkInv.getSnapshotAmount(what);
+    }
+
+    /** A partially stocked ingredient occurs in both counters. Report its original stock exactly once. */
+    public void forEachInitialStock(CraftingPlan plan, ObjLongConsumer<AEKey> consumer) {
+        var used = plan.usedItems();
+        used.forEach((key, count) -> {
+            long amount = getNetworkAmount(key);
+            if (amount > 0 && count > 0) consumer.accept(key, amount);
+        });
+        plan.missingItems()
+            .forEach((key, missing) -> {
+                if (used.get(key) > 0) return;
+                long amount = getNetworkAmount(key);
+                if (amount > 0 && missing > 0) consumer.accept(key, amount);
+            });
     }
 
     public World getLevel() {
