@@ -29,6 +29,7 @@ import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.enums.GTNLStructureChannels;
 import com.science.gtnl.utils.structure.TieredCasing;
 
+import cpw.mods.fml.common.registry.GameRegistry;
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.enums.Textures;
@@ -52,11 +53,11 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
         () -> getGreenScreenVariants(),
         -1);
     private static final TieredCasing<Integer> FIRST_GLASS_CASING = new TieredCasing<>(
-        LapotronChip::getTierGlass1,
+        LapotronChip::getGlassTier,
         () -> getGlass(),
         -1);
     private static final TieredCasing<Integer> SECOND_GLASS_CASING = new TieredCasing<>(
-        LapotronChip::getTierGlass2,
+        LapotronChip::getGlassTier,
         () -> getGlass(),
         -1);
 
@@ -92,6 +93,7 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
 
     @Override
     public IStructureDefinition<LapotronChip> getStructureDefinition() {
+        Block beacon = GameRegistry.findBlock("etfuturum", "beacon");
         return StructureDefinition.<LapotronChip>builder()
             .addShape(STRUCTURE_PIECE_MAIN, StructureUtility.transpose(shape))
             .addElement('A', StructureUtility.ofBlockAnyMeta(Blocks.iron_block))
@@ -126,7 +128,12 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
                 GTStructureChannels.STRUCTURE_LENGTH
                     .use(SECOND_GLASS_CASING.create((t, m) -> t.tierGlass2 = m, t -> t.tierGlass2)))
             .addElement('I', Casings.SuperconductingCoilBlock.asElement())
-            .addElement('K', StructureUtility.ofBlockAnyMeta(Blocks.beacon))
+            .addElement(
+                'K',
+                beacon == null ? StructureUtility.ofBlockAnyMeta(Blocks.beacon)
+                    : StructureUtility.ofChain(
+                        StructureUtility.ofBlockAnyMeta(Blocks.beacon),
+                        StructureUtility.ofBlockAnyMeta(beacon)))
             .build();
     }
 
@@ -226,22 +233,12 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
 
     @Nullable
     public static Integer getLapisCaelestisTier(Block block, int meta) {
-        if (block == null) return null;
-        if (block == Block.getBlockFromName("ExtraUtilities:greenscreen")) return meta + 1;
-        return -1;
+        Block greenScreen = ExtraUtilitiesContent.greenScreen();
+        return block == (greenScreen == null ? Blocks.stained_glass : greenScreen) ? meta + 1 : null;
     }
 
     @Nullable
-    public static Integer getTierGlass1(Block block, int meta) {
-        if (block == null) return null;
-        if (block == Blocks.stained_glass) return meta + 1;
-        return -1;
-    }
-
-    @Nullable
-    public static Integer getTierGlass2(Block block, int meta) {
-        if (block == null) return null;
-        if (block == Blocks.stained_glass) return meta + 1;
-        return -1;
+    public static Integer getGlassTier(Block block, int meta) {
+        return block == Blocks.stained_glass ? meta + 1 : null;
     }
 }

@@ -62,6 +62,9 @@ public class ConfigMigration {
         targets.values()
             .forEach(Configuration::save);
 
+        groupProjectorSettings(file(directory, ConfigRegistry.MACHINE_FILE), "machine");
+        if (client) groupProjectorSettings(file(directory, ConfigRegistry.CLIENT_FILE), "client");
+
         for (String name : sources.keySet()) {
             File oldFile = file(directory, name);
             File backup = new File(directory, name + ".cfg.bak");
@@ -69,6 +72,35 @@ public class ConfigMigration {
                 LOG.warn("Could not move the migrated config {} aside", oldFile);
             }
         }
+    }
+
+    private static void groupProjectorSettings(File file, String category) {
+        if (!file.isFile()) return;
+        Configuration config = new Configuration(file);
+        String group = category + ".projector";
+        boolean changed = false;
+        if (config.hasCategory(category)) {
+            ConfigCategory root = config.getCategory(category);
+            for (String key : root.keySet()
+                .toArray(new String[0])) {
+                if (!key.startsWith("projector") || key.length() == "projector".length()) continue;
+                String suffix = key.substring("projector".length());
+                String name = Character.toLowerCase(suffix.charAt(0)) + suffix.substring(1);
+                moveSetting(root, key, config.getCategory(group), name);
+                changed = true;
+            }
+        }
+        if (category.equals("client") && config.hasKey("screen_theme", "projector")) {
+            moveSetting(config.getCategory("screen_theme"), "projector", config.getCategory(group), "theme");
+            changed = true;
+        }
+        if (changed) config.save();
+    }
+
+    private static void moveSetting(ConfigCategory from, String oldKey, ConfigCategory to, String key) {
+        Property value = from.remove(oldKey);
+        value.setName(key);
+        if (!to.containsKey(key)) to.put(key, value);
     }
 
     private static File file(File directory, String name) {

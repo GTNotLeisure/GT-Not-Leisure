@@ -212,4 +212,27 @@ public class MachineConfig {
         @DefaultBoolean(true)
         public boolean bigBoom = true;
     }
+
+    public static final Projector projector = new Projector();
+
+    @Comment("Multiblock projector")
+    public static class Projector {
+
+        @Comment("Projector auto-build: milliseconds of each server tick spent placing blocks, shared by all builds in progress")
+        @LangKey("gtnl.gui.config.machine.projector_place_budget")
+        @DefaultInt(10)
+        @RangeInt(min = 1, max = 40)
+        public int placeBudgetMillis = 10;
+
+        @Comment("Projector auto-build: whether players may build structures with the projector on this server")
+        @LangKey("gtnl.gui.config.machine.projector_build_enabled")
+        @DefaultBoolean(true)
+        public boolean buildEnabled = true;
+
+        @Comment("Projector auto-build: furthest a player may stand from the structure to build it (in blocks), 0 for no limit")
+        @LangKey("gtnl.gui.config.machine.projector_build_range")
+        @DefaultInt(64)
+        @RangeInt(min = 0, max = 1024)
+        public int buildRange = 64;
+    }
 }

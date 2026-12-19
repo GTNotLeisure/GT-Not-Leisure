@@ -82,6 +82,17 @@ public class NetWorkHandler {
         registerServerbound(RemoteDeviceRequestPacket.class);
         registerServerbound(MajoBroomActionPacket.class);
         registerServerbound(NacChatRequestPacket.class);
+        registerServerbound(ProjectorPlanPacket.class);
+        registerServerbound(OpenProjectorPacket.class);
+        registerServerbound(ProjectorBuildPacket.class);
+        registerClientbound(StructureAnimationStartPacket.class);
+        registerClientbound(StructureAnimationStatePacket.class);
+        registerServerbound(ProjectorQuotePacket.class);
+        registerClientbound(ProjectorQuoteResultPacket.class);
+        registerServerbound(ProjectorActionPacket.class);
+        registerServerbound(ProjectorReadPacket.class);
+        registerServerbound(StructureAnimationReadyPacket.class);
+        registerServerbound(ProjectorCraftPacket.class);
     }
 
     public static <T extends ClientboundPacket> void registerClientbound(Class<T> packet) {

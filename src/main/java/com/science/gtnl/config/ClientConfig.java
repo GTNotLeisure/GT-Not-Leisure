@@ -9,6 +9,7 @@ import com.gtnewhorizon.gtnhlib.config.Config.DefaultInt;
 import com.gtnewhorizon.gtnhlib.config.Config.LangKey;
 import com.gtnewhorizon.gtnhlib.config.Config.RangeDouble;
 import com.gtnewhorizon.gtnhlib.config.Config.RangeInt;
+import com.gtnllib.gui.theme.ScreenTheme;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.utils.enums.PortalGunPortalEffect;
 
@@ -346,4 +347,113 @@ public class ClientConfig {
     @DefaultInt(9)
     @RangeInt(min = 4, max = 14)
     public static int portalGunCloseTicks = 9;
+
+    @Comment("Build animations: shake the camera of nearby players when a machine lands or locks into place")
+    @LangKey("gtnl.gui.config.client.structure_landing_shake")
+    @DefaultBoolean(true)
+    public static boolean structureLandingShake = true;
+
+    public static final Projector projector = new Projector();
+
+    @Comment("Multiblock projector")
+    public static class Projector {
+
+        public enum LayerStart {
+
+            BOTTOM(1, false),
+            TOP(1, true),
+            NORTH(2, false),
+            SOUTH(2, true),
+            WEST(0, false),
+            EAST(0, true);
+
+            public final int axis;
+            public final boolean fromMax;
+
+            LayerStart(int axis, boolean fromMax) {
+                this.axis = axis;
+                this.fromMax = fromMax;
+            }
+        }
+
+        @Comment("World face from which the projector preview counts layers")
+        @LangKey("gtnl.gui.config.client.projector_layer_start")
+        @DefaultEnum("BOTTOM")
+        public LayerStart layerStart = LayerStart.BOTTOM;
+
+        @Comment("Projector preview: outline connected hatch spots as one shape instead of one box per block")
+        @LangKey("gtnl.gui.config.client.projector_merge_outlines")
+        @DefaultBoolean(true)
+        public boolean mergeOutlines = true;
+
+        @Comment("Projector preview: hatch spot outlines show through the blocks in front of them")
+        @LangKey("gtnl.gui.config.client.projector_outlines_through_blocks")
+        @DefaultBoolean(false)
+        public boolean outlinesThroughBlocks = false;
+
+        @Comment("Projector preview: outline hatch spots on every page, not only on the hatch page")
+        @LangKey("gtnl.gui.config.client.projector_hatch_outlines")
+        @DefaultBoolean(true)
+        public boolean hatchOutlines = true;
+
+        @Comment("Show dashed red outlines at reported structure errors in the preview and world projection")
+        @LangKey("gtnl.gui.config.client.projector_error_outlines")
+        @DefaultBoolean(true)
+        public boolean errorOutlines = true;
+
+        @Comment("Projector: changing a hatch's model or tier also changes the other spots of the same kind")
+        @LangKey("gtnl.gui.config.client.projector_same_kind")
+        @DefaultBoolean(true)
+        public boolean sameKind = true;
+
+        @Comment("Projector: choosing a casing changes its whole group of spots, not only the chosen spot")
+        @LangKey("gtnl.gui.config.client.projector_same_casing")
+        @DefaultBoolean(false)
+        public boolean sameCasing = false;
+
+        @Comment("Maximum view distance in blocks for a following projector. A miss targets the end of the ray.")
+        @LangKey("gtnl.gui.config.client.projector_reach")
+        @DefaultInt(10)
+        @RangeInt(min = 1, max = 100)
+        public int reach = 10;
+
+        @Comment("Projector pose panel: horizontal position, 0 at the left edge of the screen and 1 at the right edge")
+        @LangKey("gtnl.gui.config.client.projector_hud_x")
+        @DefaultDouble(1)
+        @RangeDouble(min = 0, max = 1)
+        public double hudX = 1;
+
+        @Comment("Projector pose panel: vertical position, 0 at the top edge of the screen and 1 at the bottom edge")
+        @LangKey("gtnl.gui.config.client.projector_hud_y")
+        @DefaultDouble(0.3)
+        @RangeDouble(min = 0, max = 1)
+        public double hudY = 0.3;
+
+        @Comment("Theme of the multiblock projector screen. DEFAULT: the ModularUI 2 default theme; AE2_LIGHT: the light AE2 1.21 theme; AE2_DARK: the dark AE2 1.21 theme; AE2_DARK_PURPLE: the dark AE2 1.21 theme with purple highlights")
+        @LangKey("gtnl.gui.config.screen_theme.projector")
+        @DefaultEnum("AE2_DARK")
+        public ScreenTheme theme = ScreenTheme.AE2_DARK;
+
+        @Comment("Scale of the projector GUI, excluding tooltips")
+        @LangKey("gtnl.gui.config.client.projector_gui_scale")
+        @DefaultDouble(1.0)
+        @RangeDouble(min = 0.5, max = 1.5)
+        public double guiScale = 1.0;
+
+        @Comment("Scale of the projector HUD, excluding tooltips")
+        @LangKey("gtnl.gui.config.client.projector_hud_scale")
+        @DefaultDouble(1.0)
+        @RangeDouble(min = 0.5, max = 1.5)
+        public double hudScale = 1.0;
+
+        @Comment("Toggle HUD interaction with a single press instead of holding the bound key")
+        @LangKey("gtnl.gui.config.client.projector_toggle_hud")
+        @DefaultBoolean(false)
+        public boolean toggleHud = false;
+
+        @Comment("Highlight the multiblock controller block in the preview and world projection")
+        @LangKey("gtnl.gui.config.client.projector_controller_highlight")
+        @DefaultBoolean(true)
+        public boolean controllerHighlight = true;
+    }
 }
