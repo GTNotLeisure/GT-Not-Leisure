@@ -51,6 +51,7 @@ dependencies {
     compileOnlyApi("com.github.GTNewHorizons:Variable-Horizons:0.1.07:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:HoloInventory:2.5.18-GTNH:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:TinkersConstruct:1.14.124-GTNH:dev") { transitive = false }
+    compileOnlyApi("com.github.GTNewHorizons:TinkersGregworks:GTNH-1.0.35:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:MatterManipulator:0.1.77-GTNH:dev") { transitive = false }
 
     devOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughEnergistics:1.8.0:dev")
