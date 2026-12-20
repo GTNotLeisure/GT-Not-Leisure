@@ -28,7 +28,6 @@ import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.common.recipe.thaumcraft.EssentiaSupply;
 import com.science.gtnl.common.recipe.thaumcraft.OwnerResearchCache;
-import com.science.gtnl.common.recipe.thaumcraft.TCRecipeTools;
 import com.science.gtnl.compat.thaumicenergistics.InfusionProviders;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
@@ -189,16 +188,6 @@ public class SmallInfusionMatrix extends MultiMachineBase<SmallInfusionMatrix> i
     @Override
     public RecipeMap<?> getRecipeMap() {
         return GTNLRecipeMaps.IndustrialInfusionCraftingRecipes;
-    }
-
-    @NotNull
-    @Override
-    public CheckRecipeResult checkProcessing() {
-        CheckRecipeResult result = super.checkProcessing();
-        if (result.wasSuccessful()) {
-            mOutputItems = TCRecipeTools.appendPrimordialPearlReturns(mOutputItems, processingLogic);
-        }
-        return result;
     }
 
     @Override

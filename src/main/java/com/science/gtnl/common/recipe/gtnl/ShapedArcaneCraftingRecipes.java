@@ -1,7 +1,6 @@
 package com.science.gtnl.common.recipe.gtnl;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -14,14 +13,15 @@ import net.minecraftforge.oredict.OreDictionary;
 import com.gtnewhorizon.gtnhlib.util.data.ItemId;
 import com.science.gtnl.api.IRecipePool;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
+import com.science.gtnl.common.recipe.thaumcraft.MachineCraftingRecipe;
+import com.science.gtnl.common.recipe.thaumcraft.MachineCraftingRecipe.Ingredient;
 import com.science.gtnl.common.recipe.thaumcraft.TCRecipeTools;
+import com.science.gtnl.utils.recipes.RecipeBuilder;
 import com.science.gtnl.utils.recipes.RecipeInputConflictResolver;
 
 import ggfab.GGItemList;
 import ggfab.items.SingleUseTool;
 import gregtech.api.enums.TierEU;
-import gregtech.api.interfaces.IRecipeMap;
-import gregtech.api.objects.OreDictItemStack;
 import gregtech.api.recipe.RecipeMetadataKey;
 import gregtech.api.recipe.metadata.SimpleRecipeMetadataKey;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -35,6 +35,7 @@ public class ShapedArcaneCraftingRecipes implements IRecipePool {
         .create(String.class, "gtnl_arcane_research");
 
     private static final Map<String, GGItemList> SINGLE_USE_TOOLS = createSingleUseToolMap();
+    private final Map<String, List<Ingredient>> oreInputs = new HashMap<>();
 
     private static Map<String, GGItemList> createSingleUseToolMap() {
         Map<String, GGItemList> tools = new HashMap<>();
@@ -51,6 +52,7 @@ public class ShapedArcaneCraftingRecipes implements IRecipePool {
 
     @Override
     public void loadRecipes() {
+        oreInputs.clear();
         TCRecipeTools.getShapedArcaneCraftingRecipe();
         TCRecipeTools.getShapelessArcaneCraftingRecipe();
 
@@ -76,14 +78,17 @@ public class ShapedArcaneCraftingRecipes implements IRecipePool {
 
         RecipeInputConflictResolver resolver = new RecipeInputConflictResolver("ShapedArcaneCrafting", false);
         for (PendingRecipe recipe : pending) {
-            resolver.add(recipe.inputs(), recipe.output());
+            resolver.add(
+                recipe.crafting()
+                    .inputs(),
+                recipe.crafting()
+                    .outputs());
         }
         RecipeInputConflictResolver.Result result = resolver.resolve();
 
-        IRecipeMap IAA = GTNLRecipeMaps.IndustrialShapedArcaneCraftingRecipes;
         for (int i = 0; i < pending.size(); i++) {
             if (result.isDuplicate(i)) continue;
-            registerRecipe(IAA, pending.get(i), result.circuit(i));
+            registerRecipe(pending.get(i), result.circuit(i));
         }
     }
 
@@ -91,101 +96,73 @@ public class ShapedArcaneCraftingRecipes implements IRecipePool {
         AspectList aspects, String research) {
         if (TCRecipeTools.shouldSkipThaumcraftItem(recipeOutput.getItem())) return;
 
-        ItemStack output = recipeOutput.copy();
+        List<List<Ingredient>> slots = new ObjectArrayList<>();
+        for (Object input : inputItems) {
+            if (input == null) continue;
+            List<Ingredient> alternatives = convertInput(input);
+            if (alternatives.isEmpty()) return;
+            slots.add(alternatives);
+        }
 
-        for (Object[] inputs : createInputVariants(inputItems)) {
-            Object[] recipeInputs = Arrays.stream(inputs)
-                .map(input -> input instanceof ItemStack stack ? stack.copy() : input)
-                .toArray();
-            pending.add(new PendingRecipe(recipeInputs, output, aspects, research));
+        for (MachineCraftingRecipe crafting : MachineCraftingRecipe.variants(slots, recipeOutput, null)) {
+            pending.add(new PendingRecipe(crafting, aspects, research));
         }
     }
 
-    private void registerRecipe(IRecipeMap map, PendingRecipe recipe, int circuit) {
-        int duration = TCRecipeTools
-            .computeAspectDurationFromCopy(recipe.aspects(), TCRecipeTools.ARCANE_DURATION_TICKS_PER_ASPECT);
-        if (circuit > 0) {
-            TCRecipeTools.addArcaneRecipeWithCircuit(
-                map,
-                recipe.inputs(),
-                new ItemStack[] { recipe.output()
-                    .copy() },
-                recipe.aspects(),
-                recipe.research(),
-                ARCANE_VIS,
-                ARCANE_RESEARCH,
-                duration,
-                TierEU.RECIPE_LV,
-                circuit);
-        } else {
-            TCRecipeTools.addArcaneRecipe(
-                map,
-                recipe.inputs(),
-                new ItemStack[] { recipe.output()
-                    .copy() },
-                recipe.aspects(),
-                recipe.research(),
-                ARCANE_VIS,
-                ARCANE_RESEARCH,
-                duration,
-                TierEU.RECIPE_LV);
-        }
+    private void registerRecipe(PendingRecipe recipe, int circuit) {
+        RecipeBuilder builder = recipe.crafting()
+            .builder()
+            .metadata(ARCANE_VIS, TCRecipeTools.copyAspectList(recipe.aspects()))
+            .metadata(ARCANE_RESEARCH, recipe.research())
+            .duration(
+                TCRecipeTools.computeAspectDuration(recipe.aspects(), TCRecipeTools.ARCANE_DURATION_TICKS_PER_ASPECT))
+            .eut(TierEU.RECIPE_LV);
+        if (circuit > 0) builder.circuit(circuit);
+        builder.addTo(GTNLRecipeMaps.IndustrialShapedArcaneCraftingRecipes);
     }
 
-    private List<Object[]> createInputVariants(Iterable<?> inputs) {
-        List<Object[]> variants = new ObjectArrayList<>();
-        variants.add(new Object[0]);
-
-        for (Object input : inputs) {
-            List<Object> alternatives = convertInput(input);
-            if (alternatives == null) return Collections.emptyList();
-            if (alternatives.isEmpty()) continue;
-
-            // Only explicit alternatives are expanded. Ore dictionary slots keep their original ID.
-            List<Object[]> expanded = new ObjectArrayList<>();
-            for (Object[] variant : variants) {
-                for (Object alternative : alternatives) {
-                    Object[] next = Arrays.copyOf(variant, variant.length + 1);
-                    next[variant.length] = alternative;
-                    expanded.add(next);
-                }
-            }
-            variants = expanded;
-        }
-        return variants;
-    }
-
-    private List<Object> convertInput(Object input) {
-        if (input == null) return Collections.emptyList();
+    private List<Ingredient> convertInput(Object input) {
         if (input instanceof ItemStack stack) {
-            return stack.getItem() == null ? null : Collections.singletonList(normalizeInput(stack));
+            return stack.getItem() == null ? List.of() : List.of(normalizeInput(stack));
         }
-        if (!(input instanceof List<?>candidates) || candidates.isEmpty()) return null;
+        if (!(input instanceof List<?>candidates) || candidates.isEmpty()) return List.of();
 
         String oreName = findOreDictionaryName(input);
-        if (oreName != null) {
-            ItemStack tool = getSingleUseTool(oreName);
-            return Collections.singletonList(tool == null ? new OreDictItemStack(oreName, 1) : tool);
-        }
+        if (oreName == null) return convertAlternatives(candidates, null);
 
-        List<Object> alternatives = new ObjectArrayList<>();
+        ItemStack tool = getSingleUseTool(oreName);
+        if (tool != null) return List.of(new Ingredient(tool));
+        return oreInputs.computeIfAbsent(oreName, name -> convertAlternatives(candidates, name));
+    }
+
+    private List<Ingredient> convertAlternatives(List<?> candidates, String oreName) {
+        List<Ingredient> alternatives = new ObjectArrayList<>();
         Set<ItemId> seen = new HashSet<>();
         for (Object candidate : candidates) {
             if (!(candidate instanceof ItemStack stack) || stack.getItem() == null) continue;
-            ItemStack normalized = normalizeInput(stack);
-            if (seen.add(ItemId.create(normalized))) alternatives.add(normalized);
+            Ingredient normalized = oreName == null ? normalizeInput(stack) : normalizeOreCandidate(stack);
+            if (seen.add(ItemId.createNoCopy((ItemStack) normalized.input()))) alternatives.add(normalized);
         }
-        return alternatives.isEmpty() ? null : alternatives;
+        return oreName == null ? alternatives : Ingredient.oreAlternatives(oreName, alternatives);
     }
 
-    private ItemStack normalizeInput(ItemStack stack) {
-        for (int oreId : OreDictionary.getOreIDs(stack)) {
-            ItemStack tool = getSingleUseTool(OreDictionary.getOreName(oreId));
-            if (tool != null) return tool;
+    private Ingredient normalizeOreCandidate(ItemStack stack) {
+        // Ore registrations do not prescribe an ingredient quantity.
+        if (stack.stackSize == 0) {
+            stack = stack.copy();
+            stack.stackSize = 1;
         }
-        ItemStack copy = stack.copy();
-        copy.stackSize = 1;
-        return TCRecipeTools.checkInputSpecial(copy)[0];
+        return TCRecipeTools.arcaneInput(stack);
+    }
+
+    private Ingredient normalizeInput(ItemStack stack) {
+        if (stack.stackSize != 0) {
+            for (int oreId : OreDictionary.getOreIDs(stack)) {
+                ItemStack tool = getSingleUseTool(OreDictionary.getOreName(oreId));
+                if (tool != null) return new Ingredient(tool);
+            }
+        }
+        return TCRecipeTools.arcaneInput(stack);
     }
 
     public static String findOreDictionaryName(Object input) {
@@ -207,5 +184,5 @@ public class ShapedArcaneCraftingRecipes implements IRecipePool {
         return null;
     }
 
-    private record PendingRecipe(Object[] inputs, ItemStack output, AspectList aspects, String research) {}
+    private record PendingRecipe(MachineCraftingRecipe crafting, AspectList aspects, String research) {}
 }

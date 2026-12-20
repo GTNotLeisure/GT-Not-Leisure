@@ -1,9 +1,11 @@
 package com.science.gtnl.common.recipe.gtnl;
 
 import static thaumcraft.common.config.ConfigBlocks.blockCosmeticSolid;
-import static thaumcraft.common.config.ConfigItems.itemEldritchObject;
 
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -13,17 +15,18 @@ import net.minecraftforge.oredict.OreDictionary;
 import com.gtnewhorizon.gtnhlib.util.data.ItemId;
 import com.science.gtnl.api.IRecipePool;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
+import com.science.gtnl.common.recipe.thaumcraft.MachineCraftingRecipe;
+import com.science.gtnl.common.recipe.thaumcraft.MachineCraftingRecipe.Ingredient;
 import com.science.gtnl.common.recipe.thaumcraft.TCRecipeTools;
 import com.science.gtnl.utils.recipes.RecipeBuilder;
-import com.science.gtnl.utils.recipes.RecipeItemTransformer;
 
 import gregtech.api.enums.GTValues;
 import gregtech.api.enums.TierEU;
 import gregtech.api.objects.ItemData;
-import gregtech.api.objects.OreDictItemStack;
 import gregtech.api.recipe.RecipeMetadataKey;
 import gregtech.api.recipe.metadata.SimpleRecipeMetadataKey;
 import gregtech.api.util.GTOreDictUnificator;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import thaumcraft.api.aspects.AspectList;
 
 public class InfusionCraftingRecipes implements IRecipePool {
@@ -40,17 +43,41 @@ public class InfusionCraftingRecipes implements IRecipePool {
         .collect(Collectors.toSet());
     private static final String PLAIN_PANE_ORE = "paneGlassColorless", ANY_PANE_ORE = "paneGlass";
 
-    private static Object[] createInputs(TCRecipeTools.InfusionCraftingRecipe recipe) {
-        ItemStack[] inputs = TCRecipeTools.checkInputSpecial(recipe.getInputItem());
-        Object[] converted = TCRecipeTools.toGTInputs(inputs);
-        // Use registered ore identities for material components, preserving special inputs.
-        for (int i = 1; i < inputs.length; i++) {
-            if (inputs[i] == null || inputs[i].stackSize <= 0 || inputs[i].hasTagCompound()) continue;
-            String oreName = findOreName(inputs[i]);
-            if (oreName != null) converted[i] = new OreDictItemStack(oreName, inputs[i].stackSize);
+    private final Map<OreSlot, List<Ingredient>> oreInputs = new HashMap<>();
+
+    private List<MachineCraftingRecipe> convertRecipe(TCRecipeTools.InfusionCraftingRecipe recipe) {
+        List<List<Ingredient>> slots = new ObjectArrayList<>();
+        slots.add(List.of(recipe.getMachineCenter()));
+        for (ItemStack component : recipe.getComponents()) {
+            if (component == null) continue;
+            Ingredient ingredient = TCRecipeTools.infusionComponent(component, recipe.getOutput());
+            ItemStack stack = (ItemStack) ingredient.input();
+            String name = stack.stackSize <= 0 || stack.hasTagCompound() ? null : findOreName(stack);
+            if (name == null) {
+                slots.add(List.of(ingredient));
+            } else {
+                OreSlot slot = new OreSlot(
+                    name,
+                    stack.stackSize,
+                    TCRecipeTools.PRIMORDIAL_PEARL_RETURN_EXCLUSIONS.contains(ItemId.createNoCopy(recipe.getOutput())));
+                slots.add(oreInputs.computeIfAbsent(slot, key -> convertOre(key, recipe.getOutput())));
+            }
         }
-        return converted;
+        return MachineCraftingRecipe.variants(slots, recipe.getOutput(), recipe.getOutputTransformer());
     }
+
+    private List<Ingredient> convertOre(OreSlot slot, ItemStack output) {
+        List<Ingredient> candidates = new ObjectArrayList<>();
+        for (ItemStack ore : OreDictionary.getOres(slot.name(), false)) {
+            if (ore == null || ore.getItem() == null) continue;
+            ItemStack stack = ore.copy();
+            stack.stackSize = slot.amount();
+            candidates.add(TCRecipeTools.infusionComponent(stack, output));
+        }
+        return Ingredient.oreAlternatives(slot.name(), candidates);
+    }
+
+    private record OreSlot(String name, int amount, boolean consumesPearls) {}
 
     private static String findOreName(ItemStack stack) {
         boolean plainPane = false;
@@ -68,25 +95,9 @@ public class InfusionCraftingRecipes implements IRecipePool {
             .isEmpty() ? null : oreName;
     }
 
-    private static ItemStack[] createOutputs(TCRecipeTools.InfusionCraftingRecipe recipe) {
-        ItemStack output = recipe.getOutput()
-            .copy();
-        if (TCRecipeTools.PRIMORDIAL_PEARL_RETURN_EXCLUSIONS.contains(ItemId.create(output))) {
-            return new ItemStack[] { output };
-        }
-        ItemStack pearl = new ItemStack(itemEldritchObject, 1, 3);
-        ItemId pearlId = ItemId.create(pearl);
-        int returns = 0;
-        for (ItemStack component : recipe.getComponents()) {
-            if (component != null && pearlId.equals(ItemId.create(component))) returns++;
-        }
-        if (returns == 0) return new ItemStack[] { output };
-        pearl.stackSize = returns;
-        return new ItemStack[] { output, pearl };
-    }
-
     @Override
     public void loadRecipes() {
+        oreInputs.clear();
         TCRecipeTools.getInfusionCraftingRecipe();
 
         for (TCRecipeTools.InfusionCraftingRecipe recipe : TCRecipeTools.ICR) {
@@ -95,24 +106,17 @@ public class InfusionCraftingRecipes implements IRecipePool {
                     .getItem()))
                 continue;
 
-            RecipeBuilder builder = RecipeBuilder.builder()
-                .ignoreCollision()
-                .clearInvalid()
-                .itemInputs(createInputs(recipe))
-                .itemOutputs(createOutputs(recipe))
-                .metadata(INFUSION_ASPECTS, TCRecipeTools.copyAspectList(recipe.getInputAspects()))
-                .metadata(INFUSION_RESEARCH, recipe.getResearch())
-                .metadata(TCRecipeTools.INFUSION_RETURNS_INCLUDED, true)
-                .duration(
-                    TCRecipeTools.computeAspectDuration(
-                        recipe.getInputAspects(),
-                        TCRecipeTools.INFUSION_DURATION_TICKS_PER_ASPECT))
-                .eut(TierEU.RECIPE_LV);
-            if (recipe.getOutputTransformer() != null) {
-                builder.metadata(RecipeItemTransformer.METADATA_KEY, recipe.getOutputTransformer());
+            int duration = TCRecipeTools
+                .computeAspectDuration(recipe.getInputAspects(), TCRecipeTools.INFUSION_DURATION_TICKS_PER_ASPECT);
+            for (MachineCraftingRecipe crafting : convertRecipe(recipe)) {
+                RecipeBuilder builder = crafting.builder()
+                    .metadata(INFUSION_ASPECTS, TCRecipeTools.copyAspectList(recipe.getInputAspects()))
+                    .metadata(INFUSION_RESEARCH, recipe.getResearch())
+                    .duration(duration)
+                    .eut(TierEU.RECIPE_LV);
+                if (COSMETIC_SOLID_OUTPUT.equals(ItemId.createNoCopy(recipe.getOutput()))) builder.circuit(11);
+                builder.addTo(GTNLRecipeMaps.IndustrialInfusionCraftingRecipes);
             }
-            if (COSMETIC_SOLID_OUTPUT.equals(ItemId.create(recipe.getOutput()))) builder.circuit(11);
-            builder.addTo(GTNLRecipeMaps.IndustrialInfusionCraftingRecipes);
         }
     }
 }
