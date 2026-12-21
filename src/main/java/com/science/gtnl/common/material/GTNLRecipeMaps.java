@@ -473,7 +473,7 @@ public class GTNLRecipeMaps {
         .build();
 
     public static final RecipeMap<RecipeMapBackend> RockBreakerRecipes = RecipeMapBuilder.of("gtnl.recipe.rock_breaker")
-        .maxIO(2, 1, 0, 0)
+        .maxIO(3, 1, 0, 0)
         .progressBarSteam(GTUITextures.PROGRESSBAR_EXTRACT_STEAM)
         .frontend((ui, nei) -> new GTNLRecipeFrontend(ui, nei, GTNLRecipeFrontend.Logo.STEAM))
         .neiHandlerInfo(builder -> builder.setDisplayStack(GTNLItemList.SteamRockBreaker.get(1)))
