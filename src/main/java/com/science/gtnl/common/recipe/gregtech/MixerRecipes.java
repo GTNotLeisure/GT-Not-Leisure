@@ -17,6 +17,7 @@ import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.enums.ModsItemlist;
 import com.science.gtnl.utils.recipes.RecipeBuilder;
 
+import bartworks.system.material.Werkstoff;
 import bartworks.system.material.WerkstoffLoader;
 import crazypants.enderio.fluid.Fluids;
 import goodgenerator.items.GGMaterial;
@@ -152,35 +153,9 @@ public class MixerRecipes implements IRecipePool {
             .addTo(MCR)
             .addTo(MNCR);
 
-        RecipeBuilder.builder()
-            .itemInputs(new ItemStack(Blocks.gravel, 16))
-            .circuit(1)
-            .fluidInputs(Materials.Water.getFluid(1000))
-            .fluidOutputs(GTNLMaterials.GravelSluice.getFluidOrGas(4000))
-            .duration(5 * SECONDS)
-            .eut(TierEU.RECIPE_LV)
-            .addTo(MCR)
-            .addTo(MNCR);
-
-        RecipeBuilder.builder()
-            .itemInputs(new ItemStack(Blocks.sand, 16))
-            .circuit(1)
-            .fluidInputs(Materials.Water.getFluid(1000))
-            .fluidOutputs(GTNLMaterials.SandSluice.getFluidOrGas(4000))
-            .duration(5 * SECONDS)
-            .eut(TierEU.RECIPE_LV)
-            .addTo(MCR)
-            .addTo(MNCR);
-
-        RecipeBuilder.builder()
-            .itemInputs(new ItemStack(Blocks.obsidian, 16))
-            .circuit(1)
-            .fluidInputs(Materials.Water.getFluid(1000))
-            .fluidOutputs(GTNLMaterials.ObsidianSluice.getFluidOrGas(4000))
-            .duration(5 * SECONDS)
-            .eut(TierEU.RECIPE_LV)
-            .addTo(MCR)
-            .addTo(MNCR);
+        addSluice(new ItemStack(Blocks.gravel, 16), GTNLMaterials.GravelSluice);
+        addSluice(new ItemStack(Blocks.sand, 16), GTNLMaterials.SandSluice);
+        addSluice(new ItemStack(Blocks.obsidian, 16), GTNLMaterials.ObsidianSluice);
 
         RecipeBuilder.builder()
             .itemInputs(
@@ -196,15 +171,10 @@ public class MixerRecipes implements IRecipePool {
             .addTo(MCR)
             .addTo(MNCR);
 
-        RecipeBuilder.builder()
-            .itemInputs(ModsItemlist.TwilightForestLog.get(16))
-            .circuit(1)
-            .fluidInputs(Materials.Water.getFluid(1000))
-            .fluidOutputs(GTNLMaterials.TwilightSluice.getFluidOrGas(4000))
-            .duration(5 * SECONDS)
-            .eut(TierEU.RECIPE_LV)
-            .addTo(MCR)
-            .addTo(MNCR);
+        addSluice(ModsItemlist.TwilightForestLog.get(16), GTNLMaterials.TwilightSluice);
+        addSluice(new ItemStack(Blocks.soul_sand, 16), GTNLMaterials.SoulSandSluice);
+        addSluice(new ItemStack(Blocks.netherrack, 16), GTNLMaterials.NetherrackSluice);
+        addSluice(new ItemStack(Blocks.glowstone, 4), GTNLMaterials.GlowstoneSluice);
 
         RecipeBuilder.builder()
             .itemInputs(new ItemStack(Blocks.sand, 1))
@@ -371,6 +341,18 @@ public class MixerRecipes implements IRecipePool {
             .addTo(MNCR);
 
         if (RecipeConfig.enableDeleteRecipe) loadDeleteRecipe();
+    }
+
+    private void addSluice(ItemStack input, Werkstoff sluice) {
+        RecipeBuilder.builder()
+            .itemInputs(input)
+            .circuit(1)
+            .fluidInputs(Materials.Water.getFluid(1000))
+            .fluidOutputs(sluice.getFluidOrGas(4000))
+            .duration(5 * SECONDS)
+            .eut(TierEU.RECIPE_LV)
+            .addTo(MCR)
+            .addTo(MNCR);
     }
 
     public void loadDeleteRecipe() {
