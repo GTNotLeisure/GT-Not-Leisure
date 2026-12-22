@@ -2129,6 +2129,27 @@ public class AssemblingLineRecipes implements IRecipePool {
             (int) TierEU.RECIPE_UXV);
 
         TTRecipeAdder.addResearchableAssemblylineRecipe(
+            CustomItemList.Machine_Multi_BECAssembler.get(1),
+            96_000_000,
+            16_384,
+            (int) TierEU.RECIPE_UXV,
+            64,
+            new Object[] { CustomItemList.Machine_Multi_BECAssembler.get(2),
+                CustomItemList.Machine_Multi_BECStorage.get(2), ItemList.FineStructureConstantManipulator.get(64),
+                ItemList.CondensateTransformativeCoil.get(32), ItemList.CondensateGuidanceCoil.get(32),
+                ItemList.CoherencePreservingPlasmaConduit.get(64), ItemList.ElectromagneticWaveguide.get(32),
+                ItemList.Casing_Coil_Eternal.get(16), new Object[] { OrePrefixes.circuit.get(Materials.UMV), 32L },
+                ItemList.Emitter_UMV.get(16), ItemList.Field_Generator_UMV.get(16),
+                GTOreDictUnificator.get(OrePrefixes.nanite, Materials.Eternity, 32) },
+            new FluidStack[] { Materials.ExcitedDTSC.getFluid(2_000_000),
+                GTNLMaterials.SuperMutatedLivingSolder.getFluidOrGas(512 * GTRecipeBuilder.INGOTS),
+                Materials.SpaceTime.getMolten(128 * GTRecipeBuilder.INGOTS),
+                Materials.QuarkGluonPlasma.getFluid(256_000) },
+            GTNLItemList.SigmaCelestialOrrery.get(1),
+            300 * GTRecipeBuilder.SECONDS,
+            (int) TierEU.RECIPE_UXV);
+
+        TTRecipeAdder.addResearchableAssemblylineRecipe(
             ItemList.LargeHadronCollider.get(1),
             4_194_304,
             1_024,

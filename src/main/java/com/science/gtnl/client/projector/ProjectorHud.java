@@ -1,13 +1,11 @@
 package com.science.gtnl.client.projector;
 
 import java.util.Locale;
-import java.util.Objects;
 import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.item.ItemStack;
@@ -19,7 +17,6 @@ import net.minecraftforge.event.world.WorldEvent;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
-import org.lwjgl.opengl.GL11;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.Interactable;
@@ -36,11 +33,11 @@ import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.theme.ae2.AE2Look;
-import com.gtnllib.gui.theme.ae2.AE2PanelPainter;
 import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.NumberEntryWidget;
 import com.gtnllib.gui.widget.VerticalButtonBar;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.client.hud.FloatingPanel;
 import com.science.gtnl.client.structureanimation.StructureAnimations;
 import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.packet.ProjectorActionPacket;
@@ -66,17 +63,15 @@ public class ProjectorHud {
 
     public static final String LANG = "gtnl.projector.hud.", ELLIPSIS = "...";
     public static final int WIDTH = 164, PAD = 6, LINE = 12, FIELD = 14, SMALL = 24, AXIS = 8, GAP = 2, BUTTON = 16,
-        SHIFT_STEP = 10, HELP_LINES = 6, HIDDEN_MOUSE = -10_000, WORLD_EDGE = 30_000_000,
-        BODY = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP, INNER = WIDTH - PAD * 2,
+        SHIFT_STEP = 10, HELP_LINES = 6, WORLD_EDGE = 30_000_000,
+        BODY = FloatingPanel.SIDEBAR, INNER = WIDTH - PAD * 2,
         NAME = INNER - SMALL * 2 - GAP, COORDINATE = INNER - AXIS - SMALL * 2 - GAP * 3;
     public static final KeyBinding HOLD = new KeyBinding(
         "key.gtnl.projector_hud",
         Keyboard.KEY_LMENU,
         ProjectorInput.CATEGORY);
 
-    private static ModularScreen floating;
-    private static String floatingTheme;
-    private static int floatingWidth, floatingHeight;
+    private static final FloatingPanel FLOATING = new FloatingPanel();
     private static boolean wasHeld, moved;
 
     private ProjectorHud() {}
@@ -90,7 +85,7 @@ public class ProjectorHud {
         ProjectorPlan plan = ProjectorClient.plan;
         if (mc.thePlayer == null || plan == null || !plan.hasMachine() || plan.state == ProjectorPlan.State.IDLE)
             return false;
-        return !plan.isPlaced() || plan.dimension == mc.thePlayer.dimension;
+        return (!plan.isPlaced() || plan.dimension == mc.thePlayer.dimension) && FLOATING.hasFocus();
     }
 
     // A short tap can begin and end between client ticks.
@@ -113,7 +108,7 @@ public class ProjectorHud {
                 hud.close();
         }
         wasHeld = held;
-        if (floating != null && mc.currentScreen == null && shown()) floating.onUpdate();
+        if (mc.currentScreen == null && shown()) FLOATING.update();
     }
 
     @SubscribeEvent
@@ -121,41 +116,12 @@ public class ProjectorHud {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.currentScreen != null || mc.gameSettings.hideGUI || mc.gameSettings.showDebugInfo || !shown()) return;
-        draw(event.resolution, event.partialTicks);
+        FLOATING.draw(event.resolution, event.partialTicks, ScreenThemes.projector(), () -> panel(null));
     }
 
     @SubscribeEvent
     public static void unload(WorldEvent.Unload event) {
-        if (event.world.isRemote) floating = null;
-    }
-
-    private static void draw(ScaledResolution resolution, float partialTicks) {
-        String theme = ScreenThemes.projector();
-        int width = resolution.getScaledWidth(), height = resolution.getScaledHeight();
-        if (floating == null || !Objects.equals(theme, floatingTheme)) {
-            floating = new ModularScreen(ScienceNotLeisure.MODID, panel(null)).useTheme(theme);
-            floating.constructOverlay(new GuiScreen());
-            floatingTheme = theme;
-            floatingWidth = -1;
-        }
-        if (width != floatingWidth || height != floatingHeight) {
-            floating.onResize(width, height);
-            floatingWidth = width;
-            floatingHeight = height;
-        }
-        floating.getContext()
-            .updateState(HIDDEN_MOUSE, HIDDEN_MOUSE, partialTicks);
-        // A screen leaves lighting, depth and blending set for the GUI that normally follows it, not for the HUD.
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        GL11.glPushMatrix();
-        try {
-            GL11.glColor4f(1, 1, 1, 1);
-            floating.drawScreen();
-            floating.drawForeground();
-        } finally {
-            GL11.glPopMatrix();
-            GL11.glPopAttrib();
-        }
+        if (event.world.isRemote) FLOATING.invalidate();
     }
 
     private static void open() {
@@ -172,13 +138,7 @@ public class ProjectorHud {
         boolean interactive = settings != null;
         int muted = AE2Look.ofTheme(ScreenThemes.projector())
             .listMuted();
-        ModularPanel panel = new ModularPanel(interactive ? "projector_hud" : "projector_hud_floating");
-        panel.background(AE2PanelPainter.panelBackground(panel, BODY, 0))
-            .disableThemeBackground(true)
-            .disableHoverThemeBackground(true)
-            .width(BODY + WIDTH)
-            .paddingBottom(3)
-            .coverChildrenHeight();
+        ModularPanel panel = FloatingPanel.panel(interactive ? "projector_hud" : "projector_hud_floating", BODY, WIDTH);
         panel.transform(
             (widget, stack) -> PanelScale.scaleAround(
                 stack,
@@ -280,10 +240,7 @@ public class ProjectorHud {
     }
 
     private static Flow row(int height) {
-        return Flow.row()
-            .widthRel(1f)
-            .height(height)
-            .childPadding(GAP);
+        return FloatingPanel.row(height);
     }
 
     private static AE2Button action(int action, String key) {
@@ -374,8 +331,7 @@ public class ProjectorHud {
     }
 
     private static NumberEntryWidget entry() {
-        NumberEntryWidget entry = new NumberEntryWidget().wheel(true)
-            .textAlignment(Alignment.Center);
+        NumberEntryWidget entry = FloatingPanel.number();
         entry.available(ProjectorHud::movable);
         return entry;
     }
@@ -453,7 +409,7 @@ public class ProjectorHud {
     }
 
     public static void resetFloating() {
-        floating = null;
+        FLOATING.invalidate();
     }
 
     private static String stackSummary() {
@@ -712,7 +668,7 @@ public class ProjectorHud {
                     hud.getMainPanel()
                         .scheduleResize();
                 }
-                floating = null;
+                FLOATING.invalidate();
             }));
         }
 
@@ -767,7 +723,7 @@ public class ProjectorHud {
 
     private static void saveConfig(boolean settingsChanged) {
         if (!moved && !settingsChanged) return;
-        if (moved) floating = null;
+        if (moved) FLOATING.invalidate();
         moved = false;
         ConfigRegistry.save(ClientConfig.class);
     }

@@ -22,6 +22,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnllib.utils.HotbarMessages;
+import com.science.gtnl.compat.ae2.TerminalNetwork;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.packet.StructureAnimationStatePacket;
@@ -606,11 +607,11 @@ public class ProjectorDismantler {
     // Resolve the terminal at delivery time. The player may have moved or changed equipment during the animation.
     private static boolean deliver(EntityPlayerMP owner, Job job) {
         if (job.held.isEmpty()) return true;
-        ProjectorNetwork.Link network = ProjectorNetwork.link(owner, SecurityPermissions.INJECT);
+        TerminalNetwork network = TerminalNetwork.link(owner, SecurityPermissions.INJECT);
         for (int i = job.held.size() - 1; i >= 0; i--) {
             ItemStack drop = job.held.get(i);
             int size = drop.stackSize;
-            ItemStack left = ProjectorNetwork.inject(network, drop);
+            ItemStack left = TerminalNetwork.inject(network, drop);
             if (left == null || left.stackSize < size) job.toNetwork++;
             if (left != null) {
                 job.held.set(i, left);

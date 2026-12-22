@@ -9,7 +9,8 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
 
-import com.science.gtnl.common.render.SpoceEffect;
+import com.gtnllib.client.fx.world.SpoceEffect;
+import com.gtnllib.client.fx.world.SpoceRenderHandler;
 import com.science.gtnl.utils.ColorUtils;
 
 public class CommandSpoce extends CommandBase {
@@ -53,7 +54,7 @@ public class CommandSpoce extends CommandBase {
 
         switch (subCommand) {
             case "stop" -> {
-                SpoceEffect.clearAll();
+                SpoceRenderHandler.clearAll();
                 sendMessage(sender, "gtnl.command.spoce.cleared", EnumChatFormatting.GREEN);
             }
 
@@ -63,12 +64,10 @@ public class CommandSpoce extends CommandBase {
                     return;
                 }
 
-                SpoceEffect testEffect = new SpoceEffect(player.posX, player.posY, player.posZ, 0.8f, 1.0f);
-                testEffect.addLayer(4.0, ColorUtils.rgb(ColorUtils.sporeDefault), true);
-                testEffect.addLayer(6.0, ColorUtils.rgb(ColorUtils.sporeOrange), true);
-                testEffect.addLayer(8.0, ColorUtils.rgb(ColorUtils.sporeGreen), true);
-
-                SpoceEffect.addEffect(testEffect);
+                new SpoceEffect().layer(4, ColorUtils.rgb(ColorUtils.sporeDefault), 0.5f, true, 1)
+                    .layer(6, ColorUtils.rgb(ColorUtils.sporeOrange), 0.5f, true, 1)
+                    .layer(8, ColorUtils.rgb(ColorUtils.sporeGreen), 0.5f, true, 1)
+                    .play(player.posX, player.posY, player.posZ, -1);
 
                 sendMessage(sender, "gtnl.command.spoce.test_loaded", EnumChatFormatting.AQUA);
             }
@@ -108,8 +107,7 @@ public class CommandSpoce extends CommandBase {
                         }
                     }
 
-                    SpoceEffect effect = new SpoceEffect(x, y, z, 0.8f, 1.0f);
-                    effect.setLife(life);
+                    SpoceEffect effect = new SpoceEffect();
 
                     while (idx < end) {
                         String rStr = args[idx++];
@@ -124,21 +122,15 @@ public class CommandSpoce extends CommandBase {
                         String lStr = (idx < end) ? args[idx++] : "*";
                         boolean lines = lStr.equals("*") ? DEF_LINES : Boolean.parseBoolean(lStr);
 
-                        SpoceEffect.Layer layer = new SpoceEffect.Layer(radius, color, lines);
-                        layer.a = alpha;
-                        effect.layers.add(layer);
+                        effect.layer(radius, color, alpha, lines, 1);
                     }
 
-                    if (effect.layers.isEmpty()) {
+                    if (effect.layers().isEmpty()) {
                         sendMessage(sender, "gtnl.command.spoce.no_layers", EnumChatFormatting.YELLOW);
-                        effect.addLayer(DEF_RADIUS, DEF_COLOR, DEF_LINES);
+                        effect.layer(DEF_RADIUS, DEF_COLOR, DEF_ALPHA, DEF_LINES, 1);
                     }
 
-                    if (life == 0) {
-                        effect.remove();
-                    }
-
-                    SpoceEffect.addEffect(effect);
+                    effect.play(x, y, z, life);
 
                     sendMessage(
                         sender,
@@ -147,7 +139,7 @@ public class CommandSpoce extends CommandBase {
                         x,
                         y,
                         z,
-                        effect.layers.size(),
+                        effect.layers().size(),
                         life);
 
                 } catch (Exception e) {

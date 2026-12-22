@@ -257,6 +257,7 @@ public enum Mixins implements IMixins {
             "inventoryBogoSorter.MixinSortHandler",
             "modularUI.MixinFluidSlotWidget",
             "tConstruct.MixinSmelteryLogic",
+            "tecTech.MixinMTEBECIONode",
             "tecTech.MixinMTEEyeOfHarmony",
             "tecTech.AccessorMTEResearchStation",
             "tecTech.MixinMTEResearchStation",

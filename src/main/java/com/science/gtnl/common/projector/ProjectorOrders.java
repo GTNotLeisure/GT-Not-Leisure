@@ -25,7 +25,7 @@ import com.gtnllib.utils.HotbarMessages;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.projector.ProjectorNetwork.Bound;
-import com.science.gtnl.common.projector.ProjectorNetwork.Link;
+import com.science.gtnl.compat.ae2.TerminalNetwork;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 
 import appeng.api.AEApi;
@@ -168,18 +168,18 @@ public class ProjectorOrders {
         return world == null ? 0 : world.getTotalWorldTime();
     }
 
-    private static Link craftingLink(EntityPlayerMP owner, int location) {
+    private static TerminalNetwork craftingLink(EntityPlayerMP owner, int location) {
         ItemStack projector = ProjectorServer.projectorAt(owner, location);
         if (projector == null) return null;
         if (!MultiblockProjector.hasNetwork(projector))
-            return ProjectorNetwork.link(owner, SecurityPermissions.CRAFT, SecurityPermissions.EXTRACT);
+            return TerminalNetwork.link(owner, SecurityPermissions.CRAFT, SecurityPermissions.EXTRACT);
         Bound bound = ProjectorNetwork
             .linkBound(owner, projector, SecurityPermissions.CRAFT, SecurityPermissions.EXTRACT);
-        return bound == null ? null : new Link(bound.grid(), bound.source());
+        return bound == null ? null : new TerminalNetwork(bound.grid(), bound.source());
     }
 
     public static boolean place(EntityPlayerMP owner, int location, List<ItemStack> missing, Int2IntMap required) {
-        Link link = craftingLink(owner, location);
+        TerminalNetwork link = craftingLink(owner, location);
         if (link == null) return false;
         ICraftingGrid crafting = link.grid()
             .getCache(ICraftingGrid.class);
@@ -288,7 +288,7 @@ public class ProjectorOrders {
         }
         if (!order.queued.isEmpty() && now >= order.nextTry) {
             order.nextTry = now + CPU_RETRY_TICKS;
-            Link link = craftingLink(owner, order.location);
+            TerminalNetwork link = craftingLink(owner, order.location);
             ICraftingGrid crafting = link == null || link.grid() != order.calculationGrid ? null
                 : link.grid()
                     .getCache(ICraftingGrid.class);
