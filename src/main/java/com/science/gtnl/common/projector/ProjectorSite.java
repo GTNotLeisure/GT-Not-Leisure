@@ -1,5 +1,7 @@
 package com.science.gtnl.common.projector;
 
+import java.util.Arrays;
+
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
@@ -9,6 +11,7 @@ import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
@@ -29,7 +32,6 @@ public class ProjectorSite {
     private final boolean[] shadowed;
     private final LongOpenHashSet controllers;
 
-    // Cells of copy n follow those of copy n - 1, each copy laid out like a single structure.
     public ProjectorSite(ProjectorStructure structure, ExtendedFacing facing, int x, int y, int z, int[] offsets) {
         this.structure = structure;
         this.facing = facing;
@@ -70,8 +72,6 @@ public class ProjectorSite {
         }
     }
 
-    // Copies stacked with a negative gap overlap. A spot two copies want a block in goes to the earlier copy, and a
-    // spot one copy wants empty while another wants a block goes to the block; the losing cells are left out.
     private boolean[] findShadowed() {
         boolean[] lost = new boolean[total()];
         LongOpenHashSet blocks = new LongOpenHashSet(structure.size * copies());
@@ -111,7 +111,7 @@ public class ProjectorSite {
         return controllers.contains(ProjectorPlan.pack(x - originX, y - originY, z - originZ));
     }
 
-    // Chunks the server has not loaded count as unloaded instead of being loaded from disk for the check.
+    // Must not load chunks from disk just for this check, so missing ones count as unloaded.
     public byte compute(World world, int index) {
         int x = worldX[index], y = worldY[index], z = worldZ[index], cell = local(index);
         if (isShadowed(index)) return CORRECT;
@@ -135,17 +135,25 @@ public class ProjectorSite {
         return block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z) ? MISSING : WRONG;
     }
 
-    // A controller of the right machine turned the wrong way cannot form, but the build can turn it in place.
     public boolean facesWrong(World world, int index) {
         int x = worldX[index], y = worldY[index], z = worldZ[index];
         if (!isController(x, y, z) || !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)) return false;
-        return tile.getMetaTileID() == structure.machines[local(index)]
-            && tile.getFrontFacing() != facing.getDirection();
+        if (tile.getMetaTileID() != structure.machines[local(index)]) return false;
+        if (tile.getFrontFacing() != facing.getDirection()) return true;
+        return tile.getMetaTileEntity() instanceof IAlignment alignment
+            && !sameTurn(alignment.getExtendedFacing(), facing);
     }
 
-    // Without a formed controller to ask, a dismantle takes only blocks the structure accepts at their spot, a tier
-    // picked by a channel in any tier, so a misplaced projection never takes the hillside or the machine next door. A
-    // spot the structure may leave free counts only when it holds such a block, so grass or snow there stays.
+    // Two rotation and flip pairs can stand for the same turn, so comparing the facings is not enough.
+    private static boolean sameTurn(ExtendedFacing left, ExtendedFacing right) {
+        if (left == right) return true;
+        int[] probe = { 1, 2, 3 }, first = new int[3], second = new int[3];
+        left.getWorldOffset(probe, first);
+        right.getWorldOffset(probe, second);
+        return Arrays.equals(first, second);
+    }
+
+    // Only takes blocks the structure accepts here, so a misplaced projection never removes the terrain.
     public boolean holdsStructure(World world, int index) {
         if (isShadowed(index) || !isBlock(index)) return false;
         int x = worldX[index], y = worldY[index], z = worldZ[index], cell = local(index);
@@ -178,15 +186,9 @@ public class ProjectorSite {
         int actual = tile.getMetaTileID();
         if (actual == expected) return true;
         HatchSlot slot = structure.slotAt(cell);
-        if (slot == null) return false;
-        for (int candidate : slot.accepted()) {
-            if (candidate == actual) return true;
-        }
-        return false;
+        return slot != null && slot.accepts(actual);
     }
 
-    // The simulation built the structure facing the canonical way; turn each machine's front the same way the
-    // projection is turned.
     public byte frontOf(int index) {
         int simulated = structure.frontOf(local(index));
         if (simulated < 0) return -1;

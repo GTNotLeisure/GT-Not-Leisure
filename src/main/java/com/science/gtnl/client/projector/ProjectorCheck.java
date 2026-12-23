@@ -7,15 +7,18 @@ import static com.science.gtnl.common.projector.ProjectorSite.WRONG;
 
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.List;
 
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
 
+import com.google.common.primitives.Ints;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.science.gtnl.common.projector.ProjectorBlocks;
+import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
 
@@ -28,7 +31,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 @SideOnly(Side.CLIENT)
 public class ProjectorCheck {
 
-    private static final int SCAN_PER_TICK = 16384, RECHECK_TICKS = 20, FULL_SCAN_TICKS = 600;
+    private static final int CELLS_PER_TICK = 16384, CELLS_PER_CLOCK = 128, RECHECK_TICKS = 20, FULL_SCAN_TICKS = 600;
+    private static final long NANOS_PER_TICK = 2_000_000L;
 
     public ProjectorStructure structure;
     public ProjectorSite site;
@@ -37,15 +41,20 @@ public class ProjectorCheck {
     public byte[] status = new byte[0];
     public int[] worldX = new int[0], worldY = new int[0], worldZ = new int[0];
     public int correct, missing, wrong, unloaded, kept;
-    public boolean scanned;
-    public int revision;
+
+    private record Place(ProjectorPlan.Settings settings, int dimension, int x, int y, int z, ExtendedFacing facing,
+        List<Integer> offsets) {}
+
+    public boolean scanned, announced;
+    private Place place;
+    public int revision, wrongRevision;
     private World world;
     private final Long2IntOpenHashMap byPosition = new Long2IntOpenHashMap();
     private final Long2ObjectOpenHashMap<IntArrayList> byChunk = new Long2ObjectOpenHashMap<>();
     private final BitSet dirty = new BitSet();
     private final IntArrayList machineCells = new IntArrayList();
     private boolean[] keptCells = new boolean[0];
-    private int cursor, ticks;
+    private int cursor, dirtyCursor, ticks;
 
     public ProjectorCheck() {
         byPosition.defaultReturnValue(-1);
@@ -79,28 +88,53 @@ public class ProjectorCheck {
             || y != originY
             || z != originZ
             || !Arrays.equals(offsets, site.offsets)) rebuild(current, target, targetFacing, x, y, z, offsets);
-        for (int cell = dirty.nextSetBit(0); cell >= 0; cell = dirty.nextSetBit(cell + 1)) {
-            if (scanned || cell < cursor) evaluate(cell);
-        }
-        dirty.clear();
-        if (!scanned) {
-            int end = Math.min(status.length, cursor + SCAN_PER_TICK);
-            for (; cursor < end; cursor++) evaluate(cursor);
-            if (cursor >= status.length) scanned = true;
-        } else if (++ticks % FULL_SCAN_TICKS == 0) {
+        if (scanned && ++ticks % RECHECK_TICKS == 0) recheck();
+        int share = cursor < status.length ? 2 : 1;
+        long now = System.nanoTime();
+        int used = evaluateQueued(CELLS_PER_TICK / share, now + NANOS_PER_TICK / share);
+        scan(CELLS_PER_TICK - used, now + NANOS_PER_TICK);
+        if (cursor >= status.length) scanned = true;
+    }
+
+    // Keep scanned as it is here: the old results stay valid until their own cell is checked again.
+    private void recheck() {
+        if (ticks % FULL_SCAN_TICKS == 0 && cursor >= status.length) {
             cursor = 0;
-            scanned = false;
-        } else if (ticks % RECHECK_TICKS == 0) {
-            // Block changes arrive through the notifiers, but a GT machine's id comes with its tile entity data later.
-            for (int i = 0; i < machineCells.size(); i++) {
-                int cell = machineCells.getInt(i);
-                if (status[cell] != CORRECT) evaluate(cell);
-            }
+            return;
+        }
+        // The id of a GT machine comes with its tile entity data, later than the block change that queued the cell.
+        for (int i = 0; i < machineCells.size(); i++) {
+            int cell = machineCells.getInt(i);
+            if (status[cell] != CORRECT) dirty.set(cell);
         }
     }
 
-    // A build clears wrong blocks and turns the controller, but leaves chests, tanks, machines and unbreakable blocks
-    // in the way.
+    private int evaluateQueued(int limit, long deadline) {
+        int done = 0;
+        while (done < limit) {
+            int cell = dirty.nextSetBit(dirtyCursor);
+            if (cell < 0) {
+                if (dirtyCursor == 0) return done;
+                dirtyCursor = 0;
+                continue;
+            }
+            dirty.clear(cell);
+            dirtyCursor = cell + 1;
+            evaluate(cell);
+            if (++done % CELLS_PER_CLOCK == 0 && System.nanoTime() >= deadline) return done;
+        }
+        return done;
+    }
+
+    private void scan(int limit, long deadline) {
+        int end = Math.min(status.length, cursor + limit);
+        while (cursor < end) {
+            evaluate(cursor);
+            if (++cursor % CELLS_PER_CLOCK == 0 && System.nanoTime() >= deadline) return;
+        }
+    }
+
+    // Must match what ProjectorBlocks.breakAsPlayer leaves in the way.
     private boolean keeps(int cell) {
         int x = worldX[cell], y = worldY[cell], z = worldZ[cell];
         return !site.facesWrong(world, cell) && (ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))
@@ -125,7 +159,6 @@ public class ProjectorCheck {
         return site == null ? 1 : site.copies();
     }
 
-    // The block the ray starts in is skipped, as the player may stand inside the projection.
     public int firstCellAlong(Vec3 start, Vec3 direction, double length) {
         if (structure == null) return -1;
         int x = MathHelper.floor_double(start.xCoord), y = MathHelper.floor_double(start.yCoord),
@@ -166,13 +199,31 @@ public class ProjectorCheck {
     public void blockChanged(World changed, int x, int y, int z) {
         if (changed != world || structure == null) return;
         int cell = byPosition.get(CoordinatePacker.pack(x, y, z));
-        if (cell >= 0) dirty.set(cell);
+        if (cell >= 0) queue(cell);
     }
 
     public void chunkReceived(int chunkX, int chunkZ) {
         IntArrayList cells = byChunk.get(ChunkCoordIntPair.chunkXZ2Int(chunkX, chunkZ));
         if (cells == null) return;
-        for (int i = 0; i < cells.size(); i++) dirty.set(cells.getInt(i));
+        for (int i = 0; i < cells.size(); i++) queue(cells.getInt(i));
+    }
+
+    private void queue(int cell) {
+        if (scanned || cell < cursor) dirty.set(cell);
+    }
+
+    public boolean covers(ProjectorPlan plan) {
+        return structure != null && plan.isPlaced()
+            && plan.dimension == world.provider.dimensionId
+            && plan.x == originX
+            && plan.y == originY
+            && plan.z == originZ
+            && plan.facing == facing
+            && ProjectorStructures.get(plan.settings()) == structure
+            && (plan.isStacked()
+                ? Arrays
+                    .equals(ProjectorClient.shownOffsets(plan, structure, structure.worldBounds(facing)), site.offsets)
+                : site.copies() == 1);
     }
 
     private void rebuild(World current, ProjectorStructure target, ExtendedFacing targetFacing, int x, int y, int z,
@@ -191,6 +242,7 @@ public class ProjectorCheck {
         worldX = site.worldX;
         worldY = site.worldY;
         worldZ = site.worldZ;
+        byPosition.ensureCapacity(total);
         for (int cell = 0; cell < total; cell++) {
             if (site.isShadowed(cell)) continue;
             if (site.isBlock(cell) && target.machines[site.local(cell)] > 0) machineCells.add(cell);
@@ -201,9 +253,20 @@ public class ProjectorCheck {
                     k -> new IntArrayList())
                 .add(cell);
         }
-        cursor = 0;
-        ticks = 0;
+        cursor = dirtyCursor = ticks = 0;
+        // Taking the projector in hand again checks the same place anew, which must not be announced twice.
+        Place next = new Place(
+            target.settings,
+            current.provider.dimensionId,
+            x,
+            y,
+            z,
+            targetFacing,
+            Ints.asList(offsets));
+        announced &= next.equals(place);
+        place = next;
         revision++;
+        wrongRevision++;
     }
 
     private void evaluate(int cell) {
@@ -218,6 +281,7 @@ public class ProjectorCheck {
         if (next == previous) return;
         count(previous, -1);
         count(next, 1);
+        if (previous == WRONG || next == WRONG) wrongRevision++;
         status[cell] = next;
         revision++;
     }

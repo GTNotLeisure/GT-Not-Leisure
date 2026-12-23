@@ -11,8 +11,7 @@ import io.netty.buffer.ByteBuf;
 
 public class StructureAnimationStatePacket extends ClientboundPacket {
 
-    // PROGRESS counts cells whose blocks the players can see; BUILT counts cells the server has handled, even while
-    // the animation still hides them.
+    // PROGRESS counts cells the players can already see; BUILT counts every cell the server has handled.
     public static final int PLACING = 0, PROGRESS = 1, DONE = 2, ABORTED = 3, BUILT = 4;
     private static final int[] NONE = new int[0];
     private int job, state, processed;
@@ -56,6 +55,7 @@ public class StructureAnimationStatePacket extends ClientboundPacket {
     @Override
     @SideOnly(Side.CLIENT)
     public void handleClient(Minecraft minecraft) {
-        runInWorld(minecraft, () -> StructureAnimations.state(job, state, processed, skipped));
+        // As with the start packet, runInWorld would drop this while a new world still loads.
+        minecraft.func_152344_a(() -> StructureAnimations.state(job, state, processed, skipped));
     }
 }

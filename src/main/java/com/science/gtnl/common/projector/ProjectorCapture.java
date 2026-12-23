@@ -20,10 +20,8 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 
-// Finds the blocks a built machine counts as its own by letting it run its own structure check and keeping each spot
-// the check visited where the element accepts what stands there. Its own check knows its real size and tiers, whatever
-// the projection is set to.
 @EventBusSubscriber
 public class ProjectorCapture {
 
@@ -37,7 +35,8 @@ public class ProjectorCapture {
         this.world = world;
     }
 
-    public static Result of(World world, int x, int y, int z) {
+    // Testing elements again is slow, so known positions are trusted; pass only ones already checked.
+    public static Result of(World world, int x, int y, int z, LongSet known) {
         LongOpenHashSet blocks = new LongOpenHashSet();
         Result nothing = new Result(blocks, false);
         if (!world.blockExists(x, y, z) || StructureLibAPI.isInstrumentEnabled()) return nothing;
@@ -54,22 +53,28 @@ public class ProjectorCapture {
             StructureLibAPI.disableInstrument();
         }
         blocks.add(CoordinatePacker.pack(x, y, z));
-        // A successful check at a shared coordinate is enough, even when several pieces visit it.
         blocks.ensureCapacity(capture.positions.size() + 1);
+        boolean checkedAgain = false;
         for (int i = 0; i < capture.positions.size(); i++) {
             long position = capture.positions.getLong(i);
             if (blocks.contains(position)) continue;
+            if (known.contains(position)) {
+                blocks.add(position);
+                continue;
+            }
             int px = CoordinatePacker.unpackX(position), py = CoordinatePacker.unpackY(position),
                 pz = CoordinatePacker.unpackZ(position);
             if (py < 0 || py > 255 || !world.blockExists(px, py, pz)) continue;
             Block block = world.getBlock(px, py, pz);
-            // Water and other fluids are replaceable too, but a structure that asks for them holds them.
+            // Fluids are replaceable too, but a structure that asks for them does hold them.
             if (block.isAir(world, px, py, pz) || block.isReplaceable(world, px, py, pz)
                 && StructurePlaceLayers.of(block) != StructurePlaceLayers.FLUID) continue;
-            // The check walks one step past a structure of variable length; that spot does not pass.
+            // The machine's check also visits one spot past a variable-length structure, so test each element again.
+            checkedAgain = true;
             if (passes(capture.elements.get(i), machine, world, px, py, pz)) blocks.add(position);
         }
-        // Checking elements again registered hatches a second time; a clean check sets the machine right.
+        if (!checkedAgain) return new Result(blocks, machine.mMachine);
+        // Testing elements again registered hatches a second time; a clean check sets the machine right.
         try {
             machine.checkStructure(true, base);
         } catch (RuntimeException e) {

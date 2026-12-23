@@ -40,7 +40,7 @@ public class ProjectorLoader implements IContentLoader {
 
     @Override
     public void serverStopping() {
-        ProjectorServer.clear();
+        ProjectorServer.stopping();
     }
 
     @Override

@@ -36,7 +36,6 @@ public class ProjectorChunkControls {
         this.width = width;
         this.height = height;
         this.unit = unit;
-        // Screen-space basis of the orthographic preview, with positive screen Y pointing down.
         u[0] = Math.sin(yaw);
         u[2] = -Math.cos(yaw);
         v[0] = Math.sin(pitch) * Math.cos(yaw);
@@ -60,17 +59,14 @@ public class ProjectorChunkControls {
         for (int i = 0; i < 3; i++) {
             if (Math.hypot(x - handleX[i], y - handleY[i]) <= 11) return i;
         }
-        // The projected box is the intersection of the three strips parallel to its projected edges.
         for (int i = 0; i < 3; i++) {
             if (Math.abs((x - middleX) * v[i] - (y - middleY) * u[i]) > extent(v[i], -u[i])) return MISS;
         }
         return PLANE;
     }
 
-    public void draw(int mouseX, int mouseY, int[] box, int[] sections, int color, boolean anchored) {
-        if (!anchored) {
-            for (int i = 0; i < 3; i++) drawHandle(i, mouseX, mouseY);
-        }
+    public void draw(int mouseX, int mouseY, int[] box, int[] sections, int color) {
+        for (int i = 0; i < 3; i++) drawHandle(i, mouseX, mouseY);
         FontRenderer font = Minecraft.getMinecraft().fontRenderer;
         drawSize(font, box, 1, "chunk_blocks", (int) middleY - 11, color);
         drawSize(font, sections, 16, "chunk_area", (int) middleY + 3, color);
@@ -125,7 +121,7 @@ public class ProjectorChunkControls {
 
     public void begin(int x, int y, int[] controller, int[] raw, int[] box, ProjectorPlan plan) {
         int axis = hit(x, y);
-        if (axis == MISS || plan.state == ProjectorPlan.State.ANCHORED) return;
+        if (axis == MISS) return;
         if (GuiScreen.isShiftKeyDown()) axis = 1;
         int[] offsets = { plan.offsetX, plan.verticalOffset, plan.offsetZ };
         Aim aim = plan.isPlaced() ? null : ProjectorClient.aim(Minecraft.getMinecraft(), plan, box);
@@ -145,7 +141,6 @@ public class ProjectorChunkControls {
         int axis = drag.axis;
         if (axis == PLANE) {
             double det = u[0] * v[2] - u[2] * v[0];
-            // At the horizon only the screen-horizontal component is recoverable.
             double depth = Math.abs(det) < 0.12 ? 0 : dy / det;
             moveAxis(0, dx * u[0] - depth * u[2], box, plan, raw);
             moveAxis(2, dx * u[2] + depth * u[0], box, plan, raw);
@@ -183,7 +178,7 @@ public class ProjectorChunkControls {
         if (axis == 1) {
             plan.groundSnap = drag.ground && shift == 0;
             if (drag.aim.ground()) {
-                // Leaving ground mode also changes the ray target to the adjacent block.
+                // Without ground snap the aim is the block beside the one hit; the offsets take that step back.
                 int side = shift == 0 ? 0 : 1;
                 origin += side * drag.aim.side().offsetY;
                 plan.offsetX = clampOffset(drag.offsets[0] - side * drag.aim.side().offsetX);

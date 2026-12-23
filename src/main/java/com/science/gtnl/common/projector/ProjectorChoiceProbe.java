@@ -21,7 +21,6 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
 public class ProjectorChoiceProbe {
 
@@ -29,45 +28,48 @@ public class ProjectorChoiceProbe {
 
     private final ProjectorSimulation simulation;
     private final ProjectorSimulationWorld world;
+    private final Map<IStructureElement<Object>, Long> any = new IdentityHashMap<>(), placed = new IdentityHashMap<>();
+    private final Set<IStructureElement<Object>> empty = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<IStructureElement<Object>> order = new ArrayList<>();
+    private final AutoPlaceEnvironment placement;
+    private boolean scanned;
 
     public ProjectorChoiceProbe(ProjectorSimulation simulation) {
         this.simulation = simulation;
         this.world = simulation.world;
+        placement = AutoPlaceEnvironment.fromLegacy(simulation.source, simulation.actor, message -> {});
     }
 
-    public void findChoices() {
-        Map<IStructureElement<Object>, Long> placed = new IdentityHashMap<>(), any = new IdentityHashMap<>();
-        Set<IStructureElement<Object>> empty = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<IStructureElement<Object>> order = new ArrayList<>();
-        for (Long2ObjectMap.Entry<IStructureElement<Object>> entry : simulation.elements.long2ObjectEntrySet()) {
-            IStructureElement<Object> element = entry.getValue();
-            long position = entry.getLongKey();
-            int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
-                z = ProjectorPlan.unpackC(position);
-            if (any.putIfAbsent(element, position) == null) order.add(element);
-            if (world.isAirBlock(x, y, z)) {
-                if (simulation.checks(element, x, y, z)) empty.add(element);
-            } else if (!(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity)) {
-                placed.putIfAbsent(element, position);
-            }
+    public boolean findChoices(long deadline) {
+        if (!scanned) scanned = simulation.pass(simulation.spots.length, this::scan, deadline);
+        return scanned && simulation.pass(order.size(), this::find, deadline);
+    }
+
+    private boolean scan(int index) {
+        IStructureElement<Object> element = simulation.spotElements.get(index);
+        long position = simulation.spots[index];
+        int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
+            z = ProjectorPlan.unpackC(position);
+        if (any.putIfAbsent(element, position) == null) order.add(element);
+        if (world.isAirBlock(x, y, z)) {
+            if (simulation.checks(element, x, y, z)) empty.add(element);
+        } else if (!(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity)) {
+            placed.putIfAbsent(element, position);
         }
-        AutoPlaceEnvironment placement = AutoPlaceEnvironment
-            .fromLegacy(simulation.source, simulation.actor, message -> {});
-        for (IStructureElement<Object> element : order) {
-            Choice choice = choiceOf(
-                element,
-                any.get(element),
-                placed.get(element),
-                empty.contains(element),
-                placement);
-            if (choice == null) continue;
+        return false;
+    }
+
+    private boolean find(int index) {
+        IStructureElement<Object> element = order.get(index);
+        Choice choice = choiceOf(element, any.get(element), placed.get(element), empty.contains(element));
+        if (choice != null) {
             simulation.choiceOfElement.put(element, simulation.choices.size());
             simulation.choices.add(choice);
         }
+        return true;
     }
 
-    private Choice choiceOf(IStructureElement<Object> element, long position, Long basePosition, boolean air,
-        AutoPlaceEnvironment placement) {
+    private Choice choiceOf(IStructureElement<Object> element, long position, Long basePosition, boolean air) {
         int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
             z = ProjectorPlan.unpackC(position);
         ItemStack base = null;
@@ -77,11 +79,11 @@ public class ProjectorChoiceProbe {
             base = simulation.itemOf(world.getBlock(bx, by, bz), world.getBlockMetadata(bx, by, bz), bx, by, bz);
         }
         String channel = channelOf(element, base);
-        if (channel != null) return channelChoice(element, x, y, z, base, air, channel, placement);
+        if (channel != null) return channelChoice(element, x, y, z, base, air, channel);
         List<ItemStack> blocks = new ArrayList<>();
         IntOpenHashSet seen = new IntOpenHashSet();
         if (base != null && seen.add(Choice.idOf(base))) blocks.add(base);
-        for (ItemStack block : placeable(element, x, y, z, simulation.trigger, placement)) {
+        for (ItemStack block : placeable(element, x, y, z, simulation.trigger)) {
             if (blocks.size() >= MAX_OPTIONS) break;
             if (seen.add(Choice.idOf(block))) blocks.add(block);
         }
@@ -89,9 +91,9 @@ public class ProjectorChoiceProbe {
         return Choice.of(base, blocks, air, null, new int[0]);
     }
 
-    // Channels such as machine_casing are shared by many machines, so the tiers come from this element alone.
+    // Other machines share channels such as machine_casing, so read the tiers from this element alone.
     private Choice channelChoice(IStructureElement<Object> element, int x, int y, int z, ItemStack base, boolean air,
-        String channel, AutoPlaceEnvironment placement) {
+        String channel) {
         List<ItemStack> blocks = new ArrayList<>();
         IntArrayList tiers = new IntArrayList();
         IntOpenHashSet seen = new IntOpenHashSet();
@@ -100,7 +102,7 @@ public class ProjectorChoiceProbe {
             ItemStack probe = simulation.trigger.copy();
             ChannelDataAccessor.setChannelData(probe, channel, tier);
             boolean found = false;
-            for (ItemStack block : placeable(element, x, y, z, probe, placement)) {
+            for (ItemStack block : placeable(element, x, y, z, probe)) {
                 if (!seen.add(Choice.idOf(block))) continue;
                 blocks.add(block);
                 tiers.add(tier);
@@ -111,8 +113,7 @@ public class ProjectorChoiceProbe {
         return Choice.of(base, blocks, air, channel, tiers.toIntArray());
     }
 
-    private List<ItemStack> placeable(IStructureElement<Object> element, int x, int y, int z, ItemStack probe,
-        AutoPlaceEnvironment placement) {
+    private List<ItemStack> placeable(IStructureElement<Object> element, int x, int y, int z, ItemStack probe) {
         List<ItemStack> blocks = new ArrayList<>();
         if (simulation.machine instanceof MTEMultiBlockBase multiblock) multiblock.clearHatches();
         BlocksToPlace offered;

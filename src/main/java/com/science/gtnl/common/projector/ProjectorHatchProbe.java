@@ -2,6 +2,7 @@ package com.science.gtnl.common.projector;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -18,91 +19,182 @@ import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.IStructureElement.BlocksToPlace;
 import com.gtnewhorizon.structurelib.structure.IStructureElementChain;
+import com.gtnewhorizon.structurelib.structure.IStructureElementNoPlacement;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.util.HatchElementBuilder;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 
 public class ProjectorHatchProbe {
 
+    private enum Trial {
+        OFFERED,
+        OTHERS,
+        ANY,
+        ALL,
+        EMPTY
+    }
+
     private final ProjectorSimulation simulation;
     private final ProjectorSimulationWorld world;
+    private final AutoPlaceEnvironment placement;
+    private final LongArrayList tierSpots = new LongArrayList();
+    private int spot, atX, atY, atZ;
+    private Trial trial;
+    private int[] ids;
+    private int tried;
+    private IntArrayList offered, passed;
+    private ItemStack casing;
+    private Block block;
+    private int meta, machineId;
+    private ForgeDirection front;
 
     public ProjectorHatchProbe(ProjectorSimulation simulation) {
         this.simulation = simulation;
         this.world = simulation.world;
+        placement = AutoPlaceEnvironment.fromLegacy(simulation.source, simulation.actor, message -> {});
     }
 
-    public void findSlots() {
-        AutoPlaceEnvironment placement = AutoPlaceEnvironment
-            .fromLegacy(simulation.source, simulation.actor, message -> {});
-        for (Long2ObjectMap.Entry<IStructureElement<Object>> entry : simulation.elements.long2ObjectEntrySet()) {
-            IStructureElement<Object> element = entry.getValue();
-            if (simulation.slotOfElement.containsKey(element)) continue;
-            long position = entry.getLongKey();
-            simulation.slotOfElement.put(
-                element,
-                slotOf(
-                    element,
-                    ProjectorPlan.unpackA(position),
-                    ProjectorPlan.unpackB(position),
-                    ProjectorPlan.unpackC(position),
-                    placement));
+    public boolean findSlots(long deadline) {
+        while (spot < simulation.spots.length) {
+            IStructureElement<Object> element = simulation.spotElements.get(spot);
+            if (trial == null) {
+                if (simulation.slotOfElement.containsKey(element)) {
+                    if ((++spot & ProjectorSimulation.CLOCK_MASK) == 0 && System.nanoTime() >= deadline) return false;
+                    continue;
+                }
+                begin(element, simulation.spots[spot]);
+            }
+            if (trial != null && !tryHatches(element, deadline)) return false;
+            simulation.slotOfElement.put(element, settle(element));
+            trial = null;
+            spot++;
+            if (System.nanoTime() >= deadline) return false;
         }
+        return true;
     }
 
-    private int slotOf(IStructureElement<Object> element, int x, int y, int z, AutoPlaceEnvironment placement) {
+    private void begin(IStructureElement<Object> element, long position) {
+        atX = ProjectorPlan.unpackA(position);
+        atY = ProjectorPlan.unpackB(position);
+        atZ = ProjectorPlan.unpackC(position);
+        offered = new IntArrayList();
+        passed = new IntArrayList();
+        casing = null;
+        tried = 0;
         // Hatch filters only accept kinds the machine still lacks, and earlier probes registered hatches with it.
-        if (simulation.machine instanceof MTEMultiBlockBase multiblock) multiblock.clearHatches();
+        clearHatches();
         BlocksToPlace blocks;
         try {
-            blocks = element.getBlocksToPlace(simulation.machine, world, x, y, z, simulation.trigger, placement);
+            blocks = element.getBlocksToPlace(simulation.machine, world, atX, atY, atZ, simulation.trigger, placement);
         } catch (RuntimeException e) {
-            return -1;
+            return;
         }
-        IntArrayList candidates = new IntArrayList();
-        ItemStack casing = null;
-        if (blocks != null) {
-            Predicate<ItemStack> predicate = blocks.getPredicate();
-            for (int id : ProjectorMachines.hatches()) {
-                if (accepts(predicate, ProjectorMachines.stackOf(id))) candidates.add(id);
-            }
-            if (blocks.getStacks() != null) {
-                for (ItemStack stack : blocks.getStacks()) {
-                    if (stack != null && !ProjectorMachines.isHatch(ProjectorMachines.idOf(stack))) {
-                        casing = stack.copy();
-                        break;
-                    }
+        if (blocks == null) {
+            if (!world.isAirBlock(atX, atY, atZ) || simulation.checks(element, atX, atY, atZ)) return;
+            trial = Trial.EMPTY;
+            ids = ProjectorMachines.hatches();
+            return;
+        }
+        Predicate<ItemStack> predicate = blocks.getPredicate();
+        for (int id : ProjectorMachines.hatches()) {
+            if (accepts(predicate, ProjectorMachines.stackOf(id))) offered.add(id);
+        }
+        if (blocks.getStacks() != null) {
+            for (ItemStack stack : blocks.getStacks()) {
+                if (stack != null && !ProjectorMachines.isHatch(ProjectorMachines.idOf(stack))) {
+                    casing = stack.copy();
+                    break;
                 }
             }
-            // Legacy optional hatch adders only offer their casing for placement but still accept hatches.
-            if (candidates.isEmpty()) candidates = tryHatchesInPlace(element, x, y, z);
-            else candidates = usable(element, candidates, x, y, z);
-            if (candidates.isEmpty()) return -1;
-        } else {
-            if (!world.isAirBlock(x, y, z) || simulation.checks(element, x, y, z)) return -1;
-            for (int id : ProjectorMachines.hatches()) {
-                simulation.placeMachine(id, x, y, z);
-                if (simulation.checks(element, x, y, z)) candidates.add(id);
-                world.setBlockToAir(x, y, z);
-            }
-            if (candidates.isEmpty()) return -1;
         }
-        List<String> spotKinds = describe(element);
-        IntArrayList allowed = new IntArrayList(candidates.size());
-        for (int id : candidates) {
+        block = world.getBlock(atX, atY, atZ);
+        meta = world.getBlockMetadata(atX, atY, atZ);
+        TileEntity tile = world.getTileEntity(atX, atY, atZ);
+        machineId = tile instanceof IGregTechTileEntity machine ? machine.getMetaTileID() : 0;
+        front = tile instanceof IGregTechTileEntity machine ? machine.getFrontFacing() : null;
+        if (offered.isEmpty()) {
+            if (block == Blocks.air || tile != null) return;
+            trial = Trial.ANY;
+            ids = ProjectorMachines.probeHatches(ProjectorPlan.DEFAULT_HATCH_TIER);
+        } else if (tile == null || tile instanceof IGregTechTileEntity) {
+            trial = Trial.OFFERED;
+            ids = offered.toIntArray();
+        }
+    }
+
+    private boolean tryHatches(IStructureElement<Object> element, long deadline) {
+        while (tried < ids.length || othersNext(element)) {
+            int id = ids[tried++];
+            if (trial == Trial.EMPTY) {
+                simulation.placeMachine(id, atX, atY, atZ);
+                if (simulation.checks(element, atX, atY, atZ)) passed.add(id);
+                world.setBlockToAir(atX, atY, atZ);
+            } else {
+                world.setBlockToAir(atX, atY, atZ);
+                simulation.placeMachine(id, atX, atY, atZ);
+                clearHatches();
+                if (simulation.checks(element, atX, atY, atZ)) {
+                    if (trial == Trial.ANY || trial == Trial.OTHERS) {
+                        passed.clear();
+                        trial = Trial.ALL;
+                        ids = ProjectorMachines.hatches();
+                        tried = 0;
+                    } else passed.add(id);
+                }
+            }
+            if (System.nanoTime() >= deadline) return false;
+        }
+        if (trial == Trial.EMPTY) return true;
+        world.setBlockToAir(atX, atY, atZ);
+        if (machineId > 0) {
+            simulation.placeMachine(machineId, atX, atY, atZ);
+            if (world.getTileEntity(atX, atY, atZ) instanceof IGregTechTileEntity restored)
+                restored.setFrontFacing(front);
+        } else if (block != Blocks.air) world.setBlock(atX, atY, atZ, block, meta, 2);
+        return true;
+    }
+
+    private boolean othersNext(IStructureElement<?> element) {
+        if (trial != Trial.OFFERED || !takesUnnamed(element)) return false;
+        trial = Trial.OTHERS;
+        tried = 0;
+        ids = Arrays.stream(ProjectorMachines.probeHatches(ProjectorPlan.DEFAULT_HATCH_TIER))
+            .filter(id -> !offered.contains(id))
+            .toArray();
+        return ids.length > 0;
+    }
+
+    // GT's old hatch adders cannot place anything, so they do not name the hatches they take either.
+    private static boolean takesUnnamed(IStructureElement<?> element) {
+        if (!(element instanceof IStructureElementChain<?>chain))
+            return element instanceof IStructureElementNoPlacement;
+        for (IStructureElement<?> child : chain.fallbacks()) if (takesUnnamed(child)) return true;
+        return false;
+    }
+
+    private int settle(IStructureElement<Object> element) {
+        // Adders that keep their hatch in a field of their own refuse every later one; keep the filter's list then.
+        IntArrayList accepted = passed.isEmpty() ? offered : passed;
+        if (accepted.isEmpty()) return -1;
+        List<String> spotKinds = simulation.describe(element);
+        IntArrayList allowed = new IntArrayList(accepted.size());
+        for (int id : accepted) {
             if (ProjectorMachines.allowedAt(id, spotKinds, simulation.machine)) allowed.add(id);
         }
         if (allowed.isEmpty()) return -1;
         int hint = hintOf(element, Collections.newSetFromMap(new IdentityHashMap<>()));
-        simulation.hatchSlots.add(HatchSlot.of(allowed.toIntArray(), candidates.toIntArray(), casing, hint));
+        simulation.hatchSlots.add(HatchSlot.of(allowed.toIntArray(), accepted.toIntArray(), casing, hint));
         return simulation.hatchSlots.size() - 1;
     }
 
-    // GT keeps the dot number on the enclosing builder. Resolve it once per distinct hatch element.
+    private void clearHatches() {
+        if (simulation.machine instanceof MTEMultiBlockBase multiblock) multiblock.clearHatches();
+    }
+
     private static int hintOf(IStructureElement<?> element, Set<IStructureElement<?>> visited) {
         if (!visited.add(element)) return 0;
         if (element instanceof IStructureElementChain<?>chain) {
@@ -125,106 +217,74 @@ public class ProjectorHatchProbe {
                     int hint = hintOf(nested, visited);
                     if (hint > 0) return hint;
                 }
-            } catch (IllegalAccessException ignored) {
-                // Custom elements without an accessible builder use a role color.
-            }
+            } catch (IllegalAccessException ignored) {}
         }
         return 0;
     }
 
-    private List<String> describe(IStructureElement<Object> element) {
-        try {
-            List<String> description = element.getDescription(simulation.machine);
-            return description == null ? Collections.emptyList() : description;
-        } catch (RuntimeException e) {
-            return Collections.emptyList();
-        }
+    public boolean fillHatchOnlySpots(long deadline) {
+        return simulation.pass(simulation.spots.length, this::fillSpot, deadline);
     }
 
-    // Legacy hatch adders cannot place anything, so the build leaves their spots empty.
-    public void fillHatchOnlySpots() {
-        for (Long2ObjectMap.Entry<IStructureElement<Object>> entry : simulation.elements.long2ObjectEntrySet()) {
-            long position = entry.getLongKey();
-            int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
-                z = ProjectorPlan.unpackC(position);
-            Integer slot = simulation.slotOfElement.get(entry.getValue());
-            if (slot == null || slot < 0 || !world.isAirBlock(x, y, z) || simulation.checks(entry.getValue(), x, y, z))
-                continue;
-            simulation.placeMachine(preferred(simulation.hatchSlots.get(slot)), x, y, z);
-        }
+    private boolean fillSpot(int index) {
+        IStructureElement<Object> element = simulation.spotElements.get(index);
+        Integer slot = simulation.slotOfElement.get(element);
+        if (slot == null || slot < 0) return false;
+        long position = simulation.spots[index];
+        int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
+            z = ProjectorPlan.unpackC(position);
+        if (!world.isAirBlock(x, y, z) || simulation.checks(element, x, y, z)) return false;
+        simulation.placeMachine(preferred(slot, simulation.settings.hatchTier()), x, y, z);
+        return true;
     }
 
-    private static int preferred(HatchSlot slot) {
-        int best = slot.candidates()[0];
-        for (int id : slot.candidates()) {
-            if (ProjectorMachines.compareHatches(id, best, ProjectorPlan.DEFAULT_HATCH_TIER) < 0) best = id;
-        }
+    private int preferred(int slot, int tier) {
+        int[] candidates = simulation.hatchSlots.get(slot)
+            .candidates();
+        int best = candidates[0];
+        for (int id : candidates) if (ProjectorMachines.compareHatches(id, best, tier) < 0) best = id;
         return best;
     }
 
-    // The build needs hatches so that spots without a casing do not stop it; the plan keeps hatches only there.
-    public void replaceHatchesWithCasings() {
-        for (Long2ObjectMap.Entry<IStructureElement<Object>> entry : simulation.elements.long2ObjectEntrySet()) {
-            Integer slot = simulation.slotOfElement.get(entry.getValue());
-            if (slot == null || slot < 0) continue;
-            ItemStack casing = simulation.hatchSlots.get(slot)
-                .casing();
-            long position = entry.getLongKey();
+    public boolean replaceHatchesWithCasings(long deadline) {
+        return simulation.pass(simulation.spots.length, this::showCasing, deadline);
+    }
+
+    private boolean showCasing(int index) {
+        Integer slot = simulation.slotOfElement.get(simulation.spotElements.get(index));
+        if (slot == null || slot < 0) return false;
+        HatchSlot kind = simulation.hatchSlots.get(slot);
+        long position = simulation.spots[index];
+        int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
+            z = ProjectorPlan.unpackC(position);
+        if (!(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
+            || !ProjectorMachines.isHatch(tile.getMetaTileID())) return false;
+        if (kind.casing() == null) {
+            int chosen = simulation.settings.hatches()
+                .get(simulation.relativePosition(x, y, z));
+            if (!kind.accepts(chosen)) tierSpots.add(position);
+            return false;
+        }
+        world.setBlockToAir(x, y, z);
+        simulation.place(kind.casing(), x, y, z);
+        return true;
+    }
+
+    public boolean placeTier(int tier) {
+        boolean changed = false;
+        int[] wanted = new int[simulation.hatchSlots.size()];
+        for (long position : tierSpots) {
             int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
                 z = ProjectorPlan.unpackC(position);
-            if (casing == null || !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
-                || !ProjectorMachines.isHatch(tile.getMetaTileID())) continue;
+            int slot = simulation.slotOfElement.get(simulation.elements.get(position));
+            if (wanted[slot] == 0) wanted[slot] = preferred(slot, tier);
+            if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
+                && tile.getMetaTileID() == wanted[slot]) continue;
             world.setBlockToAir(x, y, z);
-            simulation.place(casing, x, y, z);
+            simulation.placeMachine(wanted[slot], x, y, z);
+            changed = true;
         }
-    }
-
-    private IntArrayList tryHatchesInPlace(IStructureElement<Object> element, int x, int y, int z) {
-        IntArrayList candidates = new IntArrayList();
-        Block block = world.getBlock(x, y, z);
-        if (block == Blocks.air || world.getTileEntity(x, y, z) != null) return candidates;
-        int meta = world.getBlockMetadata(x, y, z);
-        boolean accepted = false;
-        for (int id : ProjectorMachines.probeHatches(ProjectorPlan.DEFAULT_HATCH_TIER)) {
-            accepted = tryHatch(element, id, x, y, z);
-            if (accepted) break;
-        }
-        if (accepted) {
-            for (int id : ProjectorMachines.hatches()) {
-                if (tryHatch(element, id, x, y, z)) candidates.add(id);
-            }
-        }
-        world.setBlock(x, y, z, block, meta, 2);
-        return candidates;
-    }
-
-    // The placement filter is only a hint; the machine's own hatch adder decides what its structure check keeps.
-    private IntArrayList usable(IStructureElement<Object> element, IntArrayList candidates, int x, int y, int z) {
-        Block block = world.getBlock(x, y, z);
-        int meta = world.getBlockMetadata(x, y, z);
-        TileEntity tile = world.getTileEntity(x, y, z);
-        if (tile != null && !(tile instanceof IGregTechTileEntity)) return candidates;
-        IGregTechTileEntity original = (IGregTechTileEntity) tile;
-        int originalId = original == null ? 0 : original.getMetaTileID();
-        ForgeDirection facing = original == null ? null : original.getFrontFacing();
-        IntArrayList usable = new IntArrayList(candidates.size());
-        for (int id : candidates) {
-            if (tryHatch(element, id, x, y, z)) usable.add(id);
-        }
-        world.setBlockToAir(x, y, z);
-        if (originalId > 0) {
-            simulation.placeMachine(originalId, x, y, z);
-            if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity restored) restored.setFrontFacing(facing);
-        } else if (block != Blocks.air) world.setBlock(x, y, z, block, meta, 2);
-        // Adders that keep their hatch in a field of their own refuse every later one; keep the filter's list then.
-        return usable.isEmpty() ? candidates : usable;
-    }
-
-    private boolean tryHatch(IStructureElement<Object> element, int id, int x, int y, int z) {
-        world.setBlockToAir(x, y, z);
-        simulation.placeMachine(id, x, y, z);
-        if (simulation.machine instanceof MTEMultiBlockBase multiblock) multiblock.clearHatches();
-        return simulation.checks(element, x, y, z);
+        return changed;
     }
 
     private static boolean accepts(Predicate<ItemStack> predicate, ItemStack stack) {

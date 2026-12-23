@@ -79,8 +79,7 @@ public class ProjectorMachines {
 
     private record Owner(Class<? extends IMetaTileEntity> hatch, List<Class<? extends IMetaTileEntity>> machines) {}
 
-    // GT keeps hatches made for one machine out of its normal kinds only by exact class, loses that for elements made
-    // with withAdder or withCount, and does not blacklist the chisel, turbine and antimatter hatches at all.
+    // GT's own blacklists match the exact class only and miss the chisel, turbine and antimatter hatches.
     private static final Owner[] OWNERS = {
         owner(MTEHatchSteamBusInput.class, MTESteamMultiBlockBase.class, SteamMultiMachineBase.class),
         owner(MTEHatchSteamBusOutput.class, MTESteamMultiBlockBase.class, SteamMultiMachineBase.class),
@@ -214,8 +213,6 @@ public class ProjectorMachines {
         return hatches;
     }
 
-    // GT names the steps of one series differently, such as compressed and quantum buses or basic and advanced
-    // stocking buses; two hatches of one class at the same tier are different products instead.
     public static String seriesOf(int id) {
         return series().get(id);
     }
@@ -285,8 +282,7 @@ public class ProjectorMachines {
         return probes;
     }
 
-    // Plain hatches before their subclasses (drone downlink, ME and wireless variants), then a fixed order of kinds so
-    // spots shared by several kinds get the same kind at every tier; tier only where it matters.
+    // Kind before tier, so a spot shared by several kinds gets the same kind at every tier.
     public static int compareHatches(int first, int second, int preferredTier) {
         int depth = Integer.compare(depth(first), depth(second));
         if (depth != 0) return depth;

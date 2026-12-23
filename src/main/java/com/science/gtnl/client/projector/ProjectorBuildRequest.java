@@ -23,9 +23,14 @@ public class ProjectorBuildRequest {
     private ProjectorBuildRequest() {}
 
     public static boolean canBuild() {
+        return ProjectorClient.plan != null && canBuild(ProjectorClient.plan);
+    }
+
+    public static boolean canBuild(ProjectorPlan plan) {
         ProjectorCheck check = ProjectorClient.CHECK;
         return MachineConfig.projector.buildEnabled && check.isActive()
-            && check.buildable()
+            && (check.buildable() || !check.covers(plan))
+            && !ProjectorStructures.isCutOff(plan)
             && !StructureAnimations.ownActive();
     }
 
@@ -40,7 +45,10 @@ public class ProjectorBuildRequest {
         return armed == action && Minecraft.getSystemTime() - armedAt < CONFIRM_MILLIS;
     }
 
-    // Actions that cannot be taken back need a second click within a few seconds; the first click only arms them.
+    public static void reset() {
+        armed = -1;
+    }
+
     public static boolean confirm(int action) {
         if (armed(action)) {
             armed = -1;

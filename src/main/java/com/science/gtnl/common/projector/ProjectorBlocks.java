@@ -1,5 +1,6 @@
 package com.science.gtnl.common.projector;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -7,15 +8,13 @@ import net.minecraft.block.Block;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
-import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
-import net.minecraftforge.common.ForgeHooks;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.BlockEvent;
-import net.minecraftforge.fluids.IFluidHandler;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -24,26 +23,23 @@ import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
-// Block and item handling the builder and the dismantler share: breaking as the player, handing items back, facing
-// machines and undoing a cancelled place.
 public class ProjectorBlocks {
 
     private ProjectorBlocks() {}
 
-    // Blocks in the way that hold items, fluids or a machine are left alone.
     public static int clear(EntityPlayerMP player, int x, int y, int z) {
-        return breakAsPlayer(player, x, y, z, true, null, drop -> give(player, drop));
+        int outcome = breakAsPlayer(player, x, y, z, true, null, drop -> give(player, drop));
+        // Broken ice leaves water behind.
+        return outcome == ProjectorBuilder.CLEARED && !player.worldObj.isAirBlock(x, y, z)
+            ? breakAsPlayer(player, x, y, z, true, null, drop -> give(player, drop))
+            : outcome;
     }
 
-    // A dead player's inventory is gone with the respawn, so what does not fit in a living one lands at their feet.
     public static void give(EntityPlayerMP player, ItemStack drop) {
         if (player.isEntityAlive()) player.inventory.addItemStackToInventory(drop);
         if (drop.stackSize > 0) player.dropPlayerItemWithRandomChoice(drop, false);
     }
 
-    // Breaks a block as the player would, so protection mods can refuse it; its drops, and anything it spills while
-    // breaking, go to the sink instead of the ground. A block without a tile entity gives back the item it was placed
-    // from when that is known, as glass or ice would otherwise drop nothing.
     public static int breakAsPlayer(EntityPlayerMP player, int x, int y, int z, boolean protect, ItemStack placedFrom,
         Consumer<ItemStack> sink) {
         return breakAsPlayer(player, x, y, z, protect, placedFrom, sink, null);
@@ -59,19 +55,15 @@ public class ProjectorBlocks {
         int meta = world.getBlockMetadata(x, y, z);
         TileEntity tile = block.hasTileEntity(meta) ? world.getTileEntity(x, y, z) : null;
         if (isUnbreakable(world, block, x, y, z) || protect && isProtected(tile)) return ProjectorBuilder.OCCUPIED;
-        if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), null))
-            return ProjectorBuilder.BLOCKED;
-        BlockEvent.BreakEvent event = ForgeHooks
-            .onBlockBreakEvent(world, player.theItemInWorldManager.getGameType(), player, x, y, z);
-        if (event.isCanceled()) return ProjectorBuilder.REFUSED;
+        int denied = denial(player, block, tile, x, y, z);
+        if (denied != ProjectorBuilder.CLEARED) return denied;
         if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != meta
             || block.hasTileEntity(meta) && world.getTileEntity(x, y, z) != tile) return ProjectorBuilder.REFUSED;
-        // A fluid gives nothing back, as the build takes none, and goes without telling its neighbours, so the fluid
-        // next to it does not start to flow into its place.
-        boolean capture = deferred != null && !block.hasTileEntity(meta);
+        boolean capture = deferred != null && tile == null;
         int first = world.capturedBlockSnapshots.size();
         world.captureBlockSnapshots = capture;
         try {
+            // Flag 2 does not tell the neighbours, so the fluid next to this one does not flow into its place.
             if (StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID)
                 return world.setBlock(x, y, z, Blocks.air, 0, 2) ? ProjectorBuilder.CLEARED : ProjectorBuilder.FAILED;
             return harvest(player, x, y, z, block, meta, placedFrom, sink);
@@ -80,35 +72,69 @@ public class ProjectorBlocks {
         }
     }
 
+    public static boolean mayChange(EntityPlayerMP player, int x, int y, int z) {
+        World world = player.worldObj;
+        return world.blockExists(x, y, z)
+            && denial(player, world.getBlock(x, y, z), world.getTileEntity(x, y, z), x, y, z)
+                == ProjectorBuilder.CLEARED;
+    }
+
+    private static int denial(EntityPlayerMP player, Block block, TileEntity tile, int x, int y, int z) {
+        World world = player.worldObj;
+        if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), null))
+            return ProjectorBuilder.BLOCKED;
+        // GT's locked machines answer everyone but their owner with a negative hardness.
+        if (tile != null && !player.capabilities.isCreativeMode
+            && block.getPlayerRelativeBlockHardness(player, world, x, y, z) < 0) return ProjectorBuilder.BLOCKED;
+        if (player.theItemInWorldManager.getGameType()
+            .isAdventure() && !player.isCurrentToolAdventureModeExempt(x, y, z)) return ProjectorBuilder.REFUSED;
+        // Not ForgeHooks.onBlockBreakEvent: it sends the player a packet per block before anything has changed.
+        return MinecraftForge.EVENT_BUS
+            .post(new BlockEvent.BreakEvent(x, y, z, world, block, world.getBlockMetadata(x, y, z), player))
+                ? ProjectorBuilder.REFUSED
+                : ProjectorBuilder.CLEARED;
+    }
+
+    // Same order as a player mining the block; many blocks drop their contents in only one of these calls.
     private static int harvest(EntityPlayerMP player, int x, int y, int z, Block block, int meta, ItemStack placedFrom,
         Consumer<ItemStack> sink) {
         World world = player.worldObj;
-        List<ItemStack> drops = null;
-        ItemStack refund = null;
-        if (!player.capabilities.isCreativeMode) {
-            if (placedFrom != null && !block.hasTileEntity(meta)) refund = placedFrom.copy();
-            else drops = block.getDrops(world, x, y, z, meta, 0);
-        }
-        // Only look for spills if the harvest spawned entities. Existing drops belong to their owners.
-        int firstEntity = world.loadedEntityList.size();
+        boolean refund = placedFrom != null && !block.hasTileEntity(meta),
+            harvest = !refund && !player.capabilities.isCreativeMode;
+        int before = world.loadedEntityList.size();
         block.onBlockHarvested(world, x, y, z, meta, player);
-        if (!block.removedByPlayer(world, player, x, y, z, false)) return ProjectorBuilder.FAILED;
+        if (!block.removedByPlayer(world, player, x, y, z, harvest)) return ProjectorBuilder.FAILED;
         block.onBlockDestroyedByPlayer(world, x, y, z, meta);
-        if (refund != null) sink.accept(refund);
-        if (drops != null) {
-            for (ItemStack drop : drops) {
-                if (drop != null && drop.stackSize > 0) sink.accept(drop);
+        if (harvest) {
+            // Keeps harvestBlock from exhausting the player, who would starve after thousands of blocks.
+            boolean exempt = player.capabilities.disableDamage;
+            player.capabilities.disableDamage = true;
+            try {
+                block.harvestBlock(world, player, x, y, z, meta);
+            } finally {
+                player.capabilities.disableDamage = exempt;
             }
         }
-        for (int i = firstEntity; i < world.loadedEntityList.size(); i++) {
-            if (!(world.loadedEntityList.get(i) instanceof EntityItem spilled) || spilled.isDead || spilled.age > 0)
-                continue;
-            if (Math.abs(spilled.posX - x - 0.5) > 1 || Math.abs(spilled.posY - y - 0.5) > 1
-                || Math.abs(spilled.posZ - z - 0.5) > 1) continue;
-            sink.accept(spilled.getEntityItem());
-            spilled.setDead();
+        // Count the new entities before the sink runs, as it may drop items at the player's feet too.
+        int after = world.loadedEntityList.size();
+        List<EntityItem> spilled = after > before ? spilled(world, before, after) : null;
+        if (refund && !player.capabilities.isCreativeMode) sink.accept(placedFrom.copy());
+        if (spilled == null) return ProjectorBuilder.CLEARED;
+        for (EntityItem item : spilled) {
+            ItemStack stack = item.getEntityItem();
+            item.setDead();
+            if (stack != null && stack.stackSize > 0) sink.accept(stack.copy());
         }
         return ProjectorBuilder.CLEARED;
+    }
+
+    // Not limited to the block's own position: the upper half of a tall plant drops at the lower one.
+    private static List<EntityItem> spilled(World world, int before, int after) {
+        List<EntityItem> items = new ArrayList<>(after - before);
+        for (int i = before; i < after; i++) {
+            if (world.loadedEntityList.get(i) instanceof EntityItem item && !item.isDead) items.add(item);
+        }
+        return items;
     }
 
     public static void finishCapture(World world, int first, List<BlockSnapshot> snapshots) {
@@ -144,7 +170,7 @@ public class ProjectorBlocks {
     }
 
     public static boolean isProtected(TileEntity tile) {
-        return tile instanceof IInventory || tile instanceof IFluidHandler || tile instanceof IGregTechTileEntity;
+        return tile != null;
     }
 
     public static void face(IGregTechTileEntity tile, ExtendedFacing facing) {
@@ -152,7 +178,7 @@ public class ProjectorBlocks {
         if (tile.getMetaTileEntity() instanceof IAlignment alignment) alignment.setExtendedFacing(facing);
     }
 
-    // Restoring with this flag set keeps the removed blocks from dropping items, as Forge does for cancelled places.
+    // While this flag is set, Forge keeps the removed blocks from dropping items, which would duplicate them.
     public static void restore(World world, List<BlockSnapshot> snapshots) {
         world.restoringBlockSnapshots = true;
         try {
@@ -163,7 +189,7 @@ public class ProjectorBlocks {
         }
     }
 
-    // A plain copy without NBT, so InventoryUtility only takes items that carry no data either.
+    // Without NBT on purpose, so StructureLib only takes items that carry no data either.
     public static ItemStack single(ItemStack stack, int count) {
         return new ItemStack(stack.getItem(), count, stack.getItemDamage());
     }

@@ -1,9 +1,11 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 
 import com.gtnewhorizon.structurelib.SortedRegistry;
@@ -13,121 +15,269 @@ import com.gtnewhorizon.structurelib.util.InventoryUtility.ItemStackExtractor;
 import com.gtnewhorizon.structurelib.util.InventoryUtility.ItemStackExtractor.APIType;
 import com.gtnewhorizon.structurelib.util.ItemStackPredicate;
 import com.gtnewhorizon.structurelib.util.ItemStackPredicate.NBTMode;
-import com.science.gtnl.common.projector.ProjectorNetwork.Bound;
+import com.science.gtnl.common.projector.ProjectorNetwork.Link;
+import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
+import appeng.api.config.PowerMultiplier;
 import appeng.api.config.SecurityPermissions;
-import appeng.api.features.IWirelessTermHandler;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.util.Platform;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
-// A supply is scoped to one quote or placement batch. Never carry a live grid across server ticks.
+// Remembers its counts, so make a new one for each quote, order or tick of placing.
 public class ProjectorSupply {
 
-    private final EntityPlayerMP player;
-    private final Bound bound;
-    private final IEnergyGrid energy;
-    private final IMEMonitor<IAEItemStack> inventory;
-    private List<ItemStack> sources;
+    public static final int PROBE = 64;
 
-    public static ProjectorSupply at(EntityPlayerMP player, int location) {
-        ItemStack projector = ProjectorServer.projectorAt(player, location);
-        Bound bound = projector == null ? null
-            : ProjectorNetwork.linkBound(player, projector, SecurityPermissions.EXTRACT);
-        return new ProjectorSupply(player, bound);
+    private static class Count {
+
+        private long amount;
+        private boolean complete;
+
+        private boolean answers(long wanted) {
+            return complete || amount >= wanted;
+        }
+
+        private void counted(long found, long asked) {
+            amount = found;
+            complete = found < asked;
+        }
+
+        private void taken(long found, long asked) {
+            amount = found < asked ? 0 : Math.max(0, amount - found);
+            complete |= found < asked;
+        }
     }
 
-    public ProjectorSupply(EntityPlayerMP player, Bound bound) {
+    private static class Stock {
+
+        private final IAEItemStack request;
+        private final Count network = new Count(), carried = new Count();
+
+        private Stock(ItemStack stack) {
+            request = AEApi.instance()
+                .storage()
+                .createItemStack(ProjectorBlocks.single(stack, 1));
+        }
+
+        private IAEItemStack request(long amount) {
+            return request.copy()
+                .setStackSize(amount);
+        }
+    }
+
+    private record Source<R extends Iterable<ItemStack>> (InventoryProvider<R> provider, R slots) {
+
+        private static <R extends Iterable<ItemStack>> Source<R> open(InventoryProvider<R> provider,
+            EntityPlayerMP player) {
+            return new Source<>(provider, provider.getInventory(player));
+        }
+
+        private void changed() {
+            provider.markDirty(slots);
+        }
+    }
+
+    private record Container(Source<?> source, ItemStack stack, List<ItemStackExtractor> extractors) {}
+
+    private final EntityPlayerMP player;
+    private final Link link;
+    private final IMEMonitor<IAEItemStack> storage;
+    private final Int2ObjectOpenHashMap<Stock> stocks = new Int2ObjectOpenHashMap<>();
+    private List<Source<?>> sources;
+    private List<Container> containers;
+    private Int2IntOpenHashMap loose;
+
+    public static ProjectorSupply of(EntityPlayerMP player, ItemStack projector) {
+        return new ProjectorSupply(player, ProjectorNetwork.of(player, projector, SecurityPermissions.EXTRACT));
+    }
+
+    public ProjectorSupply(EntityPlayerMP player, Link link) {
         this.player = player;
-        this.bound = bound;
-        energy = bound == null ? null
-            : bound.grid()
-                .getCache(IEnergyGrid.class);
-        IStorageGrid storage = bound == null ? null
-            : bound.grid()
-                .getCache(IStorageGrid.class);
-        inventory = storage == null ? null : storage.getItemInventory();
+        this.link = link;
+        storage = link == null ? null
+            : link.grid()
+                .<IStorageGrid>getCache(IStorageGrid.class)
+                .getItemInventory();
+    }
+
+    public static boolean isFree(ItemStack stack) {
+        return StructurePlaceLayers.of(stack.getItem()) == StructurePlaceLayers.FLUID;
     }
 
     public int available(ItemStack stack, int wanted) {
-        return player.capabilities.isCreativeMode ? wanted : stock(stack, wanted);
+        if (player.capabilities.isCreativeMode || isFree(stack)) return wanted;
+        int held = ProjectorOrders.held(player, stack), rest = wanted - held;
+        if (rest <= 0) return wanted;
+        int network = affordable((int) Math.min(rest, stored(stack, rest)));
+        return held + (network >= rest ? rest : network + carried(stack, rest - network));
     }
 
-    public int stock(ItemStack stack, int wanted) {
-        if (StructurePlaceLayers.of(stack.getItem()) == StructurePlaceLayers.FLUID) return wanted;
-        int network = extract(stack, wanted, Actionable.SIMULATE);
-        if (network == wanted) return wanted;
-        ItemStack filter = ProjectorBlocks.single(stack, wanted - network);
-        if (network == 0) return InventoryUtility.takeFromInventory(player, filter, true);
-        return network + remainingStock(filter);
-    }
-
-    // Return the exact payment from one source. The batch retries only the unpaid remainder.
+    // May take less than wanted although more is left; the caller asks again for the rest.
     public int take(ItemStack stack, int wanted) {
-        int network = extract(stack, wanted, Actionable.MODULATE);
-        if (network > 0) return network;
-        sources = null;
-        return InventoryUtility.takeFromInventory(player, ProjectorBlocks.single(stack, wanted), false);
+        int held = ProjectorOrders.takeHeld(player, stack, wanted);
+        if (held > 0) return held;
+        Count network = stock(stack).network;
+        if (storage != null && (!network.complete || network.amount > 0)) {
+            int request = partialPower() ? wanted : affordable(wanted);
+            IAEItemStack found = request <= 0 ? null
+                : Platform.poweredExtraction(
+                    link.power(),
+                    storage,
+                    stock(stack).request(request),
+                    link.source(),
+                    Actionable.MODULATE);
+            int taken = found == null ? 0 : (int) found.getStackSize();
+            network.taken(taken, Math.max(1, request));
+            if (taken > 0) return taken;
+        }
+        return takeCarried(stack, wanted);
     }
 
-    private int extract(ItemStack stack, int wanted, Actionable mode) {
-        if (inventory == null) return 0;
-        IAEItemStack request = AEApi.instance()
-            .storage()
-            .createItemStack(ProjectorBlocks.single(stack, wanted));
-        IAEItemStack result = Platform.poweredExtraction(energy, inventory, request, bound.source(), mode);
-        return result == null ? 0 : (int) result.getStackSize();
+    public long stored(ItemStack stack, int wanted) {
+        if (storage == null) return 0;
+        Stock stock = stock(stack);
+        if (!stock.network.answers(wanted)) {
+            long asked = Math.max(wanted, PROBE);
+            IAEItemStack found = storage.extractItems(stock.request(asked), Actionable.SIMULATE, link.source());
+            stock.network.counted(found == null ? 0 : found.getStackSize(), asked);
+        }
+        return stock.network.amount;
     }
 
-    // StructureLib 1.4.47 exposes the ordered providers through its registry. A wireless terminal
-    // pointing at the bound security station would simulate the same items a second time.
-    private List<ItemStack> otherSources() {
-        List<ItemStack> result = new ArrayList<>();
-        String key = Long.toString(bound.key());
-        for (Object value : SortedRegistry.getRegistry("inventoryProviders")
+    public int carried(ItemStack stack, int wanted) {
+        Count carried = stock(stack).carried;
+        if (!carried.answers(wanted)) {
+            open();
+            int found = Math.min(wanted, loose.get(Choice.idOf(stack)));
+            carried.counted(found + unpack(stack, wanted - found, true), wanted);
+        }
+        return (int) Math.min(wanted, carried.amount);
+    }
+
+    private static int kindOf(ItemStack stack) {
+        return Choice.idOf(stack.getItem(), Items.feather.getDamage(stack));
+    }
+
+    private Stock stock(ItemStack stack) {
+        int kind = Choice.idOf(stack);
+        Stock stock = stocks.get(kind);
+        if (stock == null) stocks.put(kind, stock = new Stock(stack));
+        return stock;
+    }
+
+    // An ME network that runs low on power hands out part of a request; a wireless terminal refuses all of it.
+    private boolean partialPower() {
+        return link.power() instanceof IEnergyGrid;
+    }
+
+    private int affordable(int wanted) {
+        for (int amount = wanted; amount > 0; amount /= 2) {
+            double power = link.power()
+                .extractAEPower(amount, Actionable.SIMULATE, PowerMultiplier.CONFIG);
+            int paid = (int) Math.min(amount, power + 0.9);
+            if (paid > 0 || partialPower()) return paid;
+        }
+        return 0;
+    }
+
+    // Wireless terminals are left out: StructureLib takes from their network too, which would count it twice.
+    private void open() {
+        if (sources != null) return;
+        sources = new ArrayList<>();
+        containers = new ArrayList<>();
+        loose = new Int2IntOpenHashMap();
+        List<ItemStackExtractor> extractors = new ArrayList<>();
+        InventoryUtility.getStackExtractors(player)
+            .forEachRemaining(extractors::add);
+        for (Object provider : SortedRegistry.getRegistry("inventoryProviders")
             .getPlayerOrdering(player)) {
-            InventoryProvider<?> provider = (InventoryProvider<?>) value;
-            Iterable<ItemStack> slots = provider.getInventory(player);
-            if (slots == null) continue;
-            for (ItemStack stack : slots) {
-                if (stack == null || stack.stackSize <= 0) continue;
-                IWirelessTermHandler terminal = AEApi.instance()
-                    .registries()
-                    .wireless()
-                    .getWirelessTerminalHandler(stack);
-                if (terminal == null || !key.equals(terminal.getEncryptionKey(stack))) result.add(stack);
+            Source<?> source = Source.open((InventoryProvider<?>) provider, player);
+            if (source.slots() == null) continue;
+            sources.add(source);
+            for (ItemStack held : source.slots()) {
+                if (held == null || held.getItem() == null || held.stackSize <= 0 || ProjectorNetwork.isTerminal(held))
+                    continue;
+                if (isPlain(held)) loose.addTo(kindOf(held), held.stackSize);
+                List<ItemStackExtractor> usable = new ArrayList<>();
+                for (ItemStackExtractor extractor : extractors) {
+                    if (!extractor.isValidSource(held, player)) continue;
+                    usable.add(extractor);
+                    if (extractor.isAPIImplemented(APIType.IS_VALID_SOURCE)) break;
+                }
+                if (!usable.isEmpty()) containers.add(new Container(source, held, usable));
             }
         }
-        return result;
     }
 
-    private int remainingStock(ItemStack filter) {
-        if (sources == null) sources = otherSources();
+    private static boolean isPlain(ItemStack stack) {
+        return stack.stackTagCompound == null || stack.stackTagCompound.hasNoTags();
+    }
+
+    private int takeCarried(ItemStack stack, int wanted) {
+        Count carried = stock(stack).carried;
+        if (carried.complete && carried.amount <= 0) return 0;
+        open();
+        int taken = takeLoose(Choice.idOf(stack), wanted);
+        if (taken < wanted) taken += unpack(stack, wanted - taken, false);
+        carried.taken(taken, wanted);
+        return taken;
+    }
+
+    private int takeLoose(int kind, int wanted) {
+        int target = Math.min(wanted, loose.get(kind)), taken = 0;
+        for (Source<?> source : sources) {
+            if (taken >= target) break;
+            int before = taken;
+            Iterator<ItemStack> slots = source.slots()
+                .iterator();
+            while (taken < target && slots.hasNext()) {
+                ItemStack held = slots.next();
+                if (held == null || held.getItem() == null || kindOf(held) != kind || !isPlain(held)) continue;
+                int part = Math.min(held.stackSize, target - taken);
+                if (part == held.stackSize) slots.remove();
+                else held.stackSize -= part;
+                taken += part;
+            }
+            if (taken > before) source.changed();
+        }
+        if (taken > 0) loose.addTo(kind, -taken);
+        return taken;
+    }
+
+    private int unpack(ItemStack stack, int wanted, boolean simulate) {
+        if (wanted <= 0 || containers.isEmpty()) return 0;
+        ItemStack filter = ProjectorBlocks.single(stack, wanted);
         ItemStackPredicate match = ItemStackPredicate.from(filter, NBTMode.EXACT);
-        int wanted = filter.stackSize;
         int found = 0;
-        for (ItemStack source : sources) {
-            if (match.test(source)) {
-                found += Math.min(source.stackSize, wanted - found);
-                if (found == wanted) break;
-            }
-            var extractors = InventoryUtility.getStackExtractors(player);
-            while (extractors.hasNext()) {
-                ItemStackExtractor extractor = extractors.next();
-                if (!extractor.isValidSource(source, player)) continue;
+        for (Container container : containers) {
+            int before = found;
+            for (ItemStackExtractor extractor : container.extractors()) {
+                if (found >= wanted) break;
                 filter.stackSize = wanted - found;
-                found += extractor.isAPIImplemented(APIType.EXTRACT_ONE_STACK)
-                    ? extractor.getItem(source, filter, true, player)
-                    : extractor
-                        .takeFromStack(match, true, filter.stackSize, (item, count) -> {}, source, filter, player);
-                if (found >= wanted) return wanted;
-                if (extractor.isAPIImplemented(APIType.IS_VALID_SOURCE)) break;
+                found += Math.max(
+                    0,
+                    extractor.isAPIImplemented(APIType.EXTRACT_ONE_STACK)
+                        ? extractor.getItem(container.stack(), filter, simulate, player)
+                        : extractor.takeFromStack(
+                            match,
+                            simulate,
+                            filter.stackSize,
+                            (item, count) -> {},
+                            container.stack(),
+                            filter,
+                            player));
             }
+            if (!simulate && found > before) container.source()
+                .changed();
+            if (found >= wanted) break;
         }
         return found;
     }

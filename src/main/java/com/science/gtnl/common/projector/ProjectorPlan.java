@@ -1,13 +1,15 @@
 package com.science.gtnl.common.projector;
 
-import java.util.ArrayList;
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.MathHelper;
@@ -18,22 +20,26 @@ import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 
 import gregtech.api.GregTechAPI;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
+import it.unimi.dsi.fastutil.longs.Long2IntMaps;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
 public class ProjectorPlan {
 
     public static final String TAG = "Plan";
     public static final int MAX_MASTER = 64, MAX_CHANNELS = 32, MAX_CHANNEL_NAME = 64, MAX_CHANNEL_VALUE = 1024,
-        MAX_HATCHES = 1024, MAX_ROLES = 256, MAX_ROLE_KEY = 512, MAX_CELL_CHOICES = 1024, MAX_HATCH_TIER = 14,
-        DEFAULT_HATCH_TIER = 1, MAX_OFFSET = 64, MAX_CHOICES = 256, MAX_CHOICE_KEY = 256, MAX_STACK = 16,
-        MAX_STACK_GAP = 64, MAX_COPIES = 64, FORMAT_VERSION = 2, KIND_ROLES_VERSION = 2, MAX_Y = 255;
+        MAX_HATCH_TIER = 14, DEFAULT_HATCH_TIER = 1, MAX_OFFSET = 64, MAX_CHOICES = 256, MAX_CHOICE_KEY = 256,
+        MAX_STACK = 16, MAX_STACK_GAP = 64, MAX_COPIES = 64, MAX_Y = 255;
+    // An item whose compressed tag passes 32 KB kicks every player it is sent to.
+    public static final int MAX_BYTES = 30_000, MAX_HATCHES = 8192, MAX_CELL_CHOICES = 2048;
     public static final int CASING = 0;
     public static final String AIR = "air";
 
     public enum State {
         IDLE,
         FOLLOW,
-        LOCKED,
-        ANCHORED
+        LOCKED
     }
 
     public enum ChunkSnap {
@@ -50,7 +56,7 @@ public class ProjectorPlan {
                 int high = nearestEdge(origin + max + 1) - max - 1;
                 return Math.abs(low - origin) <= Math.abs(high - origin) ? low : high;
             }
-            // Work in half blocks so odd spans keep the side of the pivot targeted by the player.
+            // Half blocks, so an odd span stays on the side of the pivot the player aims at.
             int center = 2 * origin + min + max + 1;
             int shift = this == CHUNK_CENTER ? 16 : 0;
             int delta = Math.floorDiv(center - shift + 16, 32) * 32 + shift - center;
@@ -68,15 +74,15 @@ public class ProjectorPlan {
         BLOCKS
     }
 
-    public record Settings(int machine, int master, Map<String, Integer> channels, Map<String, List<Integer>> hatches,
+    public record Settings(int machine, int master, int hatchTier, Map<String, Integer> channels, Long2IntMap hatches,
         Map<String, String> choices, Map<Long, String> cellChoices) {}
 
     public int machine;
     public int master = 1;
     private final TreeMap<String, Integer> channels = new TreeMap<>();
     public int hatchTier = DEFAULT_HATCH_TIER;
-    // For each hatch role, the hatch chosen for its spots in rank order; 0 keeps the spot's default.
-    private final TreeMap<String, List<Integer>> hatches = new TreeMap<>();
+    // Keyed by controller-relative position (see pack), so entries survive a new length or facing.
+    private final Long2IntOpenHashMap hatches = new Long2IntOpenHashMap();
     private final TreeMap<String, String> choices = new TreeMap<>();
     private final TreeMap<Long, String> cellChoices = new TreeMap<>();
     public ExtendedFacing facing = ExtendedFacing.DEFAULT;
@@ -88,13 +94,12 @@ public class ProjectorPlan {
     public int offsetX, verticalOffset, offsetZ;
     public Display display = Display.DIFFERENCE;
     public StructureAnimationStyle buildStyle = StructureAnimationStyle.REVEAL;
-    // Copies along world X, Y and Z; a negative count stacks towards the negative side, and -1 means the same as 1.
     public final int[] stackCount = { 1, 1, 1 };
     public final int[] stackGap = new int[3];
     private Settings settings;
+    private static Map<String, Integer> machinesByClass;
 
-    // A machine id may move to another machine between versions; the class name finds it again, or drops the plan's
-    // machine rather than show a different one.
+    // Machine ids can change between versions; the saved class name finds the machine again.
     public static String machineClass(int id) {
         if (id <= 0 || id >= GregTechAPI.METATILEENTITIES.length || GregTechAPI.METATILEENTITIES[id] == null) return "";
         return GregTechAPI.METATILEENTITIES[id].getClass()
@@ -102,11 +107,18 @@ public class ProjectorPlan {
     }
 
     private static int remap(int id, String wanted) {
-        if (wanted.isEmpty() || wanted.equals(machineClass(id))) return id;
-        for (int other = 1; other < GregTechAPI.METATILEENTITIES.length; other++) {
-            if (wanted.equals(machineClass(other))) return other;
+        return wanted.isEmpty() || wanted.equals(machineClass(id)) ? id : machinesByClass().getOrDefault(wanted, 0);
+    }
+
+    private static synchronized Map<String, Integer> machinesByClass() {
+        if (machinesByClass == null) {
+            Map<String, Integer> found = new HashMap<>();
+            for (int id = 1; id < GregTechAPI.METATILEENTITIES.length; id++) {
+                if (GregTechAPI.METATILEENTITIES[id] != null) found.putIfAbsent(machineClass(id), id);
+            }
+            machinesByClass = found;
         }
-        return 0;
+        return machinesByClass;
     }
 
     public boolean hasMachine() {
@@ -114,26 +126,32 @@ public class ProjectorPlan {
     }
 
     public boolean isPlaced() {
-        return state == State.LOCKED || state == State.ANCHORED;
+        return state == State.LOCKED;
     }
 
     public Settings settings() {
         Settings last = settings;
-        // Collection edits invalidate the snapshot at the write site. Preview queries only check scalar inputs.
-        if (last != null && last.machine() == machine && last.master() == master) return last;
+        // Every edit of a collection must set settings to null, as only the plain fields are compared here.
+        if (last != null && last.machine() == machine && last.master() == master && last.hatchTier() == hatchTier)
+            return last;
         return settings = new Settings(
             machine,
             master,
+            hatchTier,
             Collections.unmodifiableMap(new TreeMap<>(channels)),
-            frozenHatches(),
+            Long2IntMaps.unmodifiable(new Long2IntOpenHashMap(hatches)),
             Collections.unmodifiableMap(new TreeMap<>(choices)),
             Collections.unmodifiableMap(new TreeMap<>(cellChoices)));
     }
 
     public void selectMachine(int id) {
         if (machine == id) return;
-        settings = null;
         machine = id;
+        clearDesign();
+    }
+
+    public void clearDesign() {
+        settings = null;
         master = 1;
         channels.clear();
         hatches.clear();
@@ -142,46 +160,71 @@ public class ProjectorPlan {
         clearStack();
     }
 
-    private Map<String, List<Integer>> frozenHatches() {
-        TreeMap<String, List<Integer>> copy = new TreeMap<>();
-        for (Map.Entry<String, List<Integer>> entry : hatches.entrySet())
-            copy.put(entry.getKey(), Collections.unmodifiableList(new ArrayList<>(entry.getValue())));
-        return Collections.unmodifiableMap(copy);
+    public boolean hasDesign() {
+        return master != 1 || isStacked()
+            || !channels.isEmpty()
+            || !hatches.isEmpty()
+            || !choices.isEmpty()
+            || !cellChoices.isEmpty();
     }
 
-    public Map<String, List<Integer>> hatches() {
-        return settings().hatches();
-    }
-
-    public int hatchAt(String role, int rank) {
-        List<Integer> ids = role == null ? null : hatches.get(role);
-        return ids == null || rank < 0 || rank >= ids.size() ? CASING : ids.get(rank);
-    }
-
-    public boolean hasHatch(String role, int rank) {
-        return hatchAt(role, rank) != CASING;
-    }
-
-    public void setHatch(String role, int rank, int id) {
-        if (role == null || role.isEmpty() || role.length() > MAX_ROLE_KEY || rank < 0) return;
-        if (hatchAt(role, rank) == Math.max(CASING, id)) return;
+    public void useDesign(ProjectorPlan other) {
         settings = null;
-        List<Integer> ids = hatches.get(role);
-        if (id <= CASING) {
-            if (ids == null || rank >= ids.size()) return;
-            ids.set(rank, CASING);
-        } else {
-            if (ids == null) {
-                if (hatches.size() >= MAX_ROLES) return;
-                ids = new ArrayList<>();
-                hatches.put(role, ids);
-            }
-            if (rank >= ids.size() && hatchCount() - ids.size() + rank + 1 > MAX_HATCHES) return;
-            while (ids.size() <= rank) ids.add(CASING);
-            ids.set(rank, id);
+        machine = other.machine;
+        master = other.master;
+        hatchTier = other.hatchTier;
+        channels.clear();
+        channels.putAll(other.channels);
+        hatches.clear();
+        hatches.putAll(other.hatches);
+        choices.clear();
+        choices.putAll(other.choices);
+        cellChoices.clear();
+        cellChoices.putAll(other.cellChoices);
+        for (int axis = 0; axis < 3; axis++) {
+            stackCount[axis] = other.stackCount[axis];
+            stackGap[axis] = other.stackGap[axis];
         }
-        while (!ids.isEmpty() && ids.get(ids.size() - 1) == CASING) ids.remove(ids.size() - 1);
-        if (ids.isEmpty()) hatches.remove(role);
+    }
+
+    public void usePlacement(ProjectorPlan other) {
+        state = other.state;
+        facing = other.facing;
+        dimension = other.dimension;
+        x = other.x;
+        y = other.y;
+        z = other.z;
+    }
+
+    public void merge(ProjectorPlan before, ProjectorPlan read) {
+        Map<String, Integer> channelsNow = new TreeMap<>(channels);
+        channelsNow.putAll(read.channels);
+        for (String name : channelsNow.keySet())
+            if (channel(name) == before.channel(name)) setChannel(name, read.channel(name));
+        Long2IntOpenHashMap hatchesNow = new Long2IntOpenHashMap(hatches);
+        hatchesNow.putAll(read.hatches);
+        for (long position : hatchesNow.keySet())
+            if (hatchAt(position) == before.hatchAt(position)) setHatch(position, read.hatchAt(position));
+    }
+
+    public int hatchAt(long position) {
+        return hatches.get(position);
+    }
+
+    public boolean hasHatch(long position) {
+        return hatchAt(position) != CASING;
+    }
+
+    public boolean setHatch(long position, int id) {
+        if (id <= CASING) {
+            if (hatches.remove(position) != CASING) settings = null;
+            return true;
+        }
+        if (hatches.get(position) == id) return true;
+        if (!fits(position) || hatches.size() >= MAX_HATCHES && !hatches.containsKey(position)) return false;
+        hatches.put(position, id);
+        settings = null;
+        return true;
     }
 
     public void clearHatches() {
@@ -189,22 +232,9 @@ public class ProjectorPlan {
         hatches.clear();
     }
 
-    // Drops hatches this game no longer has, such as those of a removed mod.
     public void dropUnknownHatches() {
-        for (Map.Entry<String, List<Integer>> entry : new ArrayList<>(hatches.entrySet())) {
-            List<Integer> ids = entry.getValue();
-            for (int rank = ids.size() - 1; rank >= 0; rank--) {
-                int id = ids.get(rank);
-                if (id >= GregTechAPI.METATILEENTITIES.length || GregTechAPI.METATILEENTITIES[id] == null)
-                    setHatch(entry.getKey(), rank, CASING);
-            }
-        }
-    }
-
-    private int hatchCount() {
-        int count = 0;
-        for (List<Integer> ids : hatches.values()) count += ids.size();
-        return count;
+        if (hatches.values()
+            .removeIf((int id) -> ProjectorMachines.prototype(id) == null)) settings = null;
     }
 
     public static String blockKey(ItemStack stack) {
@@ -217,19 +247,29 @@ public class ProjectorPlan {
         return choices.getOrDefault(choice.key(), blockKey(choice.base()));
     }
 
-    public void chooseBlock(Choice choice, String blockKey) {
-        if (blockKey.equals(blockKey(choice.base()))) clearChoice(choice.key());
-        else if (!blockKey.equals(choices.put(choice.key(), blockKey))) settings = null;
+    public boolean chooseBlock(Choice choice, String blockKey) {
+        if (blockKey.equals(blockKey(choice.base()))) {
+            clearChoice(choice.key());
+            return true;
+        }
+        if (choices.size() >= MAX_CHOICES && !choices.containsKey(choice.key())) return false;
+        if (!blockKey.equals(choices.put(choice.key(), blockKey))) settings = null;
+        return true;
     }
 
     public void clearChoice(String group) {
         if (choices.remove(group) != null) settings = null;
     }
 
-    public void chooseCell(long position, String blockKey) {
+    public boolean chooseCell(long position, String blockKey) {
         if (blockKey == null) {
             if (cellChoices.remove(position) != null) settings = null;
-        } else if (!blockKey.equals(cellChoices.put(position, blockKey))) settings = null;
+            return true;
+        }
+        if (!fits(position) || cellChoices.size() >= MAX_CELL_CHOICES && !cellChoices.containsKey(position))
+            return false;
+        if (!blockKey.equals(cellChoices.put(position, blockKey))) settings = null;
+        return true;
     }
 
     public int channel(String name) {
@@ -281,7 +321,6 @@ public class ProjectorPlan {
         }
     }
 
-    // World offsets of every copy, three per copy, the first copy at no offset. The bounds are those of one copy.
     public int[] stackOffsets(int[] bounds) {
         int nx = copiesOf(stackCount[0]), ny = copiesOf(stackCount[1]), nz = copiesOf(stackCount[2]);
         int[] step = new int[3];
@@ -324,7 +363,6 @@ public class ProjectorPlan {
         return MathHelper.clamp_int(y, 0, MAX_Y);
     }
 
-    // Reads only the state, so a caller can pick a projector without reading every plan.
     public static boolean isIdle(ItemStack stack) {
         NBTTagCompound tag = stack.getTagCompound();
         return tag == null || parse(
@@ -371,6 +409,24 @@ public class ProjectorPlan {
         return (int) (packed << 43 >> 43);
     }
 
+    private static int shrink(long position) {
+        return unpackA(position) << 21 | (unpackB(position) & 0x3FF) << 11 | unpackC(position) & 0x7FF;
+    }
+
+    private static long widen(int small) {
+        return pack(small >> 21, small << 11 >> 22, small << 21 >> 21);
+    }
+
+    private static boolean fits(long position) {
+        return widen(shrink(position)) == position;
+    }
+
+    private static int[] sorted(IntArrayList cells) {
+        int[] values = cells.toIntArray();
+        Arrays.sort(values);
+        return values;
+    }
+
     public static ProjectorPlan read(ItemStack stack) {
         ProjectorPlan plan = new ProjectorPlan();
         NBTTagCompound tag = stack == null ? null : stack.getTagCompound();
@@ -378,19 +434,25 @@ public class ProjectorPlan {
         return plan;
     }
 
-    public void write(ItemStack stack) {
+    public boolean write(ItemStack stack) {
+        NBTTagCompound plan = writeToNBT();
+        try {
+            if (CompressedStreamTools.compress(plan).length > MAX_BYTES) return false;
+        } catch (IOException e) {
+            return false;
+        }
         NBTTagCompound tag = stack.getTagCompound();
         if (tag == null) {
             tag = new NBTTagCompound();
             stack.setTagCompound(tag);
         }
-        tag.setTag(TAG, writeToNBT());
+        tag.setTag(TAG, plan);
+        return true;
     }
 
     public NBTTagCompound writeToNBT() {
         NBTTagCompound tag = new NBTTagCompound();
         tag.setInteger("Machine", machine);
-        tag.setInteger("Version", FORMAT_VERSION);
         String machineClass = machineClass(machine);
         if (!machineClass.isEmpty()) tag.setString("MachineClass", machineClass);
         tag.setInteger("Master", master);
@@ -399,33 +461,35 @@ public class ProjectorPlan {
             channelTag.setInteger(entry.getKey(), entry.getValue());
         tag.setTag("Channels", channelTag);
         tag.setInteger("HatchTier", hatchTier);
-        NBTTagList roleList = new NBTTagList();
-        for (Map.Entry<String, List<Integer>> entry : hatches.entrySet()) {
-            NBTTagCompound roleTag = new NBTTagCompound();
-            roleTag.setString("Role", entry.getKey());
-            int[] ids = new int[entry.getValue()
-                .size()];
-            for (int rank = 0; rank < ids.length; rank++) ids[rank] = entry.getValue()
-                .get(rank);
-            roleTag.setIntArray("Ids", ids);
-            roleList.appendTag(roleTag);
+        TreeMap<Integer, IntArrayList> byHatch = new TreeMap<>();
+        for (Long2IntMap.Entry entry : hatches.long2IntEntrySet())
+            byHatch.computeIfAbsent(entry.getIntValue(), id -> new IntArrayList())
+                .add(shrink(entry.getLongKey()));
+        NBTTagList hatchList = new NBTTagList();
+        for (Map.Entry<Integer, IntArrayList> entry : byHatch.entrySet()) {
+            NBTTagCompound hatchTag = new NBTTagCompound();
+            hatchTag.setInteger("Id", entry.getKey());
+            hatchTag.setIntArray("Cells", sorted(entry.getValue()));
+            hatchList.appendTag(hatchTag);
         }
-        tag.setTag("HatchRoles", roleList);
+        tag.setTag("Hatches", hatchList);
         NBTTagList choiceList = new NBTTagList();
         for (Map.Entry<String, String> entry : choices.entrySet()) {
-            if (choiceList.tagCount() >= MAX_CHOICES) break;
             NBTTagCompound choiceTag = new NBTTagCompound();
             choiceTag.setString("Group", entry.getKey());
             choiceTag.setString("Block", entry.getValue());
             choiceList.appendTag(choiceTag);
         }
         tag.setTag("Choices", choiceList);
+        TreeMap<String, IntArrayList> byBlock = new TreeMap<>();
+        for (Map.Entry<Long, String> entry : cellChoices.entrySet())
+            byBlock.computeIfAbsent(entry.getValue(), block -> new IntArrayList())
+                .add(shrink(entry.getKey()));
         NBTTagList cellChoiceList = new NBTTagList();
-        for (Map.Entry<Long, String> entry : cellChoices.entrySet()) {
-            if (cellChoiceList.tagCount() >= MAX_CELL_CHOICES) break;
+        for (Map.Entry<String, IntArrayList> entry : byBlock.entrySet()) {
             NBTTagCompound cellTag = new NBTTagCompound();
-            cellTag.setLong("Pos", entry.getKey());
-            cellTag.setString("Block", entry.getValue());
+            cellTag.setString("Block", entry.getKey());
+            cellTag.setIntArray("Cells", sorted(entry.getValue()));
             cellChoiceList.appendTag(cellTag);
         }
         tag.setTag("CellChoices", cellChoiceList);
@@ -457,25 +521,26 @@ public class ProjectorPlan {
         master = MathHelper.clamp_int(tag.getInteger("Master"), 1, MAX_MASTER);
         channels.clear();
         NBTTagCompound channelTag = tag.getCompoundTag("Channels");
+        int channelsLeft = MAX_CHANNELS;
         for (Object key : channelTag.func_150296_c()) {
+            if (channelsLeft-- == 0) break;
             String name = (String) key;
-            if (channels.size() >= MAX_CHANNELS || name.isEmpty() || name.length() > MAX_CHANNEL_NAME) continue;
+            if (name.isEmpty() || name.length() > MAX_CHANNEL_NAME) continue;
             setChannel(name, MathHelper.clamp_int(channelTag.getInteger(name), 0, MAX_CHANNEL_VALUE));
         }
         hatchTier = tag.hasKey("HatchTier") ? MathHelper.clamp_int(tag.getInteger("HatchTier"), 0, MAX_HATCH_TIER)
             : DEFAULT_HATCH_TIER;
         hatches.clear();
-        NBTTagList roleList = tag.getTagList("HatchRoles", Constants.NBT.TAG_COMPOUND);
-        // Older plans named roles by a hash of hatch ids, which no spot carries any more.
-        for (int i = 0; tag.getInteger("Version") >= KIND_ROLES_VERSION && i < roleList.tagCount(); i++) {
-            NBTTagCompound roleTag = roleList.getCompoundTagAt(i);
-            String role = roleTag.getString("Role");
-            int[] ids = roleTag.getIntArray("Ids");
-            for (int rank = ids.length - 1; rank >= 0; rank--) setHatch(role, rank, ids[rank]);
+        NBTTagList hatchList = tag.getTagList("Hatches", Constants.NBT.TAG_COMPOUND);
+        for (int i = 0, left = 2 * MAX_HATCHES; i < hatchList.tagCount() && left > 0; i++, left--) {
+            NBTTagCompound hatchTag = hatchList.getCompoundTagAt(i);
+            int id = hatchTag.getInteger("Id");
+            int[] cells = hatchTag.getIntArray("Cells");
+            for (int cell = 0; cell < cells.length && left > 0; cell++, left--) setHatch(widen(cells[cell]), id);
         }
         choices.clear();
         NBTTagList choiceList = tag.getTagList("Choices", Constants.NBT.TAG_COMPOUND);
-        for (int i = 0; i < choiceList.tagCount() && choices.size() < MAX_CHOICES; i++) {
+        for (int i = 0; i < choiceList.tagCount() && i < MAX_CHOICES; i++) {
             NBTTagCompound choiceTag = choiceList.getCompoundTagAt(i);
             String group = choiceTag.getString("Group"), block = choiceTag.getString("Block");
             if (group.isEmpty() || block.isEmpty()
@@ -485,11 +550,12 @@ public class ProjectorPlan {
         }
         cellChoices.clear();
         NBTTagList cellChoiceList = tag.getTagList("CellChoices", Constants.NBT.TAG_COMPOUND);
-        for (int i = 0; i < cellChoiceList.tagCount() && cellChoices.size() < MAX_CELL_CHOICES; i++) {
+        for (int i = 0, left = 2 * MAX_CELL_CHOICES; i < cellChoiceList.tagCount() && left > 0; i++, left--) {
             NBTTagCompound cellTag = cellChoiceList.getCompoundTagAt(i);
             String block = cellTag.getString("Block");
             if (block.isEmpty() || block.length() > MAX_CHOICE_KEY) continue;
-            cellChoices.put(cellTag.getLong("Pos"), block);
+            int[] cells = cellTag.getIntArray("Cells");
+            for (int cell = 0; cell < cells.length && left > 0; cell++, left--) chooseCell(widen(cells[cell]), block);
         }
         facing = ExtendedFacing.byIndex(tag.getInteger("Facing"));
         state = parse(State.class, tag.getString("State"), State.IDLE);

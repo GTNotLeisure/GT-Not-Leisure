@@ -89,7 +89,6 @@ public class ProjectorWidgets {
         return dropdown;
     }
 
-    // On a casing spot a change goes to the whole casing group, elsewhere to every spot of the same kind.
     public static ListRow sameRow(ProjectorHatchPage hatches, String lang) {
         BooleanSupplier casing = () -> ProjectorHatchPage.CASING.equals(hatches.kind());
         return new ListRow(
@@ -120,8 +119,6 @@ public class ProjectorWidgets {
             .onMousePressed(button -> cycle(button, action));
     }
 
-    // The turn, mirror, flip, front and rotate buttons the full screen and the HUD share. front is the side the
-    // machine is shown facing, and turn applies a change to the plan.
     public static VerticalButtonBar poseButtons(VerticalButtonBar bar, Supplier<ForgeDirection> front,
         Consumer<Turn> turn) {
         return bar

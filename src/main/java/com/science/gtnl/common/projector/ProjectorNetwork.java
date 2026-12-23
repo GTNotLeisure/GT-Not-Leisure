@@ -11,12 +11,12 @@ import com.science.gtnl.compat.baubles.BaublesInventory;
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
 import appeng.api.config.SecurityPermissions;
-import appeng.api.features.ILocatable;
 import appeng.api.features.IWirelessTermHandler;
 import appeng.api.networking.IGrid;
-import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.energy.IEnergyGrid;
+import appeng.api.networking.energy.IEnergySource;
+import appeng.api.networking.security.BaseActionSource;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.PlayerSource;
@@ -25,100 +25,87 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.helpers.WirelessTerminalGuiObject;
 import appeng.util.Platform;
 
-// The ME network behind a bound projector or the first linked wireless terminal the player carries, reached the way
-// AE's own terminal screen reaches it, so its security and power rules apply.
 public class ProjectorNetwork {
 
-    public record Link(IGrid grid, PlayerSource source) {}
+    public static final double MIN_POWER = 0.5;
+    public static final String NOT_LINKED = "ae_not_linked", OFFLINE = "ae_offline", NO_POWER = "ae_no_power",
+        NO_PERMISSION = "ae_no_permission";
 
-    public record Bound(IGrid grid, IGridNode node, IActionHost host, PlayerSource source, long key) {}
+    // Only good for one tick, as networks merge, split and unload; to remember a network, keep its key.
+    public record Link(IGrid grid, PlayerSource source, IEnergySource power, long key) {}
 
-    public record ConnectResult(Bound bound, String errorKey) {
+    public record Connection(Link link, String errorKey) {
 
-        public static ConnectResult ok(Bound bound) {
-            return new ConnectResult(bound, null);
+        public static Connection of(Link link) {
+            return new Connection(link, null);
         }
 
-        public static ConnectResult fail(String errorKey) {
-            return new ConnectResult(null, errorKey);
+        public static Connection failed(String errorKey) {
+            return new Connection(null, errorKey);
         }
     }
-
-    public static final double MIN_POWER = 0.5;
 
     private ProjectorNetwork() {}
 
-    public static ConnectResult connectBound(EntityPlayerMP player, ItemStack projector,
-        SecurityPermissions... permissions) {
+    public static Link of(EntityPlayerMP player, ItemStack projector, SecurityPermissions... permissions) {
+        return connect(player, projector, permissions).link();
+    }
+
+    public static Connection connect(EntityPlayerMP player, ItemStack projector, SecurityPermissions... permissions) {
         Long key = MultiblockProjector.parseEncryptionKey(projector);
-        if (key == null) return ConnectResult.fail("ae_not_linked");
-        ILocatable locatable = AEApi.instance()
+        return key == null ? carried(player, permissions) : bound(player, key, permissions);
+    }
+
+    public static IActionHost host(long key) {
+        return AEApi.instance()
             .registries()
             .locatable()
-            .getLocatableBy(key);
-        if (!(locatable instanceof IGridHost gridHost) || !(locatable instanceof IActionHost actionHost))
-            return ConnectResult.fail("ae_offline");
-        IGridNode node = gridHost.getGridNode(ForgeDirection.UNKNOWN);
+            .getLocatableBy(key) instanceof IActionHost host ? host : null;
+    }
+
+    private static Connection bound(EntityPlayerMP player, long key, SecurityPermissions[] permissions) {
+        IActionHost host = host(key);
+        IGridNode node = host == null ? null : host.getGridNode(ForgeDirection.UNKNOWN);
         IGrid grid = node == null ? null : node.getGrid();
-        if (grid == null || !node.isActive()) return ConnectResult.fail("ae_offline");
+        if (grid == null || !node.isActive()) return Connection.failed(OFFLINE);
         IEnergyGrid energy = grid.getCache(IEnergyGrid.class);
-        if (energy == null || !energy.isNetworkPowered()) return ConnectResult.fail("ae_no_power");
-        ISecurityGrid security = grid.getCache(ISecurityGrid.class);
-        for (SecurityPermissions permission : permissions) {
-            if (security != null && !security.hasPermission(player, permission))
-                return ConnectResult.fail("ae_no_permission");
-        }
-        return ConnectResult.ok(new Bound(grid, node, actionHost, new PlayerSource(player, actionHost), key));
+        if (!energy.isNetworkPowered()) return Connection.failed(NO_POWER);
+        if (!permitted(player, grid, permissions)) return Connection.failed(NO_PERMISSION);
+        return Connection.of(new Link(grid, new PlayerSource(player, host), energy, key));
     }
 
-    public static Bound linkBound(EntityPlayerMP player, ItemStack projector, SecurityPermissions... permissions) {
-        return connectBound(player, projector, permissions).bound();
-    }
-
-    public static long storedCount(IGrid grid, ItemStack stack) {
-        if (grid == null || stack == null) return 0;
-        IStorageGrid storage = grid.getCache(IStorageGrid.class);
-        if (storage == null) return 0;
-        IAEItemStack probe = AEApi.instance()
-            .storage()
-            .createItemStack(stack);
-        if (probe == null) return 0;
-        IAEItemStack stored = storage.getItemInventory()
-            .getAvailableItem(probe);
-        return stored == null ? 0 : Math.max(0, stored.getStackSize());
-    }
-
-    // Every carried terminal is tried in turn, so an unlinked, empty or out-of-range one does not hide a working one.
-    public static Link link(EntityPlayerMP player, SecurityPermissions... permissions) {
+    private static Connection carried(EntityPlayerMP player, SecurityPermissions[] permissions) {
+        Connection best = Connection.failed(NOT_LINKED);
         ItemStack[] inventory = player.inventory.mainInventory;
         for (int slot = 0; slot < inventory.length; slot++) {
-            ItemStack terminal = inventory[slot];
-            if (terminal == null) continue;
-            Link link = tryTerminal(player, terminal, slot, permissions);
-            if (link != null) return link;
+            Connection next = terminal(player, inventory[slot], slot, permissions);
+            if (next == null) continue;
+            if (next.link() != null) return next;
+            best = next;
         }
         IInventory worn = Platform.isBaublesLoaded ? BaublesInventory.of(player) : null;
-        if (worn == null) return null;
+        if (worn == null) return best;
         for (int slot = 0; slot < worn.getSizeInventory(); slot++) {
-            ItemStack terminal = worn.getStackInSlot(slot);
-            if (terminal == null) continue;
-            Link link = tryTerminal(player, terminal, Platform.baublesSlotsOffset + slot, permissions);
-            if (link != null) return link;
+            Connection next = terminal(
+                player,
+                worn.getStackInSlot(slot),
+                Platform.baublesSlotsOffset + slot,
+                permissions);
+            if (next == null) continue;
+            if (next.link() != null) return next;
+            best = next;
         }
-        return null;
+        return best;
     }
 
-    private static Link tryTerminal(EntityPlayerMP player, ItemStack terminal, int slot,
+    private static Connection terminal(EntityPlayerMP player, ItemStack terminal, int slot,
         SecurityPermissions[] permissions) {
-        if (!AEApi.instance()
-            .registries()
-            .wireless()
-            .isWirelessTerminal(terminal)) return null;
+        if (!isTerminal(terminal)) return null;
         IWirelessTermHandler handler = AEApi.instance()
             .registries()
             .wireless()
             .getWirelessTerminalHandler(terminal);
-        if (handler == null || !handler.hasPower(player, MIN_POWER, terminal)) return null;
+        if (handler == null) return null;
         WirelessTerminalGuiObject host = new WirelessTerminalGuiObject(
             handler,
             terminal,
@@ -127,27 +114,57 @@ public class ProjectorNetwork {
             slot,
             0,
             0);
-        IGridNode node = host.getActionableNode();
         IGrid grid = host.getGrid();
-        if (grid == null || node == null || !node.isActive()) return null;
-        ISecurityGrid security = grid.getCache(ISecurityGrid.class);
-        for (SecurityPermissions permission : permissions)
-            if (security != null && !security.hasPermission(player, permission)) return null;
-        return new Link(grid, new PlayerSource(player, host));
+        if (grid == null) return null;
+        if (!handler.hasPower(player, MIN_POWER, terminal)) return Connection.failed(NO_POWER);
+        IGridNode node = host.getActionableNode();
+        if (node == null || !node.isActive()) return Connection.failed(OFFLINE);
+        if (!permitted(player, grid, permissions)) return Connection.failed(NO_PERMISSION);
+        return Connection.of(
+            new Link(grid, new PlayerSource(player, host), host, Long.parseLong(handler.getEncryptionKey(terminal))));
     }
 
-    // Puts a stack into the network and gives back what did not fit, or null when all of it went in.
+    public static boolean isTerminal(ItemStack stack) {
+        return stack != null && AEApi.instance()
+            .registries()
+            .wireless()
+            .isWirelessTerminal(stack);
+    }
+
+    private static boolean permitted(EntityPlayerMP player, IGrid grid, SecurityPermissions[] permissions) {
+        ISecurityGrid security = grid.getCache(ISecurityGrid.class);
+        for (SecurityPermissions permission : permissions) {
+            if (!security.hasPermission(player, permission)) return false;
+        }
+        return true;
+    }
+
+    public static long stored(IGrid grid, BaseActionSource source, ItemStack stack) {
+        IStorageGrid storage = grid.getCache(IStorageGrid.class);
+        IAEItemStack found = storage.getItemInventory()
+            .extractItems(
+                AEApi.instance()
+                    .storage()
+                    .createItemStack(stack),
+                Actionable.SIMULATE,
+                source);
+        return found == null ? 0 : found.getStackSize();
+    }
+
     public static ItemStack inject(Link link, ItemStack stack) {
-        if (link == null || stack == null || stack.stackSize <= 0) return stack;
-        IStorageGrid storage = link.grid()
-            .getCache(IStorageGrid.class);
-        IAEItemStack wanted = AEApi.instance()
-            .storage()
-            .createItemStack(stack);
-        if (storage == null || wanted == null) return stack;
+        return link == null ? stack : inject(link.grid(), link.source(), stack);
+    }
+
+    public static ItemStack inject(IGrid grid, BaseActionSource source, ItemStack stack) {
+        if (stack == null || stack.stackSize <= 0) return stack;
+        IStorageGrid storage = grid.getCache(IStorageGrid.class);
         IAEItemStack left = storage.getItemInventory()
-            .injectItems(wanted, Actionable.MODULATE, link.source());
+            .injectItems(
+                AEApi.instance()
+                    .storage()
+                    .createItemStack(stack),
+                Actionable.MODULATE,
+                source);
         return left == null || left.getStackSize() <= 0 ? null : left.getItemStack();
     }
-
 }

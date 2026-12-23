@@ -1,10 +1,13 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -29,33 +32,43 @@ import com.science.gtnl.utils.enums.GTNLStructureChannels;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.common.misc.GTStructureChannels;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 
-// Reads a built machine into the projector's plan: its own structure check names its blocks, block-kind settings such
-// as coil tiers come from the blocks that stand there when one kind is used throughout, and size settings are found
-// by simulating each candidate value and keeping the one that matches the site and covers most of the machine.
 public class ProjectorReading {
 
-    public static final int MAX_SIZE_VALUE = 16, MISSES_TO_STOP = 2, HEARTBEAT_TICKS = 40, FALLBACK_RANGE = 64;
+    public static final int MAX_SIZE_VALUE = 16, MAX_LONG_SIZE_VALUE = 100, MISSES_TO_STOP = 2, HEARTBEAT_TICKS = 40,
+        FALLBACK_RANGE = 64;
     private static final Map<UUID, Reading> READINGS = new HashMap<>();
+
+    public enum Stage {
+        WAITING,
+        KINDS,
+        SIZES,
+        HATCHES
+    }
 
     public static class Reading {
 
         public final UUID owner;
         public final int location, dimension, x, y, z, machine;
         public final ExtendedFacing facing;
-        public final LongOpenHashSet blocks;
+        public final ProjectorPlan before;
         public final TreeMap<String, Integer> channels = new TreeMap<>();
+        public final Map<String, TreeMap<Integer, Integer>> kinds = new HashMap<>();
         public final List<String> sizes = new ArrayList<>();
+        public Stage stage = Stage.WAITING;
+        public LongOpenHashSet blocks;
+        public ProjectorPlan read;
         public ProjectorSimulation simulation;
-        public ProjectorStructure result;
         public ProjectorPlan.Settings wanted;
-        public boolean based, ambiguous, unread;
-        public int bestSize = -1;
-        public int sizeIndex, value = 1, bestValue, bestCoverage = -1, bestScore = Integer.MIN_VALUE, misses, ticks;
-        public boolean bestValid;
+        public ProjectorSite site;
+        public int cell, coverage, bad, hatches, ticks;
+        public int sizeIndex, value = 1, bestValue, bestSize = -1, bestCoverage = -1, bestScore = Integer.MIN_VALUE,
+            misses;
+        public boolean bestValid, ambiguous, uncertain, unread;
 
         public Reading(UUID owner, int location, int dimension, int x, int y, int z, int machine, ExtendedFacing facing,
-            LongOpenHashSet blocks) {
+            ProjectorPlan before) {
             this.owner = owner;
             this.location = location;
             this.dimension = dimension;
@@ -64,7 +77,7 @@ public class ProjectorReading {
             this.z = z;
             this.machine = machine;
             this.facing = facing;
-            this.blocks = blocks;
+            this.before = before;
         }
     }
 
@@ -79,10 +92,9 @@ public class ProjectorReading {
     }
 
     public static void request(EntityPlayerMP player, int location, int x, int y, int z) {
-        if (ProjectorServer.projectorAt(player, location) == null) return;
-        // Each request runs the machine's full structure check twice on the spot, so a player gets one every few
-        // seconds; a newer request for another machine replaces the one still running.
-        if (!ProjectorServer.READS.take(player)) return;
+        ItemStack stack = ProjectorServer.projectorAt(player, location);
+        if (stack == null) return;
+        ProjectorServer.writePlans(player);
         READINGS.remove(player.getUniqueID());
         World world = player.worldObj;
         int range = MachineConfig.projector.buildRange > 0 ? MachineConfig.projector.buildRange : FALLBACK_RANGE;
@@ -102,8 +114,7 @@ public class ProjectorReading {
             z,
             tile.getMetaTileID(),
             alignment.getExtendedFacing(),
-            ProjectorCapture.of(world, x, y, z)
-                .blocks());
+            ProjectorPlan.read(stack));
         READINGS.put(reading.owner, reading);
         HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "reading"));
     }
@@ -120,53 +131,76 @@ public class ProjectorReading {
                 continue;
             }
             long share = budget.share(), began = System.nanoTime();
+            boolean done = false;
             try {
                 if (++reading.ticks % HEARTBEAT_TICKS == 0)
                     HotbarMessages.send(owner, new ChatComponentTranslation(ProjectorServer.LANG + "reading"));
-                if (!advance(owner, reading, began + share)) continue;
-                iterator.remove();
-                write(owner, reading);
+                done = advance(owner, reading, began + share);
             } catch (RuntimeException e) {
+                done = true;
                 ScienceNotLeisure.LOG.warn("Projector reading for {} failed", owner.getCommandSenderName(), e);
-                iterator.remove();
                 ProjectorServer.refuse(owner, "read_failed");
             } finally {
                 budget.spend(System.nanoTime() - began);
             }
+            if (done) iterator.remove();
         }
     }
 
-    // True once every setting is settled.
     private static boolean advance(EntityPlayerMP owner, Reading reading, long deadline) {
-        while (System.nanoTime() < deadline) {
-            TreeMap<String, Integer> trying = new TreeMap<>(reading.channels);
-            if (reading.based && reading.sizeIndex < reading.sizes.size())
-                trying.put(reading.sizes.get(reading.sizeIndex), reading.value);
-            ProjectorStructure structure = structure(reading, trying, deadline);
-            if (structure == null) return false;
-            if (!reading.based) {
-                readKinds(owner.worldObj, reading, structure);
-                reading.based = true;
-                continue;
-            }
-            if (reading.sizeIndex >= reading.sizes.size()) {
-                reading.result = structure;
+        World world = owner.worldObj;
+        if (reading.stage == Stage.WAITING) {
+            // This runs the machine's structure check twice in one tick, so a player gets one every few seconds.
+            if (!ProjectorServer.READS.pass(reading.owner)) return false;
+            if (!stillStands(world, reading)) {
+                ProjectorServer.refuse(owner, "read_failed");
                 return true;
             }
-            judge(owner.worldObj, reading, structure);
+            reading.blocks = ProjectorCapture.of(world, reading.x, reading.y, reading.z, LongSets.EMPTY_SET)
+                .blocks();
+            reading.stage = Stage.KINDS;
+        }
+        while (System.nanoTime() < deadline) {
+            if (reading.site == null) {
+                ProjectorStructure structure = structure(reading, deadline);
+                if (structure == null) return false;
+                reading.site = new ProjectorSite(
+                    structure,
+                    reading.facing,
+                    reading.x,
+                    reading.y,
+                    reading.z,
+                    new int[3]);
+                reading.cell = 0;
+                continue;
+            }
+            if (!scan(world, reading, deadline)) return false;
+            ProjectorStructure structure = reading.site.structure;
+            reading.site = null;
+            switch (reading.stage) {
+                case KINDS -> settleKinds(reading, structure);
+                case SIZES -> settleSize(reading, structure);
+                default -> {
+                    write(owner, reading);
+                    return true;
+                }
+            }
+            if (reading.stage != Stage.HATCHES && reading.sizeIndex >= reading.sizes.size()) startHatches(reading);
         }
         return false;
     }
 
-    private static ProjectorStructure structure(Reading reading, TreeMap<String, Integer> channels, long deadline) {
+    private static ProjectorStructure structure(Reading reading, long deadline) {
         ProjectorPlan plan = new ProjectorPlan();
         plan.selectMachine(reading.machine);
-        for (Map.Entry<String, Integer> entry : channels.entrySet()) plan.setChannel(entry.getKey(), entry.getValue());
+        for (Map.Entry<String, Integer> entry : reading.channels.entrySet())
+            plan.setChannel(entry.getKey(), entry.getValue());
+        if (reading.stage == Stage.SIZES) plan.setChannel(reading.sizes.get(reading.sizeIndex), reading.value);
         ProjectorPlan.Settings settings = plan.settings();
         ProjectorStructure known = ProjectorSimulation.shared(settings);
         if (known != null) return known;
         if (reading.simulation == null || !settings.equals(reading.wanted)) {
-            reading.simulation = new ProjectorSimulation(settings, ProjectorSimulation.SERVER_BUDGET);
+            reading.simulation = new ProjectorSimulation(settings, ProjectorSimulation.ROUND_BUDGET);
             reading.wanted = settings;
         }
         if (!reading.simulation.step(Math.max(1, deadline - System.nanoTime()))) return null;
@@ -176,49 +210,66 @@ public class ProjectorReading {
         return result;
     }
 
-    // A block-kind setting counts only when every spot it governs holds the same known kind.
-    private static void readKinds(World world, Reading reading, ProjectorStructure structure) {
-        ProjectorSite site = new ProjectorSite(structure, reading.facing, reading.x, reading.y, reading.z, new int[3]);
-        Map<String, Integer> found = new HashMap<>();
-        List<String> mixed = new ArrayList<>();
-        for (int cell = 0; cell < structure.size; cell++) {
-            Choice choice = structure.choiceAt(cell);
-            if (choice == null || choice.channel() == null || choice.tiers().length == 0) continue;
-            int wx = site.worldX[cell], wy = site.worldY[cell], wz = site.worldZ[cell];
-            if (!world.blockExists(wx, wy, wz)) continue;
-            Block block = world.getBlock(wx, wy, wz);
-            Item item = Item.getItemFromBlock(block);
-            int tier = item == null ? 0
-                : choice.tierOf(
-                    new ItemStack(
-                        item,
-                        1,
-                        ProjectorStructure.damageOf(world, block, world.getBlockMetadata(wx, wy, wz), wx, wy, wz)));
-            Integer before = found.putIfAbsent(choice.channel(), tier);
-            if (tier == 0 || before != null && before != tier) mixed.add(choice.channel());
+    private static boolean scan(World world, Reading reading, long deadline) {
+        ProjectorSite site = reading.site;
+        while (reading.cell < site.structure.size) {
+            int cell = reading.cell++;
+            switch (reading.stage) {
+                case KINDS -> readKind(world, reading, site, cell);
+                case SIZES -> compare(world, reading, site, cell);
+                default -> readHatch(world, reading, site, cell);
+            }
+            if ((reading.cell & ProjectorSimulation.CLOCK_MASK) == 0 && System.nanoTime() >= deadline) return false;
         }
-        for (Map.Entry<String, Integer> entry : found.entrySet())
-            if (!mixed.contains(entry.getKey())) reading.channels.put(entry.getKey(), entry.getValue());
-        for (String channel : structure.channels) {
-            if (found.containsKey(channel) || channel.equals(GTStructureChannels.HATCH.get())
-                || channel.equals(GTNLStructureChannels.STRUCTURE_RENDER.get())) continue;
-            reading.sizes.add(channel);
-        }
-        if (!reading.sizes.isEmpty()) reading.value = 1;
+        return true;
     }
 
-    // A value fits when every block it asks for stands right; among those, the one covering most of the built
-    // machine wins. Two different values covering the same are reported as uncertain.
-    private static void judge(World world, Reading reading, ProjectorStructure structure) {
-        ProjectorSite site = new ProjectorSite(structure, reading.facing, reading.x, reading.y, reading.z, new int[3]);
-        int coverage = 0, bad = structure.failure.isEmpty() && !structure.isEmpty() ? 0 : 1;
-        for (int cell = 0; cell < structure.size; cell++) {
-            byte state = site.compute(world, cell);
-            if (state == ProjectorSite.MISSING || state == ProjectorSite.WRONG) bad++;
-            else if (state == ProjectorSite.CORRECT && reading.blocks
-                .contains(CoordinatePacker.pack(site.worldX[cell], site.worldY[cell], site.worldZ[cell]))) coverage++;
+    private static void readKind(World world, Reading reading, ProjectorSite site, int cell) {
+        Choice choice = site.structure.choiceAt(cell);
+        if (choice == null || choice.channel() == null) return;
+        int wx = site.worldX[cell], wy = site.worldY[cell], wz = site.worldZ[cell];
+        if (!world.blockExists(wx, wy, wz)) return;
+        Block block = world.getBlock(wx, wy, wz);
+        Item item = Item.getItemFromBlock(block);
+        if (item == null) return;
+        int damage = ProjectorStructure.damageOf(world, block, world.getBlockMetadata(wx, wy, wz), wx, wy, wz);
+        int tier = choice.tierOf(new ItemStack(item, 1, damage));
+        if (tier > 0) reading.kinds.computeIfAbsent(choice.channel(), key -> new TreeMap<>())
+            .merge(tier, 1, Integer::sum);
+    }
+
+    private static void settleKinds(Reading reading, ProjectorStructure structure) {
+        Set<String> governed = new HashSet<>();
+        for (Choice choice : structure.choices) {
+            if (choice.channel() == null || choice.tiers().length == 0 || !governed.add(choice.channel())) continue;
+            TreeMap<Integer, Integer> tiers = reading.kinds.get(choice.channel());
+            if (tiers == null) continue;
+            reading.uncertain |= tiers.size() > 1;
+            reading.channels.put(
+                choice.channel(),
+                Collections.max(tiers.entrySet(), Map.Entry.comparingByValue())
+                    .getKey());
         }
-        boolean valid = bad == 0;
+        for (String channel : structure.channels) {
+            if (!governed.contains(channel) && !channel.equals(GTStructureChannels.HATCH.get())
+                && !channel.equals(GTNLStructureChannels.STRUCTURE_RENDER.get())) reading.sizes.add(channel);
+        }
+        reading.stage = Stage.SIZES;
+    }
+
+    private static void compare(World world, Reading reading, ProjectorSite site, int cell) {
+        byte state = site.compute(world, cell);
+        if (state == ProjectorSite.MISSING || state == ProjectorSite.WRONG) reading.bad++;
+        else if (state == ProjectorSite.CORRECT
+            && reading.blocks.contains(CoordinatePacker.pack(site.worldX[cell], site.worldY[cell], site.worldZ[cell])))
+            reading.coverage++;
+    }
+
+    private static void settleSize(Reading reading, ProjectorStructure structure) {
+        int coverage = reading.coverage, bad = reading.bad;
+        reading.coverage = 0;
+        reading.bad = 0;
+        boolean valid = bad == 0 && structure.failure.isEmpty() && !structure.isEmpty();
         if (valid && (!reading.bestValid || coverage > reading.bestCoverage)) {
             reading.bestSize = structure.size;
             reading.ambiguous = false;
@@ -226,48 +277,80 @@ public class ProjectorReading {
             reading.bestCoverage = coverage;
             reading.bestValue = reading.value;
         } else if (valid && coverage == reading.bestCoverage && structure.size != reading.bestSize) {
-            // Machines clamp values past their largest size; an equal structure is the same answer, not a doubt.
+            // Machines clamp values past their largest size, so an equal structure is not a second answer.
             reading.ambiguous = true;
         } else if (!reading.bestValid && coverage - bad > reading.bestScore) {
             reading.bestScore = coverage - bad;
             reading.bestValue = reading.value;
         }
         reading.misses = valid ? 0 : reading.misses + 1;
-        boolean done = reading.value >= MAX_SIZE_VALUE || reading.bestValid && reading.misses >= MISSES_TO_STOP;
-        if (!done) {
+        int last = structure.size < reading.blocks.size() ? MAX_LONG_SIZE_VALUE : MAX_SIZE_VALUE;
+        if (reading.value < last && !(reading.bestValid && reading.misses >= MISSES_TO_STOP)) {
             reading.value++;
             return;
         }
-        if (!reading.bestValid) reading.unread = true;
+        reading.unread |= !reading.bestValid;
+        reading.uncertain |= reading.ambiguous;
         reading.channels.put(reading.sizes.get(reading.sizeIndex), reading.bestValue);
-        reading.bestSize = -1;
         reading.sizeIndex++;
         reading.value = 1;
+        reading.misses = 0;
         reading.bestValue = 0;
+        reading.bestSize = -1;
         reading.bestCoverage = -1;
         reading.bestScore = Integer.MIN_VALUE;
         reading.bestValid = false;
-        reading.misses = 0;
+        reading.ambiguous = false;
+    }
+
+    private static void startHatches(Reading reading) {
+        reading.stage = Stage.HATCHES;
+        reading.read = reading.before.copy();
+        reading.read.clearChannels();
+        reading.read.clearHatches();
+        for (Map.Entry<String, Integer> entry : reading.channels.entrySet())
+            reading.read.setChannel(entry.getKey(), entry.getValue());
+    }
+
+    private static void readHatch(World world, Reading reading, ProjectorSite site, int cell) {
+        ProjectorStructure.HatchSlot slot = site.structure.slotAt(cell);
+        if (slot == null) return;
+        int wx = site.worldX[cell], wy = site.worldY[cell], wz = site.worldZ[cell];
+        if (!world.blockExists(wx, wy, wz) || !(world.getTileEntity(wx, wy, wz) instanceof IGregTechTileEntity tile))
+            return;
+        int id = tile.getMetaTileID();
+        if (slot.accepts(id) && reading.read.setHatch(site.structure.positionOf(cell), id)) reading.hatches++;
     }
 
     private static void write(EntityPlayerMP owner, Reading reading) {
         ItemStack stack = ProjectorServer.projectorAt(owner, reading.location);
         if (stack == null) return;
+        ProjectorServer.writePlans(owner);
         ProjectorPlan plan = ProjectorPlan.read(stack);
-        if (plan.machine != reading.machine || plan.x != reading.x || plan.y != reading.y || plan.z != reading.z)
+        if (plan.machine != reading.machine || plan.dimension != reading.dimension
+            || plan.x != reading.x
+            || plan.y != reading.y
+            || plan.z != reading.z) return;
+        plan.merge(reading.before, reading.read);
+        if (!stillStands(owner.worldObj, reading) || !plan.write(stack)) {
+            ProjectorServer.refuse(owner, "read_failed");
             return;
-        plan.clearChannels();
-        for (Map.Entry<String, Integer> entry : reading.channels.entrySet())
-            plan.setChannel(entry.getKey(), entry.getValue());
-        int hatches = reading.result == null ? 0 : readHatches(owner.worldObj, reading, plan, reading.result);
-        plan.write(stack);
+        }
         WirelessCardInventory.sync(owner, stack);
         owner.addChatMessage(
             new ChatComponentTranslation(
                 ProjectorServer.LANG
-                    + (reading.unread ? "read_unmatched" : reading.ambiguous ? "read_uncertain" : "read_done"),
+                    + (reading.unread ? "read_unmatched" : reading.uncertain ? "read_uncertain" : "read_done"),
                 describe(reading.channels),
-                hatches));
+                reading.hatches));
+    }
+
+    private static boolean stillStands(World world, Reading reading) {
+        return world.blockExists(reading.x, reading.y, reading.z)
+            && world.getTileEntity(reading.x, reading.y, reading.z) instanceof IGregTechTileEntity tile
+            && tile.getMetaTileID() == reading.machine
+            && tile.getMetaTileEntity() instanceof IAlignment alignment
+            && alignment.getExtendedFacing() == reading.facing;
     }
 
     private static String describe(TreeMap<String, Integer> channels) {
@@ -275,28 +358,5 @@ public class ProjectorReading {
         List<String> parts = new ArrayList<>();
         for (Map.Entry<String, Integer> entry : channels.entrySet()) parts.add(entry.getKey() + "=" + entry.getValue());
         return String.join(", ", parts);
-    }
-
-    // The hatches the built machine holds go into the plan by role, so the projection shows the same ones.
-    private static int readHatches(World world, Reading reading, ProjectorPlan plan, ProjectorStructure structure) {
-        plan.clearHatches();
-        ProjectorSite site = new ProjectorSite(structure, reading.facing, reading.x, reading.y, reading.z, new int[3]);
-        int read = 0;
-        for (int cell = 0; cell < structure.size; cell++) {
-            ProjectorStructure.HatchSlot slot = structure.slotAt(cell);
-            int rank = structure.rankOf(cell);
-            if (slot == null || rank < 0) continue;
-            int wx = site.worldX[cell], wy = site.worldY[cell], wz = site.worldZ[cell];
-            if (!world.blockExists(wx, wy, wz)
-                || !(world.getTileEntity(wx, wy, wz) instanceof IGregTechTileEntity tile)) continue;
-            int id = tile.getMetaTileID();
-            for (int accepted : slot.accepted()) {
-                if (accepted != id) continue;
-                plan.setHatch(slot.role(), rank, id);
-                read++;
-                break;
-            }
-        }
-        return read;
     }
 }

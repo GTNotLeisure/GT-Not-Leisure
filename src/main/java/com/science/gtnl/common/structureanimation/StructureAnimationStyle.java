@@ -16,10 +16,7 @@ public enum StructureAnimationStyle {
 
         @Override
         public int prepare(Site site, ByteBuf extra) {
-            int cells = Math.max(1, site.xs().length);
-            int ticks = Math.min(
-                REVEAL_MAX_TICKS,
-                REVEAL_MIN_TICKS + REVEAL_TICKS_PER_DOUBLING * (31 - Integer.numberOfLeadingZeros(cells)));
+            int ticks = revealTicks(site.xs().length);
             float halfSeconds = ticks / 2f / TICKS_PER_SECOND;
             extra.writeFloat(halfSeconds);
             extra.writeFloat(halfSeconds);
@@ -182,6 +179,12 @@ public enum StructureAnimationStyle {
         return null;
     }
 
+    public static int revealTicks(int cells) {
+        return Math.min(
+            REVEAL_MAX_TICKS,
+            REVEAL_MIN_TICKS + REVEAL_TICKS_PER_DOUBLING * (31 - Integer.numberOfLeadingZeros(Math.max(1, cells))));
+    }
+
     public static int openingY(Site site) {
         int maxY = site.maxY();
         World world = DimensionManager.getWorld(site.dimension());
@@ -202,7 +205,6 @@ public enum StructureAnimationStyle {
         return Math.max(ORBITAL_MIN_DROP, (int) Math.round(ORBITAL_DROP * fall));
     }
 
-    // Empty sections hold only Blocks.air, so skipping them matches checking every block with isAirBlock.
     public static int ceilingY(World world, Site site, int limit) {
         int maxY = site.maxY(), top = limit;
         int x0 = site.minX(), x1 = site.minX() + site.sizeX() - 1;

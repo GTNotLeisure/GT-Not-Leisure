@@ -1,108 +1,215 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import net.minecraft.block.Block;
+import net.minecraft.item.Item;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.world.World;
 import net.minecraft.world.WorldSavedData;
 import net.minecraftforge.common.util.Constants;
 
-import it.unimi.dsi.fastutil.ints.IntArrayList;
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 
-// What each projector build placed, per player and per spot a projection was placed at, so a build can be undone or
-// the whole structure taken down without touching blocks the player did not place with it.
+import cpw.mods.fml.common.network.ByteBufUtils;
+import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+
 public class ProjectorLedger extends WorldSavedData {
 
     public static final String NAME = "gtnl_projector_ledger";
-    public static final int MAX_SITES = 16, MAX_BUILDS = 16, MAX_CELLS = 400_000;
+    public static final int MAX_SITES = 16, MAX_BUILDS = 16, MAX_CELLS = 400_000, MAX_TOTAL_CELLS = 1_000_000;
+    public static final long KEEP_MILLIS = 14L * 24 * 60 * 60 * 1000;
+    private static final int CODE_BITS = 16, VAR_INT_BYTES = 5;
 
-    // One build: for every placed block its position, the item it was placed from, and what it was right after.
-    public static class Build {
+    public enum State {
+        SAME,
+        CHANGED,
+        UNLOADED
+    }
 
-        public final IntArrayList x = new IntArrayList(), y = new IntArrayList(), z = new IntArrayList(),
-            item = new IntArrayList(), damage = new IntArrayList(), block = new IntArrayList(),
-            meta = new IntArrayList(), machine = new IntArrayList();
+    public record Kind(int item, int damage, int block, int meta, int machine) {
 
-        public int size() {
-            return x.size();
+        public static Kind at(World world, int item, int damage, int x, int y, int z) {
+            Block block = world.getBlock(x, y, z);
+            int meta = world.getBlockMetadata(x, y, z);
+            return new Kind(item, damage, Block.getIdFromBlock(block), meta, machineAt(world, block, meta, x, y, z));
         }
 
-        public void add(int px, int py, int pz, int itemId, int itemDamage, int blockId, int blockMeta, int machineId) {
-            x.add(px);
-            y.add(py);
-            z.add(pz);
-            item.add(itemId);
-            damage.add(itemDamage);
-            block.add(blockId);
-            meta.add(blockMeta);
-            machine.add(machineId);
+        private static int machineAt(World world, Block block, int meta, int x, int y, int z) {
+            return block.hasTileEntity(meta) && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
+                ? tile.getMetaTileID()
+                : -1;
+        }
+    }
+
+    public static class Build {
+
+        private final LongArrayList positions = new LongArrayList();
+        private final IntArrayList codes = new IntArrayList();
+        private final List<Kind> kinds = new ArrayList<>();
+        private final Object2IntOpenHashMap<Kind> codeOf = new Object2IntOpenHashMap<>();
+        private byte[] packed;
+        public long time = System.currentTimeMillis();
+
+        public Build() {
+            codeOf.defaultReturnValue(-1);
+        }
+
+        public int size() {
+            return codes.size();
+        }
+
+        public int x(int i) {
+            return CoordinatePacker.unpackX(positions.getLong(i));
+        }
+
+        public int y(int i) {
+            return CoordinatePacker.unpackY(positions.getLong(i));
+        }
+
+        public int z(int i) {
+            return CoordinatePacker.unpackZ(positions.getLong(i));
+        }
+
+        public long position(int i) {
+            return positions.getLong(i);
+        }
+
+        public Kind kind(int i) {
+            return kinds.get(codes.getInt(i));
+        }
+
+        public void add(long position, Kind kind) {
+            int code = codeOf.getInt(kind);
+            if (code < 0) {
+                code = kinds.size();
+                kinds.add(kind);
+                codeOf.put(kind, code);
+            }
+            positions.add(position);
+            codes.add(code);
+            packed = null;
         }
 
         public void addFrom(Build other, int i) {
-            add(
-                other.x.getInt(i),
-                other.y.getInt(i),
-                other.z.getInt(i),
-                other.item.getInt(i),
-                other.damage.getInt(i),
-                other.block.getInt(i),
-                other.meta.getInt(i),
-                other.machine.getInt(i));
+            add(other.position(i), other.kind(i));
         }
 
         public void addAll(Build other) {
             for (int i = 0; i < other.size(); i++) addFrom(other, i);
         }
 
+        public State state(World world, int i) {
+            int x = x(i), y = y(i), z = z(i);
+            if (!world.blockExists(x, y, z)) return State.UNLOADED;
+            Kind kind = kind(i);
+            Block block = world.getBlock(x, y, z);
+            int meta = world.getBlockMetadata(x, y, z);
+            return Block.getIdFromBlock(block) == kind.block() && meta == kind.meta()
+                && Kind.machineAt(world, block, meta, x, y, z) == kind.machine() ? State.SAME : State.CHANGED;
+        }
+
         public NBTTagCompound write() {
+            if (packed == null) packed = pack();
+            int[] palette = new int[kinds.size() * 5];
+            for (int i = 0; i < kinds.size(); i++) {
+                Kind kind = kinds.get(i);
+                palette[i * 5] = kind.item();
+                palette[i * 5 + 1] = kind.damage();
+                palette[i * 5 + 2] = kind.block();
+                palette[i * 5 + 3] = kind.meta();
+                palette[i * 5 + 4] = kind.machine();
+            }
             NBTTagCompound tag = new NBTTagCompound();
-            tag.setIntArray("X", x.toIntArray());
-            tag.setIntArray("Y", y.toIntArray());
-            tag.setIntArray("Z", z.toIntArray());
-            tag.setIntArray("Item", item.toIntArray());
-            tag.setIntArray("Damage", damage.toIntArray());
-            tag.setIntArray("Block", block.toIntArray());
-            tag.setIntArray("Meta", meta.toIntArray());
-            tag.setIntArray("Machine", machine.toIntArray());
+            tag.setLong("Time", time);
+            tag.setByteArray("Cells", packed);
+            tag.setIntArray("Kinds", palette);
             return tag;
+        }
+
+        // The world saves on the server thread; sorted steps between cells need next to no time to compress.
+        private byte[] pack() {
+            int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE,
+                maxZ = Integer.MIN_VALUE;
+            for (int i = 0; i < size(); i++) {
+                minX = Math.min(minX, x(i));
+                minY = Math.min(minY, y(i));
+                minZ = Math.min(minZ, z(i));
+                maxX = Math.max(maxX, x(i));
+                maxZ = Math.max(maxZ, z(i));
+            }
+            int sizeX = maxX - minX + 1, sizeZ = maxZ - minZ + 1;
+            long[] keys = new long[size()];
+            for (int i = 0; i < keys.length; i++)
+                keys[i] = (((long) (y(i) - minY) * sizeZ + z(i) - minZ) * sizeX + x(i) - minX) << CODE_BITS
+                    | codes.getInt(i);
+            Arrays.sort(keys);
+            ByteBuf buffer = Unpooled.buffer(keys.length * 2 + 32);
+            buffer.writeInt(keys.length);
+            buffer.writeInt(minX);
+            buffer.writeInt(minY);
+            buffer.writeInt(minZ);
+            buffer.writeInt(sizeX);
+            buffer.writeInt(sizeZ);
+            long before = 0;
+            for (long key : keys) {
+                long index = key >> CODE_BITS;
+                ByteBufUtils.writeVarInt(buffer, (int) (index - before), VAR_INT_BYTES);
+                ByteBufUtils.writeVarInt(buffer, (int) key & (1 << CODE_BITS) - 1, VAR_INT_BYTES);
+                before = index;
+            }
+            byte[] bytes = new byte[buffer.readableBytes()];
+            buffer.readBytes(bytes);
+            return bytes;
         }
 
         public static Build read(NBTTagCompound tag) {
             Build build = new Build();
-            int[] xs = tag.getIntArray("X"), ys = tag.getIntArray("Y"), zs = tag.getIntArray("Z"),
-                items = tag.getIntArray("Item"), damages = tag.getIntArray("Damage"), blocks = tag.getIntArray("Block"),
-                metas = tag.getIntArray("Meta"), machines = tag.getIntArray("Machine");
-            int size = xs.length;
-            if (ys.length != size || zs.length != size
-                || items.length != size
-                || damages.length != size
-                || blocks.length != size
-                || metas.length != size
-                || machines.length != size) return build;
-            for (int i = 0; i < size; i++)
-                build.add(xs[i], ys[i], zs[i], items[i], damages[i], blocks[i], metas[i], machines[i]);
+            build.time = tag.getLong("Time");
+            int[] palette = tag.getIntArray("Kinds");
+            Kind[] kinds = new Kind[palette.length / 5];
+            for (int i = 0; i < kinds.length; i++) kinds[i] = new Kind(
+                palette[i * 5],
+                palette[i * 5 + 1],
+                palette[i * 5 + 2],
+                palette[i * 5 + 3],
+                palette[i * 5 + 4]);
+            ByteBuf buffer = Unpooled.wrappedBuffer(tag.getByteArray("Cells"));
+            if (buffer.readableBytes() < 24) return build;
+            int count = buffer.readInt(), minX = buffer.readInt(), minY = buffer.readInt(), minZ = buffer.readInt(),
+                sizeX = Math.max(1, buffer.readInt()), sizeZ = Math.max(1, buffer.readInt());
+            long index = 0;
+            for (int i = 0; i < count && buffer.isReadable(); i++) {
+                index += ByteBufUtils.readVarInt(buffer, VAR_INT_BYTES);
+                int code = ByteBufUtils.readVarInt(buffer, VAR_INT_BYTES);
+                if (code >= kinds.length || Item.getItemById(kinds[code].item()) == null) continue;
+                int x = (int) (index % sizeX), z = (int) (index / sizeX % sizeZ), y = (int) (index / sizeX / sizeZ);
+                build.add(CoordinatePacker.pack(minX + x, minY + y, minZ + z), kinds[code]);
+            }
             return build;
         }
     }
 
     public record Site(UUID owner, int dimension, int x, int y, int z, int machine) {
 
-        public String key() {
-            return owner + "|" + dimension + "|" + x + "|" + y + "|" + z + "|" + machine;
-        }
-
         public static Site of(UUID owner, ProjectorPlan plan) {
             return new Site(owner, plan.dimension, plan.x, plan.y, plan.z, plan.machine);
         }
     }
 
-    private final Map<String, Site> sites = new LinkedHashMap<>();
-    private final Map<String, List<Build>> builds = new LinkedHashMap<>();
+    private final Map<Site, List<Build>> builds = new LinkedHashMap<>();
 
     public ProjectorLedger(String name) {
         super(name);
@@ -112,33 +219,38 @@ public class ProjectorLedger extends WorldSavedData {
         return ProjectorServer.savedData(ProjectorLedger.class, NAME, ProjectorLedger::new);
     }
 
-    // A running build writes straight into the ledger, so the blocks it placed are saved with the world even when the
-    // server stops before the build ends.
+    // A running build writes straight in, so its blocks can be undone even if the server stops before it ends.
     public static Build begin(Site site) {
         ProjectorLedger ledger = get();
         Build build = new Build();
         if (ledger == null) return build;
-        String key = site.key();
-        List<Build> list = ledger.builds.remove(key);
+        List<Build> list = ledger.builds.remove(site);
         if (list == null) list = new ArrayList<>();
         list.add(build);
         while (list.size() > MAX_BUILDS) list.remove(0);
-        ledger.sites.remove(key);
-        ledger.sites.put(key, site);
-        ledger.builds.put(key, list);
-        ledger.trim(site.owner());
+        ledger.builds.put(site, list);
+        ledger.trim(site);
         ledger.markDirty();
         return build;
+    }
+
+    // For a dismantle that took the controller, which showed what belongs to the machine, but not all of the rest.
+    public void keep(Site site, Build rest) {
+        if (rest.size() == 0 || builds.containsKey(site)) return;
+        builds.put(site, new ArrayList<>(List.of(rest)));
+        trim(site);
+        markDirty();
     }
 
     public static void end(Site site, Build build) {
         ProjectorLedger ledger = get();
         if (ledger == null) return;
-        List<Build> list = ledger.builds.get(site.key());
+        List<Build> list = ledger.builds.get(site);
         if (list != null && build.size() == 0) {
             list.remove(build);
-            if (list.isEmpty()) ledger.forget(site);
+            if (list.isEmpty()) ledger.builds.remove(site);
         }
+        ledger.trim(site);
         ledger.markDirty();
     }
 
@@ -147,85 +259,93 @@ public class ProjectorLedger extends WorldSavedData {
         if (ledger != null) ledger.markDirty();
     }
 
+    public Build last(Site site) {
+        List<Build> list = builds.get(site);
+        if (list == null) return null;
+        // A build that failed before its first block leaves an empty record.
+        while (!list.isEmpty() && list.get(list.size() - 1)
+            .size() == 0) list.remove(list.size() - 1);
+        return list.isEmpty() ? null : list.get(list.size() - 1);
+    }
+
     public List<Build> builds(Site site) {
-        List<Build> list = builds.get(site.key());
+        List<Build> list = builds.get(site);
         return list == null ? new ArrayList<>() : list;
     }
 
-    // What an undo could not take down stays as the last build, so it can be undone later.
     public void replaceLast(Site site, Build rest) {
-        List<Build> list = builds.get(site.key());
+        List<Build> list = builds.get(site);
         if (list == null || list.isEmpty()) return;
-        if (rest.size() == 0) {
-            removeLast(site);
-            return;
-        }
-        list.set(list.size() - 1, rest);
-        markDirty();
-    }
-
-    public void removeLast(Site site) {
-        List<Build> list = builds.get(site.key());
-        if (list == null || list.isEmpty()) return;
-        list.remove(list.size() - 1);
-        if (list.isEmpty()) forget(site);
+        if (rest.size() > 0) list.set(list.size() - 1, rest);
+        else list.remove(list.size() - 1);
+        if (list.isEmpty()) builds.remove(site);
         markDirty();
     }
 
     public void forget(Site site) {
-        sites.remove(site.key());
-        builds.remove(site.key());
-        markDirty();
+        if (builds.remove(site) != null) markDirty();
     }
 
-    // Oldest spots go first once a player has too many, or too many recorded blocks in all.
-    private void trim(UUID owner) {
-        int count = 0;
-        long cells = 0;
-        for (Map.Entry<String, Site> entry : sites.entrySet()) {
-            if (!entry.getValue()
-                .owner()
-                .equals(owner)) continue;
-            count++;
-            for (Build build : builds.get(entry.getKey())) cells += build.size();
-        }
-        Iterator<Map.Entry<String, Site>> iterator = sites.entrySet()
-            .iterator();
-        while ((count > MAX_SITES || cells > MAX_CELLS) && count > 1 && iterator.hasNext()) {
-            Map.Entry<String, Site> entry = iterator.next();
-            if (!entry.getValue()
-                .owner()
-                .equals(owner)) continue;
-            iterator.remove();
-            for (Build build : builds.remove(entry.getKey())) cells -= build.size();
-            count--;
-        }
-        for (Map.Entry<String, List<Build>> entry : builds.entrySet()) {
-            if (cells <= MAX_CELLS) return;
-            if (!sites.get(entry.getKey())
-                .owner()
-                .equals(owner)) continue;
+    private void trim(Site current) {
+        long expired = System.currentTimeMillis() - KEEP_MILLIS, own = 0, all = 0;
+        int sites = 0;
+        for (Iterator<Map.Entry<Site, List<Build>>> iterator = builds.entrySet()
+            .iterator(); iterator.hasNext();) {
+            Map.Entry<Site, List<Build>> entry = iterator.next();
             List<Build> list = entry.getValue();
-            while (cells > MAX_CELLS && list.size() > 1) cells -= list.remove(0)
-                .size();
+            list.removeIf(build -> build.time < expired);
+            if (list.isEmpty()) {
+                iterator.remove();
+                continue;
+            }
+            long cells = cells(list);
+            all += cells;
+            if (!entry.getKey()
+                .owner()
+                .equals(current.owner())) continue;
+            own += cells;
+            sites++;
         }
+        for (Iterator<Map.Entry<Site, List<Build>>> iterator = builds.entrySet()
+            .iterator(); iterator.hasNext() && (sites > MAX_SITES || own > MAX_CELLS || all > MAX_TOTAL_CELLS);) {
+            Map.Entry<Site, List<Build>> entry = iterator.next();
+            boolean mine = entry.getKey()
+                .owner()
+                .equals(current.owner());
+            if (!mine && (all <= MAX_TOTAL_CELLS || ProjectorSession.of(
+                entry.getKey()
+                    .owner())
+                != null)) continue;
+            List<Build> list = entry.getValue();
+            boolean last = entry.getKey()
+                .equals(current);
+            while (!list.isEmpty() && (!last || list.size() > 1)
+                && (all > MAX_TOTAL_CELLS || mine && (sites > MAX_SITES || own > MAX_CELLS))) {
+                int cells = list.remove(0)
+                    .size();
+                all -= cells;
+                if (mine) own -= cells;
+            }
+            if (!list.isEmpty()) continue;
+            iterator.remove();
+            if (mine) sites--;
+        }
+    }
+
+    private static long cells(List<Build> list) {
+        long cells = 0;
+        for (Build build : list) cells += build.size();
+        return cells;
     }
 
     @Override
     public void readFromNBT(NBTTagCompound tag) {
-        sites.clear();
         builds.clear();
         NBTTagList list = tag.getTagList("Sites", Constants.NBT.TAG_COMPOUND);
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound entry = list.getCompoundTagAt(i);
-            UUID owner;
-            try {
-                owner = UUID.fromString(entry.getString("Owner"));
-            } catch (IllegalArgumentException e) {
-                continue;
-            }
             Site site = new Site(
-                owner,
+                new UUID(entry.getLong("OwnerMost"), entry.getLong("OwnerLeast")),
                 entry.getInteger("Dim"),
                 entry.getInteger("X"),
                 entry.getInteger("Y"),
@@ -237,29 +357,31 @@ public class ProjectorLedger extends WorldSavedData {
                 Build build = Build.read(buildList.getCompoundTagAt(b));
                 if (build.size() > 0) siteBuilds.add(build);
             }
-            if (siteBuilds.isEmpty()) continue;
-            sites.put(site.key(), site);
-            builds.put(site.key(), siteBuilds);
+            if (!siteBuilds.isEmpty()) builds.put(site, siteBuilds);
         }
     }
 
     @Override
     public void writeToNBT(NBTTagCompound tag) {
         NBTTagList list = new NBTTagList();
-        for (Map.Entry<String, Site> entry : sites.entrySet()) {
-            Site site = entry.getValue();
+        for (Map.Entry<Site, List<Build>> entry : builds.entrySet()) {
+            Site site = entry.getKey();
             NBTTagCompound siteTag = new NBTTagCompound();
-            siteTag.setString(
-                "Owner",
+            siteTag.setLong(
+                "OwnerMost",
                 site.owner()
-                    .toString());
+                    .getMostSignificantBits());
+            siteTag.setLong(
+                "OwnerLeast",
+                site.owner()
+                    .getLeastSignificantBits());
             siteTag.setInteger("Dim", site.dimension());
             siteTag.setInteger("X", site.x());
             siteTag.setInteger("Y", site.y());
             siteTag.setInteger("Z", site.z());
             siteTag.setInteger("Machine", site.machine());
             NBTTagList buildList = new NBTTagList();
-            for (Build build : builds.get(entry.getKey())) buildList.appendTag(build.write());
+            for (Build build : entry.getValue()) buildList.appendTag(build.write());
             siteTag.setTag("Builds", buildList);
             list.appendTag(siteTag);
         }

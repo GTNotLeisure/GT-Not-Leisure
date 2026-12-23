@@ -17,7 +17,6 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.common.misc.GTStructureChannels;
 
-// StructureLib keeps channel descriptions and indicator items only in ChannelDescription, which it marks as internal.
 @SideOnly(Side.CLIENT)
 public class ProjectorChannels {
 

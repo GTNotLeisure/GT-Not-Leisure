@@ -11,6 +11,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
@@ -35,6 +36,7 @@ import com.science.gtnl.common.projector.ProjectorBuilder;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
+import com.science.gtnl.common.projector.ProjectorRemoteLight;
 import com.science.gtnl.common.projector.ProjectorServer;
 import com.science.gtnl.common.projector.ProjectorSimulation;
 import com.science.gtnl.common.projector.ProjectorStructure;
@@ -57,6 +59,7 @@ public class ProjectorClient {
         BLOCK_PREVIEW_LIMIT = 20_000;
     private static final int CLICK_GAP = 6, MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5, QUOTE_TICKS = 100,
         NOTICE_TICKS = 60;
+    private static final int[] SINGLE = new int[3];
     private static final ArrayDeque<NBTTagCompound> inFlight = new ArrayDeque<>();
 
     public static int location = Integer.MIN_VALUE;
@@ -64,10 +67,11 @@ public class ProjectorClient {
     public static ProjectorStructure structure;
     public static ExtendedFacing facing = ExtendedFacing.DEFAULT;
     public static int x, y, z;
-    public static int[] offsets = new int[3];
+    public static int[] offsets = SINGLE;
     public static boolean visible, placed, followed, unloadedGround, tooHigh, tooLow;
     public static int floating, settledTicks;
     public static int completeTicks;
+    public static String status;
     public static int[] focus = new int[0];
     public static int focusColor;
     public static final ProjectorCheck CHECK = new ProjectorCheck();
@@ -75,7 +79,8 @@ public class ProjectorClient {
     private static final Int2IntOpenHashMap QUOTE = new Int2IntOpenHashMap();
     private static long quoteTick = Long.MIN_VALUE / 2;
     private static NBTTagCompound planTag;
-    private static boolean listening;
+    private static boolean listening, connected;
+    private static int brokenTicks;
     private static long lastClick = -CLICK_GAP, ticks, spotTick;
     private static int[] spot;
     private static int spotMachine;
@@ -98,9 +103,11 @@ public class ProjectorClient {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld == null || mc.thePlayer == null) {
-            reset();
+            if (connected) disconnected();
             return;
         }
+        connected = true;
+        if (!mc.isGamePaused()) ProjectorRemoteLight.tick(mc.theWorld);
         ticks++;
         ProjectorStructures.tick();
         findActive(mc.thePlayer);
@@ -112,8 +119,9 @@ public class ProjectorClient {
             ProjectorRenderer.release();
             completeTicks = 0;
             followed = false;
-            if (location == 0 && plan != null && plan.state == ProjectorPlan.State.IDLE && ticks % HUD_TICKS == 0)
-                ProjectorInput.show(StatCollector.translateToLocal(LANG + "idle"), HUD_TICKS + 5, false);
+            status = location == 0 && plan != null && plan.state == ProjectorPlan.State.IDLE
+                ? StatCollector.translateToLocal(LANG + "idle")
+                : null;
             return;
         }
         structure = ProjectorStructures.get(plan.settings());
@@ -122,14 +130,14 @@ public class ProjectorClient {
         updatePlacement(mc);
         boolean still = x == lastX && y == lastY && z == lastZ && facing == lastFacing;
         settledTicks = still ? settledTicks + 1 : 0;
-        // A following projection is only checked once it stops, as every move would rebuild the whole check.
+        // A following projection is only checked once it stops, as every move rebuilds the whole check.
         if (structure != null && visible && (placed || settledTicks >= SETTLE_TICKS)) {
             CHECK.update(mc.theWorld, structure, facing, x, y, z, offsets);
             if (placed) updateCompletion();
         } else {
             CHECK.clear();
         }
-        if (ticks % HUD_TICKS == 0) showStatus();
+        if (status == null || ticks % HUD_TICKS == 0) status = statusText();
     }
 
     @SubscribeEvent
@@ -137,7 +145,14 @@ public class ProjectorClient {
         if (event.world.isRemote) reset();
     }
 
+    private static void disconnected() {
+        connected = false;
+        reset();
+        ProjectorSimulation.clearShared();
+    }
+
     private static void reset() {
+        ProjectorRemoteLight.clear();
         location = Integer.MIN_VALUE;
         plan = null;
         planTag = null;
@@ -147,10 +162,19 @@ public class ProjectorClient {
         spot = null;
         focus = new int[0];
         structure = null;
-        visible = false;
+        facing = ExtendedFacing.DEFAULT;
+        offsets = SINGLE;
+        status = null;
+        visible = placed = followed = false;
+        completeTicks = 0;
+        QUOTE.clear();
+        ProjectorBuildRequest.reset();
+        ProjectorHud.resetFloating();
         CHECK.clear();
         GROUND.clear();
         ProjectorStructures.clear();
+        ProjectorGui.forgetDesigns();
+        ProjectorHatchPage.forget();
         ProjectorRenderer.release();
     }
 
@@ -166,8 +190,6 @@ public class ProjectorClient {
         planTag = null;
     }
 
-    // The held projector, else the first worn one, skipping worn ones left idle unless anyIdle is set; MIN_VALUE for
-    // none.
     public static int projectorSlot(EntityPlayer player, boolean anyIdle) {
         ItemStack held = player.getCurrentEquippedItem();
         if (held != null && held.getItem() instanceof MultiblockProjector) return 0;
@@ -207,16 +229,19 @@ public class ProjectorClient {
         return false;
     }
 
-    public static void send(ProjectorPlan next) {
-        send(location, next);
+    public static boolean send(ProjectorPlan next) {
+        return send(location, next);
     }
 
-    public static void send(int slot, ProjectorPlan next) {
+    public static boolean send(int slot, ProjectorPlan next) {
         EntityPlayer player = Minecraft.getMinecraft().thePlayer;
         ItemStack stack = player == null || slot == Integer.MIN_VALUE ? null
             : ProjectorServer.projectorAt(player, slot);
-        if (stack == null) return;
-        next.write(stack);
+        if (stack == null) return false;
+        if (!next.write(stack)) {
+            player.addChatMessage(new ChatComponentTranslation("gtnl.projector.plan_too_big"));
+            return false;
+        }
         if (slot == location) {
             plan = next;
             planTag = stack.getTagCompound()
@@ -225,6 +250,7 @@ public class ProjectorClient {
             if (inFlight.size() > MAX_IN_FLIGHT) inFlight.removeFirst();
         }
         ScienceNotLeisure.network.sendToServer(new ProjectorPlanPacket(slot, next.writeToNBT()));
+        return true;
     }
 
     public static String frontLabel(ForgeDirection front) {
@@ -246,14 +272,19 @@ public class ProjectorClient {
         return ProjectorOrientation.rotateY(stored, quadrant(player), validFacings());
     }
 
+    // Round each middle on its own; rounding their difference drifts on every full turn of odd by even sides.
     public static void reorient(ProjectorPlan next, ExtendedFacing target, ProjectorStructure shape) {
         if (next.state == ProjectorPlan.State.LOCKED && next.centerPivot && shape != null) {
             int[] before = shape.worldBounds(next.facing), after = shape.worldBounds(target);
-            next.x += Math.floorDiv(before[0] + before[3] - after[0] - after[3], 2);
-            next.y = ProjectorPlan.clampY(next.y + Math.floorDiv(before[1] + before[4] - after[1] - after[4], 2));
-            next.z += Math.floorDiv(before[2] + before[5] - after[2] - after[5], 2);
+            next.x += middle(before, 0) - middle(after, 0);
+            next.y = ProjectorPlan.clampY(next.y + middle(before, 1) - middle(after, 1));
+            next.z += middle(before, 2) - middle(after, 2);
         }
         next.facing = target;
+    }
+
+    private static int middle(int[] bounds, int axis) {
+        return Math.floorDiv(bounds[axis] + bounds[axis + 3], 2);
     }
 
     public static ExtendedFacing initialFacing(int machine) {
@@ -275,8 +306,6 @@ public class ProjectorClient {
         act(player, sneaking);
     }
 
-    // Sneak-right-clicking a built controller marks it: the projection takes that machine, place and facing, locked,
-    // so the machine can be checked, finished, undone or dismantled from there.
     private static boolean alignToController(EntityPlayer player) {
         MovingObjectPosition hit = Minecraft.getMinecraft().objectMouseOver;
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return false;
@@ -287,8 +316,11 @@ public class ProjectorClient {
         ExtendedFacing facing = tile.getMetaTileEntity() instanceof IAlignment alignment ? alignment.getExtendedFacing()
             : ProjectorOrientation
                 .withFront(initialFacing(id), tile.getFrontFacing(), ProjectorMachines.validFacings(id));
+        // Reading a machine the projection already stands on would replace the tiers and hatches chosen for it.
+        if (plan.machine == id && isMarked(player, hit, facing)) return false;
         ProjectorPlan next = plan.copy();
         next.selectMachine(id);
+        next.clearDesign();
         next.facing = facing;
         next.dimension = player.dimension;
         next.x = hit.blockX;
@@ -301,9 +333,18 @@ public class ProjectorClient {
         ItemStack stack = ProjectorMachines.stackOf(id);
         ProjectorInput.show(
             StatCollector.translateToLocalFormatted(LANG + "aligned", stack == null ? "?" : stack.getDisplayName()),
-            NOTICE_TICKS,
-            true);
+            NOTICE_TICKS);
         return true;
+    }
+
+    private static boolean isMarked(EntityPlayer player, MovingObjectPosition hit, ExtendedFacing facing) {
+        if (!plan.isPlaced() || plan.dimension != player.dimension
+            || facing != plan.facing && facing.getDuplicate() != plan.facing) return false;
+        for (int copy = 0; copy < offsets.length; copy += 3) {
+            if (hit.blockX == plan.x + offsets[copy] && hit.blockY == plan.y + offsets[copy + 1]
+                && hit.blockZ == plan.z + offsets[copy + 2]) return true;
+        }
+        return false;
     }
 
     public static void lockKey(boolean sneaking) {
@@ -345,12 +386,6 @@ public class ProjectorClient {
                     send(next);
                 } else open();
             }
-            case ANCHORED -> {
-                if (sneaking) {
-                    next.state = ProjectorPlan.State.IDLE;
-                    send(next);
-                } else open();
-            }
         }
     }
 
@@ -365,7 +400,6 @@ public class ProjectorClient {
         open();
     }
 
-    // The interface only opens once the server answers, so the chosen spot waits here until then.
     public static int[] takeSpot(int machine) {
         int[] taken = ticks - spotTick <= SPOT_TICKS && machine == spotMachine ? spot : null;
         spot = null;
@@ -379,11 +413,8 @@ public class ProjectorClient {
         placed = plan.isPlaced();
         facing = placed ? plan.facing : followFacing(plan.facing, player);
         int[] single = structure == null ? new int[6] : structure.worldBounds(facing);
-        if (plan.isStacked()) {
-            int[] next = plan.stackOffsets(single);
-            if (structure != null && !ProjectorBuilder.fits(structure, single, next)) next = new int[3];
-            if (!Arrays.equals(next, offsets)) offsets = next;
-        } else if (offsets.length > 3) offsets = new int[3];
+        int[] next = shownOffsets(plan, structure, single);
+        if (!Arrays.equals(next, offsets)) offsets = next;
         int[] all = offsets.length == 3 ? single : ProjectorPlan.stackedBounds(single, offsets);
         if (placed) {
             followed = false;
@@ -406,6 +437,12 @@ public class ProjectorClient {
         followed = visible = true;
     }
 
+    public static int[] shownOffsets(ProjectorPlan plan, ProjectorStructure structure, int[] single) {
+        if (!plan.isStacked()) return SINGLE;
+        int[] stacked = plan.stackOffsets(single);
+        return structure == null || ProjectorBuilder.fits(structure, single, stacked) ? stacked : SINGLE;
+    }
+
     public record Placement(int x, int y, int z, int floating, boolean unloadedGround) {}
 
     public record Aim(int x, int y, int z, boolean ground, ForgeDirection side) {}
@@ -415,8 +452,7 @@ public class ProjectorClient {
         Vec3 start = eye(player), look = player.getLook(1f);
         int reach = ClientConfig.projector.reach;
         MovingObjectPosition hit = trace(mc.theWorld, start, look, reach);
-        int pivotX = plan.centerPivot ? Math.floorDiv(bounds[0] + bounds[3], 2) : 0;
-        int pivotZ = plan.centerPivot ? Math.floorDiv(bounds[2] + bounds[5], 2) : 0;
+        int pivotX = plan.centerPivot ? middle(bounds, 0) : 0, pivotZ = plan.centerPivot ? middle(bounds, 2) : 0;
         boolean onBlock = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
         boolean ground = onBlock && plan.groundSnap;
         ForgeDirection side = onBlock ? ForgeDirection.getOrientation(hit.sideHit) : ForgeDirection.UNKNOWN;
@@ -435,34 +471,26 @@ public class ProjectorClient {
 
     public static Placement followTarget(Minecraft mc, ProjectorPlan plan, int[] bounds) {
         Aim aim = aim(mc, plan, bounds);
-        // Sample terrain under the final footprint, then apply the vertical section alignment.
         int x = plan.chunkSnap[0].align(aim.x + plan.offsetX, bounds[0], bounds[3]);
         int z = plan.chunkSnap[2].align(aim.z + plan.offsetZ, bounds[2], bounds[5]);
-        if (aim.ground) return snap(mc.theWorld, x, z, aim.y, bounds, plan);
+        if (aim.ground) return snap(mc, x, z, aim.y, bounds, plan);
         int y = plan.chunkSnap[1].align(aim.y + plan.verticalOffset, bounds[1], bounds[4]);
         return new Placement(x, y, z, 0, false);
     }
 
-    private static Placement snap(World world, int column, int row, int hitY, int[] bounds, ProjectorPlan plan) {
-        boolean unloadedGround = false;
-        GROUND.fit((bounds[3] - bounds[0] + 1) * (bounds[5] - bounds[2] + 1));
-        int highest = Integer.MIN_VALUE, lowest = Integer.MAX_VALUE;
-        for (int gx = column + bounds[0]; gx <= column + bounds[3]; gx++) {
-            for (int gz = row + bounds[2]; gz <= row + bounds[5]; gz++) {
-                int height = GROUND.height(world, gx, gz);
-                if (height == ProjectorGround.UNLOADED) {
-                    unloadedGround = true;
-                    continue;
-                }
-                highest = Math.max(highest, height);
-                lowest = Math.min(lowest, height);
-            }
-        }
-        if (highest == Integer.MIN_VALUE) highest = lowest = hitY;
-        int base = highest + 1 - bounds[1];
+    private static Placement snap(Minecraft mc, int column, int row, int hitY, int[] bounds, ProjectorPlan plan) {
+        GROUND.survey(
+            mc.theWorld,
+            mc.thePlayer,
+            column + bounds[0],
+            row + bounds[2],
+            column + bounds[3],
+            row + bounds[5],
+            hitY);
+        int base = GROUND.highest + 1 - bounds[1];
         int y = plan.chunkSnap[1].align(base + Math.max(0, plan.verticalOffset), bounds[1], bounds[4]);
         if (y < base) y += 16;
-        return new Placement(column, y, row, y + bounds[1] - (lowest + 1), unloadedGround);
+        return new Placement(column, y, row, y + bounds[1] - (GROUND.lowest + 1), GROUND.unloaded);
     }
 
     public static void chunkReceived(int chunkX, int chunkZ) {
@@ -490,17 +518,20 @@ public class ProjectorClient {
     }
 
     private static void updateCompletion() {
+        // A chunk coming back shows its machines as wrong for a moment, which must not earn a second notice.
+        brokenTicks = CHECK.missing > 0 || CHECK.wrong > 0 ? brokenTicks + 1 : 0;
+        if (brokenTicks >= COMPLETE_TICKS) CHECK.announced = false;
         if (!CHECK.isComplete() || StructureAnimations.ownActive()) {
             completeTicks = 0;
             return;
         }
-        // The projection stays once complete, so the build can still be undone or the machine dismantled.
-        if (++completeTicks != COMPLETE_TICKS) return;
+        if (++completeTicks < COMPLETE_TICKS || CHECK.announced) return;
+        CHECK.announced = true;
         ProjectorInput
-            .show(EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "complete"), NOTICE_TICKS, true);
+            .show(EnumChatFormatting.GREEN + ProjectorInput.lockHint(LANG + "complete", location != 0), NOTICE_TICKS);
     }
 
-    private static void showStatus() {
+    private static String statusText() {
         String text;
         if (structure == null) {
             ProjectorSimulation running = ProjectorStructures.running(plan.settings());
@@ -511,7 +542,7 @@ public class ProjectorClient {
         } else if (tooHigh || tooLow) {
             text = EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + (tooHigh ? "too_high" : "too_low"));
         } else if (!placed) {
-            text = location == 0 ? StatCollector.translateToLocal(LANG + "follow") : ProjectorInput.wornFollowHint();
+            text = ProjectorInput.followHint(location != 0);
             if (floating >= FLOAT_WARNING)
                 text = joined(text, StatCollector.translateToLocalFormatted(LANG + "floating", floating));
             if (unloadedGround) text = joined(text, StatCollector.translateToLocal(LANG + "unloaded_ground"));
@@ -530,14 +561,13 @@ public class ProjectorClient {
             text,
             EnumChatFormatting.RED + StatCollector.translateToLocal(ProjectorHud.LANG + "stack_shrunk")
                 + EnumChatFormatting.WHITE);
-        ProjectorInput.show(text, HUD_TICKS + 5, false);
+        return text;
     }
 
     public static String joined(String first, String second) {
         return StatCollector.translateToLocalFormatted(LANG + "joined", first, second);
     }
 
-    // A stack too big to show or build falls back to one copy.
     public static boolean stackShrunk() {
         return plan != null && plan.isStacked() && offsets.length == 3;
     }
@@ -564,7 +594,6 @@ public class ProjectorClient {
         quoteTick = ticks;
     }
 
-    // What the server last said the build could take of each material, or -1 when that answer is too old.
     public static int quoted(int kind) {
         return ticks - quoteTick > QUOTE_TICKS || !QUOTE.containsKey(kind) ? -1 : QUOTE.get(kind);
     }

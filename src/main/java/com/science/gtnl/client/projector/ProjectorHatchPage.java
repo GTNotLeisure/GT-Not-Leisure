@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
@@ -42,6 +43,7 @@ public class ProjectorHatchPage {
 
     public static final String CASING = "casing";
     private static final String LANG = ProjectorGui.LANG;
+    public static final int NOTICE_TICKS = 60;
     private static final String[] DEPTH = { "back", "", "front" }, SIDE = { "left", "", "right" };
     private static final Map<Object, Integer> REMEMBERED = new HashMap<>();
 
@@ -53,12 +55,22 @@ public class ProjectorHatchPage {
     private ProjectorStructure ordered;
     private int[] spots = new int[0];
     private Supplier<ExtendedFacing> facing;
+    private Consumer<String> full = text -> ProjectorInput.show(text, NOTICE_TICKS);
+    private int version, shownCell;
+    private ProjectorStructure shownStructure;
+    private ProjectorPlan.Settings shownSettings;
+    private ExtendedFacing shownFacing;
+    private LayerStart shownStart;
     private ExtendedFacing placedFor;
     private LayerStart orderedFrom;
     private String[] places = new String[0];
     private int[] layers = new int[0];
     private HatchSlot groupedFor;
     private Map<Object, Map<String, List<Integer>>> grouped = Collections.emptyMap();
+
+    public static void forget() {
+        REMEMBERED.clear();
+    }
 
     public ProjectorHatchPage(Supplier<ProjectorStructure> structure, ProjectorPlan working, IntSupplier selected,
         IntConsumer select) {
@@ -72,6 +84,31 @@ public class ProjectorHatchPage {
     public ProjectorHatchPage facing(Supplier<ExtendedFacing> facing) {
         this.facing = facing;
         return this;
+    }
+
+    public ProjectorHatchPage onFull(Consumer<String> full) {
+        this.full = full;
+        return this;
+    }
+
+    public int version() {
+        ProjectorStructure current = structure.get();
+        ProjectorPlan.Settings settings = working.settings();
+        int cell = selected.getAsInt();
+        ExtendedFacing side = facing.get();
+        LayerStart start = ClientConfig.projector.layerStart;
+        if (current != shownStructure || settings != shownSettings
+            || cell != shownCell
+            || side != shownFacing
+            || start != shownStart) {
+            shownStructure = current;
+            shownSettings = settings;
+            shownCell = cell;
+            shownFacing = side;
+            shownStart = start;
+            version++;
+        }
+        return version;
     }
 
     public void step(int direction) {
@@ -168,7 +205,7 @@ public class ProjectorHatchPage {
         int cell = selected.getAsInt();
         if (current == null || slot == null || kind == null || kind.equals(kind())) return;
         Map<String, List<Integer>> variants = groups(slot).get(kind);
-        int best = remembered(slot, kind, variants);
+        int best = remembered(kind, variants);
         if (best == 0 && variants != null) {
             for (List<Integer> ids : variants.values()) {
                 for (int candidate : ids) {
@@ -177,16 +214,15 @@ public class ProjectorHatchPage {
                 }
             }
         }
-        put(current, cell, best);
+        report(put(current, cell, best) ? 0 : 1);
         if (best > 0) REMEMBERED.put(kind, best);
     }
 
-    private int remembered(HatchSlot slot, Object kind, Map<String, List<Integer>> variants) {
+    private int remembered(Object kind, Map<String, List<Integer>> variants) {
         Integer last = REMEMBERED.get(kind);
         if (last == null || variants == null) return 0;
-        if (accepts(slot, last)) return last;
         List<Integer> ids = ProjectorMachines.prototype(last) == null ? null : variants.get(modelKey(last));
-        return ids == null ? 0 : closest(ids, last);
+        return ids == null ? 0 : ids.contains(last) ? last : closest(ids, last);
     }
 
     public List<Integer> tiers() {
@@ -301,7 +337,7 @@ public class ProjectorHatchPage {
         }
         String own = working.settings()
             .cellChoices()
-            .get(key(current, selected.getAsInt()));
+            .get(current.positionOf(selected.getAsInt()));
         return own != null ? own : working.chosenBlock(choice);
     }
 
@@ -328,18 +364,17 @@ public class ProjectorHatchPage {
         int cell = selected.getAsInt();
         if (current == null || choice == null) return;
         if (!ClientConfig.projector.sameCasing) {
-            working.chooseCell(key(current, cell), blockKey.equals(working.chosenBlock(choice)) ? null : blockKey);
+            String key = blockKey.equals(working.chosenBlock(choice)) ? null : blockKey;
+            if (!working.chooseCell(current.positionOf(cell), key)) full
+                .accept(StatCollector.translateToLocalFormatted(LANG + "cells_full", ProjectorPlan.MAX_CELL_CHOICES));
             return;
         }
-        working.chooseBlock(choice, blockKey);
+        if (!chooseBlock(choice, blockKey)) return;
         int group = current.choiceOf[cell];
         for (long position : working.settings()
             .cellChoices()
             .keySet()) {
-            int other = current.indexOf(
-                ProjectorPlan.unpackA(position),
-                ProjectorPlan.unpackB(position),
-                ProjectorPlan.unpackC(position));
+            int other = current.indexOf(position);
             if (other >= 0 && current.choiceOf[other] == group) working.chooseCell(position, null);
         }
     }
@@ -379,7 +414,13 @@ public class ProjectorHatchPage {
 
     public void chooseBlock(String key) {
         Choice choice = choice();
-        if (choice != null && key != null) working.chooseBlock(choice, key);
+        if (choice != null && key != null) chooseBlock(choice, key);
+    }
+
+    public boolean chooseBlock(Choice choice, String key) {
+        if (working.chooseBlock(choice, key)) return true;
+        full.accept(StatCollector.translateToLocalFormatted(LANG + "choices_full", ProjectorPlan.MAX_CHOICES));
+        return false;
     }
 
     public int groupSize() {
@@ -397,10 +438,7 @@ public class ProjectorHatchPage {
             .cellChoices()
             .entrySet()) {
             long position = entry.getKey();
-            int spot = current.indexOf(
-                ProjectorPlan.unpackA(position),
-                ProjectorPlan.unpackB(position),
-                ProjectorPlan.unpackC(position));
+            int spot = current.indexOf(position);
             Choice choice = current.choiceAt(spot);
             if (choice == null) continue;
             casings.add(
@@ -487,7 +525,6 @@ public class ProjectorHatchPage {
         return ProjectorMachines.stackOf(nearestOfModel(first));
     }
 
-    // Models that join hatches of different names show the one closest to the held hatch.
     private int nearestOfModel(int first) {
         Map<String, List<Integer>> variants = variantsOfHeld();
         List<Integer> ids = variants == null ? null : variants.get(modelKey(first));
@@ -528,7 +565,7 @@ public class ProjectorHatchPage {
         int cell = selected.getAsInt();
         List<Integer> chosen = new ArrayList<>();
         for (int spot : spots(current)) {
-            if (working.hasHatch(roleOf(current, spot), current.rankOf(spot))) chosen.add(spot);
+            if (working.hasHatch(current.positionOf(spot))) chosen.add(spot);
         }
         rows.add(Row.header(StatCollector.translateToLocalFormatted(LANG + "chosen_slots", chosen.size())));
         if (!chosen.isEmpty()) {
@@ -565,10 +602,11 @@ public class ProjectorHatchPage {
     private int heldId() {
         ProjectorStructure current = structure.get();
         int cell = selected.getAsInt();
-        if (current == null || current.slotAt(cell) == null) return -1;
+        HatchSlot slot = current == null ? null : current.slotAt(cell);
+        if (slot == null) return -1;
         // The shown structure lags behind a choice until the new simulation finishes.
-        int chosen = working.hatchAt(roleOf(current, cell), current.rankOf(cell));
-        int id = chosen != ProjectorPlan.CASING ? chosen : current.machines[cell];
+        int chosen = working.hatchAt(current.positionOf(cell));
+        int id = slot.accepts(chosen) ? chosen : current.machines[cell];
         return id > 0 && ProjectorMachines.prototype(id) == null ? -1 : id;
     }
 
@@ -599,37 +637,29 @@ public class ProjectorHatchPage {
     }
 
     private void setModel(ProjectorStructure current, int cell, int id) {
-        put(current, cell, id);
-        REMEMBERED.put(kindKey(id), id);
-        if (!ClientConfig.projector.sameKind) return;
+        int refused = put(current, cell, id) ? 0 : 1;
         Object kind = kindKey(id);
-        for (int spot : spots(current)) {
-            int held = current.machines[spot];
-            if (spot != cell && held != 0 && kind.equals(kindKey(held)) && accepts(current.slotAt(spot), id))
-                put(current, spot, id);
+        REMEMBERED.put(kind, id);
+        if (ClientConfig.projector.sameKind) {
+            for (int spot : spots(current)) {
+                int held = current.machines[spot];
+                if (spot != cell && held != 0
+                    && current.slotAt(spot)
+                        .accepts(id)
+                    && kind.equals(kindKey(held))
+                    && !put(current, spot, id)) refused++;
+            }
         }
+        report(refused);
     }
 
-    private void put(ProjectorStructure current, int cell, int id) {
-        working.setHatch(roleOf(current, cell), current.rankOf(cell), id);
+    private boolean put(ProjectorStructure current, int cell, int id) {
+        return working.setHatch(current.positionOf(cell), id);
     }
 
-    private static String roleOf(ProjectorStructure current, int cell) {
-        HatchSlot slot = current.slotAt(cell);
-        return slot == null ? null : slot.role();
-    }
-
-    private static boolean accepts(HatchSlot slot, int id) {
-        if (slot == null) return false;
-        if (id == 0) return slot.casing() != null;
-        for (int candidate : slot.candidates()) {
-            if (candidate == id) return true;
-        }
-        return false;
-    }
-
-    private static long key(ProjectorStructure current, int cell) {
-        return ProjectorPlan.pack(current.a[cell], current.b[cell], current.c[cell]);
+    private void report(int refused) {
+        if (refused > 0) full
+            .accept(StatCollector.translateToLocalFormatted(LANG + "hatches_full", ProjectorPlan.MAX_HATCHES, refused));
     }
 
     private Map<Object, Map<String, List<Integer>>> groups(HatchSlot slot) {
@@ -675,7 +705,7 @@ public class ProjectorHatchPage {
         return prototype == null ? Integer.valueOf(id) : prototype.getClass();
     }
 
-    // GT gives some hatches of one class different names, such as the auto maintenance hatch, and those are not tiers.
+    // GT gives some hatches of one class different names, such as the auto maintenance hatch; those are not tiers.
     private static String modelKey(int id) {
         String energy = ProjectorEnergyHatches.flowOf(id) == null ? null : ProjectorEnergyHatches.modelOf(id);
         if (energy != null) return energy;

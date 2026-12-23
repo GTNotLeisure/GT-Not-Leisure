@@ -26,7 +26,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
 
 @SideOnly(Side.CLIENT)
-public class StructureRiseAnimation extends StructureMeshTask {
+public class StructureRiseAnimation extends StructureArrivalTask {
 
     public static final int PRE_TICKS = StructureAnimationStyle.RISE_PRE, FLASH_TICKS = 6, SETTLE_TICKS = 14,
         STEAM_GLOW = 0xCBD5E1, STEAM_CORE = 0xF8FAFC;
@@ -36,24 +36,19 @@ public class StructureRiseAnimation extends StructureMeshTask {
     private static final Map<StructureRiseAnimation, Float> ACTIVE_SUSTAIN = new IdentityHashMap<>();
 
     public final int liftTicks, stages;
-    public long lockedTick = -1;
     public int pausedStageMask;
 
     public StructureRiseAnimation(Start start, ByteBuf extra) {
-        super(start);
+        super(start, SETTLE_TICKS);
         liftTicks = Math.max(1, extra.readShort());
         stages = Math.max(1, Math.min(4, extra.readByte()));
-        mesh = wholeMesh();
-        if (start.elapsed() > PRE_TICKS + liftTicks) lockedTick = startTick + PRE_TICKS + liftTicks;
         for (int stage = 0; stage < stages - 1; stage++)
             if (PRE_TICKS + (stage + STAGE_MOVE_FRACTION) / stages * liftTicks < start.elapsed())
                 pausedStageMask |= 1 << stage;
     }
 
     public double linearProgress(double age) {
-        double p = Math.max(0, Math.min(1, (age - PRE_TICKS) / liftTicks));
-        if (placingTick >= 0) p = Math.max(p, Math.min(1, (age - (placingTick - startTick)) / 2));
-        return p;
+        return progress(age, PRE_TICKS, liftTicks);
     }
 
     public double liftHeight(double age) {
@@ -72,29 +67,24 @@ public class StructureRiseAnimation extends StructureMeshTask {
     }
 
     @Override
-    protected void placedInCopy(int placed) {}
-
-    @Override
-    protected boolean settled(long section) {
-        return lockedTick >= 0;
-    }
-
-    @Override
-    protected boolean busy() {
-        return lockedTick < 0 || now() - lockedTick < SETTLE_TICKS;
-    }
-
-    @Override
     protected void releaseOwn() {
         clearRumble();
+        super.releaseOwn();
+    }
+
+    // Tasks stop ticking while paused but still draw, so the tremor is muted and restored from here.
+    @Override
+    protected void frame(double age, double cameraX, double cameraY, double cameraZ) {
+        super.frame(age, cameraX, cameraY, cameraZ);
+        if (ACTIVE_SUSTAIN.containsKey(this)) syncSustain();
     }
 
     @Override
     protected void animate(Minecraft minecraft, double age) {
-        if (lockedTick >= 0) return;
+        if (arrived()) return;
         double p = linearProgress(age);
         if (p >= 1) {
-            lockedTick = now();
+            arrivedTick = now();
             clearRumble();
             sound(centerX, start.originY(), centerZ, SOUND + "lock", 1.1F, 0.72F);
             sound(centerX, start.originY(), centerZ, "random.anvil_land", 1.0F, 0.6F);
@@ -216,28 +206,25 @@ public class StructureRiseAnimation extends StructureMeshTask {
     @Override
     protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
         double cameraZ) {
-        // Tasks stop ticking while paused but still render, so the tremor is muted and restored from here.
-        if (ACTIVE_SUSTAIN.containsKey(this)) syncSustain();
-        if (mesh != null) mesh.compile(StructureAnimations.compileBudget(), this::placed);
         drawMachine(age, cameraX, cameraY, cameraZ);
-        if (lockedTick < 0 || now() - lockedTick < FLASH_TICKS) drawSeam(age, cameraX, cameraY, cameraZ);
+        if (!arrived() || now() - arrivedTick < FLASH_TICKS) drawSeam(age, cameraX, cameraY, cameraZ);
     }
 
     private void drawMachine(double age, double cameraX, double cameraY, double cameraZ) {
-        if (mesh == null || liftHeight(age) <= 0.001) return;
+        if (!laidOut || liftHeight(age) <= 0.001) return;
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ);
         boolean locked = linearProgress(age) >= 1;
         cutOrSeal(locked, true, start.originY() - offsetY - CLIP_MARGIN);
         GL11.glTranslated(0, yOffset(age), 0);
         drawSolid();
-        flash(lockedTick, age, FLASH_TICKS, 0.3F);
+        flash(age, FLASH_TICKS, 0.3F);
         uncut();
         GL11.glPopMatrix();
     }
 
     private void drawSeam(double age, double cameraX, double cameraY, double cameraZ) {
-        float fade = lockedTick < 0 ? 1F : Math.max(0, 1 - (float) (age - (lockedTick - startTick)) / FLASH_TICKS);
+        float fade = arrived() ? Math.max(0, 1 - (float) sinceArrival(age) / FLASH_TICKS) : 1F;
         if (fade <= 0) return;
         double minX = start.originX() - 0.06, maxX = start.originX() + start.sizeX() + 0.06;
         double minZ = start.originZ() - 0.06, maxZ = start.originZ() + start.sizeZ() + 0.06;

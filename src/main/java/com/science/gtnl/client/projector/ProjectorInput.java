@@ -62,20 +62,39 @@ public class ProjectorInput {
     @SubscribeEvent
     public static void key(InputEvent.KeyInputEvent event) {
         Minecraft mc = Minecraft.getMinecraft();
-        boolean rotate = ROTATE.isPressed(), display = DISPLAY.isPressed(), open = OPEN.isPressed(),
-            lock = LOCK.isPressed();
-        if (mc.currentScreen != null || mc.thePlayer == null) return;
-        if (Keyboard.getEventKeyState() && historyKey(Keyboard.getEventKey())) {
-            ItemStack held = mc.thePlayer.getCurrentEquippedItem();
-            if (held != null && held.getItem() instanceof MultiblockProjector && ProjectorClient.location == 0) {
-                restore(Keyboard.getEventKey());
-                return;
+        if (mc.currentScreen == null && mc.thePlayer != null && Keyboard.getEventKeyState()) {
+            int code = Keyboard.getEventKey();
+            if (historyKey(code)) {
+                ItemStack held = mc.thePlayer.getCurrentEquippedItem();
+                if (held != null && held.getItem() instanceof MultiblockProjector && ProjectorClient.location == 0) {
+                    dropPresses();
+                    restore(code);
+                    return;
+                }
             }
+            KeyBinding pickBlock = mc.gameSettings.keyBindPickBlock;
+            if (pickBlock.getKeyCode() > 0 && code == pickBlock.getKeyCode() && pick(mc)) consume(pickBlock);
         }
-        KeyBinding pickBlock = mc.gameSettings.keyBindPickBlock;
-        if (pickBlock.getKeyCode() > 0 && Keyboard.getEventKeyState()
-            && Keyboard.getEventKey() == pickBlock.getKeyCode()
-            && pick(mc)) consume(pickBlock);
+        usePresses(mc);
+    }
+
+    // Presses of a binding on a mouse button only show up here; the key event handler never runs for them.
+    @SubscribeEvent
+    public static void mouse(InputEvent.MouseInputEvent event) {
+        usePresses(Minecraft.getMinecraft());
+    }
+
+    private static void dropPresses() {
+        consume(ROTATE);
+        consume(DISPLAY);
+        consume(OPEN);
+        consume(LOCK);
+    }
+
+    private static void usePresses(Minecraft mc) {
+        boolean rotate = pressed(ROTATE, mc), display = pressed(DISPLAY, mc), open = pressed(OPEN, mc),
+            lock = pressed(LOCK, mc);
+        if (mc.currentScreen != null || mc.thePlayer == null) return;
         if (open) openAnywhere(mc.thePlayer);
         if (lock) ProjectorClient.lockKey(mc.thePlayer.isSneaking());
         ProjectorPlan plan = ProjectorClient.plan;
@@ -87,6 +106,14 @@ public class ProjectorInput {
             else turn(facing -> ProjectorOrientation.rotateY(facing, 1, ProjectorClient.validFacings()));
         }
         if (display) cycleDisplay(plan);
+    }
+
+    // Some mods fire every binding of a shared button, so one sharing use, attack or pick block would act twice.
+    private static boolean pressed(KeyBinding key, Minecraft mc) {
+        int code = key.getKeyCode();
+        return key.isPressed() && (code > 0
+            || code != mc.gameSettings.keyBindUseItem.getKeyCode() && code != mc.gameSettings.keyBindAttack.getKeyCode()
+                && code != mc.gameSettings.keyBindPickBlock.getKeyCode());
     }
 
     @SubscribeEvent
@@ -111,7 +138,6 @@ public class ProjectorInput {
             .firstCellAlong(eye, player.getLook(1.0f), onBlock ? eye.distanceTo(hit.hitVec) : ProjectorClient.REACH);
         if (ghost >= 0 && ghost != hitIndex) return openSpot(check.structure, check.site.local(ghost), null, true);
         int hitCell = hitIndex < 0 ? -1 : check.site.local(hitIndex);
-        // A worn projector leaves real blocks to vanilla pick block, which builders use to take blocks.
         if (!onBlock || ProjectorClient.location != 0 && !player.isSneaking()) return false;
         ItemStack clicked = pickedStack(mc.theWorld, player, hit);
         if (hitCell >= 0) return openSpot(check.structure, hitCell, clicked, false);
@@ -151,15 +177,36 @@ public class ProjectorInput {
         }
     }
 
-    public static String wornFollowHint() {
-        int code = LOCK.getKeyCode();
-        if (code == Keyboard.KEY_NONE)
+    public static String followHint(boolean worn) {
+        if (!worn)
+            return StatCollector.translateToLocalFormatted(ProjectorClient.LANG + "follow", rotateKey(), displayKey());
+        if (LOCK.getKeyCode() == Keyboard.KEY_NONE)
             return StatCollector.translateToLocal(ProjectorClient.LANG + "follow_worn_unbound");
-        String key = GameSettings.getKeyDisplayString(code);
-        return StatCollector.translateToLocalFormatted(ProjectorClient.LANG + "follow_worn", key, key);
+        return StatCollector
+            .translateToLocalFormatted(ProjectorClient.LANG + "follow_worn", keyName(LOCK), rotateKey(), displayKey());
     }
 
-    // Takes the presses the projector handled, so vanilla does not act on them as well.
+    // Right-clicking does nothing for a worn projector.
+    public static String lockHint(String key, boolean worn) {
+        if (!worn) return StatCollector.translateToLocal(key);
+        return LOCK.getKeyCode() == Keyboard.KEY_NONE ? StatCollector.translateToLocal(key + "_worn_unbound")
+            : StatCollector.translateToLocalFormatted(key + "_worn", keyName(LOCK));
+    }
+
+    public static String rotateKey() {
+        return keyName(ROTATE);
+    }
+
+    public static String displayKey() {
+        return keyName(DISPLAY);
+    }
+
+    private static String keyName(KeyBinding key) {
+        int code = key.getKeyCode();
+        return code == Keyboard.KEY_NONE ? StatCollector.translateToLocal(ProjectorClient.LANG + "key_unbound")
+            : GameSettings.getKeyDisplayString(code);
+    }
+
     private static void consume(KeyBinding key) {
         while (key.isPressed()) {}
     }
@@ -175,10 +222,6 @@ public class ProjectorInput {
 
     public static void turn(UnaryOperator<ExtendedFacing> change) {
         ProjectorPlan plan = ProjectorClient.plan;
-        if (plan.state == ProjectorPlan.State.ANCHORED) {
-            hint(ProjectorClient.LANG + "anchored");
-            return;
-        }
         ExtendedFacing next = change.apply(plan.facing);
         if (next == plan.facing) {
             hint(ProjectorClient.LANG + "invalid_facing");
@@ -207,9 +250,8 @@ public class ProjectorInput {
         ProjectorPlan plan = ProjectorClient.plan;
         ProjectorPlan next = plan.copy();
         change.accept(next);
-        ProjectorHistory.open(ProjectorClient.location, plan)
-            .recordMove(next, axis, step);
-        ProjectorClient.send(next);
+        ProjectorHistory history = ProjectorHistory.open(ProjectorClient.location, plan);
+        if (ProjectorClient.send(next)) history.recordMove(next, axis, step);
     }
 
     private static void cycleDisplay(ProjectorPlan plan) {
@@ -223,10 +265,10 @@ public class ProjectorInput {
     }
 
     private static void say(String text) {
-        show(text, SAY_TICKS, true);
+        show(text, SAY_TICKS);
     }
 
-    public static void show(String text, int ticks, boolean fade) {
-        AboveHotbarHUD.renderTextAboveHotbar(EnumChatFormatting.WHITE + text, ticks, true, fade);
+    public static void show(String text, int ticks) {
+        AboveHotbarHUD.renderTextAboveHotbar(EnumChatFormatting.WHITE + text, ticks, true, true);
     }
 }

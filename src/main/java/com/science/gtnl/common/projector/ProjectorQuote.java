@@ -8,17 +8,15 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.ProjectorQuoteResultPacket;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 
-// Tells a player how much of each material the build could take right now, from the same places and in the same way
-// the build takes it, without taking anything.
 public class ProjectorQuote {
 
-    public static final int MAX_KINDS = 1024;
+    public static final int MAX_KINDS = 256;
 
     private ProjectorQuote() {}
 
     public static void answer(EntityPlayerMP player, int location, int[] items, int[] damages, int[] counts) {
         if (!ProjectorServer.QUOTES.pass(player.getUniqueID())) return;
-        ProjectorSupply supply = ProjectorSupply.at(player, location);
+        ProjectorSupply supply = ProjectorSupply.of(player, ProjectorServer.projectorAt(player, location));
         int[] kinds = new int[items.length], available = new int[items.length];
         for (int i = 0; i < items.length; i++) {
             Item item = Item.getItemById(items[i]);

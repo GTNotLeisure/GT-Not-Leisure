@@ -6,7 +6,6 @@ import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.Tessellator;
 
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
@@ -15,6 +14,7 @@ import com.gtnllib.utils.MathUtils;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.packet.StructureAnimationStatePacket;
+import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import cpw.mods.fml.relauncher.Side;
@@ -23,16 +23,14 @@ import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
-// Every dismantle uses this style, after the construction effect of PrototypeEngineering (Circulate233, LGPL-3.0):
-// one piece at a time turns white over its real blocks, fades once they are taken, leaving its outline, and the
-// outlines fade last.
+// Every dismantle uses this. Modelled on the construction effect of PrototypeEngineering (Circulate233, LGPL-3.0).
 @SideOnly(Side.CLIENT)
 public class StructureRevealAnimation extends StructureAnimationTask {
 
     public static final float HOLD = 0.1f, MESH_DELAY = 0.15f, CLEAR_DELAY = 0.3f, MIN_FADE = 0.15f, ABORT_FADE = 0.3f,
         OUTLINE_FADE = 1f, FILL = 0.07f, LINE = 0.9f, GLOW = 0.9f, PIECE_WHITE = 0.25f, PIECE_FADE = 0.3f;
 
-    public final float blinkFade, solidAt;
+    public final float blinkFrom, blinkFade, solidAt;
     public final CompletableFuture<StructureRevealShape> shape;
     public final FloatArrayList progressTimes = new FloatArrayList();
     public final IntArrayList progressValues = new IntArrayList();
@@ -41,26 +39,41 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     public int[] shellLists = new int[0], pieceOutlineLists = new int[0];
     public int outlineList;
     public boolean faded;
+    private float outlineLeft = 1;
     private float[] groupProcessed, covers;
-    private boolean[] visible;
+    private boolean[] chosen;
     private int[] groupCursor, turnOf, groupOfTurn;
     private int controllerGroup = -1, turns;
 
     public StructureRevealAnimation(Start start, ByteBuf extra) {
+        this(start, 0, extra.readFloat(), extra.readFloat());
+    }
+
+    private StructureRevealAnimation(Start start, float blinkFrom, float blinkFade, float hold) {
         super(start);
-        blinkFade = extra.readFloat();
-        solidAt = blinkFade + extra.readFloat();
+        this.blinkFrom = blinkFrom;
+        this.blinkFade = blinkFade;
+        solidAt = blinkFade + hold;
         int sizeX = start.sizeX(), sizeY = start.sizeY(), sizeZ = start.sizeZ();
         byte[] kinds = start.kinds(), kindLayers = StructurePlaceLayers.ofKinds(start.items());
-        boolean byPiece = reversed;
+        boolean byPiece = reversed, placedByPiece = start.style() == StructureAnimationStyle.REVEAL;
         shape = CompletableFuture.supplyAsync(() -> {
             try {
-                return new StructureRevealShape(sizeX, sizeY, sizeZ, kinds, kindLayers, byPiece);
+                return new StructureRevealShape(sizeX, sizeY, sizeZ, kinds, kindLayers, byPiece, placedByPiece);
             } catch (Exception failure) {
                 ScienceNotLeisure.LOG.error("Projector build shape could not be read", failure);
                 return null;
             }
         });
+    }
+
+    public static StructureRevealAnimation standIn(Start start, float blinkFrom) {
+        float blinkFade = StructureAnimationStyle.revealTicks(start.cells()) / 2f / TICKS_PER_SECOND;
+        return new StructureRevealAnimation(
+            start,
+            blinkFrom,
+            blinkFade,
+            start.placingTick() / (float) TICKS_PER_SECOND - blinkFade);
     }
 
     public float seconds() {
@@ -76,7 +89,6 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         return built != null && compiled >= lists(built) ? built : null;
     }
 
-    // A shell for each piece, the outline, then an outline for each piece when the shape has them.
     private static int lists(StructureRevealShape built) {
         return built.groups + 1 + built.pieceOutlines.length;
     }
@@ -94,7 +106,7 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         if (state == StructureAnimationStatePacket.DONE || state == StructureAnimationStatePacket.ABORTED) endAt = now;
     }
 
-    // An aborted or stalled build fades out rather than vanishing.
+    // aborted and timedOut() are left out on purpose: such a build fades out instead of vanishing.
     @Override
     public boolean expired(Minecraft minecraft) {
         return shape.isDone() && shape.getNow(null) == null || minecraft.theWorld == null
@@ -114,9 +126,6 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         }
     }
 
-    // A piece starts fading once the progress packet covering its last cell has arrived, plus time for the client to
-    // rebuild the chunk meshes under it, and the pieces finish one after another in the server's order even when it
-    // was quicker.
     public float cover(StructureRevealShape built, int group, float t) {
         if (reversed) return dismantleCover(built, group, t);
         float fadeStart = solid() + HOLD, processed = processedAt(built, group);
@@ -129,9 +138,6 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         return aborted ? Math.min(cover, abortCover(t)) : cover;
     }
 
-    // A dismantle takes the pieces from the last one down, skipping empty ones as the server does, one at a time: a
-    // piece turns white once the piece before it is gone, the server takes it while it is white, and it fades once
-    // the blocks under it have had time to vanish. A piece taken before the shell could be drawn stays bare.
     private float dismantleCover(StructureRevealShape built, int group, float t) {
         int turn = dismantleTurn(built, group);
         float from = turn == 0 ? whiteAt : processedAt(built, groupOfTurn[turn - 1]);
@@ -146,7 +152,7 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         return 1 - MathUtils.clampUnit((t - endAt) / ABORT_FADE);
     }
 
-    // The place of a piece among the pieces with blocks, in the order the server takes them down.
+    // Must match the order in which the server takes the pieces: from the last one down, skipping empty ones.
     private int dismantleTurn(StructureRevealShape built, int group) {
         if (turnOf == null) {
             turnOf = new int[built.groups];
@@ -159,9 +165,7 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         return turnOf[group];
     }
 
-    // When the server reported this piece placed, or -1. The piece holding the controller waits for the end, because
-    // the server places the controller last whatever the order. A dismantle takes the cells in reverse order, so a
-    // piece is gone once the count reaches its first cell. Each piece is looked up once.
+    // The server places the controller last whatever the order, so the piece holding it waits for DONE.
     private float processedAt(StructureRevealShape built, int group) {
         if (groupProcessed == null) {
             groupProcessed = new float[built.groups];
@@ -192,30 +196,38 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         outlineList = 0;
     }
 
-    // The server starts taking blocks once the shell of the first piece has turned fully white.
     @Override
     public boolean prepared() {
         return ready() != null && whiteAt >= 0 && seconds() - whiteAt >= PIECE_WHITE;
     }
 
+    // The fade is worked out here and not in render, so it goes on and ends while the player looks away.
     @Override
-    protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
-        double cameraZ) {
+    protected void frame(double age, double cameraX, double cameraY, double cameraZ) {
         compileStep();
         StructureRevealShape built = ready();
         if (built == null) return;
         float t = (float) (age / TICKS_PER_SECOND);
         if (reversed && whiteAt < 0) whiteAt = seconds();
+        if (reversed || aborted || t >= solid()) faded = fade(built, t);
+    }
+
+    @Override
+    protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
+        double cameraZ) {
+        StructureRevealShape built = ready();
+        if (built == null) return;
+        float t = (float) (age / TICKS_PER_SECOND);
         GL11.glTranslated(start.originX() - cameraX, start.originY() - cameraY, start.originZ() - cameraZ);
         prepare();
         if (!reversed && t < solid()) hologram(t);
-        else faded = solid(built, t);
+        else covered(built);
     }
 
     @Override
     public float glow(double age) {
         float t = (float) (age / TICKS_PER_SECOND);
-        return !reversed && ready() != null && t < solid() ? blink(t) * GLOW : 0;
+        return !reversed && !aborted && ready() != null && t < solid() ? blink(t) * GLOW : 0;
     }
 
     @Override
@@ -242,7 +254,7 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     }
 
     private float blink(float t) {
-        return Math.max(0, 1 - t / blinkFade);
+        return Math.max(0, 1 - Math.max(0, t - blinkFrom) / blinkFade);
     }
 
     private static void depthOnly(int[] lists, boolean[] include) {
@@ -257,54 +269,53 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         GL14.glBlendColor(value, value, value, 1);
     }
 
-    // No real blocks yet: shells sit slightly behind the outline so the lines pass the depth test, and every pixel is
-    // covered once so the white fades evenly instead of lingering where faces overlap.
+    // Depth goes first so that every pixel is whitened once; overlapping faces would add up otherwise.
     private void hologram(float t) {
         GL11.glPolygonOffset(1, 1);
         depthOnly(shellLists, null);
-        // Both contributions use additive blending over the same depth-tested shell.
-        constant(FILL + blink(t));
+        float left = aborted ? abortCover(t) : 1;
+        constant((FILL + blink(t)) * left);
         for (int list : shellLists) GL11.glCallList(list);
-        outline(LINE);
+        outline(LINE * left);
     }
 
-    // Real blocks are being placed underneath: shells are pulled in front of their faces and added over them, so a
-    // fading piece looks over-exposed rather than see-through.
-    private boolean solid(StructureRevealShape built, float t) {
+    private boolean fade(StructureRevealShape built, float t) {
         boolean any = false;
         for (int g = 0; g < built.groups; g++) {
             covers[g] = cover(built, g, t);
-            visible[g] = covers[g] > 0;
-            any |= visible[g];
+            any |= covers[g] > 0;
+        }
+        if (!reversed || aborted) return !any && endAt >= 0;
+        if (!any && endAt >= 0 && clearedAt < 0) clearedAt = t;
+        outlineLeft = clearedAt < 0 ? 1 : 1 - MathUtils.clampUnit((t - clearedAt) / OUTLINE_FADE);
+        return outlineLeft <= 0;
+    }
+
+    private void covered(StructureRevealShape built) {
+        boolean any = false;
+        for (int g = 0; g < built.groups; g++) {
+            chosen[g] = covers[g] > 0;
+            any |= chosen[g];
         }
         if (any) {
             GL11.glPolygonOffset(-1, -1);
-            depthOnly(shellLists, visible);
+            depthOnly(shellLists, chosen);
             for (int g = 0; g < built.groups; g++) {
-                if (!visible[g]) continue;
+                if (!chosen[g]) continue;
                 constant(covers[g]);
                 GL11.glCallList(shellLists[g]);
             }
         }
-        if (!reversed || aborted) return !any && endAt >= 0;
-        // A dismantle leaves each piece's outline where its shell has faded; once every shell has faded, the outlines
-        // fade together.
-        if (!any && endAt >= 0 && clearedAt < 0) clearedAt = t;
-        float left = clearedAt < 0 ? 1 : 1 - MathUtils.clampUnit((t - clearedAt) / OUTLINE_FADE);
-        if (left <= 0) return true;
-        boolean[] gone = visible;
-        for (int g = 0; g < built.groups; g++) gone[g] = processedAt(built, g) >= 0;
-        // As in the hologram, the gone pieces' shells sit just behind their outlines in depth alone, so only the near
-        // lines show.
+        if (!reversed || aborted || outlineLeft <= 0) return;
+        for (int g = 0; g < built.groups; g++) chosen[g] = processedAt(built, g) >= 0;
         GL11.glPolygonOffset(1, 1);
-        depthOnly(shellLists, gone);
+        depthOnly(shellLists, chosen);
         GL11.glLineWidth(2f);
         for (int g = 0; g < built.groups; g++) {
-            if (!gone[g]) continue;
-            constant(LINE * left * (1 - covers[g]));
+            if (!chosen[g]) continue;
+            constant(LINE * outlineLeft * (1 - covers[g]));
             GL11.glCallList(pieceOutlineLists[g]);
         }
-        return false;
     }
 
     private void outline(float strength) {
@@ -316,14 +327,13 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     private void compileStep() {
         StructureRevealShape built = shape.getNow(null);
         if (built == null) return;
-        do compileList(built); while (compiled < lists(built) && StructureAnimations.compileBudget() > 0);
+        while (compiled < lists(built) && StructureAnimations.compileBudget() > 0) compileList(built);
     }
 
     private void compileList(StructureRevealShape built) {
-        if (compiled >= lists(built)) return;
         if (shellLists.length == 0) {
             covers = new float[built.groups];
-            visible = new boolean[built.groups];
+            chosen = new boolean[built.groups];
             shellLists = new int[built.groups];
             pieceOutlineLists = new int[built.pieceOutlines.length];
         }
@@ -337,14 +347,9 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     }
 
     private static int compile(FloatArrayList vertices, int mode) {
-        Tessellator tessellator = Tessellator.instance;
-        int list = GL11.glGenLists(1);
-        GL11.glNewList(list, GL11.GL_COMPILE);
-        tessellator.startDrawing(mode);
-        for (int i = 0; i < vertices.size(); i += 3)
-            tessellator.addVertex(vertices.getFloat(i), vertices.getFloat(i + 1), vertices.getFloat(i + 2));
-        tessellator.draw();
-        GL11.glEndList();
-        return list;
+        return displayList(mode, tessellator -> {
+            for (int i = 0; i < vertices.size(); i += 3)
+                tessellator.addVertex(vertices.getFloat(i), vertices.getFloat(i + 1), vertices.getFloat(i + 2));
+        });
     }
 }

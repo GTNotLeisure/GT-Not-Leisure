@@ -20,7 +20,6 @@ public class StructureAnimationStartPacket extends ClientboundPacket {
         int controllerZ, int facing, StructureAnimationStyle style, int cells, int placingTick, boolean own,
         int elapsed, boolean reversed) {
 
-        // The same build for another receiver: whether it is theirs, and how many ticks ago it started.
         public Start as(boolean own, int elapsed) {
             return new Start(
                 job,
@@ -175,6 +174,7 @@ public class StructureAnimationStartPacket extends ClientboundPacket {
     public void handleClient(Minecraft minecraft) {
         Start received = start;
         byte[] payload = extra;
-        runInWorld(minecraft, () -> StructureAnimations.start(received, payload));
+        // A viewer who changes worlds gets this while the new world still loads, where runInWorld would drop it.
+        minecraft.func_152344_a(() -> StructureAnimations.start(received, payload));
     }
 }

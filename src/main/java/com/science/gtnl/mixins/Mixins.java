@@ -130,6 +130,10 @@ public enum Mixins implements IMixins {
         .addCommonMixins("minecraft.MixinPlayerManagerProjector")
         .setPhase(Phase.EARLY)),
 
+    PROJECTOR_LIGHT(new MixinBuilder("Projector works out the light once its blocks stand")
+        .addCommonMixins("minecraft.MixinWorldProjectorLight")
+        .setPhase(Phase.EARLY)),
+
     FLOATING_WINDOW_HOST_TOOLTIP(new MixinBuilder("Floating window host tooltip layering")
         .addClientMixins("minecraft.AccessorGuiScreen", "minecraft.MixinFloatingWindowHostTooltip")
         .setPhase(Phase.EARLY)),
@@ -223,6 +227,7 @@ public enum Mixins implements IMixins {
             "gregtech.MixinGTShapedRecipe",
             "gregtech.MixinGTShapelessRecipe",
             "gregtech.MixinItemMachinesProjector",
+            "gregtech.MixinGTStructureUtility",
             "gregtech.MixinGTUtility",
             "gregtech.MixinGTUtil",
             "gregtech.MixinAssemblyLineUtils",

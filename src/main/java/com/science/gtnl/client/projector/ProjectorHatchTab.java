@@ -9,6 +9,7 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.overlay;
 import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -42,11 +43,15 @@ public class ProjectorHatchTab {
 
     private static final String LANG = ProjectorGui.LANG;
     private static final int HEADER_HEIGHT = 26, CARD_HEIGHT = HEADER_HEIGHT + 5 * ROW + 2, NAME_Y = 9, TEXT_INSET = 17,
-        ICON_WIDTH = 19;
+        ICON_WIDTH = 19, NEVER = -1;
 
     private final ProjectorGui gui;
     private final ProjectorHatchPage hatches;
-    private final IconRowList hatchList = new IconRowList(this::hatchRows);
+    private final IconRowList hatchList = new IconRowList(this::shownRows);
+    private final ItemDrawable spotIcon = new ItemDrawable();
+    private List<Row> rows = Collections.emptyList();
+    private int rowsVersion = NEVER;
+    private boolean rowsOutlined, rowsMerged;
 
     public ProjectorHatchTab(ProjectorGui gui) {
         this.gui = gui;
@@ -120,10 +125,15 @@ public class ProjectorHatchTab {
             .child(hatchList.size(width, height - CARD_HEIGHT - 4));
     }
 
-    // The choices follow the selected spot, so they are read again on every update.
-    private static <T> CycleDropdown<T> live(CycleDropdown<T> dropdown, Supplier<List<T>> choices) {
+    private <T> CycleDropdown<T> live(CycleDropdown<T> dropdown, Supplier<List<T>> choices) {
+        int[] shown = { NEVER };
         dropdown.menuWidth(MENU_WIDTH)
-            .onUpdateListener(widget -> widget.choices(choices.get()), true);
+            .onUpdateListener(widget -> {
+                int version = hatches.version();
+                if (shown[0] == version) return;
+                shown[0] = version;
+                widget.choices(choices.get());
+            }, true);
         return dropdown;
     }
 
@@ -171,6 +181,18 @@ public class ProjectorHatchTab {
                     first == null ? null : hatches.variantIcon(first),
                     first == null ? "" : hatches.variantLabel(first))),
             hatches::variants);
+    }
+
+    private List<Row> shownRows() {
+        boolean outlined = ClientConfig.projector.hatchOutlines, merged = ClientConfig.projector.mergeOutlines;
+        int version = hatches.version();
+        if (version != rowsVersion || outlined != rowsOutlined || merged != rowsMerged) {
+            rowsVersion = version;
+            rowsOutlined = outlined;
+            rowsMerged = merged;
+            rows = hatchRows();
+        }
+        return rows;
     }
 
     private List<Row> hatchRows() {
@@ -235,7 +257,8 @@ public class ProjectorHatchTab {
             String shown = trim(name, right - left - countWidth - iconWidth);
             int group = iconWidth + font.getStringWidth(shown);
             int start = Math.max(left, Math.min(left + (right - left - group) / 2, right - countWidth - group));
-            if (icon != null) new ItemDrawable(icon).draw(context, start, 5, 16, 16, widgetTheme.getTheme());
+            if (icon != null) spotIcon.setItem(icon)
+                .draw(context, start, 5, 16, 16, widgetTheme.getTheme());
             AE2Draw.text(shown, start + iconWidth, NAME_Y, gui.look.listText(), false);
             if (!count.isEmpty()) AE2Draw.text(count, right - countWidth + 3, NAME_Y, gui.muted, false);
         }

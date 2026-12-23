@@ -43,8 +43,7 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
                 new ListRow(() -> StatCollector.translateToLocalFormatted(LANG + "snap_axis", AXES[axis])).width(width)
                     .control(
                         ProjectorWidgets.mode(mode, step -> preview.cycleSnap(axis, step))
-                            .available(
-                                () -> gui.working.state != ProjectorPlan.State.ANCHORED && gui.working.hasMachine())
+                            .available(gui.working::hasMachine)
                             .tooltipAutoUpdate(true)
                             .tooltipBuilder(lines -> {
                                 lines.addLine(mode.get());

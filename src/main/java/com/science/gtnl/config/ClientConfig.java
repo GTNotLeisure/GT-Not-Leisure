@@ -353,6 +353,17 @@ public class ClientConfig {
     @DefaultBoolean(true)
     public static boolean structureLandingShake = true;
 
+    public enum OtherAnimations {
+        FULL,
+        SIMPLE,
+        OFF
+    }
+
+    @Comment("Build animations of other players. FULL: as they see them; SIMPLE: the plain reveal instead of their style; OFF: only your own builds are animated")
+    @LangKey("gtnl.gui.config.client.structure_animations_of_others")
+    @DefaultEnum("FULL")
+    public static OtherAnimations structureAnimationsOfOthers = OtherAnimations.FULL;
+
     public static final Projector projector = new Projector();
 
     @Comment("Multiblock projector")

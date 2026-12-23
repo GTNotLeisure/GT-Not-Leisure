@@ -44,6 +44,7 @@ public class ProjectorSimulationWorld extends World {
     public boolean outOfHeight;
     public final LongOpenHashSet positions = new LongOpenHashSet();
     private boolean changed;
+    private Chunk last;
 
     public ProjectorSimulationWorld() {
         super(new EmptySaveHandler(), "GTNLProjectorSimulation", SETTINGS, new WorldProviderSurface(), new Profiler());
@@ -61,6 +62,12 @@ public class ProjectorSimulationWorld extends World {
     }
 
     @Override
+    public Chunk getChunkFromChunkCoords(int x, int z) {
+        if (last == null || last.xPosition != x || last.zPosition != z) last = super.getChunkFromChunkCoords(x, z);
+        return last;
+    }
+
+    @Override
     public boolean blockExists(int x, int y, int z) {
         if (y >= 0 && y < 256) return true;
         outOfHeight = true;
@@ -74,7 +81,8 @@ public class ProjectorSimulationWorld extends World {
             return false;
         }
         boolean wasAir = getBlock(x, y, z) == Blocks.air;
-        boolean result = super.setBlock(x, y, z, block, meta, flags);
+        // Items place the flowing kind, but some machines accept only still lava.
+        boolean result = super.setBlock(x, y, z, ProjectorBlocks.source(block), meta, flags);
         if (result) {
             changed = true;
             if (wasAir != (block == Blocks.air)) placed += wasAir ? 1 : -1;
@@ -109,7 +117,6 @@ public class ProjectorSimulationWorld extends World {
     @Override
     public void updateEntities() {}
 
-    // Only updateEntities drops removed tile entities from the loaded list, and it never runs here.
     public void dropRemovedTileEntities() {
         loadedTileEntityList.removeIf(tile -> ((TileEntity) tile).isInvalid());
     }

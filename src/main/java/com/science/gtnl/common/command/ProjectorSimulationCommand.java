@@ -35,7 +35,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 public class ProjectorSimulationCommand extends CommandBase {
 
     public static final String PROBE_ENVIRONMENT = "GTNL_PROJECTOR_PROBE", REPORT = "projector-probe",
-        TIER_REPORT = "projector-tiers", TIERS = "tiers";
+        TIER_REPORT = "projector-tiers", TIERS = "tiers", SLICES = "slices";
     public static final int MAX_LISTED_CELLS = 3;
 
     private record Row(int id, String name, ProjectorStructure structure) {}
@@ -47,7 +47,8 @@ public class ProjectorSimulationCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/gtnl_projector_sim <machine id|all> [hatch tier] | /gtnl_projector_sim tiers <machine id|all>";
+        return "/gtnl_projector_sim <machine id|all> [hatch tier] | /gtnl_projector_sim tiers <machine id|all>"
+            + " | /gtnl_projector_sim slices";
     }
 
     @Override
@@ -63,6 +64,10 @@ public class ProjectorSimulationCommand extends CommandBase {
             sender.addChatMessage(
                 new ChatComponentText(
                     "all".equals(args[1]) ? checkAllTiers() : tierLine(tierProblems(parseInt(sender, args[1])))));
+            return;
+        }
+        if (SLICES.equals(args[0])) {
+            sender.addChatMessage(new ChatComponentText(checkSlices()));
             return;
         }
         int tier = args.length > 1 ? parseIntBounded(sender, args[1], 0, ProjectorPlan.MAX_HATCH_TIER)
@@ -96,8 +101,9 @@ public class ProjectorSimulationCommand extends CommandBase {
         public void onServerTick(TickEvent.ServerTickEvent event) {
             if (done || event.phase != TickEvent.Phase.END) return;
             done = true;
-            String result = TIERS.equals(System.getenv(PROBE_ENVIRONMENT)) ? checkAllTiers()
-                : runAll(ProjectorPlan.DEFAULT_HATCH_TIER);
+            String mode = System.getenv(PROBE_ENVIRONMENT);
+            String result = TIERS.equals(mode) ? checkAllTiers()
+                : SLICES.equals(mode) ? checkSlices() : runAll(ProjectorPlan.DEFAULT_HATCH_TIER);
             ScienceNotLeisure.LOG.info("[projector-probe] {}", result);
             MinecraftServer.getServer()
                 .initiateShutdown();
@@ -146,6 +152,23 @@ public class ProjectorSimulationCommand extends CommandBase {
         return summary + " -> " + file.getAbsolutePath();
     }
 
+    private static String checkSlices() {
+        List<Integer> different = new ArrayList<>();
+        int machines = 0;
+        for (int id : ProjectorMachines.supported()) {
+            machines++;
+            ProjectorPlan plan = new ProjectorPlan();
+            plan.selectMachine(id);
+            ProjectorStructure whole = ProjectorSimulation.run(plan.settings());
+            ProjectorSimulation sliced = new ProjectorSimulation(plan.settings(), Integer.MAX_VALUE);
+            while (!sliced.step(1)) {}
+            ProjectorStructure result = sliced.result();
+            if (signature(whole) != signature(result) || whole.formed != result.formed
+                || !whole.failure.equals(result.failure)) different.add(id);
+        }
+        return "compared " + machines + " machines, different when sliced: " + different;
+    }
+
     private static String tierLine(List<String> problems) {
         return problems.isEmpty() ? "ok" : String.join("; ", problems);
     }
@@ -180,8 +203,6 @@ public class ProjectorSimulationCommand extends CommandBase {
             file.getAbsolutePath());
     }
 
-    // Builds the machine once per tier of every channel and checks that the structure worked out without a tier set
-    // still takes each of those blocks as its own, the way a dismantle judges them.
     private static List<String> tierProblems(int id) {
         List<String> problems = new ArrayList<>();
         if (!ProjectorMachines.isSupported(id)) {

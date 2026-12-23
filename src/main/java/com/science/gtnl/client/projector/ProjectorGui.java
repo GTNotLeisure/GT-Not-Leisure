@@ -8,7 +8,11 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
 import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.text;
 
+import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.StringJoiner;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
@@ -17,8 +21,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import org.lwjgl.input.Keyboard;
 
@@ -39,6 +45,7 @@ import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.AE2Theme;
 import com.gtnllib.gui.theme.PaletteThemes;
@@ -64,6 +71,7 @@ import com.science.gtnl.common.projector.ProjectorServer;
 import com.science.gtnl.common.projector.ProjectorSimulation;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
+import com.science.gtnl.common.projector.ProjectorStructure.Problem;
 import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ClientConfig.Projector.LayerStart;
 import com.science.gtnl.config.ConfigRegistry;
@@ -81,7 +89,7 @@ public class ProjectorGui extends ModularPanel {
     private static final int WIDTH = MultiblockProjector.GUI_WIDTH, HEIGHT = MultiblockProjector.GUI_HEIGHT;
     private static final int BODY_LEFT = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP,
         BODY_RIGHT = AE2Theme.PAGE_TAB_SIZE - AE2Theme.PAGE_TAB_INSET, PAD = 8, TOP = 6, TABS_TOP = 22,
-        STATUS_INSET = 5, REFRESH_TICKS = 20, NOTICE_MILLIS = 3000;
+        STATUS_INSET = 5, REFRESH_TICKS = 20, NOTICE_MILLIS = 3000, DESIGNS_KEPT = 16, SENT_KEPT = 4;
     private static final int CONTENT_WIDTH = WIDTH - BODY_LEFT - BODY_RIGHT - 2 * PAD,
         CONTENT_HEIGHT = HEIGHT - TOP - PAD, BODY_HEIGHT = CONTENT_HEIGHT - LINE - 4;
     public static final int RIGHT_WIDTH = 176, PAGE_HEIGHT = BODY_HEIGHT - LINE - BUTTON - 8;
@@ -89,6 +97,13 @@ public class ProjectorGui extends ModularPanel {
     private static final String[] TAB_NAMES = { "tab_machines", "tab_parameters", "tab_hatches", "tab_materials",
         "settings", "tab_chunks" };
     private static final AE2Icon[] TAB_ICONS = { AE2Icon.BLOCK, AE2Icon.EDIT, AE2Icon.PROCESSOR, AE2Icon.FILE };
+    private static final Map<Integer, ProjectorPlan> DESIGNS = new LinkedHashMap<>(16, 0.75f, true) {
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Integer, ProjectorPlan> eldest) {
+            return size() > DESIGNS_KEPT;
+        }
+    };
     private static LayerStart lastLayerStart;
     private static int lastPage = -1, lastLayerMachine, lastLayer = ProjectorPreviewWidget.ALL_LAYERS;
 
@@ -100,6 +115,9 @@ public class ProjectorGui extends ModularPanel {
     public boolean configChanged;
     private final int location;
     private final ProjectorPlan stored;
+    private ProjectorPlan placement;
+    private final ArrayDeque<NBTTagCompound> sent = new ArrayDeque<>();
+    private NBTTagCompound seen;
     private final ProjectorHistory history;
     private String themeId;
     private final ProjectorPreviewWidget preview;
@@ -124,11 +142,12 @@ public class ProjectorGui extends ModularPanel {
             : index == player.inventory.currentItem ? 0 : index + 1;
         stored = ProjectorPlan.read(data.getUsedItemStack());
         working = stored.copy();
+        seen = planTag(data.getUsedItemStack());
         history = ProjectorHistory.open(location, working);
         positionedMachine = stored.machine;
         machines = new ProjectorMachineTab(this);
         refreshInventory(player);
-        if (!working.hasMachine() && machines.firstCarried() > 0) selectMachine(machines.firstCarried());
+        if (!working.hasMachine() && machines.firstCarried() > 0) switchMachine(machines.firstCarried());
         page = !working.hasMachine() ? MACHINES : lastPage >= 0 ? lastPage : PARAMETERS;
         int[] spot = ProjectorClient.takeSpot(working.machine);
         if (spot != null) {
@@ -146,7 +165,8 @@ public class ProjectorGui extends ModularPanel {
         if (working.machine == lastLayerMachine && ClientConfig.projector.layerStart == lastLayerStart)
             preview.restoreLayer(lastLayer);
         hatches = new ProjectorHatchPage(this::structure, working, this::selectedCell, this::select)
-            .facing(preview::previewFacing);
+            .facing(preview::previewFacing)
+            .onFull(this::warn);
         buildContent();
     }
 
@@ -204,7 +224,6 @@ public class ProjectorGui extends ModularPanel {
     }
 
     public int parameterRowWidth() {
-        // Vanilla draws the scrollbar inside the well. AE2 already reserves a separate column.
         return Math.min(wellWidth, RIGHT_WIDTH - look.scrollbarWidth());
     }
 
@@ -250,16 +269,12 @@ public class ProjectorGui extends ModularPanel {
                 Flow.row()
                     .size(PREVIEW_WIDTH, BUTTON)
                     .childPadding(2)
-                    .child(new IconButton(() -> AE2Icon.REMOVE, () -> {
+                    .child(layerButton(AE2Icon.REMOVE, () -> {
                         if (GuiScreen.isShiftKeyDown()) preview.showAllLayers();
                         else preview.stepLayer(-1);
-                    }).repeat()
-                        .available(() -> !preview.showsChunks())
-                        .addTooltipLine(IKey.lang(LANG + "all_layers_hint")))
+                    }).tooltipBuilder(lines -> lines.addLine(IKey.lang(LANG + "all_layers_hint"))))
                     .child(new LayerLabel())
-                    .child(
-                        new IconButton(() -> AE2Icon.ADD, () -> preview.stepLayer(1)).repeat()
-                            .available(() -> !preview.showsChunks()))
+                    .child(layerButton(AE2Icon.ADD, () -> preview.stepLayer(1)))
                     .child(
                         ProjectorWidgets
                             .mode(
@@ -268,6 +283,21 @@ public class ProjectorGui extends ModularPanel {
                                 this::cycleDisplay)
                             .expanded()
                             .height(BUTTON)));
+    }
+
+    private IconButton layerButton(AE2Icon icon, Runnable step) {
+        return new IconButton(() -> icon, step).repeat()
+            .available(this::canStepLayers)
+            .tooltipAutoUpdate(true)
+            .tooltipBuilder(lines -> {
+                if (!preview.canSlice()) lines.addLine(
+                    EnumChatFormatting.RED
+                        + StatCollector.translateToLocalFormatted(LANG + "too_big_to_slice", FxBlockMesh.MAX_BLOCKS));
+            });
+    }
+
+    private boolean canStepLayers() {
+        return !preview.showsChunks() && preview.canSlice();
     }
 
     private IWidget sideColumn() {
@@ -375,7 +405,7 @@ public class ProjectorGui extends ModularPanel {
 
         @Override
         public boolean onMouseScroll(UpOrDown direction, int amount) {
-            if (preview.showsChunks()) return false;
+            if (!canStepLayers()) return false;
             preview.stepLayer(direction.modifier);
             return true;
         }
@@ -386,7 +416,7 @@ public class ProjectorGui extends ModularPanel {
             hasSelection = false;
             materials.focusKind = -1;
             working.offsetX = working.offsetZ = 0;
-            if (working.hasMachine() && working.state != ProjectorPlan.State.ANCHORED) {
+            if (working.hasMachine()) {
                 ExtendedFacing initial = ProjectorClient.initialFacing(working.machine);
                 if (initial != working.facing) ProjectorClient.reorient(working, initial, structure());
             }
@@ -515,7 +545,7 @@ public class ProjectorGui extends ModularPanel {
     public void onUpdate() {
         super.onUpdate();
         if (!getContext().isFocused()) ProjectorHistory.finishTyping();
-        // Replace themed widgets after input dispatch, keeping the plan and preview mesh alive.
+        // Rebuild here and not in the theme switch: a widget must not be removed while it handles its own click.
         if (!Objects.equals(themeId, ScreenThemes.projector())) {
             removeAll();
             getScreen().useTheme(ScreenThemes.projector());
@@ -524,7 +554,9 @@ public class ProjectorGui extends ModularPanel {
             themeMenus();
             scheduleResize();
         }
-        if (++ticks % REFRESH_TICKS == 0) refreshInventory(Minecraft.getMinecraft().thePlayer);
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        takeServerEdits(player);
+        if (++ticks % REFRESH_TICKS == 0) refreshInventory(player);
         if (activePage() == MATERIALS) materials.tick(ticks);
     }
 
@@ -538,7 +570,31 @@ public class ProjectorGui extends ModularPanel {
         preview.release();
         if (configChanged || hatches.configChanged() || settings.changed()) ConfigRegistry.save(ClientConfig.class);
         if (working.isPlaced() && working.machine != positionedMachine) working.state = ProjectorPlan.State.FOLLOW;
-        if (edited()) ProjectorClient.send(location, working);
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        if (player != null) takeServerEdits(player);
+        sendEdits();
+    }
+
+    private static NBTTagCompound planTag(ItemStack stack) {
+        NBTTagCompound tag = stack == null ? null : stack.getTagCompound();
+        return tag == null || !tag.hasKey(ProjectorPlan.TAG) ? null : tag.getCompoundTag(ProjectorPlan.TAG);
+    }
+
+    // A machine reading may end while this is open; without the merge the next edit would undo its result.
+    private void takeServerEdits(EntityPlayer player) {
+        ItemStack stack = ProjectorServer.projectorAt(player, location);
+        NBTTagCompound tag = planTag(stack);
+        if (tag == null || tag == seen) return;
+        ProjectorPlan read = sent.contains(tag) ? stored : ProjectorPlan.read(stack);
+        boolean changed = read.machine == stored.machine && !read.settings()
+            .equals(stored.settings());
+        // While another machine is selected the reading waits for the one it belongs to.
+        if (changed && working.machine != stored.machine) return;
+        seen = tag;
+        if (!changed) return;
+        working.merge(stored, read);
+        stored.readFromNBT(tag);
+        info("read_in");
     }
 
     public ProjectorStructure structure() {
@@ -554,14 +610,27 @@ public class ProjectorGui extends ModularPanel {
     }
 
     public void selectMachine(int id) {
-        if (id == working.machine) return;
-        working.selectMachine(id);
-        working.facing = ProjectorClient.initialFacing(id);
-        if (id != stored.machine && working.state == ProjectorPlan.State.LOCKED)
-            working.state = ProjectorPlan.State.FOLLOW;
+        if (id != working.machine && switchMachine(id)) info("design_restored");
+    }
+
+    private boolean switchMachine(int id) {
+        if (working.machine == stored.machine) placement = working.copy();
+        if (working.hasDesign()) DESIGNS.put(working.machine, working.copy());
+        else DESIGNS.remove(working.machine);
+        ProjectorPlan known = DESIGNS.get(id);
+        if (known == null) working.selectMachine(id);
+        else working.useDesign(known);
+        if (id == stored.machine && placement != null) {
+            working.usePlacement(placement);
+            positionedMachine = id;
+        } else {
+            working.facing = ProjectorClient.initialFacing(id);
+            if (working.isPlaced()) working.state = ProjectorPlan.State.FOLLOW;
+        }
         history.reset(working);
         hasSelection = false;
         machines.showMachine();
+        return known != null;
     }
 
     public int location() {
@@ -574,7 +643,11 @@ public class ProjectorGui extends ModularPanel {
     }
 
     public void notice(String key) {
-        notice.show(StatCollector.translateToLocal(LANG + key), look.bad() & 0xFFFFFF);
+        warn(StatCollector.translateToLocal(LANG + key));
+    }
+
+    private void warn(String text) {
+        notice.show(text, look.bad() & 0xFFFFFF);
     }
 
     public void info(String key) {
@@ -604,38 +677,46 @@ public class ProjectorGui extends ModularPanel {
             working.state = ProjectorPlan.State.FOLLOW;
             history.record(working);
         }
-        sendWorking();
-        getScreen().close();
+        if (sendWorking()) getScreen().close();
     }
 
     private boolean canBuild() {
         return location == ProjectorClient.location && working.isPlaced()
             && working.machine == stored.machine
-            && ProjectorBuildRequest.canBuild();
+            && ProjectorBuildRequest.canBuild(working);
     }
 
     private String guiBuildBlocked() {
         if (!working.hasMachine() || !working.isPlaced()
             || working.machine != stored.machine
             || location != ProjectorClient.location) return "not_placed";
-        return ProjectorHud.buildBlocked();
+        return ProjectorHud.buildBlocked(working);
     }
 
     private void build() {
-        if (!canBuild()) return;
-        if (edited()) sendWorking();
+        if (!canBuild() || !sendEdits()) return;
         ProjectorBuildRequest.send(location);
         getScreen().close();
     }
 
-    private boolean edited() {
-        return !working.writeToNBT()
-            .equals(stored.writeToNBT());
+    public static void forgetDesigns() {
+        DESIGNS.clear();
     }
 
-    private void sendWorking() {
-        ProjectorClient.send(location, working);
-        stored.readFromNBT(working.writeToNBT());
+    // Call before any server action: the server acts on the plan it knows, without the edits made here.
+    public boolean sendEdits() {
+        return working.writeToNBT()
+            .equals(stored.writeToNBT()) || sendWorking();
+    }
+
+    private boolean sendWorking() {
+        // The client keeps the plan it is given, so it gets a copy; working is edited further.
+        if (!ProjectorClient.send(location, working.copy())) return false;
+        NBTTagCompound tag = working.writeToNBT();
+        stored.readFromNBT(tag);
+        sent.addLast(tag);
+        if (sent.size() > SENT_KEPT) sent.removeFirst();
+        return true;
     }
 
     private void cycleDisplay(int step) {
@@ -645,6 +726,7 @@ public class ProjectorGui extends ModularPanel {
 
     private void clearPlan() {
         if (!ProjectorBuildRequest.confirm(ProjectorBuildRequest.CLEAR_PLAN)) return;
+        DESIGNS.remove(working.machine);
         working.clear();
         history.reset(working);
         hasSelection = false;
@@ -662,7 +744,6 @@ public class ProjectorGui extends ModularPanel {
     }
 
     public void setHeight(int value) {
-        if (working.state == ProjectorPlan.State.ANCHORED) return;
         int previous = working.isPlaced() ? working.y : working.verticalOffset;
         if (working.isPlaced()) working.y = ProjectorPlan.clampY(value);
         else working.verticalOffset = Math
@@ -685,9 +766,7 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private void turn(ExtendedFacing next) {
-        if (working.state == ProjectorPlan.State.ANCHORED) {
-            notice("anchored");
-        } else if (next == working.facing) {
+        if (next == working.facing) {
             notice("invalid_facing");
         } else {
             ProjectorClient.reorient(working, next, structure());
@@ -702,7 +781,7 @@ public class ProjectorGui extends ModularPanel {
 
     private void select(int cell) {
         ProjectorStructure structure = structure();
-        if (structure == null || cell < 0) return;
+        if (structure == null || cell < 0 || cell >= structure.size) return;
         hasSelection = true;
         selectedA = structure.a[cell];
         selectedB = structure.b[cell];
@@ -787,12 +866,48 @@ public class ProjectorGui extends ModularPanel {
             tooltip.addLine(EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "formed"));
         else {
             tooltip.addLine(EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + "not_formed"));
-            for (String error : structure.errors) tooltip.addLine(EnumChatFormatting.GRAY + error);
+            for (Problem problem : structure.problems) tooltip.addLine(EnumChatFormatting.GRAY + problemLine(problem));
             if (structure.errorPositions.length > 0) {
                 String action = ClientConfig.projector.errorOutlines ? "hide_errors" : "show_errors";
                 tooltip.addLine(EnumChatFormatting.YELLOW + StatCollector.translateToLocal(LANG + action));
             }
         }
+    }
+
+    private String problemLine(Problem problem) {
+        if (problem.text() != null) return problem.text();
+        String place = placeOf(problem.position());
+        if (problem.expected()
+            .isEmpty()) return StatCollector.translateToLocalFormatted(LANG + "wrong_block", place);
+        StringJoiner names = new StringJoiner(" / ");
+        for (String name : problem.expected()) names.add(StatCollector.translateToLocal(name));
+        return StatCollector.translateToLocalFormatted(LANG + "expected_block", place, names);
+    }
+
+    private String placeOf(long position) {
+        int[] way = { ProjectorPlan.unpackA(position), ProjectorPlan.unpackB(position),
+            ProjectorPlan.unpackC(position) }, world = new int[3];
+        working.facing.getWorldOffset(way, world);
+        if (working.isPlaced() && working.machine == positionedMachine)
+            return "(" + (working.x + world[0]) + ", " + (working.y + world[1]) + ", " + (working.z + world[2]) + ")";
+        ForgeDirection front = working.facing.getDirection();
+        if (front.offsetY == 0) {
+            way[0] = world[0] * front.offsetZ - world[2] * front.offsetX;
+            way[1] = -world[1];
+            way[2] = -world[0] * front.offsetX - world[2] * front.offsetZ;
+        }
+        StringJoiner steps = new StringJoiner(", ");
+        addStep(steps, way[0], "right", "left");
+        addStep(steps, way[1], "down", "up");
+        addStep(steps, way[2], "back", "front");
+        return StatCollector.translateToLocalFormatted(LANG + "from_controller", steps);
+    }
+
+    private static void addStep(StringJoiner steps, int distance, String positive, String negative) {
+        if (distance != 0) steps.add(
+            StatCollector.translateToLocalFormatted(
+                LANG + "from_controller." + (distance > 0 ? positive : negative),
+                Math.abs(distance)));
     }
 
     private String hoverLine() {

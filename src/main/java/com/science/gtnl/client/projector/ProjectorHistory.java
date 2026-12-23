@@ -34,7 +34,7 @@ public class ProjectorHistory {
         active = null;
     }
 
-    // The network uses zero for the current hand, even when switching between two projectors.
+    // Location 0 is whatever is held, so the hotbar slot has to tell two held projectors apart.
     public static ProjectorHistory open(int location, ProjectorPlan plan) {
         int slot = location == 0 ? Minecraft.getMinecraft().thePlayer.inventory.currentItem + 1 : location;
         Pose pose = new Pose(plan);
@@ -73,7 +73,7 @@ public class ProjectorHistory {
         if (!next.equals(current.pose)) remember(next, new Point(origin), -1, 0);
     }
 
-    // A zero step denotes live text input. A pause while typing does not end the edit.
+    // Step 0 stands for live text input, which stays one edit however long the typing pauses.
     public static void finishTyping() {
         if (active != null && active.lastStep == 0) active.lastAxis = -1;
     }
@@ -105,7 +105,7 @@ public class ProjectorHistory {
 
     public boolean restore(ProjectorPlan plan, boolean forward) {
         ArrayDeque<Frame> from = forward ? redo : undo;
-        if (from.isEmpty() || plan.state == State.ANCHORED) return false;
+        if (from.isEmpty()) return false;
         (forward ? undo : redo).addLast(current);
         current = from.removeLast();
         current.pose.apply(plan);
@@ -128,7 +128,7 @@ public class ProjectorHistory {
         }
     }
 
-    // Only placement data belongs here. Material choices and hatches can contain thousands of entries.
+    // Placement only: material and hatch choices can hold thousands of entries.
     private record Pose(int machine, State state, int dimension, ExtendedFacing facing, Point position, Point offset,
         boolean ground, boolean pivot, ChunkSnap snapX, ChunkSnap snapY, ChunkSnap snapZ, Point count, Point gap) {
 

@@ -30,9 +30,8 @@ public class StructureRevealShape {
     private final short[] kinds;
     private final byte[] groupOf;
 
-    // A dismantle takes fewer, larger pieces and wants each piece's own outline, to leave behind where it has gone.
-    public StructureRevealShape(int sizeX, int sizeY, int sizeZ, byte[] deflated, byte[] kindLayers, boolean byPiece)
-        throws DataFormatException {
+    public StructureRevealShape(int sizeX, int sizeY, int sizeZ, byte[] deflated, byte[] kindLayers, boolean byPiece,
+        boolean placedByPiece) throws DataFormatException {
         this.sizeX = sizeX;
         this.sizeY = sizeY;
         this.sizeZ = sizeZ;
@@ -52,8 +51,7 @@ public class StructureRevealShape {
             : StructureRevealGroups.groupCount(sizeY, count);
         fadeTotal = StructureRevealGroups.fadeTotal(count);
         byte[] cellGroups = StructureRevealGroups.assign(cx, cy, cz, groups);
-        // Where each piece's first and last cell falls in the server's placing order: piece after piece, with falling
-        // blocks and fluids after everything else.
+        // Must match the server's placing order, falling blocks and fluids after everything else.
         byte[] cellLayers = new byte[count];
         groupOf = new byte[kinds.length];
         for (int i = 0; i < count; i++) {
@@ -61,7 +59,10 @@ public class StructureRevealShape {
             groupOf[at] = cellGroups[i];
             cellLayers[i] = kind < kindLayers.length ? kindLayers[kind] : StructurePlaceLayers.SOLID;
         }
-        int[] order = StructurePlaceLayers.byLayer(StructureRevealGroups.order(cellGroups, groups), cellLayers);
+        int[] order = StructurePlaceLayers.byLayer(
+            placedByPiece ? StructureRevealGroups.order(cellGroups, groups) : StructurePlaceLayers.identity(count),
+            cellLayers);
+        if (!byPiece) StructurePlaceLayers.fluidsUpwards(order, cellLayers, cy);
         first = new int[groups];
         last = new int[groups];
         Arrays.fill(first, Integer.MAX_VALUE);
@@ -84,7 +85,6 @@ public class StructureRevealShape {
         return (y * sizeZ + z) * sizeX + x;
     }
 
-    // The piece a cell of the box belongs to, or -1 where nothing is built.
     public int groupAt(int x, int y, int z) {
         return kindAt(x, y, z) == 0 ? -1 : groupOf[index(x, y, z)];
     }
@@ -138,9 +138,6 @@ public class StructureRevealShape {
         return first != second;
     }
 
-    // The creases of the whole structure along each axis, joined into runs of unit edges. Without pieces every run goes
-    // to the one list; by piece each unit edge goes to the piece of the first filled cell beside it, so the pieces'
-    // outlines together are the structure's outline.
     private void creases(FloatArrayList[] into, boolean byPiece) {
         int[] size = { sizeX, sizeY, sizeZ };
         int[] stride = { 1, sizeX * sizeZ, sizeX };
@@ -172,7 +169,7 @@ public class StructureRevealShape {
         }
     }
 
-    // Indices follow the same diagonal order as the crease test. A negative index is outside the box.
+    // a, b, c and d must come in the same diagonal order as in crease; a negative index is outside the box.
     private int owner(int a, int b, int c, int d, boolean byPiece) {
         int ka = a < 0 ? 0 : kinds[a], kb = b < 0 ? 0 : kinds[b];
         int kc = c < 0 ? 0 : kinds[c], kd = d < 0 ? 0 : kinds[d];

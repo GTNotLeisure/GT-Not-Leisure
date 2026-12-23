@@ -2,6 +2,7 @@ package com.science.gtnl.client.structureanimation;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.MovingSound;
+import net.minecraft.client.renderer.culling.Frustrum;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.ResourceLocation;
@@ -239,15 +240,15 @@ public class StructureFlightAnimation extends StructureMeshTask {
 
     public final int launchX, launchY, launchZ;
     public final short[] flights, launches;
-    public final Partition partition;
-    public final Band[] bands;
-    public final int[] bandEnds;
     public final Long2IntOpenHashMap sectionBands = new Long2IntOpenHashMap();
-    public final int splitA, splitB;
-    public final boolean useA, useB;
-    public int lockedMask, latchedMask, budget, bursts, lockSoundRank = -1, preparedBands;
+    public Partition partition;
+    public Band[] bands;
+    public int[] bandEnds;
+    public int splitA, splitB;
+    public boolean useA, useB;
+    public int lockedMask, latchedMask, budget, bursts, lockSoundRank = -1;
     public long lastLatch = -1;
-    public boolean released, hissed;
+    public boolean launched, released, hissed;
 
     public StructureFlightAnimation(Start start, ByteBuf extra) {
         super(start);
@@ -263,6 +264,13 @@ public class StructureFlightAnimation extends StructureMeshTask {
             flights[band] = extra.readShort();
             launches[band] = extra.readShort();
         }
+        sectionBands.defaultReturnValue(0);
+    }
+
+    @Override
+    protected void layOut() {
+        super.layOut();
+        int count = flights.length;
         partition = StructureFlightPlan.partition(
             wx,
             wy,
@@ -286,7 +294,6 @@ public class StructureFlightAnimation extends StructureMeshTask {
         useB = splitB >= 0 && size[splitB] >= StructureFlightPlan.MIN_SPLIT;
         IntArrayList[][] cells = new IntArrayList[count][StructureFlightPlan.BLOCKS_PER_BAND];
         int[] perBand = new int[count];
-        sectionBands.defaultReturnValue(0);
         for (int cell = 0; cell < code.length; cell++) {
             int band = partition.band(cell), block = partition.block(cell);
             if (cells[band][block] == null) cells[band][block] = new IntArrayList();
@@ -309,16 +316,31 @@ public class StructureFlightAnimation extends StructureMeshTask {
         for (Band band : bands) if (band.skipped) {
             lockedMask |= 1 << band.index;
             latchedMask |= 1 << band.index;
-        }
+        } else for (int block = 0; block < band.blockCells.length; block++)
+            if (band.blockCells[block] != null) band.meshes[block] = mesh(band.blockCells[block]);
     }
 
     @Override
-    protected void placedInCopy(int placed) {
-        while (preparedBands < bands.length && placed >= bandEnds[preparedBands]) {
-            Band band = bands[preparedBands++];
-            for (int block = 0; block < band.blockCells.length; block++)
-                if (band.blockCells[block] != null) band.meshes[block] = mesh(band.blockCells[block]);
+    protected boolean compileMeshes() {
+        for (Band band : bands) {
+            if (band.compiled || band.skipped) continue;
+            if (placedInCopy < bandEnds[band.index]) return false;
+            for (FxBlockMesh mesh : band.meshes)
+                if (mesh != null && !mesh.compile(StructureAnimations.compileBudget())) return false;
+            band.compiled = true;
         }
+        return true;
+    }
+
+    @Override
+    public boolean tooSlow() {
+        return !launched && super.tooSlow();
+    }
+
+    // The bands start far away from the site, so its box says nothing; each band is checked on its own.
+    @Override
+    protected boolean inView(Frustrum view) {
+        return laidOut;
     }
 
     @Override
@@ -334,7 +356,7 @@ public class StructureFlightAnimation extends StructureMeshTask {
     @Override
     protected void releaseOwn() {
         released = true;
-        for (Band band : bands) for (int block = 0; block < band.meshes.length; block++) {
+        if (laidOut) for (Band band : bands) for (int block = 0; block < band.meshes.length; block++) {
             if (band.meshes[block] != null) band.meshes[block].release();
             band.meshes[block] = null;
         }
@@ -342,6 +364,7 @@ public class StructureFlightAnimation extends StructureMeshTask {
 
     @Override
     protected void animate(Minecraft minecraft, double age) {
+        if (!laidOut) return;
         budget = particles(PARTICLES_PER_TICK);
         bursts = particles(BURSTS_PER_TICK);
         lockSoundRank = -1;
@@ -371,6 +394,7 @@ public class StructureFlightAnimation extends StructureMeshTask {
         if (band.launchAt >= 0 || band.skipped || age < band.launch) return;
         if (band.compiled && placingTick < 0 && band.launch + band.arrival - age >= MIN_LEFT) {
             band.launchAt = age;
+            launched = true;
             return;
         }
         if (placingTick >= 0 || band.launch + band.arrival - age < MIN_LEFT) {
@@ -604,7 +628,6 @@ public class StructureFlightAnimation extends StructureMeshTask {
     protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
         double cameraZ) {
         FxCamera.capture();
-        compileBands();
         FxBlockMesh.solidState();
         for (Band band : bands) {
             if (band.skipped || band.launchAt < 0) continue;
@@ -613,17 +636,6 @@ public class StructureFlightAnimation extends StructureMeshTask {
             double reach = band.maxEdge + MAX_SHIFT + 1;
             if (!FxCamera.inView(at.add(0, band.height / 2, 0), reach)) continue;
             drawBand(band, l, at, cameraX, cameraY, cameraZ);
-        }
-    }
-
-    private void compileBands() {
-        for (Band band : bands) {
-            if (band.compiled || band.skipped || band.index >= preparedBands) continue;
-            boolean complete = true;
-            for (FxBlockMesh mesh : band.meshes)
-                if (mesh != null && !mesh.compile(StructureAnimations.compileBudget())) complete = false;
-            band.compiled = complete;
-            if (!complete) break;
         }
     }
 
@@ -642,10 +654,10 @@ public class StructureFlightAnimation extends StructureMeshTask {
             GL11.glPushMatrix();
             unfold(band, block, band.open(block, l));
             GL11.glTranslated(offsetX, offsetY, offsetZ);
-            drawMesh(mesh);
+            mesh.draw(visible);
             double since = l - band.lockTime(block);
             double flash = Math.max(bandFlash, since >= 0 && since < FLASH_TICKS ? 1 - since / FLASH_TICKS : 0);
-            if (flash > 0) mesh.drawFlash((float) (flash * 0.8), this::visible);
+            if (flash > 0) mesh.drawFlash((float) (flash * 0.8), visible);
             GL11.glPopMatrix();
         }
         uncut();

@@ -1,10 +1,9 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.TreeSet;
 
 import net.minecraft.block.Block;
@@ -15,14 +14,12 @@ import net.minecraft.world.World;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 
 import gregtech.api.enums.HatchElement;
-import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
 public class ProjectorStructure {
 
-    // The role names the kind of spot by the kinds of hatch it accepts, not by their ids, so it survives the structure
-    // growing or shrinking and a pack update adding or removing a hatch of a kind it already takes.
+    // Both id lists must be sorted, as accepts uses a binary search.
     public record HatchSlot(int[] candidates, int[] accepted, ItemStack casing, String role, int hint) {
 
         public static HatchSlot of(int[] candidates, int[] accepted, ItemStack casing, int hint) {
@@ -37,7 +34,13 @@ public class ProjectorStructure {
             }
             return new HatchSlot(candidates, accepted, casing, String.join(",", kinds), hint);
         }
+
+        public boolean accepts(int machine) {
+            return Arrays.binarySearch(accepted, machine) >= 0;
+        }
     }
+
+    public record Problem(String text, long position, List<String> expected) {}
 
     public record Material(ItemStack stack, int count) {}
 
@@ -105,7 +108,7 @@ public class ProjectorStructure {
     public List<Material> materials = Collections.emptyList();
     public final List<String> channels;
     public final boolean formed, checked;
-    public final List<String> errors;
+    public final List<Problem> problems;
     public final long[] errorPositions;
     public final String limit;
     public final String failure;
@@ -114,10 +117,9 @@ public class ProjectorStructure {
     public final int minA, minB, minC, maxA, maxB, maxC;
     public final ProjectorSimulationWorld world;
     public final int originX, originY, originZ;
-    private final Long2IntOpenHashMap index = new Long2IntOpenHashMap();
+    private final Long2IntOpenHashMap index;
+    private final byte[] fronts;
     private int[][] simulationPositions;
-    private byte[] fronts;
-    private int[] ranks;
 
     public ProjectorStructure(ProjectorSimulation simulation, int size) {
         settings = simulation.settings;
@@ -132,13 +134,14 @@ public class ProjectorStructure {
         slots = new int[size];
         choiceOf = new int[size];
         items = new ItemStack[size];
+        fronts = new byte[size];
         hatchSlots = simulation.hatchSlots;
         choices = simulation.choices;
         emptyCells = simulation.emptyCells.toLongArray();
         channels = Collections.unmodifiableList(simulation.channels);
         formed = simulation.formed;
         checked = simulation.checked;
-        errors = Collections.unmodifiableList(simulation.errors);
+        problems = Collections.unmodifiableList(simulation.problems);
         errorPositions = simulation.errorPositions.toLongArray();
         limit = simulation.limit;
         failure = simulation.failure;
@@ -154,17 +157,19 @@ public class ProjectorStructure {
         maxA = bounds[3];
         maxB = bounds[4];
         maxC = bounds[5];
+        index = new Long2IntOpenHashMap(size);
         index.defaultReturnValue(-1);
     }
 
-    public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int machine, int slot, int choice,
-        ItemStack item) {
+    public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int machine, int front, int slot,
+        int choice, ItemStack item) {
         a[cell] = cellA;
         b[cell] = cellB;
         c[cell] = cellC;
         blocks[cell] = block;
         metas[cell] = meta;
         machines[cell] = machine;
+        fronts[cell] = (byte) front;
         slots[cell] = slot;
         choiceOf[cell] = choice;
         items[cell] = item;
@@ -212,45 +217,22 @@ public class ProjectorStructure {
     }
 
     public int indexOf(int cellA, int cellB, int cellC) {
-        return index.get(ProjectorPlan.pack(cellA, cellB, cellC));
+        return indexOf(ProjectorPlan.pack(cellA, cellB, cellC));
+    }
+
+    public int indexOf(long position) {
+        return index.get(position);
+    }
+
+    public long positionOf(int cell) {
+        return ProjectorPlan.pack(a[cell], b[cell], c[cell]);
     }
 
     public HatchSlot slotAt(int cell) {
-        return cell < 0 || slots[cell] < 0 ? null : hatchSlots.get(slots[cell]);
-    }
-
-    // A hatch spot's position among the spots of the same role, in cell order, or -1 for other cells.
-    public int rankOf(int cell) {
-        if (cell < 0 || cell >= size) return -1;
-        if (ranks == null) {
-            String[] roles = new String[size];
-            for (int i = 0; i < size; i++) {
-                HatchSlot slot = slotAt(i);
-                roles[i] = slot == null ? null : slot.role();
-            }
-            ranks = ranks(roles);
-        }
-        return ranks[cell];
-    }
-
-    // Spots must come in cell order, which is the order of their packed simulation positions.
-    public static int[] ranks(String[] roles) {
-        int[] result = new int[roles.length];
-        Map<String, Integer> counts = new HashMap<>();
-        for (int i = 0; i < roles.length; i++) {
-            if (roles[i] == null) {
-                result[i] = -1;
-                continue;
-            }
-            int rank = counts.getOrDefault(roles[i], 0);
-            result[i] = rank;
-            counts.put(roles[i], rank + 1);
-        }
-        return result;
+        return cell < 0 || cell >= size || slots[cell] < 0 ? null : hatchSlots.get(slots[cell]);
     }
 
     public int[] worldBounds(ExtendedFacing facing) {
-        // ExtendedFacing only permutes and reverses axes. Opposite corners still span the full box.
         int[] first = new int[3], last = new int[3];
         facing.getWorldOffset(new int[] { minA, minB, minC }, first);
         facing.getWorldOffset(new int[] { maxA, maxB, maxC }, last);
@@ -262,26 +244,8 @@ public class ProjectorStructure {
         return bounds;
     }
 
-    // Reads each machine's front out of the simulation world once, so later readers on other threads need not touch
-    // that world.
-    public void freezeFronts() {
-        if (fronts != null) return;
-        byte[] found = new byte[size];
-        int[] position = new int[3];
-        for (int cell = 0; cell < size; cell++) {
-            found[cell] = -1;
-            if (machines[cell] <= 0 || world == null) continue;
-            simulationPosition(a[cell], b[cell], c[cell], position);
-            if (world.getTileEntity(position[0], position[1], position[2]) instanceof IGregTechTileEntity tile)
-                found[cell] = (byte) tile.getFrontFacing()
-                    .ordinal();
-        }
-        fronts = found;
-    }
-
-    // The side a machine faces in the simulation world, or -1.
     public int frontOf(int cell) {
-        return fronts == null || cell < 0 || cell >= size ? -1 : fronts[cell];
+        return cell < 0 || cell >= size ? -1 : fronts[cell];
     }
 
     public void simulationPosition(int cellA, int cellB, int cellC, int[] out) {

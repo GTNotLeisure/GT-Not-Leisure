@@ -2,6 +2,7 @@ package com.science.gtnl.client.structureanimation;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.culling.Frustrum;
 
 import org.lwjgl.opengl.GL11;
 
@@ -19,46 +20,39 @@ import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
 
 @SideOnly(Side.CLIENT)
-public class StructureSingularityAnimation extends StructureMeshTask {
+public class StructureSingularityAnimation extends StructureArrivalTask {
 
     public static final int FLASH_TICKS = 10, RING_SEGMENTS = 48, VIOLET = 0xC084FC, CYAN = 0x67E8F9;
+    public static final double CORE_REACH = 11, OVERSHOOT = 0.15;
     public static final float MAX_SPIN_DEGREES = 65F, SHAKE_MIN = 2.0F, SHAKE_MAX = 5.5F;
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
 
     public final int chargeTicks, unfoldTicks;
     public final double centerY;
-    public long burstTick = -1, settledTick = -1;
+    public long burstTick = NEVER;
     public boolean charged;
-    private double lastAge;
 
     public StructureSingularityAnimation(Start start, ByteBuf extra) {
-        super(start);
+        super(start, FLASH_TICKS);
         chargeTicks = Math.max(1, extra.readShort());
         unfoldTicks = Math.max(1, extra.readShort());
         centerY = start.originY() + start.sizeY() / 2.0;
-        mesh = wholeMesh();
         charged = start.elapsed() > 0;
-        if (start.elapsed() > chargeTicks) burstTick = startTick + chargeTicks;
-        if (start.elapsed() > chargeTicks + unfoldTicks) settledTick = startTick + chargeTicks + unfoldTicks;
+        if (start.elapsed() >= chargeTicks) burstTick = startTick + chargeTicks;
+    }
+
+    public boolean burst() {
+        return burstTick != NEVER;
     }
 
     public double unfold(double age) {
-        double p = Math.max(0, Math.min(1, (age - chargeTicks) / unfoldTicks));
-        if (placingTick >= 0) p = Math.max(p, Math.min(1, (age - (placingTick - startTick)) / 2));
-        return p;
+        return progress(age, chargeTicks, unfoldTicks);
     }
 
     @Override
-    protected void placedInCopy(int placed) {}
-
-    @Override
-    protected boolean settled(long section) {
-        return settledTick >= 0;
-    }
-
-    @Override
-    protected boolean busy() {
-        return settledTick < 0 || now() - settledTick < FLASH_TICKS;
+    protected boolean inView(Frustrum view) {
+        double upright = start.sizeY() * OVERSHOOT + CORE_REACH;
+        return boxInView(view, radius + CORE_REACH, upright, upright);
     }
 
     @Override
@@ -68,18 +62,18 @@ public class StructureSingularityAnimation extends StructureMeshTask {
             sound(centerX, centerY, centerZ, "portal.trigger", 0.55F, 1.35F);
             sound(centerX, centerY, centerZ, SOUND + "pulse", 0.85F, 0.9F);
         }
-        if (burstTick < 0 && (age >= chargeTicks || placingTick >= 0)) {
+        if (!burst() && (age >= chargeTicks || placingTick >= 0)) {
             burstTick = now();
             sound(centerX, centerY, centerZ, SOUND + "launch", 1.15F, 0.8F);
             sound(centerX, centerY, centerZ, "random.explode", 1.2F, 0.55F);
             shake(SHAKE, (float) Math.min(SHAKE_MAX, SHAKE_MIN + radius * 0.2), 0.45F);
             spawnBurstEffects();
         }
-        if (settledTick < 0 && unfold(age) >= 1) {
-            settledTick = now();
+        if (!arrived() && unfold(age) >= 1) {
+            arrivedTick = now();
             sound(centerX, centerY, centerZ, SOUND + "lock", 0.9F, 1.0F);
         }
-        if (burstTick < 0 && settledTick < 0) spawnInwardMotes();
+        if (!burst() && !arrived()) spawnInwardMotes();
     }
 
     private void spawnInwardMotes() {
@@ -129,7 +123,7 @@ public class StructureSingularityAnimation extends StructureMeshTask {
     }
 
     private float coreCharge(double age) {
-        if (burstTick >= 0) return Math.max(0, 1 - (float) (age - (burstTick - startTick)) / 8F);
+        if (burst()) return Math.max(0, 1 - (float) (age - (burstTick - startTick)) / 8F);
         if (age < chargeTicks) return (float) Math.max(0, age / chargeTicks);
         return Math.max(0, 1 - (float) (age - chargeTicks) / 8F);
     }
@@ -138,7 +132,7 @@ public class StructureSingularityAnimation extends StructureMeshTask {
     public float glow(double age) {
         float charge = coreCharge(age);
         if (charge <= 0.01F) return 0;
-        return burstTick >= 0 ? charge * 0.9F : (float) Math.pow(charge, 1.2) * 0.95F;
+        return burst() ? charge * 0.9F : (float) Math.pow(charge, 1.2) * 0.95F;
     }
 
     @Override
@@ -154,15 +148,12 @@ public class StructureSingularityAnimation extends StructureMeshTask {
     @Override
     protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
         double cameraZ) {
-        lastAge = age;
-        if (mesh != null) mesh.compile(StructureAnimations.compileBudget(), this::placed);
         double u = unfold(age);
-        if (u > 0) drawUnfoldingMachine(age, u, cameraX, cameraY, cameraZ);
+        if (u > 0 && laidOut) drawUnfoldingMachine(age, u, cameraX, cameraY, cameraZ);
         if (coreCharge(age) > 0.01F) drawCore(age, cameraX, cameraY, cameraZ);
     }
 
     private void drawUnfoldingMachine(double age, double u, double cameraX, double cameraY, double cameraZ) {
-        if (mesh == null) return;
         double scale = u >= 1 ? 1 : Math.max(0.02, easeOutBack(u));
         double spin = u >= 1 ? 0 : (1 - easeOutCubic(u)) * MAX_SPIN_DEGREES;
         GL11.glPushMatrix();
@@ -176,8 +167,8 @@ public class StructureSingularityAnimation extends StructureMeshTask {
         GL11.glTranslated(offsetX - centerX, offsetY - centerY, offsetZ - centerZ);
         drawSolid();
         float flash = u < 1 ? (float) (1 - u) * 0.7F
-            : settledTick >= 0 ? Math.max(0, 1 - (float) (age - (settledTick - startTick)) / FLASH_TICKS) * 0.5F : 0;
-        if (flash > 0.01F) mesh.drawFlash(flash, this::visible);
+            : arrived() ? Math.max(0, 1 - (float) sinceArrival(age) / FLASH_TICKS) * 0.5F : 0;
+        if (flash > 0.01F) mesh.drawFlash(flash, visible);
         uncut();
         GL11.glPopMatrix();
     }

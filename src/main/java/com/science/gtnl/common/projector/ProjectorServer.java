@@ -1,8 +1,11 @@
 package com.science.gtnl.common.projector;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import net.minecraft.entity.Entity;
@@ -19,25 +22,29 @@ import net.minecraftforge.common.DimensionManager;
 import com.cleanroommc.modularui.factory.GuiFactories;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.gtnhlib.eventbus.Phase;
+import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.wireless.WirelessCardInventory;
 import com.science.gtnl.common.wireless.WirelessCardInventory.CardSlot;
 import com.science.gtnl.config.MachineConfig;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerChangedDimensionEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
-// The one server tick for every projector job, and what the builder, dismantler, reading and orders share.
 @EventBusSubscriber(phase = Phase.PRE)
 public class ProjectorServer {
 
     public static final String LANG = "gtnl.projector.build.";
     public static final int BUILD_COOLDOWN_TICKS = 40, READ_COOLDOWN_TICKS = 100, QUOTE_COOLDOWN_TICKS = 20,
-        CRAFT_COOLDOWN_TICKS = 40;
+        PLAN_COOLDOWN_TICKS = 4;
+    public static final long BUSY_TICK_NANOS = 45_000_000;
+    public static final int LEAST_SHARE = 5;
     public static final Cooldown BUILDS = new Cooldown(BUILD_COOLDOWN_TICKS), READS = new Cooldown(READ_COOLDOWN_TICKS),
-        QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), CRAFTS = new Cooldown(CRAFT_COOLDOWN_TICKS);
+        QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), PLANS = new Cooldown(PLAN_COOLDOWN_TICKS);
+    private static final Map<UUID, Map<ItemStack, NBTTagCompound>> LATE_PLANS = new HashMap<>();
 
-    // Ticks since a player's last request, so one player cannot start heavy work every tick.
     public static class Cooldown {
 
         private final Map<UUID, Integer> last = new HashMap<>();
@@ -76,8 +83,6 @@ public class ProjectorServer {
         }
     }
 
-    // The tick's time for projector work, handed out in equal shares; what a job leaves unused goes to the jobs after
-    // it, so any number of jobs costs the server no more than the configured budget.
     public static class Budget {
 
         private long remaining;
@@ -105,33 +110,79 @@ public class ProjectorServer {
         BUILDS.prune();
         READS.prune();
         QUOTES.prune();
-        CRAFTS.prune();
-        Budget budget = new Budget(
-            MachineConfig.projector.placeBudgetMillis * 1_000_000L,
-            ProjectorBuilder.running() + ProjectorDismantler.running() + ProjectorReading.running());
-        ProjectorBuilder.tick(budget);
-        ProjectorDismantler.tick(budget);
-        ProjectorReading.tick(budget);
-        ProjectorOrders.tick();
-        ProjectorCraftService.tick();
-        ProjectorBuilder.releaseChunks();
+        PLANS.prune();
+        if (!LATE_PLANS.isEmpty()) guarded(share -> writeDuePlans(), null);
+        int running = ProjectorPreparation.running() + ProjectorSession.running()
+            + ProjectorReading.running()
+            + ProjectorNeighbours.running()
+            + ProjectorLight.running();
+        if (running > 0) {
+            Budget budget = new Budget(tickNanos(), running);
+            // Mostly waits for other threads, so what it leaves of its share goes to the rest.
+            guarded(ProjectorLight::tick, budget);
+            guarded(ProjectorPreparation::tick, budget);
+            guarded(ProjectorSession::tick, budget);
+            guarded(ProjectorReading::tick, budget);
+            guarded(ProjectorNeighbours::tick, budget);
+        }
+        guarded(share -> ProjectorOrders.tick(), null);
+        guarded(share -> ProjectorChunks.tick(), null);
+        guarded(share -> ProjectorBuilder.openCurtains(), null);
+        guarded(share -> ProjectorLight.send(), null);
     }
 
-    public static void clear() {
-        ProjectorSimulation.clearShared();
-        ProjectorDismantler.clear();
-        ProjectorBuilder.clear();
-        ProjectorOrders.clear();
-        ProjectorCraftService.clear();
+    private static void guarded(Consumer<Budget> work, Budget budget) {
+        try {
+            work.accept(budget);
+        } catch (RuntimeException e) {
+            ScienceNotLeisure.LOG.error("Projector work failed", e);
+        }
+    }
+
+    private static long tickNanos() {
+        long most = MachineConfig.projector.placeBudgetMillis * 1_000_000L;
+        MinecraftServer server = MinecraftServer.getServer();
+        long left = BUSY_TICK_NANOS - server.tickTimeArray[server.getTickCounter() % server.tickTimeArray.length];
+        return Math.max(most / LEAST_SHARE, Math.min(most, left));
+    }
+
+    @SubscribeEvent
+    public static void loggedOut(PlayerLoggedOutEvent event) {
+        if (!(event.player instanceof EntityPlayerMP player)) return;
+        ProjectorPreparation.cancel(player.getUniqueID());
+        ProjectorSession.left(player);
+        writePlans(player);
+    }
+
+    @SubscribeEvent
+    public static void changedDimension(PlayerChangedDimensionEvent event) {
+        ProjectorSession.forgetViewer(event.player.getUniqueID());
+    }
+
+    // Must run before the last save, so what a job still holds is saved with its player or the world.
+    public static void stopping() {
+        for (UUID id : new ArrayList<>(LATE_PLANS.keySet())) {
+            EntityPlayerMP player = playerOf(id);
+            if (player != null) writePlans(player);
+        }
+        LATE_PLANS.clear();
+        ProjectorPreparation.clear();
+        ProjectorSession.clear();
+        ProjectorLight.stopping();
+        ProjectorBuilder.clearCurtains();
+        ProjectorNeighbours.clear();
+        ProjectorChunks.clear();
+        ProjectorOrders.stopping();
         ProjectorReading.clear();
+        ProjectorSimulation.clearShared();
         BUILDS.clear();
         READS.clear();
         QUOTES.clear();
-        CRAFTS.clear();
+        PLANS.clear();
     }
 
     public static boolean busy(UUID id) {
-        return ProjectorBuilder.busy(id) || ProjectorDismantler.busy(id);
+        return ProjectorPreparation.contains(id) || ProjectorSession.of(id) != null;
     }
 
     public static ItemStack projectorAt(EntityPlayer player, int location) {
@@ -145,16 +196,47 @@ public class ProjectorServer {
     public static void applyPlan(EntityPlayerMP player, int location, NBTTagCompound tag) {
         ItemStack stack = projectorAt(player, location);
         if (stack == null) return;
+        UUID id = player.getUniqueID();
+        LATE_PLANS.computeIfAbsent(id, key -> new IdentityHashMap<>())
+            .put(stack, tag);
+        if (PLANS.pass(id)) writePlans(player);
+    }
+
+    private static void writeDuePlans() {
+        for (UUID id : new ArrayList<>(LATE_PLANS.keySet())) {
+            if (!PLANS.pass(id)) continue;
+            EntityPlayerMP player = playerOf(id);
+            if (player == null) LATE_PLANS.remove(id);
+            else writePlans(player);
+        }
+    }
+
+    // Call this before reading a projector's plan: newer edits may still wait here.
+    public static void writePlans(EntityPlayerMP player) {
+        Map<ItemStack, NBTTagCompound> late = LATE_PLANS.remove(player.getUniqueID());
+        if (late == null) return;
+        late.forEach((stack, tag) -> {
+            try {
+                writePlan(player, stack, tag);
+            } catch (RuntimeException e) {
+                // A tampered client can send tags of the wrong type, which would crash the server on logout.
+                ScienceNotLeisure.LOG.warn("Dropped a broken projector plan from {}", player.getCommandSenderName(), e);
+            }
+        });
+    }
+
+    private static void writePlan(EntityPlayerMP player, ItemStack stack, NBTTagCompound tag) {
         ProjectorPlan plan = new ProjectorPlan();
         plan.readFromNBT(tag);
         if (plan.hasMachine() && !ProjectorMachines.isSupported(plan.machine)) plan.clear();
         plan.dropUnknownHatches();
-        plan.write(stack);
+        if (!plan.write(stack)) player.addChatMessage(new ChatComponentTranslation("gtnl.projector.plan_too_big"));
         WirelessCardInventory.sync(player, stack);
     }
 
     public static void openGui(EntityPlayerMP player, int location) {
         if (projectorAt(player, location) == null) return;
+        writePlans(player);
         var factory = GuiFactories.playerInventory();
         if (location < 0) factory.openFromBaubles(player, -location - 1);
         else if (location == 0) factory.openFromMainHand(player);

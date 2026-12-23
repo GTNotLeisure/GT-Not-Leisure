@@ -31,8 +31,9 @@ public class ProjectorMesh extends FxBlockMesh {
 
     @Override
     protected void renderModels(IntArrayList cells) {
-        // A simulated doll has no owner. Batch its default skin without overriding the projector's depth and blend passes.
-        var textures = Minecraft.getMinecraft().getTextureManager();
+        // Do not use the doll's own renderer here: it sets depth and blending, which the projector changes per pass.
+        var textures = Minecraft.getMinecraft()
+            .getTextureManager();
         textures.bindTexture(PlayerDollRenderManagerClient.DEFAULT_SKIN);
         try {
             Tessellator t = Tessellator.instance;
@@ -57,16 +58,15 @@ public class ProjectorMesh extends FxBlockMesh {
             List<Face> faces = new ArrayList<>();
             for (GroupObject group : model.groupObjects) {
                 switch (group.name) {
-                    case "Body", "Head", "Left_Leg", "Right_Leg", "Left_Arm_Alex", "Right_Arm_Alex",
-                        "Body_Layer", "Head_Layer", "Left_Leg_Layer", "Right_Leg_Layer", "Left_Arm_Alex_Layer",
-                        "Right_Arm_Alex_Layer" -> faces.addAll(group.faces);
+                    case "Body", "Head", "Left_Leg", "Right_Leg", "Left_Arm_Alex", "Right_Arm_Alex", "Body_Layer", "Head_Layer", "Left_Leg_Layer", "Right_Leg_Layer", "Left_Arm_Alex_Layer", "Right_Arm_Alex_Layer" -> faces
+                        .addAll(group.faces);
                 }
             }
             return faces.toArray(new Face[0]);
         }
 
         private static void draw(Tessellator t, double x, double y, double z, int meta) {
-            // Match the tile renderer's quarter turns around the block centre.
+            // Must match the quarter turns of PlayerDollRenderer.
             int cos = switch (meta) {
                 case 3 -> 1;
                 case 4, 5 -> 0;

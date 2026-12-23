@@ -19,9 +19,9 @@ import net.minecraft.client.particle.EntityDiggingFX;
 import net.minecraft.client.particle.EntitySmokeFX;
 import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.culling.Frustrum;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.init.Blocks;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 
 import org.lwjgl.opengl.GL11;
@@ -35,17 +35,17 @@ import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
 
 @SideOnly(Side.CLIENT)
-public class StructureSummonAnimation extends StructureMeshTask {
+public class StructureSummonAnimation extends StructureArrivalTask {
 
     public static final int OPEN_TICKS = StructureAnimationStyle.SUMMON_DELAY + StructureAnimationStyle.SUMMON_OPEN,
         CLOSE_TICKS = 12, MAX_DUST_PER_WAVE = 400;
     public static final float DUST_SCALE = 3f;
-    public static final double CLIP_MARGIN = 0.02;
+    public static final double CLIP_MARGIN = 0.02, SPARK_REACH = 4;
     public static final int[] DUST_WAVES = { 0, 6, 14 };
     public static final float SHAKE_MIN = 2.5F, SHAKE_MAX = 7F, SHAKE_PER_BLOCK = 0.25F, SHAKE_RUMBLE = 0.5F;
     public static final float SPIN_PER_TICK = 5.5f;
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
-    private static ResourceLocation circleTexture;
+    private static DynamicTexture circleTexture;
 
     public static class Spark {
 
@@ -55,26 +55,29 @@ public class StructureSummonAnimation extends StructureMeshTask {
 
     public final List<Spark> sparks = new ArrayList<>();
     public final int openingY, descentTicks;
-    public long impactTick = -1;
     public boolean opened;
+    private BufferedImage circle;
 
     public StructureSummonAnimation(Start start, ByteBuf extra) {
-        super(start);
+        super(start, DUST_WAVES[DUST_WAVES.length - 1] + 1);
         openingY = extra.readShort();
         descentTicks = Math.max(1, extra.readShort());
-        mesh = wholeMesh();
-        // A viewer who arrives after the landing gets the machine in place without the impact played again.
-        if (start.elapsed() >= OPEN_TICKS + descentTicks) {
-            opened = true;
-            impactTick = startTick + OPEN_TICKS + descentTicks;
-        }
+        opened = start.elapsed() >= StructureAnimationStyle.SUMMON_DELAY;
     }
 
-    // Descent progress 0..1; the server's "placing" packet forces the landing within two ticks.
+    public static void releaseTexture() {
+        if (circleTexture != null) circleTexture.deleteGlTexture();
+        circleTexture = null;
+    }
+
+    @Override
+    protected void layOut() {
+        super.layOut();
+        if (circleTexture == null) circle = circleImage();
+    }
+
     public double descent(double age) {
-        double progress = Math.max(0, Math.min(1, (age - OPEN_TICKS) / descentTicks));
-        if (placingTick >= 0) progress = Math.max(progress, Math.min(1, (age - (placingTick - startTick)) / 2));
-        return progress;
+        return progress(age, OPEN_TICKS, descentTicks);
     }
 
     public double fall(double age) {
@@ -83,21 +86,18 @@ public class StructureSummonAnimation extends StructureMeshTask {
 
     public float circleScale(double age) {
         double opening = Math.max(0, Math.min(1, age / OPEN_TICKS));
-        double closing = impactTick < 0 ? 0 : Math.max(0, Math.min(1, (age - (impactTick - startTick)) / CLOSE_TICKS));
+        double closing = arrived() ? Math.max(0, Math.min(1, sinceArrival(age) / CLOSE_TICKS)) : 0;
         return (float) ((1 - Math.pow(1 - opening, 3)) * (1 - closing * closing));
     }
 
     @Override
-    protected void placedInCopy(int placed) {}
-
-    @Override
-    protected boolean settled(long section) {
-        return impactTick >= 0;
+    protected boolean busy() {
+        return !sparks.isEmpty() || super.busy();
     }
 
     @Override
-    protected boolean busy() {
-        return !sparks.isEmpty() || impactTick < 0 || now() - impactTick <= DUST_WAVES[DUST_WAVES.length - 1];
+    protected boolean inView(Frustrum view) {
+        return boxInView(view, radius + SPARK_REACH, 1, Math.max(0, openingY - start.originY() - start.sizeY()) + 1);
     }
 
     @Override
@@ -106,26 +106,24 @@ public class StructureSummonAnimation extends StructureMeshTask {
             opened = true;
             sound(centerX, openingY, centerZ, "portal.trigger", 0.6f, 0.6f);
         }
-        if (impactTick < 0 && descent(age) >= 1) {
-            impactTick = now();
+        if (!arrived() && descent(age) >= 1) {
+            arrivedTick = now();
             sound(centerX, start.originY(), centerZ, "random.anvil_land", 1.2f, 0.55f);
             sound(centerX, start.originY(), centerZ, "random.explode", 1.6f, 0.65f);
             shake(SHAKE, (float) Math.min(SHAKE_MAX, SHAKE_MIN + radius * SHAKE_PER_BLOCK), SHAKE_RUMBLE);
         }
-        if (impactTick < 0 && age >= OPEN_TICKS) sparks(age);
-        if (impactTick >= 0) for (int wave = 0; wave < DUST_WAVES.length; wave++)
-            if (now() - impactTick == DUST_WAVES[wave]) dust(minecraft.theWorld, wave);
+        if (!arrived() && age >= OPEN_TICKS) sparks(age);
+        if (arrived()) for (int wave = 0; wave < DUST_WAVES.length; wave++)
+            if (now() - arrivedTick == DUST_WAVES[wave]) dust(minecraft.theWorld, wave);
         stepSparks();
     }
 
-    // Distance from the centre to the bounding box edge along a horizontal direction.
     private double edge(double dx, double dz) {
         return Math.min(
             start.sizeX() / 2.0 / Math.max(Math.abs(dx), 0.001),
             start.sizeZ() / 2.0 / Math.max(Math.abs(dz), 0.001));
     }
 
-    // While the machine comes down: sparks swirl along the circle's rim and sink, and pale motes slide down its sides.
     private void sparks(double age) {
         Minecraft minecraft = Minecraft.getMinecraft();
         int count = particles((int) Math.max(8, Math.min(24, Math.round(radius * 3))));
@@ -175,8 +173,7 @@ public class StructureSummonAnimation extends StructureMeshTask {
         }
     }
 
-    // A ring of slow, wide smoke rolling outward from the base; each wave starts a little further out and slower.
-    // Built directly so the 16-block particle range of spawnParticle does not hide it from players watching from afar.
+    // Added directly, as spawnParticle drops particles more than 16 blocks away from the player.
     private void dust(World world, int wave) {
         Minecraft minecraft = Minecraft.getMinecraft();
         double grow = Math.sqrt(Math.max(1, radius / 8));
@@ -210,17 +207,17 @@ public class StructureSummonAnimation extends StructureMeshTask {
     @Override
     protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
         double cameraZ) {
-        drawMachine(minecraft, age, cameraX, cameraY, cameraZ);
-        drawCircle(minecraft, age, cameraX, cameraY, cameraZ);
+        drawMachine(age, cameraX, cameraY, cameraZ);
+        drawCircle(age, cameraX, cameraY, cameraZ);
         drawSparks(partial, cameraX, cameraY, cameraZ);
     }
 
-    private void drawMachine(Minecraft minecraft, double age, double cameraX, double cameraY, double cameraZ) {
-        if (mesh == null) return;
+    private void drawMachine(double age, double cameraX, double cameraY, double cameraZ) {
+        if (!laidOut) return;
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ);
         boolean landed = descent(age) >= 1;
-        // Set before the drop so the plane stays at the circle while the machine moves through it.
+        // The clip plane takes the matrix set right now, so cut before the drop or it moves with the machine.
         cutOrSeal(landed, false, openingY - offsetY);
         GL11.glTranslated(0, fall(age), 0);
         drawSolid();
@@ -228,13 +225,11 @@ public class StructureSummonAnimation extends StructureMeshTask {
         GL11.glPopMatrix();
     }
 
-    private void drawCircle(Minecraft minecraft, double age, double cameraX, double cameraY, double cameraZ) {
+    private void drawCircle(double age, double cameraX, double cameraY, double cameraZ) {
         float scale = circleScale(age);
-        if (scale <= 0.001f) return;
-        if (circleTexture == null) circleTexture = minecraft.getTextureManager()
-            .getDynamicTextureLocation("gtnl_projector_circle", new DynamicTexture(circleImage()));
-        minecraft.getTextureManager()
-            .bindTexture(circleTexture);
+        if (scale <= 0.001f || !laidOut) return;
+        if (circleTexture == null) circleTexture = new DynamicTexture(circle);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, circleTexture.getGlTextureId());
         GL11.glPushMatrix();
         GL11.glTranslated(centerX - cameraX, openingY + 0.01 - cameraY, centerZ - cameraZ);
         GL11.glRotated(age * SPIN_PER_TICK, 0, 1, 0);
@@ -306,7 +301,6 @@ public class StructureSummonAnimation extends StructureMeshTask {
         }
     }
 
-    // The circle is drawn here rather than shipped as a texture: outer ring of ticks and glyphs, inner hexagram.
     private static BufferedImage circleImage() {
         int size = 512;
         double radius = size / 2.0;

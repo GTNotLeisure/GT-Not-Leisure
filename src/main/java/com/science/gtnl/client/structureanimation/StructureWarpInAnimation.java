@@ -4,6 +4,7 @@ import java.nio.FloatBuffer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.culling.Frustrum;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -18,7 +19,6 @@ import com.gtnllib.client.fx.world.FxMoteRenderer.Kind;
 import com.gtnllib.client.fx.world.FxMoteRenderer.Mote;
 import com.gtnllib.client.fx.world.FxSpatialLens;
 import com.gtnllib.client.fx.world.FxVisibility;
-import com.gtnllib.client.fx.world.FxVoxelOutline;
 import com.gtnllib.utils.Vec3d;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
@@ -26,18 +26,18 @@ import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 @SideOnly(Side.CLIENT)
-public class StructureWarpInAnimation extends StructureMeshTask {
+public class StructureWarpInAnimation extends StructureArrivalTask {
 
     public static final int TEAR_TICKS = StructureAnimationStyle.WARP_IN_TEAR,
         WORMHOLE_TICKS = StructureAnimationStyle.WARP_IN_WORMHOLE, NEEDLE_TICKS = 10, SNAP_TICKS = 20, MAX_BOLTS = 56,
-        OUTLINE_CELL_LIMIT = 20_000, PSIONIC_BLUE = 0x58B4FF, PSIONIC_CORE = 0xFFFFFF, TEAR_CUE_TICK = 1,
-        DIM_RGB = 0x050810, FIRST_ARC_DELAY = 4, AFTERGLOW_TICKS = 30, BURST_TICKS = 8;
+        PSIONIC_BLUE = 0x58B4FF, PSIONIC_CORE = 0xFFFFFF, TEAR_CUE_TICK = 1, DIM_RGB = 0x050810, FIRST_ARC_DELAY = 4,
+        AFTERGLOW_TICKS = 30, BURST_TICKS = 8;
     public static final double COLLAPSE_AT = 0.78, FLASH_CORE = 0.35, REVEAL_START = 0.16, REVEAL_END = 0.88,
         WHITEOUT_CAP = 0.35, CORE_HOLD = 0.55, HORIZONTAL_DIM = 0.3, DIM = 0.28, DIM_REACH = 24, DIM_FADE = 40,
-        BURST_ALPHA = 0.7, AFTERGLOW = 0.3, FLASH_HOLD = 0.35, OTHERS_TINT = 0.5;
+        BURST_ALPHA = 0.7, AFTERGLOW = 0.3, FLASH_HOLD = 0.35, OTHERS_TINT = 0.5, BURST_REACH = 1.6, MIST_REACH = 1.5,
+        RIPPLE_REACH = 3.6;
     public static final float SHAKE_MIN = 2.4F, SHAKE_MAX = 5.8F, MIST_DENSITY = 1.7F;
     public static final String WARP_SOUND = "sciencenotleisure:warp_in.";
 
@@ -63,14 +63,12 @@ public class StructureWarpInAnimation extends StructureMeshTask {
     private final float localCx, localCy, localCz;
     private float[] wireLines;
     private final FxFractalLightning lightning = new FxFractalLightning(MAX_BOLTS);
-    public long snappedTick = -1;
     public boolean tearCue, wormholeCue, collapseCue, wireframeCue;
     private int verticalList, horizontalList, nextArcSoundTick;
-    private double lastAge;
-    private double camRx = 1, camRy, camRz, camUx, camUy = 1, camUz;
+    private double camRx = 1, camRy, camRz, camUx, camUy = 1, camUz, cameraDistance;
 
     public StructureWarpInAnimation(Start start, ByteBuf extra) {
-        super(start);
+        super(start, Math.max(SNAP_TICKS, AFTERGLOW_TICKS));
         materializeTicks = Math.max(1, extra.readShort());
         wormholeEnd = TEAR_TICKS + WORMHOLE_TICKS;
         collapseTick = TEAR_TICKS + (int) Math.round(WORMHOLE_TICKS * COLLAPSE_AT);
@@ -84,61 +82,54 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         holeWorldRadius = Math.max(1.25, Math.min(15.0, diag * 0.21 + 0.40));
         moteScale = Math.max(MOTE_SCALE_MIN, Math.min(1, radius / MOTE_FULL_RADIUS));
 
-        if (code.length <= OUTLINE_CELL_LIMIT) {
-            LongOpenHashSet blockSet = new LongOpenHashSet(code.length);
-            for (int i = 0; i < code.length; i++)
-                blockSet.add(FxVoxelOutline.pack(wx[i] - offsetX, wy[i] - offsetY, wz[i] - offsetZ));
-            wireLines = FxVoxelOutline.mergedLines(blockSet);
-        }
-        mesh = wholeMesh();
-
         // Late viewers join with the clock advanced; cues already past must stay silent.
         int elapsed = start.elapsed();
-        tearCue = elapsed > TEAR_CUE_TICK;
-        wormholeCue = elapsed > TEAR_TICKS;
-        collapseCue = elapsed > collapseTick;
-        wireframeCue = elapsed > wormholeEnd;
+        tearCue = elapsed >= TEAR_CUE_TICK;
+        wormholeCue = elapsed >= TEAR_TICKS;
+        collapseCue = elapsed >= collapseTick;
+        wireframeCue = elapsed >= wormholeEnd;
         nextArcSoundTick = elapsed + FIRST_ARC_DELAY;
-        int total = wormholeEnd + materializeTicks;
-        if (elapsed > total) snappedTick = startTick + total;
+    }
+
+    @Override
+    protected void layOut() {
+        super.layOut();
+        wireLines = outline();
     }
 
     public double materialize(double age) {
-        double p = Math.max(0, Math.min(1, (age - wormholeEnd) / materializeTicks));
-        if (placingTick >= 0) p = Math.max(p, Math.min(1, (age - (placingTick - startTick)) / 2));
-        return p;
+        return progress(age, wormholeEnd, materializeTicks);
     }
-
-    @Override
-    protected void placedInCopy(int placed) {}
 
     @Override
     protected boolean settled(long section) {
-        return snappedTick >= 0 && now() - snappedTick >= SNAP_TICKS;
+        return arrived() && now() - arrivedTick >= SNAP_TICKS;
     }
 
     @Override
-    protected boolean busy() {
-        return snappedTick < 0 || now() - snappedTick < Math.max(SNAP_TICKS, AFTERGLOW_TICKS);
+    protected boolean inView(Frustrum view) {
+        if (cameraDistance < Math.max(radius + DIM_REACH + DIM_FADE, mistRadius() * BURST_REACH)) return true;
+        double reach = Math.max(sphereRadius * RIPPLE_REACH, mistRadius() * MIST_REACH);
+        return boxInView(view, reach, reach, reach);
     }
 
     @Override
     protected void releaseOwn() {
-        if (verticalList != 0) {
-            GL11.glDeleteLists(verticalList, 2);
-            verticalList = horizontalList = 0;
-        }
+        super.releaseOwn();
+        if (verticalList != 0) GL11.glDeleteLists(verticalList, 1);
+        if (horizontalList != 0) GL11.glDeleteLists(horizontalList, 1);
+        verticalList = horizontalList = 0;
         wireLines = null;
         lightning.clear();
     }
 
     @Override
     protected void animate(Minecraft minecraft, double age) {
-        if (snappedTick >= 0) return;
+        if (arrived()) return;
         lightning.prune(age);
         double mat = materialize(age);
         if (mat >= 1) {
-            snappedTick = now();
+            arrivedTick = now();
             lightning.clear();
             sound(centerX, centerY, centerZ, WARP_SOUND + "snap", 1.35F, 1.0F);
             shake(SHAKE, (float) Math.min(SHAKE_MAX, SHAKE_MIN + radius * 0.18), 0.48F);
@@ -410,7 +401,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
 
     @Override
     public float glow(double age) {
-        if (snappedTick >= 0) return 0;
+        if (arrived()) return 0;
         if (age < TEAR_TICKS) return (float) Math.min(1, age / 3.0) * 0.78F;
         if (age < wormholeEnd) return 0.58F;
         double mat = materialize(age);
@@ -419,16 +410,16 @@ public class StructureWarpInAnimation extends StructureMeshTask {
 
     @Override
     protected void drawGlow(double cameraX, double cameraY, double cameraZ) {
-        if (snappedTick >= 0) return;
+        if (arrived()) return;
         GL11.glPushMatrix();
         GL11.glTranslated(-cameraX, -cameraY, -cameraZ);
 
         lightning.drawGlowCores(lastAge, cameraX, cameraY, cameraZ, 0.36F, LIGHTNING_GLOW);
 
-        if (lastAge >= wormholeEnd && mesh != null) {
+        if (lastAge >= wormholeEnd && laidOut) {
             double mat = materialize(lastAge);
             float meshBloom = (float) (smoothstep(0.38, 0.75, mat) * 0.25 + smoothstep(0.74, 0.99, mat) * 0.30);
-            FxCrystalMesh.wire(() -> mesh.draw(this::visible))
+            FxCrystalMesh.wire(() -> mesh.draw(visible))
                 .at(offsetX, offsetY, offsetZ)
                 .bounds(localCx, localCy, localCz, start.sizeX(), start.sizeY(), start.sizeZ())
                 .time((float) (lastAge / 20.0))
@@ -440,10 +431,10 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         GL11.glPopMatrix();
     }
 
+    // Read here and not in render: the lightning needs the view axes also while the machine is off screen.
     @Override
-    protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
-        double cameraZ) {
-        lastAge = age;
+    protected void frame(double age, double cameraX, double cameraY, double cameraZ) {
+        super.frame(age, cameraX, cameraY, cameraZ);
         MODELVIEW.clear();
         GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, MODELVIEW);
         camRx = MODELVIEW.get(0);
@@ -452,27 +443,30 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         camUx = MODELVIEW.get(1);
         camUy = MODELVIEW.get(5);
         camUz = MODELVIEW.get(9);
-        if (mesh != null) mesh.compile(StructureAnimations.compileBudget(), this::placed);
+        double dx = cameraX - centerX, dy = cameraY - centerY, dz = cameraZ - centerZ;
+        cameraDistance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
 
+    @Override
+    protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
+        double cameraZ) {
         float timeSec = (float) (age / 20.0);
         double mat = materialize(age);
         double flashCore = holeWorldRadius * FLASH_CORE;
-        double dx = cameraX - centerX, dy = cameraY - centerY, dz = cameraZ - centerZ;
-        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        double sinceSnap = snappedTick < 0 ? -1 : age - (snappedTick - startTick);
-        double dim = DIM * (1.0 - smoothstep(radius + DIM_REACH, radius + DIM_REACH + DIM_FADE, distance))
+        double sinceSnap = arrived() ? sinceArrival(age) : -1;
+        double dim = DIM * (1.0 - smoothstep(radius + DIM_REACH, radius + DIM_REACH + DIM_FADE, cameraDistance))
             * smoothstep(0, TEAR_TICKS, age)
             * (sinceSnap < 0 ? 1.0 : 1.0 - smoothstep(0, AFTERGLOW_TICKS, sinceSnap));
         if (dim > 0.005) dim *= tintScale(minecraft, cameraX, cameraY, cameraZ);
         if (dim > 0.005) screenTint(DIM_RGB, dim);
 
-        if (snappedTick < 0 && age >= wormholeEnd) {
+        if (!arrived() && age >= wormholeEnd) {
             double reveal = smoothstep(REVEAL_START, REVEAL_END, mat);
             double skinFill = smoothstep(REVEAL_START, 0.45, mat);
             double whitePeak = smoothstep(0.80, 0.99, mat) * WHITEOUT_CAP;
             double wireStr = smoothstep(0.0, 0.06, mat) * (1.0 - smoothstep(0.80, 0.97, mat));
-            if (mesh != null && skinFill > 0.01) {
-                FxCrystalMesh.surface(() -> mesh.draw(this::visible))
+            if (laidOut && skinFill > 0.01) {
+                FxCrystalMesh.surface(() -> mesh.draw(visible))
                     .at(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ)
                     .bounds(localCx, localCy, localCz, start.sizeX(), start.sizeY(), start.sizeZ())
                     .time(timeSec)
@@ -482,7 +476,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
                     .colors(CRYSTAL_SHADOW, CRYSTAL_PRIMARY, CRYSTAL_HIGHLIGHT)
                     .draw();
             }
-            if (wireStr > 0.01) {
+            if (laidOut && wireStr > 0.01) {
                 compileWireLists();
                 drawWires(
                     horizontalList,
@@ -516,7 +510,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
             return;
         }
 
-        if (snappedTick < 0 && age < TEAR_TICKS) {
+        if (!arrived() && age < TEAR_TICKS) {
             double tearU = age / TEAR_TICKS;
             double sparkPulse = (0.45 + 0.55 * tearU) * (0.82 + 0.18 * Math.sin(age * 2.8));
             FxSpatialLens.pinpointFlash(centerX, centerY, centerZ, holeWorldRadius * (0.75 + 0.65 * tearU))
@@ -532,7 +526,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
             return;
         }
 
-        if (snappedTick < 0) {
+        if (!arrived()) {
             double u = (age - TEAR_TICKS) / Math.max(1, WORMHOLE_TICKS);
             if (u < 0.85) {
                 double open = smoothstep(0.0, 0.16, u);
@@ -580,7 +574,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         }
 
         drawSolidFinal(age, cameraX, cameraY, cameraZ);
-        double snapU = Math.max(0, Math.min(1, (age - (snappedTick - startTick)) / SNAP_TICKS));
+        double snapU = Math.max(0, Math.min(1, sinceSnap / SNAP_TICKS));
         if (snapU < 1.0) {
             float mistProgress = (float) Math.pow(snapU, 0.45);
             FxMistWave.wave(centerX, start.originY(), centerZ, radius, mistRadius())
@@ -592,7 +586,12 @@ public class StructureWarpInAnimation extends StructureMeshTask {
                 .camera(cameraX, cameraY, cameraZ)
                 .draw();
             FxSpatialLens
-                .ripple(centerX, centerY, centerZ, sphereRadius * 3.6, (float) (0.06 + Math.pow(snapU, 0.58) * 0.88))
+                .ripple(
+                    centerX,
+                    centerY,
+                    centerZ,
+                    sphereRadius * RIPPLE_REACH,
+                    (float) (0.06 + Math.pow(snapU, 0.58) * 0.88))
                 .time(timeSec)
                 .strength((float) Math.pow(1.0 - snapU, 1.15) * 1.48F)
                 .colors(RIPPLE_PRIMARY, RIPPLE_HIGHLIGHT)
@@ -602,7 +601,8 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         }
         if (sinceSnap < BURST_TICKS) {
             double envelope = sinceSnap < 1 ? sinceSnap : Math.pow(1.0 - (sinceSnap - 1) / (BURST_TICKS - 1), 1.5);
-            double burst = BURST_ALPHA * envelope * (1.0 - smoothstep(mistRadius(), mistRadius() * 1.6, distance));
+            double burst = BURST_ALPHA * envelope
+                * (1.0 - smoothstep(mistRadius(), mistRadius() * BURST_REACH, cameraDistance));
             if (burst > 0.005) burst *= tintScale(minecraft, cameraX, cameraY, cameraZ);
             if (burst > 0.005) screenTint(MIST_CREST, burst);
         }
@@ -661,12 +661,12 @@ public class StructureWarpInAnimation extends StructureMeshTask {
     }
 
     private void drawSolidFinal(double age, double cameraX, double cameraY, double cameraZ) {
-        if (mesh == null) return;
+        if (!laidOut) return;
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY - cameraY, offsetZ - cameraZ);
         seal();
         drawSolid();
-        double sinceSnap = age - (snappedTick - startTick);
+        double sinceSnap = sinceArrival(age);
         float flash = (float) (1.0 - smoothstep(FLASH_HOLD, 1.0, sinceSnap / SNAP_TICKS)) * 0.85F;
         float afterglow = (float) (AFTERGLOW * Math.pow(Math.max(0, 1 - sinceSnap / AFTERGLOW_TICKS), 1.6));
         float glow = Math.max(flash, afterglow);
@@ -682,7 +682,7 @@ public class StructureWarpInAnimation extends StructureMeshTask {
         GL11.glDepthFunc(GL11.GL_EQUAL);
         GL11.glDepthMask(false);
         GL11.glDisable(GL11.GL_FOG);
-        mesh.draw(this::visible);
+        mesh.draw(visible);
         GL11.glEnable(GL11.GL_FOG);
         GL11.glDepthMask(true);
         GL11.glDepthFunc(GL11.GL_LEQUAL);
@@ -705,17 +705,12 @@ public class StructureWarpInAnimation extends StructureMeshTask {
 
     private void compileWireLists() {
         if (verticalList != 0) return;
-        verticalList = GL11.glGenLists(2);
-        horizontalList = verticalList + 1;
-        compileWires(verticalList, true);
-        compileWires(horizontalList, false);
+        verticalList = displayList(GL11.GL_LINES, tessellator -> addWires(tessellator, true));
+        horizontalList = displayList(GL11.GL_LINES, tessellator -> addWires(tessellator, false));
         wireLines = null;
     }
 
-    private void compileWires(int list, boolean vertical) {
-        GL11.glNewList(list, GL11.GL_COMPILE);
-        Tessellator t = Tessellator.instance;
-        t.startDrawing(GL11.GL_LINES);
+    private void addWires(Tessellator t, boolean vertical) {
         if (wireLines != null && wireLines.length > 0) {
             for (int i = 0; i + 5 < wireLines.length; i += 6) {
                 boolean upright = wireLines[i] == wireLines[i + 3] && wireLines[i + 2] == wireLines[i + 5];
@@ -741,8 +736,6 @@ public class StructureWarpInAnimation extends StructureMeshTask {
                 t.addVertex(edgeX, y, maxZ);
             }
         }
-        t.draw();
-        GL11.glEndList();
     }
 
     private static double smoothstep(double edge0, double edge1, double x) {

@@ -29,18 +29,25 @@ public class ProjectorStructures {
     private static int unwantedTicks;
     private static ProjectorPlan.Settings lastAsked;
     private static ProjectorStructure lastFound;
+    private static boolean askedThisTick;
 
     private ProjectorStructures() {}
 
     public static ProjectorStructure get(ProjectorPlan.Settings settings) {
         if (settings.machine() <= 0) return null;
         // The GUI asks many times a frame, and hashing a plan with many changes is not free.
-        if (settings == lastAsked && lastFound != null) return lastFound;
+        if (settings == lastAsked && (lastFound != null || askedThisTick)) return lastFound;
         ProjectorStructure structure = CACHE.get(settings);
         if (structure == null) request(settings);
         lastAsked = settings;
         lastFound = structure;
+        askedThisTick = true;
         return structure;
+    }
+
+    public static boolean isCutOff(ProjectorPlan plan) {
+        ProjectorStructure structure = get(plan.settings());
+        return structure != null && !structure.limit.isEmpty();
     }
 
     public static ProjectorSimulation running(ProjectorPlan.Settings settings) {
@@ -58,12 +65,13 @@ public class ProjectorStructures {
     }
 
     public static void tick() {
+        askedThisTick = false;
         if (running != null && ++unwantedTicks > UNWANTED_TICKS && !QUEUE.isEmpty()) running = null;
         if (running == null) {
             unwantedTicks = 0;
             ProjectorPlan.Settings next = QUEUE.pollLast();
             if (next == null) return;
-            running = new ProjectorSimulation(next, ProjectorSimulation.CLIENT_BUDGET);
+            running = new ProjectorSimulation(next, ProjectorSimulation.ROUND_BUDGET);
         }
         if (running.step(STEP_NANOS)) {
             CACHE.put(running.settings, running.result());

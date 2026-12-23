@@ -41,7 +41,6 @@ import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.theme.ae2.AE2Variant;
 import com.gtnllib.gui.widget.IconButton;
 import com.science.gtnl.client.projector.ProjectorClient.Placement;
-import com.science.gtnl.common.projector.ProjectorBuilder;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
@@ -79,8 +78,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         labelView = BufferUtils.createFloatBuffer(16);
     private final IntBuffer viewport = BufferUtils.createIntBuffer(16);
     private ProjectorStructure structure;
+    private boolean released;
     private IntSupplier selection = () -> -1, focusKind = () -> -1;
-    // Match BlockRenderer's dot order, with brighter dark shades for the preview background.
+    // Same order as the dot colors of BlockRenderer6343 (EnumColor), with brighter dark shades.
     private static final int[] HINT_COLORS = { 0xFF5050, 0x48F878, 0x518CFF, 0xFFF350, 0xFF55FF, 0x42F5FF, 0xFFA02F,
         0xB078FA, 0x19AD55, 0xC54454, 0x5558E8, 0x15B5B5 };
     private final OutlineList slots = new OutlineList(), focus = new OutlineList();
@@ -131,6 +131,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private int heldButtons, lastX, lastY, pressedCell = -1;
     private boolean dragging;
     private final float[] dimensionX = new float[3], dimensionY = new float[3];
+    private final float[] near = new float[3], far = new float[3];
+    private final double[] direction = new double[3], range = new double[2];
     private final String[] dimensionText = new String[3];
     private final int[] dimensionColors = new int[3];
     private int dimensions;
@@ -185,11 +187,15 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         slots.release();
         focus.release();
         markedSettings = null;
-        structure = null;
+        released = true;
+    }
+
+    public boolean canSlice() {
+        return structure == null || structure.size <= FxBlockMesh.MAX_BLOCKS;
     }
 
     public void stepLayer(int step) {
-        if (structure == null || structure.isEmpty()) return;
+        if (structure == null || structure.isEmpty() || !canSlice()) return;
         int count = layerCount();
         if (layer == ALL_LAYERS) layer = step > 0 ? 1 : count;
         else layer += step;
@@ -210,7 +216,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void ensureCellVisible(int cell) {
-        if (layer == ALL_LAYERS || structure == null || cell < 0 || cell >= structure.size || visible(cell)) return;
+        if (layer == ALL_LAYERS || structure == null
+            || structure != source.get()
+            || cell < 0
+            || cell >= structure.size
+            || visible(cell)) return;
         LayerStart start = ClientConfig.projector.layerStart;
         int axis = start.axis;
         int coord = rotation[axis] * relativeX(cell) + rotation[axis + 3] * relativeY(cell)
@@ -244,6 +254,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     public void restorePlacement() {
         target = null;
+        if (structure != null && !structure.isEmpty()) orient(facing);
         onUpdateFrame();
     }
 
@@ -310,7 +321,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             up = Math.max(up, Math.abs(-x * sinPitch * cosYaw + y * cosPitch - z * sinPitch * sinYaw));
         }
         float width = getArea().width - 2 * edge, height = getArea().height - 2 * edge;
-        // Reserve space for the rulers and their labels even on long, narrow structures.
         double horizontal = across / Math.max(1, width - 2 * FRAME_PADDING);
         double vertical = up / Math.max(1, height - 2 * FRAME_PADDING);
         return Math.max(MIN_ZOOM, (float) (Math.max(horizontal, vertical) * height));
@@ -341,12 +351,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private void orient(ExtendedFacing next) {
         facing = next;
         bounds = structure.worldBounds(next);
-        volume = bounds;
-        if (plan.isStacked()) {
-            int[] offsets = plan.stackOffsets(bounds);
-            if (ProjectorBuilder.fits(structure, bounds, offsets))
-                volume = ProjectorPlan.stackedBounds(bounds, offsets);
-        }
+        volume = ProjectorPlan.stackedBounds(bounds, ProjectorClient.shownOffsets(plan, structure, bounds));
         rotation = ProjectorOrientation.matrix(structure.canonical, next);
         ProjectorRenderer.fillMatrix(orientation, rotation);
     }
@@ -355,9 +360,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         markedSettings = null;
         focusedKind = Integer.MIN_VALUE;
         pressedCell = hovered = -1;
-        if (structure.size > FxBlockMesh.MAX_BLOCKS) return;
+        if (!canSlice()) {
+            layer = ALL_LAYERS;
+            return;
+        }
         if (layer == ALL_LAYERS) {
+            if (mesh.view.shown == null) return;
             mesh.show(null);
+            mesh.refresh();
             return;
         }
         LayerStart start = ClientConfig.projector.layerStart;
@@ -369,6 +379,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 + rotation[axis + 6] * relativeZ(cell) == coordinate;
         }
         mesh.show(layerMask);
+        mesh.refresh();
     }
 
     private int layerCoordinate(LayerStart start) {
@@ -394,16 +405,10 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             AE2Draw.text(dimensionText[i], x, y, 0xFF000000 | dimensionColors[i], false);
         }
         int textColor = variant == null ? PLAIN_TEXT : variant.colors.text();
-        if (chunks && structure != null && !structure.isEmpty() && structure.size <= FxBlockMesh.MAX_BLOCKS) {
-            controls.draw(
-                context.getMouseX(),
-                context.getMouseY(),
-                volume,
-                chunkBounds,
-                textColor,
-                plan.state == ProjectorPlan.State.ANCHORED);
+        if (chunks && structure != null && !structure.isEmpty() && canSlice()) {
+            controls.draw(context.getMouseX(), context.getMouseY(), volume, chunkBounds, textColor);
         }
-        if (structure != null && structure.size > FxBlockMesh.MAX_BLOCKS) {
+        if (!canSlice()) {
             String tooBig = font.trimStringToWidth(
                 StatCollector.translateToLocalFormatted(ProjectorGui.LANG + "preview_too_big", structure.size),
                 getArea().width - 8);
@@ -427,10 +432,13 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private void drawStructure(ModularGuiContext context) {
         ProjectorStructure next = source.get();
-        if (next != structure) {
+        if (next != structure || released && next != null) {
             finishMove();
+            boolean returned = next == structure;
+            released = false;
             boolean sameMachine = structure != null && next != null
                 && structure.settings.machine() == next.settings.machine();
+            float fitted = sameMachine ? fittedZoom() : 0;
             structure = next;
             hovered = -1;
             if (!sameMachine) layer = ALL_LAYERS;
@@ -441,10 +449,13 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 int[][] positions = next.simulationPositions();
                 mesh.prepare(next, next.world, positions[0], positions[1], positions[2]);
                 orient(previewFacing());
-                if (sameMachine) {
+                if (returned) {
+                    updateFrame();
+                } else if (sameMachine) {
                     updateFrame();
                     recenter();
-                    if (chunks) zoom = fittedZoom();
+                    // A machine that grows keeps its size on screen.
+                    zoom = chunks ? fittedZoom() : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * fittedZoom() / fitted));
                 } else {
                     resetCamera();
                     layer = restoredLayer;
@@ -454,7 +465,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 applyLayer();
             }
         }
-        if (structure == null || structure.isEmpty() || structure.size > FxBlockMesh.MAX_BLOCKS) return;
+        if (structure == null || structure.isEmpty() || !canSlice()) return;
         ExtendedFacing wanted = previewFacing();
         if (wanted != facing) {
             orient(wanted);
@@ -476,7 +487,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         yaw = approach(yaw, targetYaw, blend);
         pitch = approach(pitch, targetPitch, blend);
 
-        // Project both widget corners through the active GUI transform, including panel animation and UI scaling.
         viewport.clear();
         GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
         captureCamera();
@@ -518,7 +528,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             mc.entityRenderer.disableLightmap(0);
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glEnable(GL11.GL_CULL_FACE);
-            // A mirrored orientation reverses the winding of every face.
             GL11.glFrontFace(ProjectorOrientation.mirrors(rotation) ? GL11.GL_CW : GL11.GL_CCW);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthMask(true);
@@ -638,7 +647,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void cycleSnap(int axis, int step) {
-        if (plan.state == ProjectorPlan.State.ANCHORED) return;
         onUpdateFrame();
         history.origin(unsnapped);
         ChunkSnap mode = ProjectorPlan.cycle(plan.chunkSnap[axis], step);
@@ -656,10 +664,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public boolean canMove() {
-        return chunks && target != null
-            && structure != null
-            && !structure.isEmpty()
-            && plan.state != ProjectorPlan.State.ANCHORED;
+        return chunks && target != null && structure != null && !structure.isEmpty();
     }
 
     public int coordinate(int axis) {
@@ -676,7 +681,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             plan.z = controller[2];
             plan.state = ProjectorPlan.State.LOCKED;
         }
-        // An explicit coordinate takes precedence over snapping on that axis.
         plan.chunkSnap[axis] = ChunkSnap.OFF;
         switch (axis) {
             case 0 -> plan.x = value;
@@ -710,7 +714,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private void drawStructureVolume(Tessellator t) {
         int x0 = volume[0], y0 = volume[1], z0 = volume[2], x1 = volume[3] + 1, y1 = volume[4] + 1, z1 = volume[5] + 1;
-        // A single tint with different face opacities blends in either order, including mirrored views.
         GL11.glDisable(GL11.GL_CULL_FACE);
         GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
         GL11.glPolygonOffset(-1f, -1f);
@@ -737,7 +740,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
     }
 
-    // Draw only the outer faces of the occupied sections. Line count grows with the sum of the three spans.
     private void drawChunks() {
         int x0 = frame[0], y0 = frame[1], z0 = frame[2], x1 = frame[3] + 1, y1 = frame[4] + 1, z1 = frame[5] + 1;
         GL11.glDisable(GL11.GL_TEXTURE_2D);
@@ -820,16 +822,16 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         tessellator.startDrawing(GL11.GL_LINES);
         tessellator.setColorRGBA_I(X_COLOR, DIMENSION_ALPHA);
         line(tessellator, minX, floor, lineZ, maxX, floor, lineZ);
-        for (double x : new double[] { minX, maxX })
-            line(tessellator, x, floor, nearZ, x, floor, lineZ + towardZ * overshoot);
+        line(tessellator, minX, floor, nearZ, minX, floor, lineZ + towardZ * overshoot);
+        line(tessellator, maxX, floor, nearZ, maxX, floor, lineZ + towardZ * overshoot);
         tessellator.setColorRGBA_I(Z_COLOR, DIMENSION_ALPHA);
         line(tessellator, lineX, floor, minZ, lineX, floor, maxZ);
-        for (double z : new double[] { minZ, maxZ })
-            line(tessellator, nearX, floor, z, lineX + towardX * overshoot, floor, z);
+        line(tessellator, nearX, floor, minZ, lineX + towardX * overshoot, floor, minZ);
+        line(tessellator, nearX, floor, maxZ, lineX + towardX * overshoot, floor, maxZ);
         tessellator.setColorRGBA_I(Y_COLOR, DIMENSION_ALPHA);
         line(tessellator, lineX, minY, farZ, lineX, maxY, farZ);
-        for (double y : new double[] { minY, maxY })
-            line(tessellator, nearX, y, farZ, lineX + towardX * overshoot, y, farZ);
+        line(tessellator, nearX, minY, farZ, lineX + towardX * overshoot, minY, farZ);
+        line(tessellator, nearX, maxY, farZ, lineX + towardX * overshoot, maxY, farZ);
         tessellator.draw();
         labelView.clear();
         GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, labelView);
@@ -844,7 +846,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         tessellator.addVertex(x2, y2, z2);
     }
 
-    // Keep the label near the ruler midpoint until that point leaves the visible segment.
     private void label(double x, double y, double z, double endX, double endY, double endZ, double gapX, double gapY,
         double gapZ, int color) {
         if (!project(x, y, z)) return;
@@ -887,7 +888,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         updateMarkers();
         Tessellator tessellator = Tessellator.instance;
         if (markersShown) {
-            // At overview scale many edges project onto the same pixel.
             GL11.glLineWidth(zoom > 65f ? 1f : 2f);
             if (zoom > 65f && ClientConfig.projector.outlinesThroughBlocks) {
                 GL11.glEnable(GL11.GL_BLEND);
@@ -946,7 +946,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             if (!visible(cell)) continue;
             HatchSlot slot = structure.slotAt(cell);
             Choice choice = hasChoices ? structure.choiceAt(cell) : null;
-            if (hasHatches && slot != null && plan.hasHatch(slot.role(), structure.rankOf(cell))
+            if (hasHatches && slot != null && plan.hasHatch(structure.positionOf(cell))
                 || choice != null && choice.channel() == null
                     && settings.choices()
                         .containsKey(choice.key())) {
@@ -981,7 +981,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         focus.compile(() -> OutlineList.emit(cells, FOCUSED, true));
     }
 
-    // Keep the vertices on the GPU between layer or plan changes, even while the camera rotates.
     private static class OutlineList {
 
         private int id;
@@ -1027,8 +1026,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private void markChanged(Iterable<Long> keys, LongOpenHashSet changedCells) {
         for (long key : keys) {
-            int cell = structure
-                .indexOf(ProjectorPlan.unpackA(key), ProjectorPlan.unpackB(key), ProjectorPlan.unpackC(key));
+            int cell = structure.indexOf(key);
             if (cell >= 0 && visible(cell)) changedCells.add(outlineKey(cell));
         }
     }
@@ -1042,7 +1040,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     private boolean visible(int cell) {
-        return layer == ALL_LAYERS || layerMask[cell];
+        return layer == ALL_LAYERS || layerMask != null && cell < layerMask.length && layerMask[cell];
     }
 
     public ExtendedFacing previewFacing() {
@@ -1072,34 +1070,34 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         float u = (context.getMouseX() - edge + 0.5f) / (getArea().width - 2 * edge);
         float v = (context.getMouseY() - edge + 0.5f) / (getArea().height - 2 * edge);
         float mouseX = viewport.get(0) + u * viewport.get(2), mouseY = viewport.get(1) + (1 - v) * viewport.get(3);
-        float[] near = unproject(mouseX, mouseY, 0f), far = unproject(mouseX, mouseY, 1f);
-        if (near == null || far == null) return -1;
-        double dx = far[0] - near[0], dy = far[1] - near[1], dz = far[2] - near[2];
-        double[] range = clip(near, dx, dy, dz, canonicalBounds);
-        if (range == null) return -1;
-        return march(near, dx, dy, dz, range[0], range[1]);
+        if (!unproject(mouseX, mouseY, 0f, near) || !unproject(mouseX, mouseY, 1f, far)) return -1;
+        for (int axis = 0; axis < 3; axis++) direction[axis] = far[axis] - near[axis];
+        if (!clip(near, canonicalBounds)) return -1;
+        return march(near, direction[0], direction[1], direction[2], range[0], range[1]);
     }
 
-    private float[] unproject(float x, float y, float depth) {
+    private boolean unproject(float x, float y, float depth, float[] out) {
         point.clear();
-        if (!GLU.gluUnProject(x, y, depth, modelview, projection, viewport, point)) return null;
-        return new float[] { point.get(0), point.get(1), point.get(2) };
+        if (!GLU.gluUnProject(x, y, depth, modelview, projection, viewport, point)) return false;
+        for (int axis = 0; axis < 3; axis++) out[axis] = point.get(axis);
+        return true;
     }
 
-    private static double[] clip(float[] origin, double dx, double dy, double dz, int[] bounds) {
+    private boolean clip(float[] origin, int[] bounds) {
         double enter = 0, exit = 1;
-        double[] direction = { dx, dy, dz };
         for (int axis = 0; axis < 3; axis++) {
             double low = bounds[axis], high = bounds[axis + 3] + 1;
             if (Math.abs(direction[axis]) < 1e-9) {
-                if (origin[axis] < low || origin[axis] > high) return null;
+                if (origin[axis] < low || origin[axis] > high) return false;
                 continue;
             }
             double first = (low - origin[axis]) / direction[axis], second = (high - origin[axis]) / direction[axis];
             enter = Math.max(enter, Math.min(first, second));
             exit = Math.min(exit, Math.max(first, second));
         }
-        return enter <= exit ? new double[] { enter, exit } : null;
+        range[0] = enter;
+        range[1] = exit;
+        return enter <= exit;
     }
 
     private int march(float[] origin, double dx, double dy, double dz, double enter, double exit) {
@@ -1140,7 +1138,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             && target != null
             && structure != null
             && !structure.isEmpty()
-            && structure.size <= FxBlockMesh.MAX_BLOCKS) {
+            && canSlice()) {
             history.origin(unsnapped);
             controls.begin(getContext().getMouseX(), getContext().getMouseY(), controller, unsnapped, volume, plan);
             if (controls.moving()) {
@@ -1152,10 +1150,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             lastX = getContext().getAbsMouseX();
             lastY = getContext().getAbsMouseY();
             dragging = false;
-            pressedCell = !chunks && mouseButton == 0
-                && structure != null
-                && !structure.isEmpty()
-                && structure.size <= FxBlockMesh.MAX_BLOCKS ? pick(getContext()) : -1;
+            pressedCell = !chunks && mouseButton == 0 && structure != null && !structure.isEmpty() && canSlice()
+                ? pick(getContext())
+                : -1;
         } else {
             drag();
             finishMove();
@@ -1165,7 +1162,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         return Result.SUCCESS;
     }
 
-    // ModularUI dispatches drags to the last pressed button only. Keep the other buttons alive across releases.
+    // ModularUI sends drags to the last pressed button only, so the other held buttons are polled here.
     private void pollDrag() {
         for (int button = 0; button < 3; button++) {
             if ((heldButtons & (1 << button)) != 0 && !Mouse.isButtonDown(button)) onMouseRelease(button);
@@ -1184,7 +1181,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         if (dx == 0 && dy == 0) return;
         float scale = PanelScale.fit(getPanel(), ClientConfig.projector.guiScale);
         if (!dragging) {
-            // Keep the press point fixed until the pointer leaves the click radius.
             float radius = chunks ? 3f : DRAG_THRESHOLD * Math.max(1f, scale);
             if (dx * dx + dy * dy < radius * radius) return;
             dragging = true;
@@ -1215,7 +1211,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         int x = controller[0], y = controller[1], z = controller[2];
         controls.move(getContext().getMouseX(), getContext().getMouseY(), volume, plan, unsnapped);
         if (updateFrame()) {
-            // Keep the camera fixed in world space while the controller moves relative to the grid.
             centerX += x - controller[0];
             centerY += y - controller[1];
             centerZ += z - controller[2];
@@ -1228,7 +1223,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         drag();
         heldButtons &= ~(1 << mouseButton);
         if (mouseButton == 0) finishMove();
-        if (!chunks && mouseButton == 0 && !dragging && pressedCell >= 0 && isHovering()) onSelect.accept(pressedCell);
+        if (!chunks && mouseButton == 0 && !dragging && pressedCell >= 0 && structure == source.get() && isHovering())
+            onSelect.accept(pressedCell);
         return true;
     }
 

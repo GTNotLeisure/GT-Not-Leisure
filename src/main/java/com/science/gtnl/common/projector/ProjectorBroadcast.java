@@ -2,21 +2,22 @@ package com.science.gtnl.common.projector;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.zip.Deflater;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Vec3;
 
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.packet.StructureAnimationStatePacket;
-import com.science.gtnl.common.projector.ProjectorBuilder.Cell;
+import com.science.gtnl.common.projector.ProjectorArrangement.Cell;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 
 import io.netty.buffer.ByteBuf;
@@ -25,12 +26,22 @@ import it.unimi.dsi.fastutil.bytes.ByteArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
-// Starts the animation of a build or a dismantle for the players near it and keeps them told how it goes.
 public class ProjectorBroadcast {
 
     public static final int VIEW_RANGE = 128, MAX_START_BYTES = StructureAnimationStartPacket.MAX_START_BYTES;
+    // Their prepare reads the world, so it must run on the server thread.
+    private static final Set<StructureAnimationStyle> READS_WORLD = EnumSet
+        .of(StructureAnimationStyle.SUMMON, StructureAnimationStyle.ORBITAL);
 
     public record Kinds(byte[] deflated, int[] items, int[] damages) {}
+
+    public record Viewpoint(int dimension, double x, double z, double lookX, double lookZ) {
+
+        public static Viewpoint of(EntityPlayerMP player) {
+            Vec3 look = player.getLookVec();
+            return new Viewpoint(player.dimension, player.posX, player.posZ, look.xCoord, look.zCoord);
+        }
+    }
 
     public record Box(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ) {
 
@@ -60,6 +71,13 @@ public class ProjectorBroadcast {
             return minZ + sizeZ - 1;
         }
 
+        /** Whether the box or its light can reach into these chunks. */
+        public boolean reaches(int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ) {
+            return (minX >> 4) - 1 <= maxChunkX && (maxX() >> 4) + 1 >= minChunkX
+                && (minZ >> 4) - 1 <= maxChunkZ
+                && (maxZ() >> 4) + 1 >= minChunkZ;
+        }
+
         public boolean contains(int x, int y, int z) {
             return x >= minX && y >= minY && z >= minZ && x <= maxX() && y <= maxY() && z <= maxZ();
         }
@@ -80,16 +98,121 @@ public class ProjectorBroadcast {
         }
     }
 
-    // What a style made of the cells. Header and extra stay null without an animation, and order is null when the
-    // style keeps the given order.
     public static class Show {
 
+        public final StructureAnimationStyle style;
+        public final StructureAnimationStyle.Site site;
+        public final Kinds kinds;
+        public final boolean reversed;
+        public final int[] frontCells;
+        public final byte[] fronts;
+        public final int[] order;
         public final List<UUID> viewers = new ArrayList<>();
-        public final List<EntityPlayerMP> receivers = new ArrayList<>();
         public Start header;
         public byte[] extra;
         public int placingTick;
-        public int[] order;
+
+        public static Show of(StructureAnimationStyle style, List<Cell> cells, Box box, Viewpoint viewpoint,
+            int originX, int originY, int originZ, int facing, boolean reversed) {
+            Kinds kinds = kindsOf(cells, box);
+            if (kinds == null) return null;
+            int[][] coordinates = coordinates(cells);
+            return new Show(
+                style,
+                new StructureAnimationStyle.Site(
+                    viewpoint.dimension(),
+                    box.minX(),
+                    box.minY(),
+                    box.minZ(),
+                    box.sizeX(),
+                    box.sizeY(),
+                    box.sizeZ(),
+                    coordinates[0],
+                    coordinates[1],
+                    coordinates[2],
+                    originX,
+                    originY,
+                    originZ,
+                    facing,
+                    viewpoint.x(),
+                    viewpoint.z(),
+                    viewpoint.lookX(),
+                    viewpoint.lookZ()),
+                kinds,
+                cells,
+                box,
+                reversed);
+        }
+
+        private Show(StructureAnimationStyle style, StructureAnimationStyle.Site site, Kinds kinds, List<Cell> cells,
+            Box box, boolean reversed) {
+            this.style = style;
+            this.site = site;
+            this.kinds = kinds;
+            this.reversed = reversed;
+            IntArrayList frontCells = new IntArrayList();
+            ByteArrayList fronts = new ByteArrayList();
+            for (Cell cell : cells) {
+                if (cell.front() < 0) continue;
+                frontCells.add(box.index(cell.x(), cell.y(), cell.z()));
+                fronts.add(cell.front());
+            }
+            this.frontCells = frontCells.toIntArray();
+            this.fronts = fronts.toByteArray();
+            if (!READS_WORLD.contains(style)) prepare();
+            order = reversed ? null : style.order(site);
+        }
+
+        private void prepare() {
+            ByteBuf buffer = Unpooled.buffer();
+            placingTick = style.prepare(site, buffer);
+            extra = new byte[buffer.readableBytes()];
+            buffer.readBytes(extra);
+        }
+
+        public void open(int id, EntityPlayerMP owner, Box box) {
+            if (extra == null) prepare();
+            header = new Start(
+                id,
+                site.dimension(),
+                site.minX(),
+                site.minY(),
+                site.minZ(),
+                site.sizeX(),
+                site.sizeY(),
+                site.sizeZ(),
+                kinds.deflated(),
+                kinds.items(),
+                kinds.damages(),
+                frontCells,
+                fronts,
+                site.controllerX(),
+                site.controllerY(),
+                site.controllerZ(),
+                site.facing(),
+                style,
+                site.xs().length,
+                placingTick,
+                false,
+                0,
+                reversed);
+            for (Object entry : owner.worldObj.playerEntities) {
+                if (entry instanceof EntityPlayerMP other && (other == owner || box.inView(other)))
+                    show(other, other == owner, 0);
+            }
+        }
+
+        public void show(EntityPlayerMP viewer, boolean own, int ticks) {
+            viewers.add(viewer.getUniqueID());
+            ScienceNotLeisure.network.sendTo(new StructureAnimationStartPacket(header.as(own, ticks), extra), viewer);
+        }
+
+        public void send(StructureAnimationStatePacket packet) {
+            for (UUID id : viewers) {
+                EntityPlayerMP viewer = ProjectorServer.playerOf(id);
+                if (viewer != null) ScienceNotLeisure.network.sendTo(packet, viewer);
+            }
+        }
     }
 
     private ProjectorBroadcast() {}
@@ -105,99 +228,10 @@ public class ProjectorBroadcast {
         return new int[][] { xs, ys, zs };
     }
 
-    public static Show prepare(int id, EntityPlayerMP player, List<Cell> cells, int[][] coordinates, Box box,
-        Kinds kinds, int originX, int originY, int originZ, int facing, StructureAnimationStyle style,
-        boolean reversed) {
-        Show show = new Show();
-        Vec3 look = player.getLookVec();
-        StructureAnimationStyle.Site site = new StructureAnimationStyle.Site(
-            player.dimension,
-            box.minX(),
-            box.minY(),
-            box.minZ(),
-            box.sizeX(),
-            box.sizeY(),
-            box.sizeZ(),
-            coordinates[0],
-            coordinates[1],
-            coordinates[2],
-            originX,
-            originY,
-            originZ,
-            facing,
-            player.posX,
-            player.posZ,
-            look.xCoord,
-            look.zCoord);
-        ByteBuf extra = Unpooled.buffer();
-        show.placingTick = style.prepare(site, extra);
-        if (!reversed) show.order = style.order(site);
-        if (style == StructureAnimationStyle.NONE) return show;
-        show.extra = new byte[extra.readableBytes()];
-        extra.readBytes(show.extra);
-        IntArrayList frontCells = new IntArrayList();
-        ByteArrayList fronts = new ByteArrayList();
-        for (Cell cell : cells) {
-            if (cell.front() < 0) continue;
-            frontCells.add(box.index(cell.x(), cell.y(), cell.z()));
-            fronts.add(cell.front());
-        }
-        show.header = new Start(
-            id,
-            player.dimension,
-            box.minX(),
-            box.minY(),
-            box.minZ(),
-            box.sizeX(),
-            box.sizeY(),
-            box.sizeZ(),
-            kinds.deflated(),
-            kinds.items(),
-            kinds.damages(),
-            frontCells.toIntArray(),
-            fronts.toByteArray(),
-            originX,
-            originY,
-            originZ,
-            facing,
-            style,
-            cells.size(),
-            show.placingTick,
-            false,
-            0,
-            reversed);
-        for (Object entry : MinecraftServer.getServer()
-            .getConfigurationManager().playerEntityList) {
-            if (!(entry instanceof EntityPlayerMP other) || other.dimension != player.dimension) continue;
-            if (other != player && !box.inView(other)) continue;
-            show.viewers.add(other.getUniqueID());
-            show.receivers.add(other);
-        }
-        return show;
-    }
-
-    public static void begin(Show show, EntityPlayerMP owner) {
-        for (EntityPlayerMP receiver : show.receivers)
-            sendStart(show.header, show.extra, receiver, receiver == owner, 0);
-    }
-
-    public static void sendStart(Start header, byte[] extra, EntityPlayerMP receiver, boolean own, int ticks) {
-        ScienceNotLeisure.network.sendTo(new StructureAnimationStartPacket(header.as(own, ticks), extra), receiver);
-    }
-
-    public static void send(List<UUID> viewers, StructureAnimationStatePacket packet) {
-        for (UUID id : viewers) {
-            EntityPlayerMP viewer = ProjectorServer.playerOf(id);
-            if (viewer != null) ScienceNotLeisure.network.sendTo(packet, viewer);
-        }
-    }
-
-    // One code per cell of the box (0 = not built), deflated; the code only tells kinds apart for the outline. Null
-    // when it would not fit in the start packet.
     public static Kinds kindsOf(List<Cell> cells, Box box) {
         Long2IntOpenHashMap palette = new Long2IntOpenHashMap();
         IntArrayList items = new IntArrayList(), damages = new IntArrayList();
-        short[] grid = new short[box.sizeX() * box.sizeY() * box.sizeZ()];
+        byte[] raw = new byte[box.sizeX() * box.sizeY() * box.sizeZ() * 2];
         for (Cell cell : cells) {
             int item = Item.getIdFromItem(
                 cell.stack()
@@ -207,23 +241,24 @@ public class ProjectorBroadcast {
             int code = palette.computeIfAbsent(((long) item << 16) | damage, k -> {
                 items.add(item);
                 damages.add(damage);
-                return Math.min(items.size(), 0xFFFF);
+                return Math.min(items.size(), StructureAnimationStartPacket.MAX_KINDS);
             });
-            grid[box.index(cell.x(), cell.y(), cell.z())] = (short) code;
+            int index = box.index(cell.x(), cell.y(), cell.z()) * 2;
+            raw[index] = (byte) (code >> 8);
+            raw[index + 1] = (byte) code;
         }
-        byte[] raw = new byte[grid.length * 2];
-        for (int i = 0; i < grid.length; i++) {
-            raw[i * 2] = (byte) (grid[i] >> 8);
-            raw[i * 2 + 1] = (byte) grid[i];
-        }
+        if (items.size() > StructureAnimationStartPacket.MAX_KINDS) return null;
         Deflater deflater = new Deflater(Deflater.BEST_SPEED);
-        deflater.setInput(raw);
-        deflater.finish();
-        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, raw.length / 32));
-        byte[] buffer = new byte[65536];
-        while (!deflater.finished()) out.write(buffer, 0, deflater.deflate(buffer));
-        deflater.end();
-        byte[] deflated = out.toByteArray();
-        return deflated.length > MAX_START_BYTES ? null : new Kinds(deflated, items.toIntArray(), damages.toIntArray());
+        try {
+            deflater.setInput(raw);
+            deflater.finish();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, raw.length / 32));
+            byte[] buffer = new byte[65536];
+            while (!deflater.finished()) out.write(buffer, 0, deflater.deflate(buffer));
+            return out.size() > MAX_START_BYTES ? null
+                : new Kinds(out.toByteArray(), items.toIntArray(), damages.toIntArray());
+        } finally {
+            deflater.end();
+        }
     }
 }

@@ -13,22 +13,28 @@ import net.minecraft.item.ItemStack;
 import com.gtnewhorizon.structurelib.structure.IItemSource;
 
 import gregtech.api.GregTechAPI;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntComparator;
 
 public class ProjectorItemSource implements IItemSource {
 
-    private static List<ItemStack> hatches;
+    private static final Int2ObjectOpenHashMap<List<ItemStack>> HATCHES_BY_TIER = new Int2ObjectOpenHashMap<>();
     private static int[] machines;
     private static Item[] blockItems;
 
     private final List<ItemStack> recent = new ArrayList<>();
+    private final List<ItemStack> hatches;
+
+    public ProjectorItemSource(int hatchTier) {
+        hatches = hatches(hatchTier);
+    }
 
     public ItemStack first(Predicate<ItemStack> predicate) {
         for (ItemStack stack : recent) {
             if (predicate.test(stack)) return stack;
         }
-        for (ItemStack stack : hatches()) {
+        for (ItemStack stack : hatches) {
             if (predicate.test(stack)) {
                 recent.add(stack);
                 return stack;
@@ -74,17 +80,15 @@ public class ProjectorItemSource implements IItemSource {
         return true;
     }
 
-    private static synchronized List<ItemStack> hatches() {
-        if (hatches == null) {
-            IntArrayList ids = new IntArrayList(ProjectorMachines.hatches());
-            ids.sort(
-                (IntComparator) (first, second) -> ProjectorMachines
-                    .compareHatches(first, second, ProjectorPlan.DEFAULT_HATCH_TIER));
-            List<ItemStack> list = new ArrayList<>();
-            for (int id : ids) list.add(new ItemStack(GregTechAPI.sBlockMachines, 1, id));
-            hatches = Collections.unmodifiableList(list);
-        }
-        return hatches;
+    private static synchronized List<ItemStack> hatches(int hatchTier) {
+        List<ItemStack> known = HATCHES_BY_TIER.get(hatchTier);
+        if (known != null) return known;
+        IntArrayList ids = new IntArrayList(ProjectorMachines.hatches());
+        ids.sort((IntComparator) (first, second) -> ProjectorMachines.compareHatches(first, second, hatchTier));
+        List<ItemStack> list = new ArrayList<>();
+        for (int id : ids) list.add(new ItemStack(GregTechAPI.sBlockMachines, 1, id));
+        HATCHES_BY_TIER.put(hatchTier, list);
+        return list;
     }
 
     private static synchronized int[] machines() {

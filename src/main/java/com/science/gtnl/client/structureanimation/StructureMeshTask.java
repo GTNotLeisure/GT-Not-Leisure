@@ -1,7 +1,11 @@
 package com.science.gtnl.client.structureanimation;
 
 import java.nio.DoubleBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 import java.util.zip.DataFormatException;
 
 import net.minecraft.client.Minecraft;
@@ -35,14 +39,11 @@ import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
-/**
- * A build animation that draws the structure from a private copy of the world and hands it to the real blocks section
- * by section once the server has placed them. Subclasses give the timeline, the transforms and the effects.
- */
+/** A build animation drawn from a private copy of the world, which gives way to the real blocks section by section. */
 @SideOnly(Side.CLIENT)
 public abstract class StructureMeshTask extends StructureAnimationTask {
 
-    public static final int HANDOFF_WAIT = 2, HANDOFF_REBUILD = 6, HANDOFF_FALLBACK = 40;
+    public static final int HANDOFF_WAIT = 2, HANDOFF_REBUILD = 6, HANDOFF_FALLBACK = 40, READY_MARGIN = 6;
     public static final double SHAKE_REACH = 48;
     public static final String SOUND = "sciencenotleisure:armory.";
     public static final Random RANDOM = new Random();
@@ -55,31 +56,44 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     public final Long2ObjectOpenHashMap<IntArrayList> sectionCells = new Long2ObjectOpenHashMap<>();
     public final Long2LongOpenHashMap coveredAt = new Long2LongOpenHashMap(), matchedAt = new Long2LongOpenHashMap();
     public final Int2ByteOpenHashMap fronts = new Int2ByteOpenHashMap();
-    public final int[] wx, wy, wz, code;
-    public int[] placeOrder;
+    public final Predicate<FxBlockMesh.Section> visible = section -> !handed
+        .contains(sectionKey(section.x, section.y, section.z));
+    public int[] wx, wy, wz, code, placeOrder;
     public int placedInCopy;
+    public boolean laidOut, compiled;
     public ProjectorSimulationWorld copy;
     public ProjectorSimulation.Actor actor;
-    public FxBlockMesh mesh;
+    private final byte[] kindLayers;
+    private final List<int[]> droppedEarly = new ArrayList<>();
+    private CompletableFuture<Void> layout;
+    private int fillTicks, bestFill;
+    private boolean placeFailed;
 
     protected StructureMeshTask(Start start) {
         super(start);
-        short[] kinds = kinds(start);
         offsetX = start.originX() & ~15;
         offsetY = start.originY() & ~15;
         offsetZ = start.originZ() & ~15;
         centerX = start.originX() + start.sizeX() / 2.0;
         centerZ = start.originZ() + start.sizeZ() / 2.0;
         radius = Math.hypot(start.sizeX(), start.sizeZ()) / 2 + 0.25;
-        for (int i = 0; i < start.frontCells().length; i++) fronts.put(start.frontCells()[i], start.fronts()[i]);
+        kindLayers = StructurePlaceLayers.ofKinds(start.items());
         sectionLast.defaultReturnValue(-1);
+        copy = new ProjectorSimulationWorld();
+        actor = new ProjectorSimulation.Actor(copy);
+    }
+
+    // Runs on a worker thread: no GL or world access, and nothing it fills may be read before laidOut is set.
+    protected void layOut() {
+        short[] kinds = kinds(start);
+        for (int i = 0; i < start.frontCells().length; i++) fronts.put(start.frontCells()[i], start.fronts()[i]);
         int count = 0;
         for (short kind : kinds) if (kind != 0) count++;
         wx = new int[count];
         wy = new int[count];
         wz = new int[count];
         code = new int[count];
-        byte[] kindLayers = StructurePlaceLayers.ofKinds(start.items()), cellLayers = new byte[count];
+        byte[] cellLayers = new byte[count];
         int n = 0;
         for (int y = 0; y < start.sizeY(); y++)
             for (int z = 0; z < start.sizeZ(); z++) for (int x = 0; x < start.sizeX(); x++) {
@@ -94,12 +108,9 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
                     .add(n);
                 n++;
             }
-        // The server places falling blocks and fluids after the rest, so a section is placed once its last cell in
-        // that order is.
+        // Must match the server's order, which puts falling blocks and fluids after everything else.
         int[] order = StructurePlaceLayers.byLayer(StructurePlaceLayers.identity(count), cellLayers);
         for (int k = 0; k < order.length; k++) sectionLast.put(sectionOf(order[k]), k);
-        copy = new ProjectorSimulationWorld();
-        actor = new ProjectorSimulation.Actor(copy);
     }
 
     private long sectionOf(int cell) {
@@ -121,8 +132,8 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     /** Advances the timeline and effects; called every client tick after the copy has grown. */
     protected abstract void animate(Minecraft minecraft, double age);
 
-    /** Called after the cell with this index has been placed into the copy, in placement order. */
-    protected abstract void placedInCopy(int placed);
+    /** Compiles more of the meshes within the frame's budget; returns whether all of them are compiled. */
+    protected abstract boolean compileMeshes();
 
     /** Whether this section of the copy has reached its final place, so it may give way to the real blocks. */
     protected abstract boolean settled(long section);
@@ -135,28 +146,54 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     @Override
     public void release() {
         releaseOwn();
-        if (mesh != null) mesh.release();
-        mesh = null;
         copy = null;
         actor = null;
     }
 
     @Override
     public boolean finished() {
-        boolean allHanded = handed.size() >= sectionLast.size();
-        return doneTick >= 0 && (allHanded || now() - doneTick > HANDOFF_FALLBACK + HANDOFF_REBUILD) && !busy();
+        if (doneTick < 0 || busy()) return false;
+        return !laidOut || handed.size() >= sectionLast.size() || now() - doneTick > HANDOFF_FALLBACK + HANDOFF_REBUILD;
     }
 
     @Override
     protected void tick(Minecraft minecraft) {
-        buildCopy();
+        if (layout == null) layout = CompletableFuture.runAsync(this::layOut);
+        if (!laidOut && layout.isDone()) takeLayout();
+        if (laidOut) buildCopy();
         animate(minecraft, age(0));
-        handoff(minecraft.theWorld);
+        if (laidOut) handoff(minecraft.theWorld);
     }
 
-    // Skipped cells never get a real block, so their sections hand over without waiting for them.
+    // join() makes what the worker filled visible here and throws what went wrong there.
+    private void takeLayout() {
+        layout.join();
+        laidOut = true;
+        for (int[] cells : droppedEarly) drop(cells);
+        droppedEarly.clear();
+    }
+
+    @Override
+    protected void frame(double age, double cameraX, double cameraY, double cameraZ) {
+        if (laidOut && !compiled) compiled = compileMeshes();
+    }
+
+    // The first ticks run cold, so judge by the fastest one and only after a fifth of the time has gone.
+    @Override
+    public boolean tooSlow() {
+        if (compiled || start.elapsed() >= length() - 2 * READY_MARGIN) return false;
+        if (placingTick >= 0) return true;
+        double left = length() - READY_MARGIN - age(0);
+        if (!laidOut) return left <= 0;
+        return fillTicks * 4 >= left && (double) (code.length - placedInCopy) / Math.max(1, bestFill) > left;
+    }
+
     @Override
     public void drop(int[] boxCells) {
+        if (!laidOut) {
+            droppedEarly.add(boxCells);
+            return;
+        }
         LongOpenHashSet dropped = new LongOpenHashSet(boxCells.length);
         for (int boxCell : boxCells) dropped.add(boxCell);
         for (Long2ObjectOpenHashMap.Entry<IntArrayList> entry : sectionCells.long2ObjectEntrySet()) {
@@ -188,31 +225,6 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
         return mesh;
     }
 
-    public FxBlockMesh wholeMesh() {
-        int[] cells = new int[code.length];
-        for (int i = 0; i < cells.length; i++) cells[i] = i;
-        return mesh(cells);
-    }
-
-    public void drawMesh(FxBlockMesh mesh) {
-        mesh.compile(StructureAnimations.compileBudget(), this::placed);
-        mesh.draw(this::visible);
-    }
-
-    public void drawSolid() {
-        FxBlockMesh.solidState();
-        drawMesh(mesh);
-    }
-
-    // The whole mesh lights up for a moment after the tick something locked into place.
-    public void flash(long since, double age, double length, float strength) {
-        if (since < 0) return;
-        float flash = 1 - (float) ((age - (since - startTick)) / length);
-        if (flash > 0) mesh.drawFlash(flash * strength, this::visible);
-    }
-
-    // Until the machine reaches its place it is cut at a level plane; once there it is drawn just in front of the real
-    // blocks it covers.
     public static void cutOrSeal(boolean landed, boolean keepAbove, double planeY) {
         if (landed) seal();
         else cut(keepAbove, planeY);
@@ -240,26 +252,21 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
         GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
     }
 
-    public boolean visible(FxBlockMesh.Section section) {
-        return !handed.contains(sectionKey(section.x, section.y, section.z));
-    }
-
-    // Mesh cells are listed in placement order, so a part may be compiled once its last cell is in the copy.
-    public boolean placed(FxBlockMesh.Section section) {
-        return placeOrder != null || section.cells.getInt(section.cells.size() - 1) < placedInCopy;
-    }
-
     private void buildCopy() {
-        if (copy == null || placedInCopy >= code.length) return;
-        ProjectorSimulation.locked(() -> {
-            long deadline = System.nanoTime() + StructureAnimations.PLACE_BUDGET_NANOS;
-            while (placedInCopy < code.length && System.nanoTime() < deadline) {
-                int i = placeOrder == null ? placedInCopy : placeOrder[placedInCopy];
-                placedInCopy++;
-                placeCell(i);
-                placedInCopy(placedInCopy);
-            }
-        });
+        if (placedInCopy >= code.length || StructureAnimations.placeBudget() <= 0) return;
+        int before = placedInCopy;
+        ProjectorSimulation.locked(this::fillCopy);
+        fillTicks++;
+        bestFill = Math.max(bestFill, placedInCopy - before);
+    }
+
+    private void fillCopy() {
+        long began = System.nanoTime(), deadline = began + StructureAnimations.placeBudget();
+        while (placedInCopy < code.length && System.nanoTime() < deadline) {
+            placeCell(placeOrder == null ? placedInCopy : placeOrder[placedInCopy]);
+            placedInCopy++;
+        }
+        StructureAnimations.spendPlacing(System.nanoTime() - began);
     }
 
     private void placeCell(int i) {
@@ -281,25 +288,27 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
                 0.5f,
                 0.5f,
                 item.getMetadata(stack.getItemDamage()));
-        } catch (RuntimeException failure) {
-            ScienceNotLeisure.LOG.debug("Could not place {} into the animation copy", stack, failure);
-            return;
+            if (copy.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) face(tile, i);
+        } catch (RuntimeException | LinkageError failure) {
+            if (!placeFailed) ScienceNotLeisure.LOG
+                .warn("Could not place {} into the copy of projector build {}", item, start.job(), failure);
+            placeFailed = true;
         }
-        if (!(copy.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)) return;
+    }
+
+    private void face(IGregTechTileEntity tile, int i) {
         if (wx[i] == start.controllerX() && wy[i] == start.controllerY() && wz[i] == start.controllerZ()) {
             ExtendedFacing facing = ExtendedFacing.byIndex(start.facing());
             tile.setFrontFacing(facing.getDirection());
             if (tile.getMetaTileEntity() instanceof IAlignment alignment) alignment.setExtendedFacing(facing);
-        } else {
-            int cell = ((wy[i] - start.originY()) * start.sizeZ() + (wz[i] - start.originZ())) * start.sizeX()
-                + (wx[i] - start.originX());
-            if (fronts.containsKey(cell)) tile.setFrontFacing(ForgeDirection.getOrientation(fronts.get(cell)));
+            return;
         }
+        int cell = ((wy[i] - start.originY()) * start.sizeZ() + (wz[i] - start.originZ())) * start.sizeX()
+            + (wx[i] - start.originX());
+        if (fronts.containsKey(cell)) tile.setFrontFacing(ForgeDirection.getOrientation(fronts.get(cell)));
     }
 
-    // A section gives way once it has settled, its last cell has been placed, the block changes have had time to
-    // arrive, and the real blocks are there. The server places the controller and retried cells last, so the fallback
-    // for sections that never match only applies once it has reported the end.
+    // The server places the controller and retried cells last, so the fallback may only count from DONE.
     private void handoff(World world) {
         if (world == null) return;
         for (Long2IntOpenHashMap.Entry entry : sectionLast.long2IntEntrySet()) {
@@ -318,7 +327,6 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
     private boolean sectionMatches(World world, long section) {
         IntArrayList cells = sectionCells.get(section);
         if (cells == null) return true;
-        // Resumes at the first cell that did not match last time instead of scanning the section again every tick.
         for (int c = matchedCells.get(section); c < cells.size(); c++) {
             int i = cells.getInt(c);
             int kind = code[i] - 1;
@@ -349,8 +357,6 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
         source.rumble(strength * falloff * rumble);
     }
 
-    // How strongly a shake reaches the player, from 1 inside the box down to 0 at the shake's reach; 0 when shakes are
-    // off.
     public float shakeFalloff() {
         Minecraft minecraft = Minecraft.getMinecraft();
         if (minecraft.thePlayer == null || !ClientConfig.structureLandingShake) return 0;

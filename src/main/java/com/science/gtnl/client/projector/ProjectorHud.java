@@ -8,25 +8,33 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
-import net.minecraftforge.event.world.WorldEvent;
 
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.EXTFramebufferObject;
 import org.lwjgl.opengl.GL11;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.Interactable;
+import com.cleanroommc.modularui.drawable.Stencil;
 import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.ModularScreen;
+import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
+import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.utils.Alignment;
+import com.cleanroommc.modularui.utils.GlStateManager;
+import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widget.sizer.Area;
 import com.cleanroommc.modularui.widget.sizer.StandardResizer;
@@ -77,7 +85,8 @@ public class ProjectorHud {
     private static ModularScreen floating;
     private static String floatingTheme;
     private static int floatingWidth, floatingHeight;
-    private static boolean wasHeld, moved;
+    private static boolean wasHeld, moved, stale;
+    private static Framebuffer picture;
 
     private ProjectorHud() {}
 
@@ -93,7 +102,7 @@ public class ProjectorHud {
         return !plan.isPlaced() || plan.dimension == mc.thePlayer.dimension;
     }
 
-    // A short tap can begin and end between client ticks.
+    // A short tap can begin and end between client ticks, so the tick handler would miss it.
     @SubscribeEvent
     public static void key(InputEvent.KeyInputEvent event) {
         if (!ClientConfig.projector.toggleHud || !Keyboard.getEventKeyState() || Keyboard.isRepeatEvent()) return;
@@ -113,6 +122,10 @@ public class ProjectorHud {
                 hud.close();
         }
         wasHeld = held;
+        if (picture != null) {
+            stale = true;
+            if (!shown()) forgetPicture();
+        }
         if (floating != null && mc.currentScreen == null && shown()) floating.onUpdate();
     }
 
@@ -124,11 +137,6 @@ public class ProjectorHud {
         draw(event.resolution, event.partialTicks);
     }
 
-    @SubscribeEvent
-    public static void unload(WorldEvent.Unload event) {
-        if (event.world.isRemote) floating = null;
-    }
-
     private static void draw(ScaledResolution resolution, float partialTicks) {
         String theme = ScreenThemes.projector();
         int width = resolution.getScaledWidth(), height = resolution.getScaledHeight();
@@ -137,12 +145,19 @@ public class ProjectorHud {
             floating.constructOverlay(new GuiScreen());
             floatingTheme = theme;
             floatingWidth = -1;
+            stale = true;
         }
         if (width != floatingWidth || height != floatingHeight) {
             floating.onResize(width, height);
             floatingWidth = width;
             floatingHeight = height;
+            stale = true;
         }
+        if (OpenGlHelper.isFramebufferEnabled()) showPicture(resolution.getScaleFactor(), partialTicks);
+        else paint(partialTicks);
+    }
+
+    private static void paint(float partialTicks) {
         floating.getContext()
             .updateState(HIDDEN_MOUSE, HIDDEN_MOUSE, partialTicks);
         // A screen leaves lighting, depth and blending set for the GUI that normally follows it, not for the HUD.
@@ -156,6 +171,59 @@ public class ProjectorHud {
             GL11.glPopMatrix();
             GL11.glPopAttrib();
         }
+    }
+
+    // Drawing the panel takes longer than drawing the projection, so it is drawn once a tick and shown as a picture.
+    private static void showPicture(int pixels, float partialTicks) {
+        Minecraft mc = Minecraft.getMinecraft();
+        int width = mc.displayWidth, height = mc.displayHeight;
+        if (picture != null && (picture.framebufferWidth != width || picture.framebufferHeight != height))
+            forgetPicture();
+        if (picture == null || stale) {
+            int bound = GL11.glGetInteger(EXTFramebufferObject.GL_FRAMEBUFFER_BINDING_EXT);
+            if (picture == null) {
+                picture = new Framebuffer(width, height, true);
+                picture.setFramebufferColor(0, 0, 0, 0);
+            }
+            try {
+                picture.framebufferClear();
+                picture.bindFramebuffer(false);
+                Stencil.reset();
+                paint(partialTicks);
+                stale = false;
+            } finally {
+                OpenGlHelper.func_153171_g(OpenGlHelper.field_153198_e, bound);
+            }
+        }
+        ModularPanel panel = floating.getMainPanel();
+        Area area = panel.getArea();
+        float scale = hudScale(panel), left = area.x + (float) ClientConfig.projector.hudX * area.width * (1 - scale),
+            top = area.y + (float) ClientConfig.projector.hudY * area.height * (1 - scale),
+            right = left + area.width * scale, bottom = top + area.height * scale;
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glDisable(GL11.GL_ALPHA_TEST);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glDisable(GL11.GL_LIGHTING);
+        GL11.glColor4f(1, 1, 1, 1);
+        picture.bindFramebufferTexture();
+        double perWidth = (double) pixels / width, perHeight = (double) pixels / height;
+        Tessellator tessellator = Tessellator.instance;
+        tessellator.startDrawingQuads();
+        tessellator.addVertexWithUV(left, bottom, 0, left * perWidth, 1 - bottom * perHeight);
+        tessellator.addVertexWithUV(right, bottom, 0, right * perWidth, 1 - bottom * perHeight);
+        tessellator.addVertexWithUV(right, top, 0, right * perWidth, 1 - top * perHeight);
+        tessellator.addVertexWithUV(left, top, 0, left * perWidth, 1 - top * perHeight);
+        tessellator.draw();
+        picture.unbindFramebufferTexture();
+        GL11.glPopAttrib();
+    }
+
+    private static void forgetPicture() {
+        picture.deleteFramebuffer();
+        picture = null;
     }
 
     private static void open() {
@@ -194,11 +262,11 @@ public class ProjectorHud {
             .childPadding(GAP)
             .child(
                 row(LINE).child(
-                    IKey.dynamic(ProjectorHud::machineName)
+                    IKey.dynamic(new CachedText(ProjectorHud::machineName))
                         .asWidget()
                         .size(NAME, LINE))
                     .child(
-                        IKey.dynamic(ProjectorHud::stateLabel)
+                        IKey.dynamic(new CachedText(ProjectorHud::stateLabel))
                             .asWidget()
                             .alignment(Alignment.CenterRight)
                             .size(SMALL * 2, LINE)))
@@ -213,7 +281,7 @@ public class ProjectorHud {
         String[] axes = { "X", "Y", "Z" };
         for (int axis = 0; axis < 3; axis++) content.child(axisRow(axis, axes[axis]));
         content.child(
-            IKey.dynamic(ProjectorHud::stackSummary)
+            IKey.dynamic(new CachedText(ProjectorHud::stackSummary))
                 .asWidget()
                 .color(muted)
                 .alignment(Alignment.Center)
@@ -221,11 +289,8 @@ public class ProjectorHud {
                 .height(LINE - 2))
             .child(
                 buttons(
-                    explained(
-                        ProjectorWidgets.mode(ProjectorHud::lockLabel, step -> toggleLock())
-                            .available(ProjectorHud::movable),
-                        null,
-                        ProjectorHud::moveBlocked),
+                    ProjectorWidgets.mode(ProjectorHud::lockLabel, step -> toggleLock())
+                        .available(ProjectorHud::editable),
                     new AE2Button(() -> StatCollector.translateToLocal(LANG + "full"), ProjectorClient::open)))
             .child(
                 buttons(
@@ -242,13 +307,16 @@ public class ProjectorHud {
                     .child(action(ProjectorActionPacket.DISMANTLE, "dismantle"))
                     .child(action(ProjectorActionPacket.CANCEL, "cancel")));
         if (interactive) {
-            content
-                .child(
-                    row(BUTTON).child(
-                        new AE2Button(ProjectorHud::snapClearLabel, ProjectorHud::clearSnap).expanded()
-                            .height(BUTTON))
-                        .setEnabledIf(w -> hasChunkSnap()))
-                .child(hintLine(ProjectorHud::nextStep, muted).setEnabledIf(w -> !hasChunkSnap()));
+            // As high as the two hint lines of the floating panel, so it stays in place when it takes the mouse.
+            content.child(
+                new ParentWidget<>().widthRel(1f)
+                    .height(2 * (LINE - 2) + GAP)
+                    .child(
+                        new AE2Button(new CachedText(ProjectorHud::snapClearLabel), ProjectorHud::clearSnap)
+                            .widthRel(1f)
+                            .height(BUTTON)
+                            .setEnabledIf(w -> hasChunkSnap()))
+                    .child(hintLine(ProjectorHud::nextStep, muted).setEnabledIf(w -> !hasChunkSnap())));
         } else {
             content.child(hintLine(ProjectorHud::nextStep, muted))
                 .child(hintLine(ProjectorHud::keyHint, muted));
@@ -275,6 +343,9 @@ public class ProjectorHud {
         panel.child(toolbar(content, options))
             .child(content)
             .child(drag);
+        if (!interactive) panel.child(
+            new PanelShape().pos(0, 0)
+                .full());
         place(panel);
         return panel;
     }
@@ -298,8 +369,7 @@ public class ProjectorHud {
                 .height(BUTTON);
     }
 
-    // A greyed-out button says why it cannot be used right now.
-    static AE2Button explained(AE2Button button, String description, Supplier<String> blocked) {
+    public static AE2Button explained(AE2Button button, String description, Supplier<String> blocked) {
         button.tooltipAutoUpdate(true)
             .tooltipBuilder(tooltip -> {
                 if (description != null) tooltip.addLine(StatCollector.translateToLocal(description));
@@ -310,29 +380,28 @@ public class ProjectorHud {
         return button;
     }
 
-    private static String commonBlocked() {
-        ProjectorPlan plan = ProjectorClient.plan;
+    private static String commonBlocked(ProjectorPlan plan) {
         if (!MachineConfig.projector.buildEnabled) return "disabled";
         if (plan == null || !plan.isPlaced()) return "not_placed";
         return StructureAnimations.ownActive() ? "running" : null;
     }
 
-    static String buildBlocked() {
-        String common = commonBlocked();
-        if (common != null) return common;
+    public static String buildBlocked() {
+        return buildBlocked(ProjectorClient.plan);
+    }
+
+    public static String buildBlocked(ProjectorPlan plan) {
+        String common = commonBlocked(plan);
+        if (common != null || ProjectorBuildRequest.canBuild(plan)) return common;
+        if (ProjectorStructures.isCutOff(plan)) return "limit";
         ProjectorCheck check = ProjectorClient.CHECK;
         if (!check.isActive() || !check.scanned) return "checking";
-        if (check.missing == 0 && check.wrong == 0) return "complete";
-        return check.buildable() ? null : "kept";
+        if (check.missing > 0 || check.wrong > 0) return "kept";
+        return check.unloaded > 0 ? "unloaded" : "complete";
     }
 
     private static String dismantleBlocked() {
-        return commonBlocked();
-    }
-
-    private static String moveBlocked() {
-        ProjectorPlan plan = ProjectorClient.plan;
-        return plan != null && plan.state == ProjectorPlan.State.ANCHORED ? "anchored" : null;
+        return commonBlocked(ProjectorClient.plan);
     }
 
     private static Flow buttons(AE2Button first, AE2Button second) {
@@ -376,7 +445,7 @@ public class ProjectorHud {
     private static NumberEntryWidget entry() {
         NumberEntryWidget entry = new NumberEntryWidget().wheel(true)
             .textAlignment(Alignment.Center);
-        entry.available(ProjectorHud::movable);
+        entry.available(ProjectorHud::editable);
         return entry;
     }
 
@@ -399,14 +468,14 @@ public class ProjectorHud {
         return plan == null ? 0 : plan.stackGap[axis];
     }
 
-    // 1 and -1 both mean a single copy, so one step down from 1 goes straight to two copies the other way.
+    // 1 and -1 both mean a single copy, so one step down from 1 goes straight to -2.
     private static int nextCount(int axis, int value) {
         if (value != 0 && value != -1) return value;
         return value == 0 && stackCount(axis) == 1 ? -2 : 1;
     }
 
     private static void setStack(int axis, int count, int gap) {
-        if (!movable()) return;
+        if (!editable()) return;
         ProjectorPlan check = ProjectorClient.plan.copy();
         if (!check.setStack(axis, count, gap)) {
             ProjectorInput.hint(LANG + "stack_limit");
@@ -424,7 +493,7 @@ public class ProjectorHud {
     }
 
     private static void clearStack() {
-        if (movable() && ProjectorClient.plan.isStacked()) ProjectorInput.edit(ProjectorPlan::clearStack);
+        if (editable() && ProjectorClient.plan.isStacked()) ProjectorInput.edit(ProjectorPlan::clearStack);
     }
 
     private static boolean hasChunkSnap() {
@@ -448,7 +517,7 @@ public class ProjectorHud {
     }
 
     private static void clearSnap() {
-        if (!movable() || !hasChunkSnap()) return;
+        if (!editable() || !hasChunkSnap()) return;
         ProjectorInput.edit(copy -> { for (int i = 0; i < 3; i++) copy.chunkSnap[i] = ProjectorPlan.ChunkSnap.OFF; });
     }
 
@@ -491,10 +560,7 @@ public class ProjectorHud {
                     return;
                 }
                 tooltip.addLine(IKey.lang(ProjectorGui.LANG + "settings"));
-                for (int line = 0; line < HELP_LINES; line++) {
-                    String key = line == 1 && ClientConfig.projector.toggleHud ? "help.toggle" : "help." + line;
-                    tooltip.addLine(line == 1 ? boundHint(key) : StatCollector.translateToLocal(LANG + key));
-                }
+                for (int line = 0; line < HELP_LINES; line++) tooltip.addLine(helpLine(line));
             }, mouse -> {
                 if (options == null || mouse != 0 && mouse != 1) return false;
                 options.setEnabled(content.isEnabled());
@@ -504,6 +570,13 @@ public class ProjectorHud {
             // MUI2 refuses recipe viewer exclusion areas on screens drawn as overlays, which the floating panel is.
             .excludeAreaInRecipeViewer(options != null)
             .pos(0, 0);
+    }
+
+    private static String helpLine(int line) {
+        if (line == 0) return StatCollector
+            .translateToLocalFormatted(LANG + "help.0", ProjectorInput.rotateKey(), ProjectorInput.displayKey());
+        if (line == 1) return boundHint(ClientConfig.projector.toggleHud ? "help.toggle" : "help.1");
+        return StatCollector.translateToLocal(LANG + "help." + line);
     }
 
     private static float hudScale(ModularPanel panel) {
@@ -522,11 +595,7 @@ public class ProjectorHud {
             && ProjectorClient.plan.state != ProjectorPlan.State.IDLE;
     }
 
-    private static boolean movable() {
-        return editable() && ProjectorClient.plan.state != ProjectorPlan.State.ANCHORED;
-    }
-
-    // A placed plan is moved by editing it, and the shown position only catches up on the next client tick.
+    // The shown position follows a placed plan only on the next client tick, so read the plan itself.
     private static int coordinate(int axis) {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan != null && plan.isPlaced()) return axis == 0 ? plan.x : axis == 1 ? plan.y : plan.z;
@@ -534,7 +603,7 @@ public class ProjectorHud {
     }
 
     private static void move(int axis, int value) {
-        if (!movable()) return;
+        if (!editable()) return;
         int previous = coordinate(axis);
         if (value == previous) return;
         ProjectorPlan plan = ProjectorClient.plan;
@@ -580,11 +649,11 @@ public class ProjectorHud {
     }
 
     private static void toggleGround() {
-        if (movable()) ProjectorInput.edit(ProjectorPlan::toggleGroundSnap);
+        if (editable()) ProjectorInput.edit(ProjectorPlan::toggleGroundSnap);
     }
 
     private static void toggleLock() {
-        if (!movable()) return;
+        if (!editable()) return;
         ProjectorClient.lockKey(ProjectorClient.plan.state == ProjectorPlan.State.LOCKED);
     }
 
@@ -618,9 +687,8 @@ public class ProjectorHud {
                     .toLowerCase(Locale.ROOT));
     }
 
-    // Each hint keeps to one line, as a wrapped line would run into the next one.
     private static TextWidget<?> hintLine(Supplier<String> text, int color) {
-        return IKey.dynamic(() -> fit(text.get(), INNER))
+        return IKey.dynamic(new CachedText(() -> fit(text.get(), INNER)))
             .asWidget()
             .color(color)
             .alignment(Alignment.Center)
@@ -638,20 +706,55 @@ public class ProjectorHud {
             : StatCollector.translateToLocalFormatted(LANG + key, GameSettings.getKeyDisplayString(code));
     }
 
-    // What to do next for the projection as it stands.
     private static String nextStep() {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan == null) return "";
         ProjectorCheck check = ProjectorClient.CHECK;
         String step;
-        if (plan.state == ProjectorPlan.State.FOLLOW) step = "follow";
-        else if (plan.state == ProjectorPlan.State.ANCHORED) step = "anchored";
+        if (plan.state == ProjectorPlan.State.FOLLOW)
+            return ProjectorInput.lockHint(LANG + "next.follow", ProjectorClient.location != 0);
         else if (!check.isActive() || !check.scanned) step = "checking";
-        else if (check.missing == 0 && check.wrong == 0) step = "complete";
+        else if (check.missing == 0 && check.wrong == 0) step = check.unloaded > 0 ? "unloaded" : "complete";
         else if (!check.buildable()) step = "kept";
         else if (check.missing == 0) step = "blocked";
         else step = "build";
         return StatCollector.translateToLocal(LANG + "next." + step);
+    }
+
+    public static class CachedText implements Supplier<String> {
+
+        private static final int TICKS = 4;
+        private final Supplier<String> build;
+        private ProjectorPlan plan;
+        private String text;
+        private int builtAt;
+
+        public CachedText(Supplier<String> build) {
+            this.build = build;
+        }
+
+        @Override
+        public String get() {
+            int now = Minecraft.getMinecraft().ingameGUI.getUpdateCounter();
+            if (text == null || plan != ProjectorClient.plan || now - builtAt >= TICKS || now < builtAt) {
+                plan = ProjectorClient.plan;
+                builtAt = now;
+                text = build.get();
+            }
+            return text;
+        }
+    }
+
+    // Half transparent text would leave holes in the picture, so the panel writes its own opacity over them.
+    public static class PanelShape extends Widget<PanelShape> {
+
+        @Override
+        public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
+            GlStateManager.colorMask(false, false, false, true);
+            AE2PanelPainter.panelBackground(this, BODY, 0)
+                .draw(context, 0, 0, getArea().width, getArea().height, widgetTheme.getTheme());
+            GlStateManager.colorMask(true, true, true, true);
+        }
     }
 
     public static class DragBar extends Widget<DragBar> implements Interactable {
@@ -724,8 +827,7 @@ public class ProjectorHud {
             pausesGame(false);
         }
 
-        // MUI2 only tells the widget under the mouse about a release, so a drag that ends off the title bar is saved
-        // here.
+        // MUI2 only tells the widget under the mouse about a release, so a drag that ends elsewhere is saved here.
         @Override
         public void onUpdate() {
             super.onUpdate();
@@ -743,7 +845,6 @@ public class ProjectorHud {
             if (keyCode == Keyboard.KEY_ESCAPE) {
                 if (Keyboard.isRepeatEvent()) return true;
                 if (getContext().isFocused()) {
-                    // Let the field apply its own Escape policy before the screen handles a second press.
                     super.onKeyPressed(typedChar, keyCode);
                     return true;
                 }

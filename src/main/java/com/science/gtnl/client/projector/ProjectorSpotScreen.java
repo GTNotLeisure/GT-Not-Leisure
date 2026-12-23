@@ -10,7 +10,7 @@ import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
@@ -22,8 +22,10 @@ import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.utils.Alignment;
+import com.cleanroommc.modularui.widget.sizer.Unit;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.ae2.AE2Look;
 import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.IconRowList;
@@ -49,7 +51,7 @@ public class ProjectorSpotScreen extends ModularScreen {
     private static final String NAME = "projector_spot";
     private static final int PAD = 7, TOP = 6, LINE = 10, HEADER = 10, ROW = IconRowList.ROW, VISIBLE = 7,
         KIND_WIDTH = 76, MODEL_WIDTH = 150, TIER_WIDTH = 40, AMPERES_WIDTH = 64, CHOICE_WIDTH = 160, GAP = 2,
-        BUTTON = 16, BUTTON_WIDTH = 60, CONFIRM_WIDTH = 50, CROSSHAIR_GAP = 12, SCREEN_MARGIN = 4,
+        TITLE_GAP = 6, BUTTON = 16, BUTTON_WIDTH = 60, CONFIRM_WIDTH = 50, CROSSHAIR_GAP = 12, SCREEN_MARGIN = 4,
         HATCH_COLOR = 0x40D8FF, GROUP_COLOR = 0xB070FF;
     private static final int SCROLL = IconRowList.AE2_SCROLL_COLUMN;
 
@@ -97,19 +99,19 @@ public class ProjectorSpotScreen extends ModularScreen {
                 .size(amperes - 2, HEADER));
         Runnable confirmAction = () -> confirm(panel);
         panel.child(
-            new IconRowList(() -> kindRows(hatches)).revealSelected()
+            new IconRowList(untilEdited(working, () -> kindRows(hatches))).revealSelected()
                 .pos(PAD, top)
                 .size(kinds, listHeight));
         panel.child(
-            new IconRowList(() -> modelRows(hatches, confirmAction)).revealSelected()
+            new IconRowList(untilEdited(working, () -> modelRows(hatches, confirmAction))).revealSelected()
                 .pos(PAD + kinds + GAP, top)
                 .size(models, listHeight));
         panel.child(
-            new IconRowList(() -> tierRows(hatches, confirmAction)).revealSelected()
+            new IconRowList(untilEdited(working, () -> tierRows(hatches, confirmAction))).revealSelected()
                 .pos(PAD + kinds + GAP + models + GAP, top)
                 .size(tiers, listHeight));
         panel.child(
-            new IconRowList(() -> amperesRows(hatches, confirmAction)).revealSelected()
+            new IconRowList(untilEdited(working, () -> amperesRows(hatches, confirmAction))).revealSelected()
                 .pos(PAD + kinds + GAP + models + GAP + tiers + GAP, top)
                 .size(amperes, listHeight));
         int bottom = top + listHeight + 4;
@@ -144,38 +146,39 @@ public class ProjectorSpotScreen extends ModularScreen {
         Int2IntOpenHashMap have = ProjectorClient.inventory(Minecraft.getMinecraft().thePlayer);
         List<Row> rows = new ArrayList<>();
         String chosen = working.chosenBlock(choice);
-        ModularPanel panel = panel(CHOICE_WIDTH + SCROLL, 0);
+        String title = StatCollector.translateToLocal(LANG + "block"),
+            detail = StatCollector.translateToLocalFormatted(LANG + "cells", need),
+            hint = StatCollector.translateToLocalFormatted(LANG + "group_hint", need);
+        int inner = choiceWidth(title, detail, hint);
+        ModularPanel panel = panel(inner, 0);
         if (choice.air()) rows.add(
             Row.item(
                 null,
                 StatCollector.translateToLocal(LANG + "empty"),
                 null,
                 ProjectorPlan.AIR.equals(chosen),
-                () -> {
-                    working.chooseBlock(choice, ProjectorPlan.AIR);
-                    confirm(panel);
-                }));
+                () -> choose(panel, working, choice, ProjectorPlan.AIR)));
         for (ItemStack block : choice.blocks()) {
             String key = ProjectorPlan.blockKey(block);
-            rows.add(countedRow(block, ProjectorChannels.name(block), key.equals(chosen), have, need, () -> {
-                working.chooseBlock(choice, key);
-                confirm(panel);
-            }));
+            rows.add(
+                countedRow(
+                    block,
+                    ProjectorChannels.name(block),
+                    key.equals(chosen),
+                    have,
+                    need,
+                    () -> choose(panel, working, choice, key)));
         }
-        int listHeight = 2 + Math.min(VISIBLE, rows.size()) * ROW, inner = CHOICE_WIDTH + SCROLL;
+        int listHeight = 2 + Math.min(VISIBLE, rows.size()) * ROW;
         panel.size(PAD * 2 + inner, TOP + LINE + 4 + listHeight + 4 + LINE + PAD);
-        title(
-            panel,
-            inner,
-            StatCollector.translateToLocal(LANG + "block"),
-            StatCollector.translateToLocalFormatted(LANG + "cells", need));
+        title(panel, inner, title, detail);
         int top = TOP + LINE + 4;
         panel.child(
             new IconRowList(() -> rows).revealSelected()
                 .pos(PAD, top)
                 .size(inner, listHeight));
         panel.child(
-            muted(StatCollector.translateToLocalFormatted(LANG + "group_hint", need)).pos(PAD, top + listHeight + 5)
+            muted(hint).pos(PAD, top + listHeight + 5)
                 .size(inner, LINE));
         open(panel, working, null, null, cellsOf(shown, group), GROUP_COLOR);
     }
@@ -191,7 +194,11 @@ public class ProjectorSpotScreen extends ModularScreen {
         int preselected = clickedTier != null ? clickedTier : current;
         int need = group < 0 ? shown.countChannel(channel) : shown.countOf(group);
         Int2IntOpenHashMap have = ProjectorClient.inventory(Minecraft.getMinecraft().thePlayer);
-        ModularPanel panel = panel(CHOICE_WIDTH + SCROLL, 0);
+        String title = ProjectorChannels.title(channel),
+            detail = StatCollector.translateToLocalFormatted(LANG + "blocks", need),
+            hint = StatCollector.translateToLocal(LANG + (clickedTier != null ? "pick_again_hint" : "pick_hint"));
+        int inner = choiceWidth(title, detail, hint);
+        ModularPanel panel = panel(inner, 0);
         List<Row> rows = new ArrayList<>();
         rows.add(
             Row.item(
@@ -211,19 +218,14 @@ public class ProjectorSpotScreen extends ModularScreen {
                 confirm(panel);
             }));
         }
-        int listHeight = 2 + Math.min(VISIBLE, rows.size()) * ROW, inner = CHOICE_WIDTH + SCROLL;
+        int listHeight = 2 + Math.min(VISIBLE, rows.size()) * ROW;
         panel.size(PAD * 2 + inner, TOP + LINE + 4 + listHeight + 4 + LINE + PAD);
-        title(
-            panel,
-            inner,
-            ProjectorChannels.title(channel),
-            StatCollector.translateToLocalFormatted(LANG + "blocks", need));
+        title(panel, inner, title, detail);
         int top = TOP + LINE + 4;
         panel.child(
             new IconRowList(() -> rows).revealSelected()
                 .pos(PAD, top)
                 .size(inner, listHeight));
-        String hint = StatCollector.translateToLocal(LANG + (clickedTier != null ? "pick_again_hint" : "pick_hint"));
         panel.child(
             muted(hint).pos(PAD, top + listHeight + 5)
                 .size(inner, LINE));
@@ -260,8 +262,13 @@ public class ProjectorSpotScreen extends ModularScreen {
         super.onClose();
         ProjectorClient.focus = new int[0];
         if (hatches != null && hatches.configChanged()) ConfigRegistry.save(ClientConfig.class);
-        if (confirmed && !working.writeToNBT()
-            .equals(before)) ProjectorClient.send(location, working);
+        if (!confirmed || working.writeToNBT()
+            .equals(before)) return;
+        // A machine reading may have ended while this was open; without the merge this edit would undo its result.
+        ProjectorPlan opened = new ProjectorPlan(), latest = ProjectorClient.plan;
+        opened.readFromNBT(before);
+        if (latest != null && latest.machine == working.machine) working.merge(opened, latest);
+        ProjectorClient.send(location, working);
     }
 
     private void pickAgain() {
@@ -279,12 +286,45 @@ public class ProjectorSpotScreen extends ModularScreen {
 
     private static ModularPanel panel(int inner, int body) {
         int width = PAD * 2 + inner;
-        Minecraft mc = Minecraft.getMinecraft();
-        int screen = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaledWidth();
         ModularPanel panel = new ModularPanel(NAME).size(width, TOP + LINE + 4 + body + PAD)
             .topRel(0.5f, 0, 0.5f);
-        if (screen / 2 + CROSSHAIR_GAP + width + SCREEN_MARGIN <= screen) return panel.leftRel(0.5f, CROSSHAIR_GAP, 0f);
-        return panel.left(Math.max(SCREEN_MARGIN, screen - width - SCREEN_MARGIN));
+        panel.left(() -> left(panel, width), Unit.Measure.PIXEL)
+            .transform(
+                (widget, stack) -> PanelScale
+                    .scaleAround(stack, PanelScale.fit(widget, 1), width, widget.getArea().height / 2f));
+        return panel;
+    }
+
+    private static int left(ModularPanel panel, int width) {
+        int screen = panel.getScreen()
+            .getScreenArea().width, beside = screen / 2 + CROSSHAIR_GAP;
+        if (beside + width + SCREEN_MARGIN <= screen) return beside;
+        return screen - width - (width + 2 * SCREEN_MARGIN <= screen ? SCREEN_MARGIN : 0);
+    }
+
+    private static Supplier<List<Row>> untilEdited(ProjectorPlan plan, Supplier<List<Row>> build) {
+        return new Supplier<>() {
+
+            private ProjectorPlan.Settings builtFor;
+            private List<Row> rows;
+
+            @Override
+            public List<Row> get() {
+                ProjectorPlan.Settings settings = plan.settings();
+                if (settings != builtFor) {
+                    builtFor = settings;
+                    rows = build.get();
+                }
+                return rows;
+            }
+        };
+    }
+
+    private static void choose(ModularPanel panel, ProjectorPlan working, Choice choice, String key) {
+        if (!working.chooseBlock(choice, key)) ProjectorInput.show(
+            StatCollector.translateToLocalFormatted(ProjectorGui.LANG + "choices_full", ProjectorPlan.MAX_CHOICES),
+            ProjectorHatchPage.NOTICE_TICKS);
+        confirm(panel);
     }
 
     private static void confirm(ModularPanel panel) {
@@ -293,12 +333,20 @@ public class ProjectorSpotScreen extends ModularScreen {
         screen.close();
     }
 
+    private static int choiceWidth(String title, String detail, String hint) {
+        FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+        int line = font.getStringWidth(title) + font.getStringWidth(detail)
+            + font.getStringWidth(StatCollector.translateToLocal(LANG + "close"))
+            + 2 * (TITLE_GAP + 1);
+        return Math.max(CHOICE_WIDTH + SCROLL, Math.max(line, font.getStringWidth(hint) + 1));
+    }
+
     private static void title(ModularPanel panel, int inner, String main, String detail) {
         panel.child(
             Flow.row()
                 .pos(PAD, TOP)
                 .size(inner, LINE)
-                .childPadding(6)
+                .childPadding(TITLE_GAP)
                 .child(
                     IKey.str(main)
                         .asWidget()

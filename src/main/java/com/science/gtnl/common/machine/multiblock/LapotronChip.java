@@ -14,6 +14,8 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
@@ -67,6 +69,8 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String LC_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/lapotron_chip";
     private static final String[][] shape = StructureUtils.readStructureFromFile(LC_STRUCTURE_FILE_PATH);
+    private static final Supplier<IStructureDefinition<LapotronChip>> STRUCTURE = Suppliers
+        .memoize(LapotronChip::buildStructure);
 
     public int tierLapisCaelestis = -1;
     public int tierGlass1 = -1;
@@ -92,7 +96,19 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
     }
 
     @Override
+    public void clearHatches() {
+        super.clearHatches();
+        tierLapisCaelestis = -1;
+        tierGlass1 = -1;
+        tierGlass2 = -1;
+    }
+
+    @Override
     public IStructureDefinition<LapotronChip> getStructureDefinition() {
+        return STRUCTURE.get();
+    }
+
+    private static IStructureDefinition<LapotronChip> buildStructure() {
         Block beacon = GameRegistry.findBlock("etfuturum", "beacon");
         return StructureDefinition.<LapotronChip>builder()
             .addShape(STRUCTURE_PIECE_MAIN, StructureUtility.transpose(shape))

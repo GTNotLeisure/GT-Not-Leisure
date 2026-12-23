@@ -4,6 +4,7 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.EntityDiggingFX;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.culling.Frustrum;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
 
@@ -24,39 +25,33 @@ import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
 
 @SideOnly(Side.CLIENT)
-public class StructureOrbitalAnimation extends StructureMeshTask {
+public class StructureOrbitalAnimation extends StructureArrivalTask {
 
     public static final int FLASH_TICKS = 8, RING_SEGMENTS = 48, MAX_DUST_PER_WAVE = 360, FIRE_COLOR = 0xFB923C,
         GOLD_COLOR = 0xFEF3C7;
     public static final int[] DUST_WAVES = { 0, 5, 12 };
     public static final float DUST_SCALE = 3.2F, SHAKE_MIN = 3.2F, SHAKE_MAX = 7.5F, SHAKE_PER_BLOCK = 0.25F;
-    public static final double BRAKE_START = 0.65, BEACON_HEIGHT = 72;
+    public static final double BRAKE_START = 0.65, BEACON_HEIGHT = 72, RING_REACH = 3;
     private static final FxCameraShake.Source SHAKE = new FxCameraShake.Source();
 
     public final int dropHeight, beaconTicks, dropTicks;
-    public long impactTick = -1;
     public boolean braked, launched;
     public int pulses;
-    private double lastAge;
 
     public StructureOrbitalAnimation(Start start, ByteBuf extra) {
-        super(start);
+        super(start, DUST_WAVES[DUST_WAVES.length - 1] + 1);
         dropHeight = Math.max(0, extra.readShort());
         beaconTicks = Math.max(1, extra.readShort());
         dropTicks = Math.max(0, extra.readShort());
-        mesh = wholeMesh();
         int elapsed = start.elapsed();
-        pulses = elapsed <= 1 ? 0 : Math.min(3, (elapsed - 1) / 10 + 1);
-        launched = elapsed > beaconTicks;
-        braked = elapsed > beaconTicks + BRAKE_START * dropTicks;
-        if (elapsed > beaconTicks + dropTicks) impactTick = startTick + beaconTicks + dropTicks;
+        pulses = elapsed < 1 ? 0 : Math.min(3, elapsed / 10 + 1);
+        launched = elapsed >= beaconTicks;
+        braked = elapsed >= beaconTicks + BRAKE_START * dropTicks;
     }
 
     public double dropProgress(double age) {
-        double p = dropTicks <= 0 || dropHeight <= 0 ? (age >= beaconTicks ? 1 : 0)
-            : Math.max(0, Math.min(1, (age - beaconTicks) / dropTicks));
-        if (placingTick >= 0) p = Math.max(p, Math.min(1, (age - (placingTick - startTick)) / 2));
-        return p;
+        if (dropTicks <= 0 || dropHeight <= 0) return hurried(age, age >= beaconTicks ? 1 : 0);
+        return progress(age, beaconTicks, dropTicks);
     }
 
     public double currentDropY(double age) {
@@ -68,22 +63,14 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
     }
 
     @Override
-    protected void placedInCopy(int placed) {}
-
-    @Override
-    protected boolean settled(long section) {
-        return impactTick >= 0;
-    }
-
-    @Override
-    protected boolean busy() {
-        return impactTick < 0 || now() - impactTick <= DUST_WAVES[DUST_WAVES.length - 1];
+    protected boolean inView(Frustrum view) {
+        return boxInView(view, radius + RING_REACH, 1, Math.max(BEACON_HEIGHT - start.sizeY(), dropHeight) + 1);
     }
 
     @Override
     protected void animate(Minecraft minecraft, double age) {
         double p = dropProgress(age);
-        if (impactTick < 0 && age < beaconTicks && placingTick < 0) {
+        if (!arrived() && age < beaconTicks && placingTick < 0) {
             int pulseStep = (int) (age / 10);
             if (pulseStep >= pulses && pulses < 3) {
                 pulses = pulseStep + 1;
@@ -100,8 +87,8 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
             braked = true;
             sound(centerX, start.originY() + currentDropY(age), centerZ, SOUND + "brake", 1.1F, 0.9F);
         }
-        if (impactTick < 0 && p >= 1) {
-            impactTick = now();
+        if (!arrived() && p >= 1) {
+            arrivedTick = now();
             sound(centerX, start.originY(), centerZ, "random.explode", 1.8F, 0.55F);
             sound(centerX, start.originY(), centerZ, "random.anvil_land", 1.3F, 0.5F);
             shake(SHAKE, (float) Math.min(SHAKE_MAX, SHAKE_MIN + radius * SHAKE_PER_BLOCK), 0.55F);
@@ -110,9 +97,9 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
             FxShockwaveRenderer
                 .spawn(new Vec3d(centerX, start.originY() + 0.2, centerZ), Math.min(32, waveR * 0.72), 16, GOLD_COLOR);
         }
-        if (impactTick < 0 && p > 0) spawnEntryParticles(minecraft, currentDropY(age), p >= BRAKE_START);
-        if (impactTick >= 0) for (int wave = 0; wave < DUST_WAVES.length; wave++)
-            if (now() - impactTick == DUST_WAVES[wave]) spawnDust(minecraft.theWorld, wave);
+        if (!arrived() && p > 0) spawnEntryParticles(minecraft, currentDropY(age), p >= BRAKE_START);
+        if (arrived()) for (int wave = 0; wave < DUST_WAVES.length; wave++)
+            if (now() - arrivedTick == DUST_WAVES[wave]) spawnDust(minecraft.theWorld, wave);
     }
 
     private void spawnBeaconSparks() {
@@ -202,7 +189,7 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
     }
 
     private float beaconFade(double age) {
-        if (impactTick >= 0) return Math.max(0, 1 - (float) (age - (impactTick - startTick)) / 4F);
+        if (arrived()) return Math.max(0, 1 - (float) sinceArrival(age) / 4F);
         if (age < beaconTicks) return (float) Math.min(1, age / 6);
         if (age < beaconTicks + dropTicks) return 1F;
         return Math.max(0, 1 - (float) (age - beaconTicks - dropTicks) / 4F);
@@ -211,7 +198,7 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
     @Override
     public float glow(double age) {
         float fade = beaconFade(age);
-        return fade <= 0.01F ? 0 : fade * (impactTick >= 0 ? 0.8F : 0.75F);
+        return fade <= 0.01F ? 0 : fade * (arrived() ? 0.8F : 0.75F);
     }
 
     @Override
@@ -227,10 +214,9 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
     @Override
     protected void render(Minecraft minecraft, double age, float partial, double cameraX, double cameraY,
         double cameraZ) {
-        lastAge = age;
-        if (mesh != null) mesh.compile(StructureAnimations.compileBudget(), this::placed);
         if (beaconFade(age) > 0.01F) drawBeacon(age, cameraX, cameraY, cameraZ);
-        if (age >= beaconTicks || placingTick >= 0 || impactTick >= 0) drawMachine(age, cameraX, cameraY, cameraZ);
+        if (laidOut && (age >= beaconTicks || placingTick >= 0 || arrived()))
+            drawMachine(age, cameraX, cameraY, cameraZ);
     }
 
     private void drawBeacon(double age, double cameraX, double cameraY, double cameraZ) {
@@ -281,13 +267,12 @@ public class StructureOrbitalAnimation extends StructureMeshTask {
     }
 
     private void drawMachine(double age, double cameraX, double cameraY, double cameraZ) {
-        if (mesh == null) return;
         double dropY = currentDropY(age);
         GL11.glPushMatrix();
         GL11.glTranslated(offsetX - cameraX, offsetY + dropY - cameraY, offsetZ - cameraZ);
         if (dropY <= 0.001) seal();
         drawSolid();
-        flash(impactTick, age, FLASH_TICKS, 0.5F);
+        flash(age, FLASH_TICKS, 0.5F);
         uncut();
         GL11.glPopMatrix();
     }

@@ -56,8 +56,6 @@ public class ProjectorOrientation {
         return closestWithFront(target, front, facing, valid);
     }
 
-    // Some machines allow a front but not every roll around it; turning then keeps the front and takes the allowed
-    // roll whose axes match the wanted ones best, without mirroring.
     private static ExtendedFacing closestWithFront(int[][] target, ForgeDirection front, ExtendedFacing fallback,
         Predicate<ExtendedFacing> valid) {
         ExtendedFacing best = fallback;

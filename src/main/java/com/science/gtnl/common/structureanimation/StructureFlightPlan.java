@@ -68,19 +68,18 @@ public class StructureFlightPlan {
         int splitA = axis == 0 ? 2 : 0, splitB = axis == 1 ? 2 : -1;
         boolean useA = size[splitA] >= MIN_SPLIT, useB = splitB >= 0 && size[splitB] >= MIN_SPLIT;
         byte[] segment = new byte[xs.length];
-        int[][] bounds = new int[bands][];
+        int[][] bounds = new int[bands][], at = { xs, ys, zs };
         for (int cell = 0; cell < xs.length; cell++) {
-            int[] c = { xs[cell], ys[cell], zs[cell] };
-            int index = bandAt[c[axis] - min[axis]];
+            int index = bandAt[at[axis][cell] - min[axis]];
             if (reverse) index = bands - 1 - index;
-            int block = (useA && 2 * c[splitA] >= 2 * min[splitA] + size[splitA] - 1 ? 1 : 0)
-                + (useB && 2 * c[splitB] >= 2 * min[splitB] + size[splitB] - 1 ? 2 : 0);
+            int block = (useA && 2 * at[splitA][cell] >= 2 * min[splitA] + size[splitA] - 1 ? 1 : 0)
+                + (useB && 2 * at[splitB][cell] >= 2 * min[splitB] + size[splitB] - 1 ? 2 : 0);
             segment[cell] = (byte) (index * BLOCKS_PER_BAND + block);
             int[] b = bounds[index];
-            if (b == null) bounds[index] = new int[] { c[0], c[1], c[2], c[0], c[1], c[2] };
+            if (b == null) bounds[index] = new int[] { xs[cell], ys[cell], zs[cell], xs[cell], ys[cell], zs[cell] };
             else for (int k = 0; k < 3; k++) {
-                b[k] = Math.min(b[k], c[k]);
-                b[k + 3] = Math.max(b[k + 3], c[k]);
+                b[k] = Math.min(b[k], at[k][cell]);
+                b[k + 3] = Math.max(b[k + 3], at[k][cell]);
             }
         }
         for (int i = 0; i < bands; i++) if (bounds[i] == null) bounds[i] = new int[] { 0, 0, 0, -1, -1, -1 };
@@ -100,8 +99,6 @@ public class StructureFlightPlan {
         return APPEAR + flight + HOVER + SNAP + LATCH;
     }
 
-    // Launches are staggered, then pushed back where needed so every band locks LOCK_GAP ticks after the one before.
-    // Empty bands get no flight and take no slot.
     public static Timing timing(Partition partition, int cells, int launchX, int launchY, int launchZ, double centerX,
         double centerZ) {
         short[] flights = flights(partition, launchX, launchY, launchZ, centerX, centerZ);

@@ -39,8 +39,6 @@ public class ProjectorEnergyHatches {
 
     private ProjectorEnergyHatches() {}
 
-    // Every mod's energy hatch has to extend these GT and TecTech bases, or register with the exotic input
-    // helper, for GT's hatch adders to accept it.
     public static Flow flowOf(int id) {
         IMetaTileEntity prototype = ProjectorMachines.prototype(id);
         if (prototype instanceof MTEHatchEnergy || ExoticEnergyInputHelper.isExoticEnergyInput(prototype))
@@ -78,8 +76,7 @@ public class ProjectorEnergyHatches {
         return (amperes % unit == 0 ? "" : "~") + Math.round(amperes / (double) unit) + suffix + "A";
     }
 
-    // The most common class at a set of parameters is the plain hatch; mana, tap and other hatches that share
-    // those parameters become models of their own instead of replacing it.
+    // The class with the most hatches is the plain one; mana, tap and similar hatches get models of their own.
     private static synchronized Int2ObjectOpenHashMap<String> models() {
         if (models == null) {
             Object2IntOpenHashMap<Class<?>> popularity = new Object2IntOpenHashMap<>();
@@ -109,7 +106,6 @@ public class ProjectorEnergyHatches {
                     ProjectorMachines.prototype(ids.get(0))
                         .getClass());
             }
-            // A plain series class that repeats another mod's hatch at the same parameters is a copy, not a model.
             for (Map.Entry<Key, List<Integer>> entry : byKey.entrySet()) {
                 String plainModel = entry.getKey()
                     .wireless() ? WIRELESS : WIRED;

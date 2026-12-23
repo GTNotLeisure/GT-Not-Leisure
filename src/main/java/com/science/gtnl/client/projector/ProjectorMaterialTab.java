@@ -1,15 +1,16 @@
 package com.science.gtnl.client.projector;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
+import net.minecraft.world.World;
 
 import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.widget.Widget;
@@ -19,11 +20,14 @@ import com.gtnllib.gui.widget.IconRowList.Row;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.ProjectorCraftPacket;
 import com.science.gtnl.common.packet.ProjectorQuotePacket;
+import com.science.gtnl.common.projector.ProjectorNetwork;
+import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorQuote;
 import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.Material;
+import com.science.gtnl.common.wireless.WirelessCardInventory;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -39,7 +43,7 @@ public class ProjectorMaterialTab {
     private final Int2IntOpenHashMap siteNeeded = new Int2IntOpenHashMap();
     private Int2IntOpenHashMap have = new Int2IntOpenHashMap();
     private int siteRevision = -1, sitePlaced, siteMissing, siteBlocked;
-    private boolean missingOnly;
+    private boolean missingOnly, carriesTerminal;
     public int focusKind = -1;
 
     public ProjectorMaterialTab(ProjectorGui gui) {
@@ -64,6 +68,9 @@ public class ProjectorMaterialTab {
 
     public void refreshInventory(EntityPlayer player) {
         have = ProjectorClient.inventory(player);
+        carriesTerminal = WirelessCardInventory.carried(player)
+            .stream()
+            .anyMatch(ProjectorNetwork::isTerminal);
     }
 
     public void tick(int ticks) {
@@ -86,9 +93,20 @@ public class ProjectorMaterialTab {
         ScienceNotLeisure.network.sendToServer(new ProjectorQuotePacket(gui.location(), items, damages, counts));
     }
 
+    private boolean hasNetwork() {
+        return carriesTerminal || gui.hasNetwork();
+    }
+
+    private boolean isPlaced() {
+        ProjectorPlan known = ProjectorClient.plan;
+        return gui.location() == ProjectorClient.location && known != null
+            && known.machine == gui.working.machine
+            && gui.working.isPlaced();
+    }
+
     private boolean canCraft() {
         ProjectorStructure structure = gui.structure();
-        if (structure == null || structure.materials.isEmpty() || !gui.hasNetwork()) return false;
+        if (structure == null || structure.materials.isEmpty() || !hasNetwork() || !isPlaced()) return false;
         return GuiScreen.isShiftKeyDown() || hasMissing(structure);
     }
 
@@ -107,13 +125,18 @@ public class ProjectorMaterialTab {
     }
 
     private void craftTooltip(RichTooltip tooltip) {
-        if (!gui.hasNetwork()) {
+        if (!hasNetwork()) {
             tooltip.addLine(EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + "materials_craft_no_ae"));
             return;
         }
         ProjectorStructure structure = gui.structure();
         if (structure == null || structure.materials.isEmpty()) {
             tooltip.addLine(EnumChatFormatting.GRAY + StatCollector.translateToLocal(LANG + "materials_craft_empty"));
+            return;
+        }
+        if (!isPlaced()) {
+            tooltip
+                .addLine(EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + "materials_craft_not_placed"));
             return;
         }
         if (GuiScreen.isShiftKeyDown()) {
@@ -133,30 +156,10 @@ public class ProjectorMaterialTab {
     }
 
     private void requestCraft() {
-        ProjectorStructure structure = gui.structure();
-        if (structure == null || structure.materials.isEmpty() || !gui.hasNetwork()) return;
+        if (!canCraft()) return;
         boolean full = GuiScreen.isShiftKeyDown();
-        boolean onSite = !full && countSite(structure);
-        int size = Math.min(structure.materials.size(), ProjectorQuote.MAX_KINDS);
-        int[] items = new int[size], damages = new int[size], counts = new int[size];
-        int written = 0;
-        for (int i = 0; i < size; i++) {
-            Material material = structure.materials.get(i);
-            long count = full ? (long) material.count() * gui.working.copies() : needed(material, onSite);
-            if (count <= 0) continue;
-            ItemStack stack = material.stack();
-            items[written] = Item.getIdFromItem(stack.getItem());
-            damages[written] = stack.getItemDamage();
-            counts[written] = (int) Math.min(Integer.MAX_VALUE, count);
-            written++;
-        }
-        if (written == 0) return;
-        if (written < size) {
-            items = Arrays.copyOf(items, written);
-            damages = Arrays.copyOf(damages, written);
-            counts = Arrays.copyOf(counts, written);
-        }
-        ScienceNotLeisure.network.sendToServer(new ProjectorCraftPacket(gui.location(), full, items, damages, counts));
+        if (!gui.sendEdits()) return;
+        ScienceNotLeisure.network.sendToServer(new ProjectorCraftPacket(gui.location(), full));
         gui.info(full ? "materials_craft_all_sent" : "materials_craft_missing_sent");
     }
 
@@ -164,8 +167,6 @@ public class ProjectorMaterialTab {
         return onSite ? siteNeeded.get(Choice.idOf(material.stack())) : (long) material.count() * gui.working.copies();
     }
 
-    // The server's answer counts everything the build can take, such as a linked AE terminal; until it arrives the
-    // player's own inventory stands in.
     private long available(int kind) {
         int quoted = ProjectorClient.quoted(kind);
         return quoted >= 0 ? quoted : have.get(kind);
@@ -212,23 +213,21 @@ public class ProjectorMaterialTab {
         return rows;
     }
 
-    // Once the edited plan is the one placed in the world, rows count only what is still to be placed there.
     private boolean countSite(ProjectorStructure structure) {
         ProjectorCheck check = ProjectorClient.CHECK;
-        if (!check.isActive() || check.structure != structure
-            || !check.scanned
-            || check.copies() != gui.working.copies()
-            || !gui.working.isPlaced()) return false;
+        if (!check.scanned || check.structure != structure || !check.covers(gui.working)) return false;
         if (check.revision == siteRevision) return true;
         siteRevision = check.revision;
         siteNeeded.clear();
         sitePlaced = siteMissing = siteBlocked = 0;
+        World world = Minecraft.getMinecraft().theWorld;
         for (int index = 0; index < check.status.length; index++) {
             if (!check.site.isBlock(index) || check.site.isShadowed(index)) continue;
             ItemStack item = structure.items[check.site.local(index)];
             if (item == null) continue;
             int status = check.status[index];
-            if (status == ProjectorSite.CORRECT) {
+            if (status == ProjectorSite.CORRECT
+                || status == ProjectorSite.WRONG && check.site.facesWrong(world, index)) {
                 sitePlaced++;
                 continue;
             }

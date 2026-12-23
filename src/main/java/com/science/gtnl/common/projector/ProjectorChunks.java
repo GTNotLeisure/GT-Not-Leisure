@@ -1,0 +1,108 @@
+package com.science.gtnl.common.projector;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.world.ChunkCoordIntPair;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.storage.AnvilChunkLoader;
+import net.minecraft.world.gen.ChunkProviderServer;
+import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.ForgeChunkManager;
+import net.minecraftforge.common.ForgeChunkManager.Ticket;
+import net.minecraftforge.common.ForgeChunkManager.Type;
+
+import com.science.gtnl.ScienceNotLeisure;
+
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+
+// Forge copies its whole table for every chunk that is held or let go, so both go a few per tick.
+public class ProjectorChunks {
+
+    public static final int HOLDS_PER_TICK = 8, LOADS_PER_TICK = 4, LOAD_TICKS = 200;
+    private static final Map<UUID, ProjectorChunks> HOLDING = new HashMap<>();
+    private static final Deque<Ticket> RELEASING = new ArrayDeque<>();
+
+    private final LongArrayList chunks = new LongArrayList();
+    private final List<Ticket> tickets = new ArrayList<>();
+    private int cursor, loading, waited;
+
+    public static void register() {
+        ForgeChunkManager.setForcedChunkLoadingCallback(
+            ScienceNotLeisure.instance,
+            (tickets, world) -> { for (Ticket ticket : tickets) ForgeChunkManager.releaseTicket(ticket); });
+    }
+
+    public void add(int minX, int minZ, int maxX, int maxZ) {
+        for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
+            for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++)
+                chunks.add(ChunkCoordIntPair.chunkXZ2Int(chunkX, chunkZ));
+        }
+    }
+
+    // A chunk that was never generated is made on the spot, so one of those uses up the whole tick.
+    public boolean load(EntityPlayerMP owner) {
+        ProjectorChunks before = HOLDING.put(owner.getUniqueID(), this);
+        if (before != null && before != this) RELEASING.addAll(before.tickets);
+        WorldServer world = (WorldServer) owner.worldObj;
+        ChunkProviderServer provider = world.theChunkProviderServer;
+        int started = 0;
+        for (int held = 0; cursor < chunks.size() && held < HOLDS_PER_TICK && started < LOADS_PER_TICK; held++) {
+            long packed = chunks.getLong(cursor++);
+            int chunkX = (int) packed, chunkZ = (int) (packed >> 32);
+            Ticket ticket = ticketIn(world);
+            if (ticket != null) ForgeChunkManager.forceChunk(ticket, new ChunkCoordIntPair(chunkX, chunkZ));
+            if (provider.chunkExists(chunkX, chunkZ)) continue;
+            loading++;
+            boolean saved = provider.currentChunkLoader instanceof AnvilChunkLoader loader
+                && loader.chunkExists(world, chunkX, chunkZ);
+            started += saved ? 1 : LOADS_PER_TICK;
+            provider.loadChunk(chunkX, chunkZ, () -> loading--);
+        }
+        return cursor >= chunks.size() && (loading <= 0 || ++waited > LOAD_TICKS);
+    }
+
+    private Ticket ticketIn(WorldServer world) {
+        for (Ticket ticket : tickets) {
+            if (ticket.getChunkList()
+                .size() < ticket.getChunkListDepth()) return ticket;
+        }
+        Ticket ticket = ForgeChunkManager.requestTicket(ScienceNotLeisure.instance, world, Type.NORMAL);
+        if (ticket != null) tickets.add(ticket);
+        return ticket;
+    }
+
+    public static void tick() {
+        if (!HOLDING.isEmpty()) HOLDING.entrySet()
+            .removeIf(entry -> {
+                if (ProjectorServer.busy(entry.getKey()) || ProjectorLight.running() > 0) return false;
+                RELEASING.addAll(entry.getValue().tickets);
+                return true;
+            });
+        for (int left = HOLDS_PER_TICK; left > 0 && !RELEASING.isEmpty(); left--) {
+            Ticket ticket = RELEASING.peek();
+            boolean loaded = DimensionManager.getWorld(ticket.world.provider.dimensionId) == ticket.world;
+            Iterator<ChunkCoordIntPair> held = ticket.getChunkList()
+                .iterator();
+            if (loaded && held.hasNext()) {
+                ForgeChunkManager.unforceChunk(ticket, held.next());
+                continue;
+            }
+            if (loaded) ForgeChunkManager.releaseTicket(ticket);
+            RELEASING.poll();
+        }
+    }
+
+    // Forge drops its own tables with the worlds, so the tickets must not be released here.
+    public static void clear() {
+        HOLDING.clear();
+        RELEASING.clear();
+    }
+}

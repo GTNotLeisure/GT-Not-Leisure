@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import com.science.gtnl.common.projector.ProjectorCraftService;
+import com.science.gtnl.common.projector.ProjectorOrders;
 
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingProviderHelper;
@@ -25,6 +25,6 @@ public abstract class MixinProjectorPatterns implements ICraftingProviderHelper 
         at = @At(value = "INVOKE", target = "Lappeng/me/cache/CraftingGridCache;setPatternsFromCraftingMethods()V"),
         require = 1)
     private void gtnl$provideProjectorPatterns(CallbackInfo ci) {
-        ProjectorCraftService.provideCrafting(grid, this);
+        ProjectorOrders.provideCrafting(grid, this);
     }
 }

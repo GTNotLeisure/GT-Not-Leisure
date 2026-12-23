@@ -44,7 +44,7 @@ public class ProjectorMachineTab {
     private final ProjectorGui gui;
     private final GhostItemSlot machineSlot = new GhostItemSlot();
     private final IconRowList machineList = new IconRowList(this::machineRows);
-    private final Int2IntLinkedOpenHashMap carried = new Int2IntLinkedOpenHashMap();
+    private Int2IntLinkedOpenHashMap carried = new Int2IntLinkedOpenHashMap();
     private String search = "";
     private int inventoryVersion;
     private MachineRowsKey machineRowsKey;
@@ -120,12 +120,14 @@ public class ProjectorMachineTab {
     }
 
     public void refreshCarried(EntityPlayer player) {
-        carried.clear();
-        inventoryVersion++;
+        Int2IntLinkedOpenHashMap found = new Int2IntLinkedOpenHashMap();
         for (ItemStack stack : ProjectorClient.carried(player)) {
             int id = ProjectorMachines.supportedIdOf(stack);
-            if (id > 0) carried.addTo(id, stack.stackSize);
+            if (id > 0) found.addTo(id, stack.stackSize);
         }
+        if (found.equals(carried)) return;
+        carried = found;
+        inventoryVersion++;
     }
 
     public int firstCarried() {
