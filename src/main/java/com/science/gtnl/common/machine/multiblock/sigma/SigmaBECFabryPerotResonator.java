@@ -24,6 +24,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.StatCollector;
+import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.Fluid;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignmentLimits;
@@ -52,6 +53,7 @@ import gregtech.api.structure.error.ErrorType;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.structure.error.StructureErrors;
 import gregtech.api.structure.error.TranslatableText;
+import gregtech.api.util.GTUtility;
 import gregtech.api.util.IGTHatchAdder;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.api.util.shutdown.ShutDownReason;
@@ -79,6 +81,7 @@ public class SigmaBECFabryPerotResonator extends MTEBECAssembler
     private long computationSupply;
     private long swarmTick = Long.MIN_VALUE;
     private long lastRefresh = Long.MIN_VALUE;
+    private boolean projectionEnabled = true;
     private boolean initialized;
     private boolean synced;
     private NBTTagCompound snapshot;
@@ -376,6 +379,29 @@ public class SigmaBECFabryPerotResonator extends MTEBECAssembler
         if (synced != mMachine || (mMachine && tick % 60 == 0)) sync();
     }
 
+    public boolean isProjectionEnabled() {
+        return projectionEnabled;
+    }
+
+    public boolean isProjecting() {
+        return mMachine && projectionEnabled;
+    }
+
+    public void setProjectionEnabled(boolean enabled) {
+        if (projectionEnabled == enabled || getBaseMetaTileEntity().isClientSide()) return;
+        projectionEnabled = enabled;
+        markDirty();
+        sync();
+    }
+
+    @Override
+    public void onScrewdriverRightClick(ForgeDirection side, EntityPlayer player, float x, float y, float z,
+        ItemStack tool) {
+        if (getBaseMetaTileEntity().isClientSide()) return;
+        setProjectionEnabled(!projectionEnabled);
+        GTUtility.sendChatTrans(player, "gtnl.chat.render." + (projectionEnabled ? "enabled" : "disabled"));
+    }
+
     public SigmaCalibration calibration() {
         return calibration;
     }
@@ -419,8 +445,9 @@ public class SigmaBECFabryPerotResonator extends MTEBECAssembler
         SigmaTrackPacket.send(this);
     }
 
-    public void acceptSnapshot(boolean formed, NBTTagCompound tag) {
+    public void acceptSnapshot(boolean formed, boolean projectionEnabled, NBTTagCompound tag) {
         mMachine = formed;
+        this.projectionEnabled = projectionEnabled;
         if (formed && !tag.equals(snapshot)) {
             snapshot = tag;
             calibration.load(tag);
@@ -444,12 +471,14 @@ public class SigmaBECFabryPerotResonator extends MTEBECAssembler
     }
 
     private void saveTrack(NBTTagCompound tag) {
+        tag.setBoolean("enableRender", projectionEnabled);
         if (initialized) tag.setTag("sigmaTrack", calibration.save());
     }
 
     @Override
     public void loadNBTData(NBTTagCompound tag) {
         super.loadNBTData(tag);
+        projectionEnabled = !tag.hasKey("enableRender") || tag.getBoolean("enableRender");
         storage.load(tag.getCompoundTag("sigmaStorage"));
         initialized = tag.hasKey("sigmaTrack");
         if (initialized) calibration.load(tag.getCompoundTag("sigmaTrack"));
@@ -458,7 +487,7 @@ public class SigmaBECFabryPerotResonator extends MTEBECAssembler
     @SideOnly(Side.CLIENT)
     @Override
     public void renderTESR(double x, double y, double z, float partial) {
-        if (mMachine) SigmaBECFabryPerotResonatorRenderer.render(this, x, y, z, partial);
+        if (isProjecting()) SigmaBECFabryPerotResonatorRenderer.render(this, x, y, z, partial);
     }
 
     @Override

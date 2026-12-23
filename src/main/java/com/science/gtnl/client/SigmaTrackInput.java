@@ -148,7 +148,7 @@ public class SigmaTrackInput {
         Minecraft client = Minecraft.getMinecraft();
         SigmaBECFabryPerotResonator machine = focus.get();
         if (machine == null || !machine.isValid()
-            || !machine.mMachine
+            || !machine.isProjecting()
             || client.thePlayer == null
             || machine.getBaseMetaTileEntity()
                 .getWorld() != client.theWorld
@@ -777,6 +777,8 @@ public class SigmaTrackInput {
 
     public static class Editor extends ModularScreen {
 
+        private static final int MODE_BUTTON = 0;
+        private static final int DRAG_BUTTON = 1;
         private int lastTab = -1;
         private boolean reference;
 
@@ -793,13 +795,15 @@ public class SigmaTrackInput {
             var machine = current();
             if (machine == null) {
                 close();
-            } else if (lastTab != tab || reference != machine.calibration()
-                .hasReference()) {
-                    lastTab = tab;
-                    reference = machine.calibration()
-                        .hasReference();
-                    getMainPanel().scheduleResize();
-                }
+                return;
+            }
+            boolean hasReference = machine.calibration()
+                .hasReference();
+            if (lastTab != tab || reference != hasReference) {
+                lastTab = tab;
+                reference = hasReference;
+                getMainPanel().scheduleResize();
+            }
         }
 
         @Override
@@ -824,18 +828,15 @@ public class SigmaTrackInput {
                     return true;
                 }
             }
-            if (key == Keyboard.KEY_SPACE && !getContext().isFocused()) {
-                if (!Keyboard.isRepeatEvent()) GIZMO.toggle();
-                return true;
-            }
             return super.onKeyPressed(c, key);
         }
 
         @Override
         public void drawScreen() {
             SigmaBECFabryPerotResonator machine = current();
-            if (machine != null) {
-                GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT);
+            if (machine == null) return;
+            GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT);
+            try {
                 GL11.glDisable(GL11.GL_LIGHTING);
                 GL11.glDisable(GL11.GL_DEPTH_TEST);
                 GIZMO.draw(
@@ -846,6 +847,7 @@ public class SigmaTrackInput {
                     getScreenArea().height,
                     getContext().getAbsMouseX(),
                     getContext().getAbsMouseY());
+            } finally {
                 GL11.glPopAttrib();
             }
             super.drawScreen();
@@ -854,25 +856,27 @@ public class SigmaTrackInput {
         @Override
         public boolean onMousePressed(int button) {
             SigmaBECFabryPerotResonator machine = current();
-            int x = getContext().getAbsMouseX(), y = getContext().getAbsMouseY();
             if (machine == null || getMainPanel().isAnyHovered()) return super.onMousePressed(button);
-            if (button == 1) GIZMO.toggle();
-            if (button == 0) {
-                GIZMO.press(machine.calibration(), eye(machine), x, y);
-                if (GIZMO.selected() >= 0) tab = 0;
+            if (button == MODE_BUTTON) {
+                if (!GIZMO.dragging()) GIZMO.toggle();
+                return true;
             }
+            if (button != DRAG_BUTTON) return super.onMousePressed(button);
+            GIZMO.press(machine.calibration(), eye(machine), getContext().getAbsMouseX(), getContext().getAbsMouseY());
+            if (GIZMO.selected() >= 0) tab = 0;
             return true;
         }
 
         @Override
         public boolean onMouseDrag(int button, long elapsed) {
             SigmaBECFabryPerotResonator machine = current();
-            if (button == 0 && machine != null) {
+            if (button == DRAG_BUTTON && machine != null && GIZMO.dragging()) {
                 GIZMO.drag(
                     machine.calibration(),
                     eye(machine),
                     getContext().getAbsMouseX(),
                     getContext().getAbsMouseY());
+                return true;
             }
             return super.onMouseDrag(button, elapsed);
         }
@@ -880,7 +884,10 @@ public class SigmaTrackInput {
         @Override
         public boolean onMouseRelease(int button) {
             var machine = current();
-            if (button == 0 && machine != null) GIZMO.release(machine.calibration());
+            if (button == DRAG_BUTTON && machine != null && GIZMO.dragging()) {
+                GIZMO.release(machine.calibration());
+                return true;
+            }
             return super.onMouseRelease(button);
         }
 

@@ -83,7 +83,7 @@ public class SigmaTrackPacket extends ServerboundPacket {
                 || !player.worldObj.blockExists(x, y, z)
                 || !(player.worldObj.getTileEntity(x, y, z) instanceof BaseMetaTileEntity tile)
                 || !(tile.getMetaTileEntity() instanceof SigmaBECFabryPerotResonator machine)
-                || !machine.mMachine
+                || !machine.isProjecting()
                 || !tile.playerOwnsThis(player, false)
                 || !machine.isAccessAllowed(player)
                 || !player.canPlayerEdit(x, y, z, 1, player.getHeldItem())) return;
@@ -134,6 +134,7 @@ public class SigmaTrackPacket extends ServerboundPacket {
         packet.z = tile.getZCoord();
         packet.dimension = tile.getWorld().provider.dimensionId;
         packet.formed = machine.mMachine;
+        packet.projectionEnabled = machine.isProjectionEnabled();
         if (packet.formed) packet.track = machine.calibration()
             .save();
         ScienceNotLeisure.network
@@ -170,6 +171,7 @@ public class SigmaTrackPacket extends ServerboundPacket {
 
         private int x, y, z, dimension;
         private boolean formed;
+        private boolean projectionEnabled;
         private NBTTagCompound track;
 
         @Override
@@ -179,6 +181,7 @@ public class SigmaTrackPacket extends ServerboundPacket {
             z = buf.readInt();
             dimension = buf.readInt();
             formed = buf.readBoolean();
+            projectionEnabled = buf.readBoolean();
             if (formed) track = ByteBufUtils.readTag(buf);
         }
 
@@ -188,7 +191,8 @@ public class SigmaTrackPacket extends ServerboundPacket {
                 .writeInt(y)
                 .writeInt(z)
                 .writeInt(dimension)
-                .writeBoolean(formed);
+                .writeBoolean(formed)
+                .writeBoolean(projectionEnabled);
             if (formed) ByteBufUtils.writeTag(buf, track);
         }
 
@@ -201,7 +205,7 @@ public class SigmaTrackPacket extends ServerboundPacket {
                     && world.blockExists(x, y, z)
                     && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
                     && tile.getMetaTileEntity() instanceof SigmaBECFabryPerotResonator machine)
-                    machine.acceptSnapshot(formed, track);
+                    machine.acceptSnapshot(formed, projectionEnabled, track);
             });
         }
     }

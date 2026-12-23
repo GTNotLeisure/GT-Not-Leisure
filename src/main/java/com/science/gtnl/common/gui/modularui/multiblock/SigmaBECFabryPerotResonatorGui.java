@@ -6,11 +6,14 @@ import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
+import com.cleanroommc.modularui.drawable.GuiTextures;
 import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.value.sync.BooleanSyncValue;
 import com.cleanroommc.modularui.value.sync.LongSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.ListWidget;
+import com.cleanroommc.modularui.widgets.ToggleButton;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.science.gtnl.common.machine.multiblock.sigma.SigmaBECFabryPerotResonator;
 
@@ -44,6 +47,20 @@ public class SigmaBECFabryPerotResonatorGui extends MTEBECAssemblerGui {
     @Override
     protected int getTerminalRowHeight() {
         return super.getTerminalRowHeight() + 94;
+    }
+
+    @Override
+    protected Flow createLeftPanelGapRow(ModularPanel parent, PanelSyncManager manager) {
+        var projection = new BooleanSyncValue(resonator::isProjectionEnabled, resonator::setProjectionEnabled)
+            .allowC2S();
+        return super.createLeftPanelGapRow(parent, manager).child(
+            new ToggleButton().size(18, 18)
+                .value(projection)
+                .overlay(true, GuiTextures.VISIBLE)
+                .overlay(false, GuiTextures.INVISIBLE)
+                .addTooltip(true, IKey.lang(KEY + "projection.hide"))
+                .addTooltip(false, IKey.lang(KEY + "projection.show"))
+                .tooltipShowUpTimer(0));
     }
 
     @Override

@@ -1463,7 +1463,7 @@ gtnl.waila.zeta_beam_synthesis.resources=%s параллелей | %s EU/t | %s 
 
 gtnl.machine.sigma_bec_fabry_perot_resonator.name=Σ Резонатор Фабри — Перо конденсата Бозе — Эйнштейна
 gtnl.machine.sigma_bec_fabry_perot_resonator.recipe_type=Сборщик BEC, Матрица наблюдения / Хранилище BEC, Хранилище запутанного конденсата
-gtnl.machine.sigma_bec_fabry_perot_resonator.hint=Лев. Alt — панель · Пробел/ПКМ — оси
+gtnl.machine.sigma_bec_fabry_perot_resonator.hint=Лев. Alt · ЛКМ режим · ПКМ тянуть
 gtnl.machine.sigma_bec_fabry_perot_resonator.sources=Список источников
 gtnl.machine.sigma_bec_fabry_perot_resonator.main=Управление
 gtnl.machine.sigma_bec_fabry_perot_resonator.summary=Пик %s%% · EU %s%% · Лимит %s · %s л/EU
@@ -1502,7 +1502,7 @@ gtnl.machine.sigma_bec_fabry_perot_resonator.sideView=Сбоку
 gtnl.machine.sigma_bec_fabry_perot_resonator.metrics=Шум %s · Высота %s · Время %s с · E %s · v=4 м/с · m=1
 gtnl.machine.sigma_bec_fabry_perot_resonator.settled=Активно %s %s/100 · %s л/EU
 gtnl.machine.sigma_bec_fabry_perot_resonator.idle=Ожидание
-gtnl.machine.sigma_bec_fabry_perot_resonator.select=Выберите источник
+gtnl.machine.sigma_bec_fabry_perot_resonator.select=ПКМ по источнику
 gtnl.machine.sigma_bec_fabry_perot_resonator.deploy=Установить у ног (%s/8)
 gtnl.machine.sigma_bec_fabry_perot_resonator.move=G Сдвиг
 gtnl.machine.sigma_bec_fabry_perot_resonator.rotate=R Поворот
@@ -1521,6 +1521,8 @@ gtnl.machine.sigma_bec_fabry_perot_resonator.physical=Активно нанит�
 gtnl.machine.sigma_bec_fabry_perot_resonator.stored=Запас %s / %s л · %s EU/t
 gtnl.machine.sigma_bec_fabry_perot_resonator.stats=Сложность %s · %s %s/100 · Пик %s%% · EU %s%% · Лимит %s · Без штрафа %s / макс. %s · %s л/EU
 gtnl.machine.sigma_bec_fabry_perot_resonator.refresh=Выберите уровень для сброса с возвратом материалов
+gtnl.machine.sigma_bec_fabry_perot_resonator.projection.hide=Скрыть проекцию и отключить управление треком
+gtnl.machine.sigma_bec_fabry_perot_resonator.projection.show=Показать проекцию и включить управление треком
 gtnl.machine.sigma_bec_fabry_perot_resonator.missing=Не хватает %s × %s
 gtnl.machine.sigma_bec_fabry_perot_resonator.tool0=Однородное поле
 gtnl.machine.sigma_bec_fabry_perot_resonator.tool1=Сверхпроводящая катушка

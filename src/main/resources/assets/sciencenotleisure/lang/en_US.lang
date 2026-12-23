@@ -1463,7 +1463,7 @@ gtnl.waila.zeta_beam_synthesis.resources=%s parallel | %s EU/t | %s C/s
 
 gtnl.machine.sigma_bec_fabry_perot_resonator.name=Σ Bose-Einstein Condensate Fabry-Pérot Resonator
 gtnl.machine.sigma_bec_fabry_perot_resonator.recipe_type=BEC Assembler, Observation Array / BEC Storage, Entangled Condensate Storage
-gtnl.machine.sigma_bec_fabry_perot_resonator.hint=L Alt to edit · Space/RMB swaps axes
+gtnl.machine.sigma_bec_fabry_perot_resonator.hint=L Alt panel · LMB mode · RMB drag
 gtnl.machine.sigma_bec_fabry_perot_resonator.sources=Source list
 gtnl.machine.sigma_bec_fabry_perot_resonator.main=Track controls
 gtnl.machine.sigma_bec_fabry_perot_resonator.summary=Peak %s%% · EU %s%% · %s max · %s L/EU
@@ -1502,7 +1502,7 @@ gtnl.machine.sigma_bec_fabry_perot_resonator.sideView=Side
 gtnl.machine.sigma_bec_fabry_perot_resonator.metrics=Noise %s · Span %s · Time %s s · E %s · v=4 m/s · m=1
 gtnl.machine.sigma_bec_fabry_perot_resonator.settled=Active %s %s/100 · %s L/EU
 gtnl.machine.sigma_bec_fabry_perot_resonator.idle=Idle
-gtnl.machine.sigma_bec_fabry_perot_resonator.select=Select a source
+gtnl.machine.sigma_bec_fabry_perot_resonator.select=RMB to select
 gtnl.machine.sigma_bec_fabry_perot_resonator.deploy=Deploy at feet (%s/8)
 gtnl.machine.sigma_bec_fabry_perot_resonator.move=G Move
 gtnl.machine.sigma_bec_fabry_perot_resonator.rotate=R Rotate
@@ -1521,6 +1521,8 @@ gtnl.machine.sigma_bec_fabry_perot_resonator.physical=Active nanites %s · Highe
 gtnl.machine.sigma_bec_fabry_perot_resonator.stored=Stored %s / %s L · %s EU/t
 gtnl.machine.sigma_bec_fabry_perot_resonator.stats=Level %s · %s %s/100 · Peak %s%% · EU %s%% · Cap %s · Free extra %s / max %s · %s L/EU
 gtnl.machine.sigma_bec_fabry_perot_resonator.refresh=Select level to reroll and refund generators
+gtnl.machine.sigma_bec_fabry_perot_resonator.projection.hide=Hide projection and disable track controls
+gtnl.machine.sigma_bec_fabry_perot_resonator.projection.show=Show projection and enable track controls
 gtnl.machine.sigma_bec_fabry_perot_resonator.missing=Missing %s × %s
 gtnl.machine.sigma_bec_fabry_perot_resonator.tool0=Uniform field
 gtnl.machine.sigma_bec_fabry_perot_resonator.tool1=Superconducting coil

@@ -1463,7 +1463,7 @@ gtnl.waila.zeta_beam_synthesis.resources=%s 并行 | %s EU/t | %s 算力/秒
 
 gtnl.machine.sigma_bec_fabry_perot_resonator.name=Σ玻色-爱因斯坦凝聚态物质法布里-珀罗谐振腔
 gtnl.machine.sigma_bec_fabry_perot_resonator.recipe_type=玻-爱凝聚态物质组装机、观测阵列 / 玻-爱凝聚态物质存储、纠缠凝聚态物质存储
-gtnl.machine.sigma_bec_fabry_perot_resonator.hint=左 Alt 操作面板 · 空格或右键切换轴
+gtnl.machine.sigma_bec_fabry_perot_resonator.hint=左 Alt 面板 · 左键切模式 · 右键拖动
 gtnl.machine.sigma_bec_fabry_perot_resonator.sources=磁源清单
 gtnl.machine.sigma_bec_fabry_perot_resonator.main=磁轨控制
 gtnl.machine.sigma_bec_fabry_perot_resonator.summary=峰值 %s%% · 耗电 %s%% · 上限 %s · %s L/EU
@@ -1502,7 +1502,7 @@ gtnl.machine.sigma_bec_fabry_perot_resonator.sideView=侧视
 gtnl.machine.sigma_bec_fabry_perot_resonator.metrics=噪域 %s · 跨高 %s · 飞行 %s s · 场能 %s · v=4 m/s · m=1
 gtnl.machine.sigma_bec_fabry_perot_resonator.settled=生效 %s %s/100 · %s L/EU
 gtnl.machine.sigma_bec_fabry_perot_resonator.idle=待发射
-gtnl.machine.sigma_bec_fabry_perot_resonator.select=点击组件选中
+gtnl.machine.sigma_bec_fabry_perot_resonator.select=右键选中磁源
 gtnl.machine.sigma_bec_fabry_perot_resonator.deploy=在脚下部署（%s/8）
 gtnl.machine.sigma_bec_fabry_perot_resonator.move=G 移动
 gtnl.machine.sigma_bec_fabry_perot_resonator.rotate=R 旋转
@@ -1521,6 +1521,8 @@ gtnl.machine.sigma_bec_fabry_perot_resonator.physical=有效纳米蜂群 %s · �
 gtnl.machine.sigma_bec_fabry_perot_resonator.stored=库存 %s / %s L · %s EU/t
 gtnl.machine.sigma_bec_fabry_perot_resonator.stats=难度 %s · %s %s/100 · 峰值 %s%% · 耗电 %s%% · 纳米蜂群上限 %s · 杂质免减速 %s / 上限 %s · %s L/EU
 gtnl.machine.sigma_bec_fabry_perot_resonator.refresh=选择难度刷新并返还发生器材料
+gtnl.machine.sigma_bec_fabry_perot_resonator.projection.hide=关闭投影与磁轨交互
+gtnl.machine.sigma_bec_fabry_perot_resonator.projection.show=开启投影与磁轨交互
 gtnl.machine.sigma_bec_fabry_perot_resonator.missing=缺少 %s × %s
 gtnl.machine.sigma_bec_fabry_perot_resonator.tool0=匀强场球
 gtnl.machine.sigma_bec_fabry_perot_resonator.tool1=超导线圈

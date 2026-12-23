@@ -4,7 +4,7 @@ When overfilled, {color_amount:10%} of stored condensate is voided each second. 
 {hr}
 Fly into the upper sphere to view the magnetic track; press Left Alt inside the {color_amount:32×16×32} projection to open the panel
 Deploys a field generator at your feet using materials from your inventory and accessible wireless ME storage
-Click a component and drag its axes; Space or right-click switches between translation and rotation; tune strength and radius
+Outside the panel, left-click to switch between move and rotate. Right-click a source to select it and drag its axes with the right button
 Pass through all gates in order and hit the green receiver. Rerolling at the controller refunds materials to {color_hatch:Output Buses} first
 Breaking the controller preserves the current puzzle and placed generators
 {hr}
