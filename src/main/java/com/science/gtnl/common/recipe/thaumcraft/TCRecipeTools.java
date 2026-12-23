@@ -4,7 +4,6 @@ import static thaumcraft.common.config.ConfigItems.itemEldritchObject;
 import static thaumcraft.common.config.ConfigItems.itemJarNode;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,10 +14,10 @@ import net.minecraft.item.ItemStack;
 
 import com.gtnewhorizon.gtnhlib.util.data.ItemId;
 import com.science.gtnl.api.IMachineInfusionRecipe;
+import com.science.gtnl.common.recipe.thaumcraft.MachineCraftingRecipe.Ingredient;
 import com.science.gtnl.compat.avaritia.AvaritiaRecipes;
 import com.science.gtnl.utils.AspectTooltipUtils;
 import com.science.gtnl.utils.enums.ModsItemlist;
-import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 import com.science.gtnl.utils.recipes.RecipeBuilder;
 import com.science.gtnl.utils.recipes.RecipeItemTransformer;
 
@@ -27,13 +26,10 @@ import gregtech.api.enums.Mods;
 import gregtech.api.enums.OrePrefixes;
 import gregtech.api.enums.TierEU;
 import gregtech.api.interfaces.IRecipeMap;
-import gregtech.api.logic.ProcessingLogic;
 import gregtech.api.objects.ItemData;
 import gregtech.api.recipe.RecipeMetadataKey;
-import gregtech.api.recipe.metadata.SimpleRecipeMetadataKey;
 import gregtech.api.util.GTModHandler;
 import gregtech.api.util.GTOreDictUnificator;
-import gregtech.api.util.GTRecipe;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import lombok.Getter;
@@ -57,8 +53,6 @@ public class TCRecipeTools {
         .getModItem(Mods.EtFuturumRequiem.ID, "blast_furnace", 1);
     public static final Set<ItemId> UNCONSUMED_ITEMS = new ObjectOpenHashSet<>();
     public static final Set<ItemId> PRIMORDIAL_PEARL_RETURN_EXCLUSIONS = new ObjectOpenHashSet<>();
-    public static final RecipeMetadataKey<Boolean> INFUSION_RETURNS_INCLUDED = SimpleRecipeMetadataKey
-        .create(Boolean.class, "gtnl_infusion_returns_included");
 
     private static final int ARCANE_DURATION_BASE_TICKS = 20;
 
@@ -97,33 +91,35 @@ public class TCRecipeTools {
     }
 
     public static ItemStack[] checkInputSpecial(ItemStack... itemStacks) {
-        final int len = itemStacks.length;
-        ItemStack[] copy = new ItemStack[len];
-
-        for (int idx = 0; idx < len; idx++) {
-            ItemStack i = itemStacks[idx];
-
-            if (i == null) {
-                copy[idx] = null;
-                continue;
-            }
-
-            ItemStack out = i.copy();
-
-            if (out.getItem() == IC2_MACHINE.getItem() && BLAST_FURNACE_TEMPLATE != null) {
-                ItemStack bf = BLAST_FURNACE_TEMPLATE.copy();
-                bf.stackSize = out.stackSize;
-                out = bf;
-            }
-
-            if (UNCONSUMED_ITEMS.contains(ItemId.create(out))) {
-                out.stackSize = 0;
-            }
-
-            copy[idx] = out;
+        ItemStack[] copy = new ItemStack[itemStacks.length];
+        for (int i = 0; i < itemStacks.length; i++) {
+            if (itemStacks[i] != null) copy[i] = copySpecialInput(itemStacks[i]);
         }
-
         return copy;
+    }
+
+    private static ItemStack copySpecialInput(ItemStack stack) {
+        ItemStack template = stack.getItem() == IC2_MACHINE.getItem() && BLAST_FURNACE_TEMPLATE != null
+            ? BLAST_FURNACE_TEMPLATE
+            : stack;
+        ItemStack copy = template.copy();
+        copy.stackSize = UNCONSUMED_ITEMS.contains(ItemId.createNoCopy(copy)) ? 0 : stack.stackSize;
+        return copy;
+    }
+
+    public static Ingredient arcaneInput(ItemStack stack) {
+        ItemStack input = copySpecialInput(stack);
+        if (input.stackSize != 0) input.stackSize = 1;
+        return Ingredient.resolve(input, true);
+    }
+
+    public static Ingredient infusionComponent(ItemStack stack, ItemStack output) {
+        ItemStack input = copySpecialInput(stack);
+        if (input.getItem() == itemEldritchObject && input.getItemDamage() == 3 && !input.hasTagCompound()) {
+            if (!PRIMORDIAL_PEARL_RETURN_EXCLUSIONS.contains(ItemId.createNoCopy(output))) input.stackSize = 0;
+            return new Ingredient(input);
+        }
+        return Ingredient.resolve(input, false);
     }
 
     // Accept circuit alternatives from the same tier; zero quantity remains non-consuming.
@@ -173,40 +169,6 @@ public class TCRecipeTools {
         }
 
         return stacks;
-    }
-
-    public static ItemStack[] appendPrimordialPearlReturns(ItemStack[] outputs, ProcessingLogic logic) {
-        if (!(logic instanceof GTNLProcessingLogic gtnlLogic)) return outputs;
-        return appendPrimordialPearlReturns(outputs, gtnlLogic.getAppliedRecipe(), gtnlLogic.getCurrentParallels());
-    }
-
-    public static ItemStack[] appendPrimordialPearlReturns(ItemStack[] outputs, GTRecipe recipe, int parallels) {
-        if (outputs == null || recipe == null || recipe.mOutputs == null || parallels <= 0) return outputs;
-        if (recipe.getMetadataOrDefault(INFUSION_RETURNS_INCLUDED, false)) return outputs;
-
-        ItemId primordialPearl = ItemId.create(new ItemStack(itemEldritchObject, 1, 3));
-        long pearlsPerCraft = 0;
-        for (ItemStack output : recipe.mOutputs) {
-            if (output == null || PRIMORDIAL_PEARL_RETURN_EXCLUSIONS.contains(ItemId.create(output))) continue;
-
-            InfusionRecipe infusionRecipe = ThaumcraftApi.getInfusionRecipe(output);
-            if (infusionRecipe == null || infusionRecipe.getComponents() == null) continue;
-
-            for (ItemStack component : infusionRecipe.getComponents()) {
-                if (component != null && primordialPearl.equals(ItemId.create(component))) pearlsPerCraft++;
-            }
-        }
-
-        long pearlCount = pearlsPerCraft * parallels;
-        if (pearlCount <= 0) return outputs;
-
-        List<ItemStack> withReturns = new ObjectArrayList<>(Arrays.asList(outputs));
-        while (pearlCount > 0) {
-            int stackSize = (int) Math.min(64, pearlCount);
-            withReturns.add(new ItemStack(itemEldritchObject, stackSize, 3));
-            pearlCount -= stackSize;
-        }
-        return withReturns.toArray(new ItemStack[0]);
     }
 
     public static void addArcaneRecipe(IRecipeMap map, ItemStack[] inputs, ItemStack[] output, AspectList aspects,
@@ -567,6 +529,11 @@ public class TCRecipeTools {
             }
 
             return input;
+        }
+
+        public Ingredient getMachineCenter() {
+            // The matrix replaces the center directly, without returning its container.
+            return new Ingredient(toGTInput(copySpecialInput(InputItem)));
         }
 
         public ItemStack getOutput() {

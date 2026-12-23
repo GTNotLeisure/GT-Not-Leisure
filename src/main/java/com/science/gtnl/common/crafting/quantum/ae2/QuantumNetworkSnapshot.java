@@ -21,7 +21,6 @@ import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 import com.science.gtnl.common.crafting.quantum.crafting.CraftingExecutionCache;
 import com.science.gtnl.common.crafting.quantum.crafting.graph.CraftingGraph;
 
-import appeng.api.config.Actionable;
 import appeng.api.config.FuzzyMode;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.storage.IStorageGrid;
@@ -30,7 +29,6 @@ import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.api.storage.data.IAEStackType;
 import appeng.api.storage.data.IItemList;
-import appeng.crafting.MECraftingInventory;
 import appeng.me.cache.CraftingGridCache;
 import appeng.util.item.AEItemStackType;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -136,21 +134,6 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
             }
         }
         return result;
-    }
-
-    @SuppressWarnings({ "unchecked", "rawtypes" })
-    public MECraftingInventory createStorageView(Iterable<AEKey> keys) {
-        final MECraftingInventory view = new MECraftingInventory();
-        for (AEKey wanted : keys) {
-            if (!(wanted instanceof StackKey key)) continue;
-            final IAEStack<?> stored = storedList(
-                key.getStack()
-                    .getStackType()).findPrecise((IAEStack) key.getStack());
-            if (stored != null && stored.getStackSize() > 0) {
-                view.injectItems(stored.copy(), Actionable.MODULATE);
-            }
-        }
-        return view;
     }
 
     @Override
@@ -273,11 +256,7 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
     @Nullable
     @Override
     public CraftingGraph takeCachedGraph(AEKey output) {
-        final CraftingGraph graph = this.revision.takeGraph(output);
-        if (graph != null) {
-            graph.setCacheRevision(this.revision.getId());
-        }
-        return graph;
+        return this.revision.takeGraph(output);
     }
 
     @Nullable

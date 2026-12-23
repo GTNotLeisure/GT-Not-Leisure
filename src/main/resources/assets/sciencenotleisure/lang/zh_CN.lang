@@ -625,6 +625,7 @@ gtnl.gui.super_interface.tooltip.next_page=下一页
 gtnl.gui.super_dual_interface.tooltip.switch=切换到超级ME接口GUI
 
 channels.gtnl.subchannel.structure_render=结构渲染
+channels.gtnl.subchannel.structure_width=结构宽度
 channels.gregtech.subchannel.qft_manipulator=脉冲控制方块等级
 channels.gregtech.subchannel.qft_shielding=屏蔽核心方块等级
 channels.gregtech.subchannel.heating_coil=线圈等级
@@ -657,6 +658,7 @@ channels.gregtech.subchannel.les_essentia_cell=源质扩散单元等级
 channels.gregtech.subchannel.coke_oven_casing=焦炉外壳等级
 
 channels.sciencenotleisure.structure_render=决定是否应该渲染并放置该结构，防止结构过大引起的卡顿。
+channels.sciencenotleisure.width=决定重复结构段的宽度。有效范围因多方块结构而异。
 channels.sciencenotleisure.component_casing=决定部件装配线外壳等级。最低为§6部件装配线外壳(LV)§r等级1，最高为§6部件装配线外壳(MAX)§r等级14。
 channels.sciencenotleisure.nuclear_tier=核反应堆等级：1 = 3x3 核芯，2 = 5x5 核芯，3 = 7x7 核芯。
 
@@ -3230,6 +3232,15 @@ fluid.gem sluice=宝石泥浆
 Material.twilightsluice=暮色泥浆
 bw.werkstoff.25131.name=暮色泥浆
 fluid.twilight sluice=暮色泥浆
+Material.soulsandsluice=灵魂沙泥浆
+bw.werkstoff.25132.name=灵魂沙泥浆
+fluid.soul sand sluice=灵魂沙泥浆
+Material.netherracksluice=下界岩泥浆
+bw.werkstoff.25133.name=下界岩泥浆
+fluid.netherrack sluice=下界岩泥浆
+Material.glowstonesluice=萤石泥浆
+bw.werkstoff.25134.name=萤石泥浆
+fluid.glowstone sluice=萤石泥浆
 Material.enderair=末地空气
 bw.werkstoff.25120.name=末地空气
 fluid.ender air=末地空气

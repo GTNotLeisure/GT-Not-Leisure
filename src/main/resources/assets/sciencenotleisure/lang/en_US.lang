@@ -625,6 +625,7 @@ gtnl.gui.super_interface.tooltip.next_page=Next Page
 gtnl.gui.super_dual_interface.tooltip.switch=Switch to Super ME Interface
 
 channels.gtnl.subchannel.structure_render=Structure Render
+channels.gtnl.subchannel.structure_width=Structure Width
 channels.gregtech.subchannel.qft_manipulator=Manipulator Tier
 channels.gregtech.subchannel.qft_shielding=Shielding Tier
 channels.gregtech.subchannel.heating_coil=Heating Coil Tier
@@ -657,6 +658,7 @@ channels.gregtech.subchannel.les_essentia_cell=Essentia Diffusion Cell Tier
 channels.gregtech.subchannel.coke_oven_casing=Coke Oven Casing Tier
 
 channels.sciencenotleisure.structure_render=Decides whether the structure should be rendered and placed, preventing lag caused by excessively large structures.
+channels.sciencenotleisure.width=Decides the width of repeatable slices. Valid range varies from multi to multi.
 channels.sciencenotleisure.component_casing=Decides the tier of component assemblyline casing. Starts at §6LV§r at value 1 and ends at §6MAX§r at value 14.
 channels.sciencenotleisure.nuclear_tier=Nuclear Reactor tier: 1 = 3x3 core, 2 = 5x5 core, 3 = 7x7 core.
 
@@ -3230,6 +3232,15 @@ fluid.gem sluice=Gem Sluice
 Material.twilightsluice=Twilight Sluice
 bw.werkstoff.25131.name=Twilight Sluice
 fluid.twilight sluice=Twilight Sluice
+Material.soulsandsluice=Soul Sand Sluice
+bw.werkstoff.25132.name=Soul Sand Sluice
+fluid.soul sand sluice=Soul Sand Sluice
+Material.netherracksluice=Netherrack Sluice
+bw.werkstoff.25133.name=Netherrack Sluice
+fluid.netherrack sluice=Netherrack Sluice
+Material.glowstonesluice=Glowstone Sluice
+bw.werkstoff.25134.name=Glowstone Sluice
+fluid.glowstone sluice=Glowstone Sluice
 Material.enderair=Ender Air
 bw.werkstoff.25120.name=Ender Air
 fluid.ender air=Ender Air

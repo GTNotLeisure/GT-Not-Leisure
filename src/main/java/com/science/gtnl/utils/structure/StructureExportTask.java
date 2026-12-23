@@ -21,7 +21,6 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Rotation;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
-import com.gtnllib.utils.StructureFileCodec;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.structure.StructureElementRegistry.CasingExpression;
@@ -76,7 +75,8 @@ public class StructureExportTask {
             throw new ExportException("gtnl.machine.structure_compiler.error.volume", MAX_BLOCKS);
         }
         validateBounds();
-        shape = new String[selection.sizeC()][selection.sizeB()];
+        shape = selection.transpose() ? new String[selection.sizeB()][selection.sizeC()]
+            : new String[selection.sizeC()][selection.sizeB()];
         row = new char[selection.sizeA()];
         addImport(StructureUtility.class);
         addImport(StructureUtils.class);
@@ -100,7 +100,10 @@ public class StructureExportTask {
                 throw new ExportException("gtnl.machine.structure_compiler.error.unloaded");
             }
             row[a] = x == originX && y == originY && z == originZ ? '~' : getSymbol(x, y, z);
-            if (a + 1 == selection.sizeA()) shape[c][b] = new String(row);
+            if (a + 1 == selection.sizeA()) {
+                if (selection.transpose()) shape[b][c] = new String(row);
+                else shape[c][b] = new String(row);
+            }
             scanned++;
             if ((scanned & 127) == 0 && System.nanoTime() >= deadline) break;
         }
@@ -118,9 +121,8 @@ public class StructureExportTask {
                 .matches()) {
             throw new ExportException("gtnl.machine.structure_compiler.error.name");
         }
-        String[][] exportedShape = selection.transpose() ? StructureUtility.transpose(shape) : shape;
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        StructureFileCodec.writeBinary(output, exportedShape);
+        MbsCodec.write(output, shape);
         byte[] data = output.toByteArray();
         String relativeFile = "gtnl/structures/" + name + ".mbs";
         String code = createCode(name);

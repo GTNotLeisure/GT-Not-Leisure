@@ -50,7 +50,6 @@ public class QuantumCraftingJob<StackType extends IAEStack<StackType>>
     private final CraftingMode craftingMode;
     @Nullable
     private final ICraftingCallback callback;
-    private final QuantumNetworkSnapshot snapshot;
     private final CraftingCalculation calculation;
     private final CountDownLatch completion = new CountDownLatch(1);
 
@@ -70,20 +69,20 @@ public class QuantumCraftingJob<StackType extends IAEStack<StackType>>
         this.output = what.copy();
         this.craftingMode = craftingMode;
         this.callback = callback;
-        this.snapshot = new QuantumNetworkSnapshot(
+        final QuantumNetworkSnapshot snapshot = new QuantumNetworkSnapshot(
             grid.getCache(IStorageGrid.class),
             (CraftingGridCache) grid.<ICraftingGrid>getCache(ICraftingGrid.class),
             world);
 
-        final StackKey key = this.snapshot.getKeyFactory()
+        final StackKey key = snapshot.getKeyFactory()
             .of(what);
         if (key == null) {
             throw new IllegalArgumentException("Invalid Crafting Job Request");
         }
         this.calculation = new CraftingCalculation(
             world,
-            this.snapshot,
-            this.snapshot,
+            snapshot,
+            snapshot,
             describe(actionSource),
             key.toGeneric(what.getStackSize()));
     }
@@ -306,18 +305,14 @@ public class QuantumCraftingJob<StackType extends IAEStack<StackType>>
 
     @Override
     public MECraftingInventory getStorageAtBeginning() {
-        MECraftingInventory result = this.storageAtBeginning;
-        if (result == null) {
-            final CraftingPlan plan = this.plan;
-            final List<AEKey> keys = new ObjectArrayList<>();
-            if (plan != null) {
-                for (Object2LongMap.Entry<AEKey> entry : plan.usedItems()) keys.add(entry.getKey());
-                for (Object2LongMap.Entry<AEKey> entry : plan.missingItems()) keys.add(entry.getKey());
-            }
-            result = this.snapshot.createStorageView(keys);
-            if (plan != null) {
-                this.storageAtBeginning = result;
-            }
+        if (this.storageAtBeginning != null) return this.storageAtBeginning;
+        final MECraftingInventory result = new MECraftingInventory();
+        final CraftingPlan plan = this.plan;
+        if (plan != null) {
+            this.calculation.forEachInitialStock(
+                plan,
+                (key, amount) -> result.injectItems(((StackKey) key).toStack(amount), Actionable.MODULATE));
+            this.storageAtBeginning = result;
         }
         return result;
     }

@@ -2,15 +2,14 @@ package com.science.gtnl.utils;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import net.minecraft.block.Block;
 
-import com.gtnllib.utils.StructureFileCodec;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.utils.structure.MbsCodec;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.common.blocks.BlockCasingsAbstract;
@@ -23,18 +22,20 @@ public class StructureUtils {
     public static ConcurrentHashMap<String, String[][]> MULTIBLOCK_CACHE = new ConcurrentHashMap<>();
 
     public static String[][] readStructureFromFile(String fileName) {
-        return MULTIBLOCK_CACHE.computeIfAbsent(fileName, name -> {
-            String filePath = BASE_PATH + name.replace(':', '/') + ".mbs";
-            try (InputStream inputStream = StructureUtils.class.getResourceAsStream(filePath)) {
-                if (inputStream == null) {
-                    throw new IllegalArgumentException("Unable to read structure file: " + name);
-                }
-                return StructureFileCodec.readBinary(inputStream);
-            } catch (IOException e) {
-                ScienceNotLeisure.LOG.error("Failed to load structure file: {}", name, e);
-                throw new IllegalStateException("Failed to load multiblock structure: " + name, e);
-            }
-        });
+        return MULTIBLOCK_CACHE.computeIfAbsent(fileName, StructureUtils::loadStructure);
+    }
+
+    /** For callers that retain a compiled definition and can discard the source matrix. */
+    public static String[][] loadStructure(String fileName) {
+        String filePath = BASE_PATH + fileName.replace(':', '/') + ".mbs";
+        InputStream input = StructureUtils.class.getResourceAsStream(filePath);
+        if (input == null) throw new IllegalArgumentException("Unable to read structure file: " + fileName);
+        try {
+            return MbsCodec.read(input);
+        } catch (IOException e) {
+            ScienceNotLeisure.LOG.error("Failed to load structure file: {}", fileName, e);
+            throw new IllegalStateException("Failed to load multiblock structure: " + fileName, e);
+        }
     }
 
     public static String[][] transposeStructure(String[][] original) {
@@ -84,14 +85,15 @@ public class StructureUtils {
             xDir = 1;
             zDir = -1;
         }
+        if (targetString == null || targetString.length() != 1) return;
+        char symbol = targetString.charAt(0);
         int lengthX = structureString[0][0].length();
         int lengthY = structureString.length;
         int lengthZ = structureString[0].length;
         for (int x = 0; x < lengthX; x++) {
             for (int z = 0; z < lengthZ; z++) {
                 for (int y = 0; y < lengthY; y++) {
-                    String listStr = String.valueOf(structureString[y][z].charAt(x));
-                    if (!Objects.equals(listStr, targetString)) continue;
+                    if (structureString[y][z].charAt(x) != symbol) continue;
 
                     int aX = (offSetX - x) * xDir;
                     int aY = offSetY - y;

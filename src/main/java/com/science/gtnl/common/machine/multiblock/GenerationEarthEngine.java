@@ -48,7 +48,6 @@ public class GenerationEarthEngine extends MultiMachineBase<GenerationEarthEngin
     private static final int DEPTH_OFF_SET = 17;
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String GEE_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/generation_earth_engine";
-    private static final String[][] shape = StructureUtils.readStructureFromFile(GEE_STRUCTURE_FILE_PATH);
     private static final Supplier<IStructureDefinition<GenerationEarthEngine>> STRUCTURE = Suppliers
         .memoize(GenerationEarthEngine::buildStructure);
 
@@ -81,6 +80,7 @@ public class GenerationEarthEngine extends MultiMachineBase<GenerationEarthEngin
     }
 
     private static IStructureDefinition<GenerationEarthEngine> buildStructure() {
+        String[][] shape = StructureUtils.loadStructure(GEE_STRUCTURE_FILE_PATH);
         return StructureDefinition.<GenerationEarthEngine>builder()
             .addShape(STRUCTURE_PIECE_MAIN, StructureUtility.transpose(shape))
             .addElement('A', Casings.AdvancedIridiumPlatedMachineCasing.asElement())

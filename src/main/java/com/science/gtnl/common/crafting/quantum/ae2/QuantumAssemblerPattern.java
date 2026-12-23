@@ -17,6 +17,7 @@ import com.science.gtnl.common.crafting.quantum.core.localization.PlayerMessages
 import com.science.gtnl.common.crafting.quantum.crafting.CraftingEventSimulation;
 
 import appeng.api.storage.data.IAEItemStack;
+import appeng.helpers.PatternHelper;
 import appeng.util.Platform;
 
 public class QuantumAssemblerPattern extends QuantumPattern implements IAssemblerPattern {
@@ -78,9 +79,14 @@ public class QuantumAssemblerPattern extends QuantumPattern implements IAssemble
 
     @Override
     public int candidatePriority(AEKey key) {
-        return key instanceof StackKey stack && stack.getStack() instanceof IAEItemStack item
-            && item.getItem()
-                .isDamageable() ? item.getItemStack()
-                    .getItemDamage() : 0;
+        return key.getFuzzySearchValue();
+    }
+
+    // PatternHelper.getOutput requires every slot to pass isValidItemForSlot. Other implementations may
+    // validate coupled changes only in getOutput(grid). Such candidates do not establish reusable remainders.
+    public boolean mayMatchJointly(AEKey key) {
+        return getDetails().getClass() != PatternHelper.class && canSubstitute()
+            && key instanceof StackKey stack
+            && stack.getStack() instanceof IAEItemStack;
     }
 }

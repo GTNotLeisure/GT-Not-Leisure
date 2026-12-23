@@ -28,6 +28,7 @@ import com.science.gtnl.common.yogsothoth.YogMergeRecipe;
 import com.science.gtnl.compat.enhancedlootbags.EnhancedLootBagsRecipes;
 import com.science.gtnl.compat.newhorizons.NHCoreRecipes;
 import com.science.gtnl.compat.randomthings.RandomThingsRecipes;
+import com.science.gtnl.config.RecipeConfig;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.enums.ModsItemlist;
 import com.science.gtnl.utils.item.ItemUtils;
@@ -565,23 +566,6 @@ public class CraftingTableRecipes implements IRecipePool {
             new Object[] { "CB ", "BAB", " B ", 'A', ModsItemlist.BotaniaReachRing.get(1), 'B',
                 GTOreDictUnificator.get(OrePrefixes.plate, Materials.GaiaSpirit, 1L), 'C',
                 ModsItemlist.BotaniaWarpLens.get(1) });
-
-        GTModHandler.addCraftingRecipe(
-            GregtechItemList.Hatch_Reservoir.get(1),
-            new Object[] { "ABA", "BCB", "DDD", 'A', ItemList.ReinforcedGlass.get(1), 'B',
-                new ItemStack(Items.water_bucket, 1), 'C', ItemList.Hull_LV.get(1), 'D',
-                OrePrefixes.gem.get(Materials.Diamond) });
-
-        RecipeBuilder.builder()
-            .itemInputs(
-                ItemList.Hull_LV.get(1),
-                ItemList.ReinforcedGlass.get(2),
-                new ItemStack(Items.bucket, 3),
-                Materials.Diamond.getGems(3))
-            .itemOutputs(GregtechItemList.Hatch_Reservoir.get(1))
-            .duration(0)
-            .eut(0)
-            .addTo(HOR);
 
         GTModHandler.addCraftingRecipe(
             GTNLItemList.LargeSteamMixer.get(1),
@@ -1665,6 +1649,28 @@ public class CraftingTableRecipes implements IRecipePool {
 
         NHCoreRecipes.craftingTable();
         NHCoreRecipes.craftingTableExtra();
+
+        if (RecipeConfig.enableSomethingRecipe) loadCheapRecipe();
+    }
+
+    public void loadCheapRecipe() {
+        GTModHandler.addCraftingRecipe(
+            GregtechItemList.Hatch_Reservoir.get(1),
+            new Object[] { "ABA", "BCB", "DDD", 'A', ItemList.ReinforcedGlass.get(1), 'B',
+                new ItemStack(Items.water_bucket, 1), 'C', ItemList.Hull_LV.get(1), 'D',
+                OrePrefixes.gem.get(Materials.Diamond) });
+
+        RecipeBuilder.builder()
+            .itemInputs(
+                ItemList.Hull_LV.get(1),
+                ItemList.ReinforcedGlass.get(2),
+                new ItemStack(Items.bucket, 3),
+                Materials.Diamond.getGems(3))
+            .itemOutputs(GregtechItemList.Hatch_Reservoir.get(1))
+            .duration(0)
+            .eut(0)
+            .addTo(HOR);
+
     }
 
     private static class MiniTerminalCardRecipe extends ShapelessOreRecipe {

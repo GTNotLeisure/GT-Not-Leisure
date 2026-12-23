@@ -213,10 +213,15 @@ public class GTNLRecipeMaps {
 
     public static RecipeMap<RecipeMapBackend> IndustrialShapedArcaneCraftingRecipes = RecipeMapBuilder
         .of("gtnl.recipe.industrial_shaped_arcane_crafting")
-        .maxIO(10, 1, 0, 0)
+        .maxIO(10, 10, 0, 0)
+        .unificateOutputNEI(false)
         .progressBar(GTUITextures.PROGRESSBAR_ARROW_MULTIPLE)
+        .progressBarPos(78, 39)
+        .neiTransferRect(78, 39, 20, 18)
         .frontend(IndustrialInfusionCraftingRecipesFrontend::new)
-        .neiHandlerInfo(builder -> builder.setDisplayStack(GTNLItemList.IndustrialArcaneAssembler.get(1)))
+        .neiHandlerInfo(
+            builder -> builder.setDisplayStack(GTNLItemList.IndustrialArcaneAssembler.get(1))
+                .setHeight(158))
         .build();
 
     public static RecipeMap<RecipeMapBackend> MatterFabricatorRecipes = RecipeMapBuilder
@@ -250,12 +255,15 @@ public class GTNLRecipeMaps {
 
     public static RecipeMap<RecipeMapBackend> IndustrialInfusionCraftingRecipes = RecipeMapBuilder
         .of("gtnl.recipe.industrial_infusion_crafting")
-        .maxIO(25, 2, 0, 0)
+        .maxIO(25, 25, 0, 0)
+        .unificateOutputNEI(false)
         .progressBar(GTUITextures.PROGRESSBAR_ARROW_MULTIPLE)
+        .progressBarPos(78, 66)
         .frontend(IndustrialInfusionCraftingRecipesFrontend::new)
-        .neiTransferRect(100, 45, 18, 72)
+        .neiTransferRect(78, 66, 20, 18)
         .neiHandlerInfo(
             builder -> builder.setDisplayStack(GTNLItemList.IndustrialArcaneAssembler.get(1))
+                .setHeight(230)
                 .setMultipleWidgetsAllowed(false))
         .build();
 
@@ -465,7 +473,7 @@ public class GTNLRecipeMaps {
         .build();
 
     public static final RecipeMap<RecipeMapBackend> RockBreakerRecipes = RecipeMapBuilder.of("gtnl.recipe.rock_breaker")
-        .maxIO(2, 1, 0, 0)
+        .maxIO(3, 1, 0, 0)
         .progressBarSteam(GTUITextures.PROGRESSBAR_EXTRACT_STEAM)
         .frontend((ui, nei) -> new GTNLRecipeFrontend(ui, nei, GTNLRecipeFrontend.Logo.STEAM))
         .neiHandlerInfo(builder -> builder.setDisplayStack(GTNLItemList.SteamRockBreaker.get(1)))

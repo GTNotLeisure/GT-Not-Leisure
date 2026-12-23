@@ -10,6 +10,8 @@ import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidStack;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
@@ -17,6 +19,7 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.common.gui.modularui.hatch.ParallelControllerHatchGui;
 
 import gregtech.api.enums.GTValues;
+import gregtech.api.interfaces.IDataCopyable;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -27,7 +30,9 @@ import lombok.Getter;
 @IMetaTileEntity.SkipGenerateName
 @IMetaTileEntity.SkipGenerateDescription
 @Getter
-public class ParallelControllerHatch extends MTEHatch {
+public class ParallelControllerHatch extends MTEHatch implements IDataCopyable {
+
+    public static final String COPY_PASTE_IDENTIFIER = "parallel_controller_hatch";
 
     public int maxParallel;
     public int parallel;
@@ -172,5 +177,31 @@ public class ParallelControllerHatch extends MTEHatch {
 
     public int setEUtDiscount(int mTier) {
         return 2 * mTier;
+    }
+
+    @Override
+    public @Nullable NBTTagCompound getCopiedData(EntityPlayer player) {
+        NBTTagCompound nbt = new NBTTagCompound();
+
+        nbt.setString("type", COPY_PASTE_IDENTIFIER);
+        nbt.setInteger("parallel", parallel);
+
+        return nbt;
+    }
+
+    @Override
+    public boolean pasteCopiedData(EntityPlayer player, @Nullable NBTTagCompound nbt) {
+
+        if (nbt == null) return false;
+        if (!COPY_PASTE_IDENTIFIER.equals(nbt.getString("type"))) return false;
+
+        parallel = Math.min(maxParallel, Math.max(1, nbt.getInteger("parallel")));
+
+        return true;
+    }
+
+    @Override
+    public String getCopiedDataIdentifier(EntityPlayer player) {
+        return COPY_PASTE_IDENTIFIER;
     }
 }

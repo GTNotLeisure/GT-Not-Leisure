@@ -20,6 +20,8 @@ import org.jetbrains.annotations.Nullable;
 
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
+import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
+import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.crafting.quantum.ae2.QuantumCpuDrops;
@@ -29,6 +31,7 @@ import com.science.gtnl.config.MachineConfig;
 import com.science.gtnl.loader.BlockLoader;
 import com.science.gtnl.utils.ECraftingCPUCluster;
 import com.science.gtnl.utils.enums.GTNLItemList;
+import com.science.gtnl.utils.enums.GTNLStructureChannels;
 import com.science.gtnl.utils.structure.GTNLStructureErrors;
 
 import appeng.api.AEApi;
@@ -62,10 +65,12 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTETooltipMultiBlockBase;
 import gregtech.api.render.TextureFactory;
+import gregtech.api.structure.IStructureChannels;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
+import gregtech.common.misc.GTStructureChannels;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 
 @IMetaTileEntity.SkipGenerateDescription
@@ -235,6 +240,10 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
                 3,
                 MachineConfig.quantum_computer.maxMultiblockSize,
                 true)
+            .addMasterChannel(StatCollector.translateToLocal("channels.gregtech.master.size"))
+            .addSubChannel(GTNLStructureChannels.STRUCTURE_WIDTH)
+            .addSubChannel(GTStructureChannels.STRUCTURE_HEIGHT)
+            .addSubChannel(GTStructureChannels.STRUCTURE_LENGTH)
             .toolTipFinisher();
         return tt;
     }
@@ -777,37 +786,44 @@ public class QuantumComputer extends MTETooltipMultiBlockBase
     }
 
     @Override
-    public void construct(ItemStack stackSize, boolean hintsOnly) {
-        final int i = Math.min(stackSize.stackSize, MachineConfig.quantum_computer.maxMultiblockSize / 2);
-        IGregTechTileEntity baseEntity = this.getBaseMetaTileEntity();
-        World world = baseEntity.getWorld();
-        int x = baseEntity.getXCoord();
-        int y = baseEntity.getYCoord();
-        int z = baseEntity.getZCoord();
-        int yoff = Math.max(i * 2, 2);
+    public IStructureDefinition<QuantumComputer> getStructureDefinition() {
+        int maxSize = MachineConfig.quantum_computer.maxMultiblockSize;
+        return StructureDefinition.<QuantumComputer>builder()
+            .addChannel(GTNLStructureChannels.STRUCTURE_WIDTH.get(), 3, maxSize)
+            .addChannel(GTStructureChannels.STRUCTURE_HEIGHT.get(), 3, maxSize)
+            .addChannel(GTStructureChannels.STRUCTURE_LENGTH.get(), 3, maxSize)
+            .build();
+    }
 
-        for (int X = x - i; X <= x + i; X++) {
-            for (int Y = y - yoff; Y <= y; Y++) {
-                for (int Z = z - i; Z <= z + i; Z++) {
-                    if (X == x && Y == y && Z == z) continue;
+    private static int getDimension(ItemStack trigger, IStructureChannels channel, int maxSize) {
+        if (channel.hasValue(trigger)) return channel.getValueLimited(trigger, 3, maxSize);
+        int radius = Math.max(1, Math.min(trigger.stackSize, maxSize / 2));
+        return Math.min(2 * radius + 1, maxSize);
+    }
 
-                    boolean isWall = (X == x - i || X == x + i || Z == z - i || Z == z + i);
-                    boolean isTop = (Y == y);
-                    boolean isBottom = (Y == y - yoff);
+    @Override
+    public void construct(ItemStack trigger, boolean hintsOnly) {
+        int maxSize = MachineConfig.quantum_computer.maxMultiblockSize;
+        int sizeX = getDimension(trigger, GTNLStructureChannels.STRUCTURE_WIDTH, maxSize);
+        int sizeY = getDimension(trigger, GTStructureChannels.STRUCTURE_HEIGHT, maxSize);
+        int sizeZ = getDimension(trigger, GTStructureChannels.STRUCTURE_LENGTH, maxSize);
+        IGregTechTileEntity base = getBaseMetaTileEntity();
+        World world = base.getWorld();
+        int minX = base.getXCoord() - sizeX / 2;
+        int maxX = minX + sizeX - 1;
+        int maxY = base.getYCoord();
+        int minY = maxY - sizeY + 1;
+        int minZ = base.getZCoord() - sizeZ / 2;
+        int maxZ = minZ + sizeZ - 1;
 
-                    if (isWall || isTop || isBottom) {
-                        if (hintsOnly) StructureLibAPI.hintParticle(world, X, Y, Z, BlockLoader.metaCasing02, 10);
-                        else world.setBlock(X, Y, Z, BlockLoader.metaCasing02, 10, 2);
-                    }
-                }
-            }
-        }
-
-        for (int X = x - i + 1; X <= x + i - 1; X++) {
-            for (int Y = y - yoff + 1; Y <= y - 1; Y++) {
-                for (int Z = z - i + 1; Z <= z + i - 1; Z++) {
-                    if (hintsOnly) StructureLibAPI.hintParticle(world, X, Y, Z, BlockLoader.metaCasing02, 11);
-                    else world.setBlock(X, Y, Z, BlockLoader.metaCasing02, 11, 2);
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                boolean outer = x == minX || x == maxX || y == minY || y == maxY;
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (y == maxY && x == base.getXCoord() && z == base.getZCoord()) continue;
+                    int meta = outer || z == minZ || z == maxZ ? 10 : 11;
+                    if (hintsOnly) StructureLibAPI.hintParticle(world, x, y, z, BlockLoader.metaCasing02, meta);
+                    else world.setBlock(x, y, z, BlockLoader.metaCasing02, meta, 2);
                 }
             }
         }

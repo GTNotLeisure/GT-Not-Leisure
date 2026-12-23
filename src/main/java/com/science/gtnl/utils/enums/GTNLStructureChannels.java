@@ -25,9 +25,8 @@ import gregtech.api.structure.IStructureChannels;
 public enum GTNLStructureChannels implements IStructureChannels {
 
     // Order of enum constants does not matter
-    STRUCTURE_RENDER("structure_render")
-    //
-    ;
+    STRUCTURE_RENDER("structure_render"),
+    STRUCTURE_WIDTH("width");
 
     private final String channel;
 

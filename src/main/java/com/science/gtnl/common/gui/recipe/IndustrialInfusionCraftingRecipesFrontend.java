@@ -24,22 +24,11 @@ import thaumcraft.api.aspects.AspectList;
 @MethodsReturnNonnullByDefault
 public class IndustrialInfusionCraftingRecipesFrontend extends GTNLRecipeFrontend {
 
-    private static final int INPUT_X_ORIGIN = 6;
-    private static final int INPUT_Y_ORIGIN = 8;
-    private static final int SHAPED_INPUT_COLUMNS = 3;
-    private static final int INFUSION_INPUT_COLUMNS = 5;
-    private static final int OUTPUT_X_ORIGIN = 125;
-    private static final int PROGRESS_OFFSET_X = 15;
-    private static final int LEGACY_OUTPUT_Y_ORIGIN = 45;
-    private static final int LEGACY_SPECIAL_Y_ORIGIN = 75;
+    private static final int SLOT_PITCH = 18;
+    private static final int CRAFTING_TOP = 12;
     private static final int NEI_WINDOW_OFFSET_X = -5;
     private static final int NEI_WINDOW_OFFSET_Y = -11;
     private static final int SLOT_INSET = 1;
-    private static final int SLOT_PITCH = 18;
-    private static final int LEGACY_ASPECT_COLUMNS = 10, ADJUSTED_ASPECT_COLUMNS = 9;
-    private static final int LEGACY_ASPECT_SPACING = 16;
-    private static final int LEGACY_ASPECT_TOP_PADDING = 4;
-
     private final int itemRowCount;
 
     public IndustrialInfusionCraftingRecipesFrontend(BasicUIPropertiesBuilder uiPropertiesBuilder,
@@ -50,79 +39,59 @@ public class IndustrialInfusionCraftingRecipesFrontend extends GTNLRecipeFronten
 
     @Override
     protected NEIRecipePropertiesBuilder modifyNEIProperties(NEIRecipePropertiesBuilder neiPropertiesBuilder) {
-        int inputAreaHeight = INPUT_Y_ORIGIN + getItemRowCount() * 18;
-        int aspectAreaHeight = getAspectTopPadding() + getAspectRowCount() * getAspectSpacing() + 4;
-
-        return neiPropertiesBuilder.recipeBackgroundSize(size(170, inputAreaHeight + aspectAreaHeight));
+        int itemAreaHeight = itemTop() + getItemRowCount() * SLOT_PITCH;
+        int aspectAreaHeight = isCrucible() ? 40 : (isArcane() ? 1 : 2) * SLOT_PITCH + 4;
+        return neiPropertiesBuilder.recipeBackgroundSize(size(170, itemAreaHeight + aspectAreaHeight));
     }
 
-    @Override
-    protected Slot progressOffset() {
-        return new Slot(PROGRESS_OFFSET_X, usesAdjustedLayout() ? getOutputYOrigin() - 35 : 10);
+    private boolean isCrucible() {
+        return uiProperties.maxItemInputs == 2;
     }
 
-    private int getItemRowCount() {
-        int columns = getInputColumnCount();
-        return (Math.max(uiProperties.maxItemInputs, uiProperties.maxItemOutputs) - 1) / columns + 1;
-    }
-
-    private int getInputColumnCount() {
-        return isArcaneLayout() ? SHAPED_INPUT_COLUMNS : INFUSION_INPUT_COLUMNS;
-    }
-
-    private boolean isArcaneLayout() {
+    private boolean isArcane() {
         return uiProperties.maxItemInputs == 9 || uiProperties.maxItemInputs == 10;
     }
 
-    private boolean usesAdjustedLayout() {
-        return isArcaneLayout() || uiProperties.maxItemInputs == 25;
+    private int itemTop() {
+        return isCrucible() ? 8 : CRAFTING_TOP;
     }
 
-    private int getAspectTopPadding() {
-        return usesAdjustedLayout() ? 0 : LEGACY_ASPECT_TOP_PADDING;
+    private int columns() {
+        return isArcane() ? 3 : 4;
     }
 
-    private int getAspectSpacing() {
-        return usesAdjustedLayout() ? SLOT_PITCH : LEGACY_ASPECT_SPACING;
-    }
-
-    private int getAspectColumnCount() {
-        return usesAdjustedLayout() ? ADJUSTED_ASPECT_COLUMNS : LEGACY_ASPECT_COLUMNS;
-    }
-
-    private int getAspectRowCount() {
-        return isArcaneLayout() ? 1 : 2;
-    }
-
-    private int getOutputYOrigin() {
-        return usesAdjustedLayout() ? INPUT_Y_ORIGIN + (getItemRowCount() - 1) * 9 : LEGACY_OUTPUT_Y_ORIGIN;
-    }
-
-    @Override
-    protected List<Slot> itemInputSlots(int itemInputCount) {
-        return grid(itemInputCount, INPUT_X_ORIGIN, INPUT_Y_ORIGIN, getInputColumnCount());
-    }
-
-    @Override
-    protected List<Slot> itemOutputSlots(int itemOutputCount) {
-        return grid(itemOutputCount, OUTPUT_X_ORIGIN, getOutputYOrigin(), INFUSION_INPUT_COLUMNS);
-    }
-
-    @Override
-    protected Slot specialItemSlot() {
-        int yOrigin = usesAdjustedLayout() ? getOutputYOrigin() + 18 : LEGACY_SPECIAL_Y_ORIGIN;
-        return new Slot(OUTPUT_X_ORIGIN, yOrigin);
+    private int getItemRowCount() {
+        int items = Math.max(uiProperties.maxItemInputs, uiProperties.maxItemOutputs);
+        return (items + columns() - 1) / columns();
     }
 
     @Nullable
     @Override
-    protected Slot logoOffset() {
-        if (!usesAdjustedLayout()) return null;
-        int progressX = uiProperties.progressBarPos.x + PROGRESS_OFFSET_X;
-        int progressY = uiProperties.progressBarPos.y + getOutputYOrigin() - 35;
-        int logoX = progressX + (uiProperties.progressBarSize.width - uiProperties.logoSize.width) / 2;
-        int logoY = progressY + uiProperties.progressBarSize.height;
-        return new Slot(logoX - uiProperties.logoPos.x, logoY - uiProperties.logoPos.y);
+    protected Slot progressOffset() {
+        return isCrucible() ? new Slot(15, 10) : null;
+    }
+
+    @Override
+    protected List<Slot> itemInputSlots(int itemInputCount) {
+        return grid(itemInputCount, isArcane() ? 15 : 6, itemTop(), columns());
+    }
+
+    @Override
+    protected List<Slot> itemOutputSlots(int itemOutputCount) {
+        if (isCrucible()) return grid(itemOutputCount, 125, 45, 5);
+        return grid(itemOutputCount, isArcane() ? 107 : 98, itemTop(), columns());
+    }
+
+    @Override
+    protected Slot specialItemSlot() {
+        return new Slot(125, 75);
+    }
+
+    @Override
+    protected Slot logoSlot() {
+        if (isCrucible()) return super.logoSlot();
+        int x = uiProperties.progressBarPos.x + (uiProperties.progressBarSize.width - SLOT_PITCH) / 2;
+        return new Slot(x, uiProperties.progressBarPos.y + uiProperties.progressBarSize.height);
     }
 
     @Override
@@ -134,18 +103,12 @@ public class IndustrialInfusionCraftingRecipesFrontend extends GTNLRecipeFronten
         if (aspects == null) aspects = neiCachedRecipe.mRecipe.getMetadata(CrucibleCraftingRecipes.CRUCIBLE_ASPECTS);
         if (aspects == null || aspects.size() == 0) return;
 
-        int aspectXOrigin;
-        int aspectYOrigin;
-        if (usesAdjustedLayout()) {
-            aspectXOrigin = INPUT_X_ORIGIN + NEI_WINDOW_OFFSET_X + SLOT_INSET;
-            aspectYOrigin = INPUT_Y_ORIGIN + itemRowCount * 18 + NEI_WINDOW_OFFSET_Y + SLOT_INSET;
-        } else {
-            aspectXOrigin = 5;
-            aspectYOrigin = INPUT_Y_ORIGIN + itemRowCount * 18 + LEGACY_ASPECT_TOP_PADDING;
-        }
+        int aspectXOrigin = isCrucible() ? 5 : 6 + NEI_WINDOW_OFFSET_X + SLOT_INSET;
+        int aspectYOrigin = itemTop() + itemRowCount * SLOT_PITCH
+            + (isCrucible() ? 4 : NEI_WINDOW_OFFSET_Y + SLOT_INSET);
         ItemStack[] aspectStacks = TCRecipeTools.createAspectDisplayStacks(aspects);
-        int columns = getAspectColumnCount();
-        int spacing = getAspectSpacing();
+        int columns = isCrucible() ? 10 : 9;
+        int spacing = isCrucible() ? 16 : SLOT_PITCH;
         for (int i = 0; i < aspectStacks.length; i++) {
             ItemStack stack = aspectStacks[i];
             if (stack == null) continue;

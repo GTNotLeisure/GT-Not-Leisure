@@ -1,34 +1,12 @@
 from __future__ import annotations
 
-import struct
 from pathlib import Path
 
+from mbs_codec import read_mbs
 
-MAGIC = b"MBS1"
+
 PYTHON_DIR = Path(__file__).resolve().parent
 RESOURCE_MULTIBLOCK_ROOT = PYTHON_DIR.parent
-
-
-def read_mbs(path: Path) -> list[list[str]]:
-    """读取 .mbs 文件并还原为二维结构数组。"""
-    with path.open("rb") as handle:
-        if handle.read(4) != MAGIC:
-            raise ValueError(f"{path} 不是有效的 .mbs 文件")
-        string_count = struct.unpack(">i", handle.read(4))[0]
-        string_table: list[str] = []
-        for _ in range(string_count):
-            byte_length = struct.unpack(">i", handle.read(4))[0]
-            string_table.append(handle.read(byte_length).decode("utf-8"))
-        row_count = struct.unpack(">i", handle.read(4))[0]
-        structure: list[list[str]] = []
-        for _ in range(row_count):
-            column_count = struct.unpack(">i", handle.read(4))[0]
-            row: list[str] = []
-            for _ in range(column_count):
-                string_index = struct.unpack(">i", handle.read(4))[0]
-                row.append(string_table[string_index])
-            structure.append(row)
-        return structure
 
 
 def decompile_file(path: Path) -> Path:

@@ -160,6 +160,9 @@ public class GTNLMaterials implements Runnable {
     public static Werkstoff AmmoniumBisulfate;
     public static Werkstoff AmmoniumPersulfate;
     public static Werkstoff TwilightSluice;
+    public static Werkstoff SoulSandSluice;
+    public static Werkstoff NetherrackSluice;
+    public static Werkstoff GlowstoneSluice;
     // Special
     public static Werkstoff Periodicium;
     public static Werkstoff Stargate;
@@ -1528,42 +1531,10 @@ public class GTNLMaterials implements Runnable {
                 .onlyDust(),
             OFFSET_ID + 115,
             TextureSet.SET_NUCLEAR);
-        GravelSluice = new Werkstoff(
-            new short[] { 91, 91, 91 },
-            "Gravel Sluice",
-            new Werkstoff.Stats(),
-            Werkstoff.Types.ELEMENT,
-            new Werkstoff.GenerationFeatures().disable()
-                .addCells(),
-            OFFSET_ID + 116,
-            TextureSet.SET_FLUID);
-        SandSluice = new Werkstoff(
-            new short[] { 248, 250, 130 },
-            "Sand Sluice",
-            new Werkstoff.Stats(),
-            Werkstoff.Types.ELEMENT,
-            new Werkstoff.GenerationFeatures().disable()
-                .addCells(),
-            OFFSET_ID + 117,
-            TextureSet.SET_FLUID);
-        ObsidianSluice = new Werkstoff(
-            new short[] { 53, 40, 61 },
-            "Obsidian Sluice",
-            new Werkstoff.Stats(),
-            Werkstoff.Types.ELEMENT,
-            new Werkstoff.GenerationFeatures().disable()
-                .addCells(),
-            OFFSET_ID + 118,
-            TextureSet.SET_FLUID);
-        GemSluice = new Werkstoff(
-            new short[] { 120, 153, 113 },
-            "Gem Sluice",
-            new Werkstoff.Stats(),
-            Werkstoff.Types.ELEMENT,
-            new Werkstoff.GenerationFeatures().disable()
-                .addCells(),
-            OFFSET_ID + 119,
-            TextureSet.SET_FLUID);
+        GravelSluice = createSluice(OFFSET_ID + 116, "Gravel Sluice", new short[] { 91, 91, 91 });
+        SandSluice = createSluice(OFFSET_ID + 117, "Sand Sluice", new short[] { 248, 250, 130 });
+        ObsidianSluice = createSluice(OFFSET_ID + 118, "Obsidian Sluice", new short[] { 53, 40, 61 });
+        GemSluice = createSluice(OFFSET_ID + 119, "Gem Sluice", new short[] { 120, 153, 113 });
         EnderAir = new Werkstoff(
             new short[] { 57, 66, 89 },
             "Ender Air",
@@ -1665,15 +1636,10 @@ public class GTNLMaterials implements Runnable {
                 .addCells(),
             OFFSET_ID + 130,
             TextureSet.SET_FLUID);
-        TwilightSluice = new Werkstoff(
-            new short[] { 98, 19, 158 },
-            "Twilight Sluice",
-            new Werkstoff.Stats(),
-            Werkstoff.Types.ELEMENT,
-            new Werkstoff.GenerationFeatures().disable()
-                .addCells(),
-            OFFSET_ID + 131,
-            TextureSet.SET_FLUID);
+        TwilightSluice = createSluice(OFFSET_ID + 131, "Twilight Sluice", new short[] { 98, 19, 158 });
+        SoulSandSluice = createSluice(OFFSET_ID + 132, "Soul Sand Sluice", new short[] { 93, 70, 55 });
+        NetherrackSluice = createSluice(OFFSET_ID + 133, "Netherrack Sluice", new short[] { 151, 55, 52 });
+        GlowstoneSluice = createSluice(OFFSET_ID + 134, "Glowstone Sluice", new short[] { 255, 203, 72 });
 
         // Special
         Periodicium = new Werkstoff(
@@ -1733,6 +1699,18 @@ public class GTNLMaterials implements Runnable {
             new Werkstoff.GenerationFeatures().disable()
                 .addCells(),
             OFFSET_ID + 202,
+            TextureSet.SET_FLUID);
+    }
+
+    private static Werkstoff createSluice(int id, String name, short[] color) {
+        return new Werkstoff(
+            color,
+            name,
+            new Werkstoff.Stats(),
+            Werkstoff.Types.ELEMENT,
+            new Werkstoff.GenerationFeatures().disable()
+                .addCells(),
+            id,
             TextureSet.SET_FLUID);
     }
 
