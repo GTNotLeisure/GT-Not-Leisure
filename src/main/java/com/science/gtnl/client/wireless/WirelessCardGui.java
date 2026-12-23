@@ -131,7 +131,6 @@ public class WirelessCardGui extends ModularPanel {
     public final @Nullable AE2Variant variant = AE2Theme.variant(themeId);
     public final boolean ae2 = variant != null;
     public final Palette palette = variant != null ? Palette.ae2(variant) : Palette.standard();
-    // Rows on a light selection fill keep the light palette's dark text, also on a dark skin.
     private final boolean lightSelection = variant != null
         && ColorMath.contrast(variant.highlight, 0) > ColorMath.contrast(variant.highlight, 0xFFFFFF);
     public final Palette highlightPalette = lightSelection ? Palette.ae2(AE2Variant.LIGHT) : palette;

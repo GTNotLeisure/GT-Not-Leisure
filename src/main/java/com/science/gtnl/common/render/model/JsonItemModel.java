@@ -122,7 +122,6 @@ public class JsonItemModel {
             quads[i] = quad;
         }
         if (gui && quads.length > 0) {
-            // Fit the actual projected bounds into fourteen pixels, centered in the sixteen-pixel slot.
             float extent = Math.max(max.x - min.x, max.y - min.y);
             float scale = extent > 0 ? 14.0F / 16.0F / extent : 1;
             Vector3f center = new Vector3f(min).add(max)
@@ -136,7 +135,7 @@ public class JsonItemModel {
                 }
             }
         }
-        // Items only consume quads and shades; world culling and neighbor lighting remain unused.
+        // cullFaces and lightSides still describe the untransformed block model, so items must not use them.
         return new Geometry(quads, shades, source.cullFaces(), source.lightSides());
     }
 

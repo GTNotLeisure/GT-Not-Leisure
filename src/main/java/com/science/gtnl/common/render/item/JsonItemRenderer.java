@@ -131,9 +131,7 @@ public class JsonItemRenderer implements IItemRenderer {
                 GL11.glScalef(-1 / 0.375F, -1 / 0.375F, 1 / 0.375F);
                 GL11.glRotatef(-45, 0, 1, 0);
                 GL11.glRotatef(-20, 1, 0, 0);
-                // RenderPlayer's block pose sits four model pixels in front of the arm's end-cap center.
                 GL11.glTranslatef(0, 0, 4 / 16.0F);
-                // Align the JSON forward axis with the player's right-hand frame.
                 GL11.glRotatef(-90, 1, 0, 0);
                 GL11.glRotatef(180, 0, 1, 0);
             }

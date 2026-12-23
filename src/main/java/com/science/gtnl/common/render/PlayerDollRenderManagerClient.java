@@ -98,15 +98,12 @@ public class PlayerDollRenderManagerClient {
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthFunc(GL11.GL_LEQUAL);
             GL11.glDepthMask(true);
-            // Discard empty texels before they can occlude the skin or write black into a GUI framebuffer.
+            // Empty texels must be dropped, or they write depth and hide the skin or leave black in a GUI framebuffer.
             GL11.glEnable(GL11.GL_ALPHA_TEST);
             GL11.glAlphaFunc(GL11.GL_GREATER, 0f);
             GL11.glEnable(GL11.GL_BLEND);
-            OpenGlHelper.glBlendFunc(
-                GL11.GL_SRC_ALPHA,
-                GL11.GL_ONE_MINUS_SRC_ALPHA,
-                GL11.GL_ONE,
-                GL11.GL_ONE_MINUS_SRC_ALPHA);
+            OpenGlHelper
+                .glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
             renderSkin(skin == null ? DEFAULT_SKIN : skin);
             if (mode == 1 || mode == 2) {
@@ -341,7 +338,8 @@ public class PlayerDollRenderManagerClient {
         if (id == null) {
             BufferedImage img = TEXTURE_PENDING.remove(key);
             if (img == null) {
-                Minecraft.getMinecraft().renderEngine.bindTexture(key.startsWith("cape_") ? DEFAULT_CAPE : DEFAULT_SKIN);
+                Minecraft.getMinecraft().renderEngine
+                    .bindTexture(key.startsWith("cape_") ? DEFAULT_CAPE : DEFAULT_SKIN);
                 return;
             }
 
@@ -352,7 +350,6 @@ public class PlayerDollRenderManagerClient {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
     }
 
-    // The OBJ uses a square UV atlas for both textures. Pad short capes without copying skin pixels into them.
     private static BufferedImage textureCanvas(BufferedImage image) {
         if (image.getWidth() == 64 && image.getHeight() == 64) return image;
         BufferedImage result = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
@@ -366,7 +363,6 @@ public class PlayerDollRenderManagerClient {
         BufferedImage result = textureCanvas(image);
         if (image.getWidth() != 64 || image.getHeight() != 32) return result;
 
-        // Legacy skins share the right limbs. Mirror them into the modern left limb slots.
         Graphics graphics = result.getGraphics();
         graphics.drawImage(result, 24, 48, 20, 52, 4, 16, 8, 20, null);
         graphics.drawImage(result, 28, 48, 24, 52, 8, 16, 12, 20, null);
@@ -391,10 +387,6 @@ public class PlayerDollRenderManagerClient {
     public static void setAreaTransparent(int[] data, int w, int x, int y, int x2, int y2) {
         if (!hasTransparency(data, w, x, y, x2, y2))
             for (int i = x; i < x2; i++) for (int j = y; j < y2; j++) data[i + j * w] &= 0xFFFFFF;
-    }
-
-    public static void setAreaOpaque(int[] data, int w, int x, int y, int x2, int y2) {
-        for (int i = x; i < x2; i++) for (int j = y; j < y2; j++) data[i + j * w] |= 0xFF000000;
     }
 
     public static boolean hasTransparency(int[] data, int w, int x, int y, int x2, int y2) {
