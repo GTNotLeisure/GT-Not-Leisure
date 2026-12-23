@@ -132,7 +132,8 @@ public class ProjectorSettings extends Flow {
         return new DecimalEntryWidget(source, value -> {
             save.accept(value);
             changed = true;
-        }, 0.50, 1.50, 2, 0.10, 0.01).resetValue(1.0);
+        }, 0.50, 1.50, 2, 0.10, 0.01).resetValue(1.0)
+            .wheel(true);
     }
 
     public boolean changed() {
