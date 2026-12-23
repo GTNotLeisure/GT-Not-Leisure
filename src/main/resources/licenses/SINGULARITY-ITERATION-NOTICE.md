@@ -1,7 +1,8 @@
 # Singularity Iteration Notice
 
-The armor flight animation (the suit flying from its anchor onto the wearer) is
-ported from Singularity Iteration by its contributors:
+The flight animation of the multiblock projector (structure segments flying in
+and locking into place) is based on the armory flight of Singularity Iteration
+by its contributors:
 
 https://github.com/2132937983/Singularity-Iteration
 (commit b355c64facb419987698333f72fe5da49872a357)
@@ -11,22 +12,15 @@ Singularity Iteration is licensed under the Apache License, Version 2.0. See
 
 ## Ported Material
 
-Source code, rewritten from NeoForge 1.21.1 to Forge 1.7.10 and modified
-(flight paths, timing, segmented assembly, renderer, client effects; hand-held
-pieces removed; camera-aligned first-person flight and from-behind approach
-added):
+Source code, rewritten from NeoForge 1.21.1 to Forge 1.7.10 and modified (whole
+structures in segments instead of armor pieces; flight paths, timing, thrusters
+and camera handling adapted):
 
-- `com.science.gtnl.common.armorflight.ArmorFlight`
-  (from `ArmoryFlight`)
-- `com.science.gtnl.common.entity.EntityArmorFlightPiece`
-  (from `ArmoryPieceEntity`)
-- `com.science.gtnl.common.render.entity.ArmorFlightPieceRender`
-  (from `ArmoryPieceRenderer`)
-- `com.science.gtnl.client.armorflight.ArmorFlightEffects`,
-  `ArmorFlightFX`, `ArmorFlightSound`
-  (from `ArmoryClientEffects`)
-- `com.science.gtnl.api.armorflight.ArmorFlightPiece`
-  (from `ArmoryPiece`)
+- `com.science.gtnl.client.structureanimation.StructureFlightAnimation`
+  (from `ArmoryFlight`, `ArmoryPieceRenderer` and `ArmoryClientEffects`)
+
+The flight curves and the exhaust particles it uses are part of GTNLLib, which
+carries its own notice.
 
 Sound effects, copied unchanged and renamed:
 
