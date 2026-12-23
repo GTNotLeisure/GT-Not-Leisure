@@ -2145,7 +2145,7 @@ public class AssemblingLineRecipes implements IRecipePool {
                 GTNLMaterials.SuperMutatedLivingSolder.getFluidOrGas(512 * GTRecipeBuilder.INGOTS),
                 Materials.SpaceTime.getMolten(128 * GTRecipeBuilder.INGOTS),
                 Materials.QuarkGluonPlasma.getFluid(256_000) },
-            GTNLItemList.SigmaCelestialOrrery.get(1),
+            GTNLItemList.SigmaBECFabryPerotResonator.get(1),
             300 * GTRecipeBuilder.SECONDS,
             (int) TierEU.RECIPE_UXV);
 

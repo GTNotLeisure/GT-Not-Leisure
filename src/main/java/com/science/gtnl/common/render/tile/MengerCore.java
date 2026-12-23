@@ -58,12 +58,16 @@ public class MengerCore {
                     if (!solid(x, y, z, size)) continue;
                     for (int face = 0; face < 6; face++) {
                         int step = (face & 1) == 0 ? -1 : 1;
-                        if (solid(x + (face / 2 == 0 ? step : 0), y + (face / 2 == 1 ? step : 0),
-                            z + (face / 2 == 2 ? step : 0), size)) continue;
+                        if (solid(
+                            x + (face / 2 == 0 ? step : 0),
+                            y + (face / 2 == 1 ? step : 0),
+                            z + (face / 2 == 2 ? step : 0),
+                            size)) continue;
                         t.setColorOpaque_I(COLORS[face]);
                         for (int i = 0; i < 4; i++) {
                             int vertex = FACES[face * 4 + i];
-                            t.addVertex((x + (vertex & 1)) / (double) size - 0.5,
+                            t.addVertex(
+                                (x + (vertex & 1)) / (double) size - 0.5,
                                 (y + ((vertex >> 1) & 1)) / (double) size - 0.5,
                                 (z + ((vertex >> 2) & 1)) / (double) size - 0.5);
                         }

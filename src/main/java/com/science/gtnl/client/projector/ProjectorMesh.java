@@ -31,8 +31,10 @@ public class ProjectorMesh extends FxBlockMesh {
 
     @Override
     protected void renderModels(IntArrayList cells) {
-        // A simulated doll has no owner. Batch its default skin without overriding the projector's depth and blend passes.
-        var textures = Minecraft.getMinecraft().getTextureManager();
+        // A simulated doll has no owner. Batch its default skin without overriding the projector's depth and blend
+        // passes.
+        var textures = Minecraft.getMinecraft()
+            .getTextureManager();
         textures.bindTexture(PlayerDollRenderManagerClient.DEFAULT_SKIN);
         try {
             Tessellator t = Tessellator.instance;
@@ -57,9 +59,8 @@ public class ProjectorMesh extends FxBlockMesh {
             List<Face> faces = new ArrayList<>();
             for (GroupObject group : model.groupObjects) {
                 switch (group.name) {
-                    case "Body", "Head", "Left_Leg", "Right_Leg", "Left_Arm_Alex", "Right_Arm_Alex",
-                        "Body_Layer", "Head_Layer", "Left_Leg_Layer", "Right_Leg_Layer", "Left_Arm_Alex_Layer",
-                        "Right_Arm_Alex_Layer" -> faces.addAll(group.faces);
+                    case "Body", "Head", "Left_Leg", "Right_Leg", "Left_Arm_Alex", "Right_Arm_Alex", "Body_Layer", "Head_Layer", "Left_Leg_Layer", "Right_Leg_Layer", "Left_Arm_Alex_Layer", "Right_Arm_Alex_Layer" -> faces
+                        .addAll(group.faces);
                 }
             }
             return faces.toArray(new Face[0]);

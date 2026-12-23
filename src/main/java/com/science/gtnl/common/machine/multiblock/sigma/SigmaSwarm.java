@@ -9,10 +9,12 @@ import gregtech.api.enums.NaniteTier;
 import gregtech.api.metatileentity.implementations.MTEHatchNanite;
 import tectech.thing.metaTileEntity.multi.bec.MTEBECIONode.RecipeStep;
 
-/** Tier-weighted work rates shared by all nodes of one orrery. */
 public class SigmaSwarm {
 
-    private static final int MAX_TIER = Arrays.stream(NaniteTier.values()).mapToInt(NaniteTier::getTier).max().orElseThrow();
+    private static final int MAX_TIER = Arrays.stream(NaniteTier.values())
+        .mapToInt(NaniteTier::getTier)
+        .max()
+        .orElseThrow();
     private static final int LOSS_PER_TIER = 5;
     private final int[] counts = new int[MAX_TIER + 1];
     private final double[] rates = new double[MAX_TIER + 1];

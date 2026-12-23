@@ -9,13 +9,13 @@ import com.gtnllib.network.ClientboundPacket;
 import com.gtnllib.network.ServerboundPacket;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.client.SigmaTrackInput;
+import com.science.gtnl.common.machine.multiblock.sigma.MagneticTrack;
 import com.science.gtnl.common.machine.multiblock.sigma.MagneticTrack.Kind;
 import com.science.gtnl.common.machine.multiblock.sigma.MagneticTrack.Settings;
-import com.science.gtnl.common.machine.multiblock.sigma.MagneticTrack;
+import com.science.gtnl.common.machine.multiblock.sigma.SigmaBECFabryPerotResonator;
+import com.science.gtnl.common.machine.multiblock.sigma.SigmaCalibration;
 import com.science.gtnl.common.machine.multiblock.sigma.SigmaCalibration.Action;
 import com.science.gtnl.common.machine.multiblock.sigma.SigmaCalibration.Edit;
-import com.science.gtnl.common.machine.multiblock.sigma.SigmaCalibration;
-import com.science.gtnl.common.machine.multiblock.sigma.SigmaCelestialOrrery;
 import com.science.gtnl.common.machine.multiblock.sigma.SigmaSupply;
 
 import cpw.mods.fml.common.network.ByteBufUtils;
@@ -37,7 +37,8 @@ public class SigmaTrackPacket extends ServerboundPacket {
         x = tile.getXCoord();
         y = tile.getYCoord();
         z = tile.getZCoord();
-        action = edit.action().ordinal();
+        action = edit.action()
+            .ordinal();
         selected = edit.index();
         axis = edit.axis();
         value = edit.value();
@@ -62,18 +63,29 @@ public class SigmaTrackPacket extends ServerboundPacket {
 
     @Override
     protected void write(ByteBuf buf) {
-        buf.writeInt(x).writeInt(y).writeInt(z).writeByte(action).writeByte(selected)
-            .writeByte(axis).writeInt(value).writeInt(revision).writeInt(second).writeInt(third);
+        buf.writeInt(x)
+            .writeInt(y)
+            .writeInt(z)
+            .writeByte(action)
+            .writeByte(selected)
+            .writeByte(axis)
+            .writeInt(value)
+            .writeInt(revision)
+            .writeInt(second)
+            .writeInt(third);
     }
 
     @Override
     public void handleServer(EntityPlayerMP player) {
         ServerThreadUtil.addScheduledTask(() -> {
-            if (action >= ACTIONS.length || player.isDead || player.getDistanceSq(x, y, z) > 4096
+            if (action >= ACTIONS.length || player.isDead
+                || player.getDistanceSq(x, y, z) > 4096
                 || !player.worldObj.blockExists(x, y, z)
                 || !(player.worldObj.getTileEntity(x, y, z) instanceof BaseMetaTileEntity tile)
-                || !(tile.getMetaTileEntity() instanceof SigmaCelestialOrrery machine) || !machine.mMachine
-                || !tile.playerOwnsThis(player, false) || !machine.isAccessAllowed(player)
+                || !(tile.getMetaTileEntity() instanceof SigmaBECFabryPerotResonator machine)
+                || !machine.mMachine
+                || !tile.playerOwnsThis(player, false)
+                || !machine.isAccessAllowed(player)
                 || !player.canPlayerEdit(x, y, z, 1, player.getHeldItem())) return;
             var track = machine.calibration();
             if (!MagneticTrack.inside(SigmaCalibration.eye(player, tile, machine.getExtendedFacing()))) return;
@@ -114,7 +126,7 @@ public class SigmaTrackPacket extends ServerboundPacket {
         });
     }
 
-    public static void send(SigmaCelestialOrrery machine) {
+    public static void send(SigmaBECFabryPerotResonator machine) {
         var tile = machine.getBaseMetaTileEntity();
         Snapshot packet = new Snapshot();
         packet.x = tile.getXCoord();
@@ -122,9 +134,10 @@ public class SigmaTrackPacket extends ServerboundPacket {
         packet.z = tile.getZCoord();
         packet.dimension = tile.getWorld().provider.dimensionId;
         packet.formed = machine.mMachine;
-        if (packet.formed) packet.track = machine.calibration().save();
-        ScienceNotLeisure.network.sendToAllAround(packet,
-            new TargetPoint(packet.dimension, packet.x, packet.y, packet.z, 192));
+        if (packet.formed) packet.track = machine.calibration()
+            .save();
+        ScienceNotLeisure.network
+            .sendToAllAround(packet, new TargetPoint(packet.dimension, packet.x, packet.y, packet.z, 192));
     }
 
     public static class Stock extends ClientboundPacket {
@@ -141,7 +154,9 @@ public class SigmaTrackPacket extends ServerboundPacket {
 
         @Override
         protected void write(ByteBuf buf) {
-            buf.writeByte(kind).writeLong(first).writeLong(second);
+            buf.writeByte(kind)
+                .writeLong(first)
+                .writeLong(second);
         }
 
         @Override
@@ -169,7 +184,11 @@ public class SigmaTrackPacket extends ServerboundPacket {
 
         @Override
         protected void write(ByteBuf buf) {
-            buf.writeInt(x).writeInt(y).writeInt(z).writeInt(dimension).writeBoolean(formed);
+            buf.writeInt(x)
+                .writeInt(y)
+                .writeInt(z)
+                .writeInt(dimension)
+                .writeBoolean(formed);
             if (formed) ByteBufUtils.writeTag(buf, track);
         }
 
@@ -178,9 +197,11 @@ public class SigmaTrackPacket extends ServerboundPacket {
         public void handleClient(Minecraft minecraft) {
             minecraft.func_152344_a(() -> {
                 var world = minecraft.theWorld;
-                if (world != null && world.provider.dimensionId == dimension && world.blockExists(x, y, z)
+                if (world != null && world.provider.dimensionId == dimension
+                    && world.blockExists(x, y, z)
                     && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
-                    && tile.getMetaTileEntity() instanceof SigmaCelestialOrrery machine) machine.acceptSnapshot(formed, track);
+                    && tile.getMetaTileEntity() instanceof SigmaBECFabryPerotResonator machine)
+                    machine.acceptSnapshot(formed, track);
             });
         }
     }

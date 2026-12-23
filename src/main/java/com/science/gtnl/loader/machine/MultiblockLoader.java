@@ -24,7 +24,6 @@ import com.science.gtnl.common.machine.multiblock.EdenGarden;
 import com.science.gtnl.common.machine.multiblock.ElectrocellGenerator;
 import com.science.gtnl.common.machine.multiblock.ElementCopying;
 import com.science.gtnl.common.machine.multiblock.EpsilonBECEntanglementCluster;
-import com.science.gtnl.common.machine.multiblock.sigma.SigmaCelestialOrrery;
 import com.science.gtnl.common.machine.multiblock.EyeOfHarmonyInjector;
 import com.science.gtnl.common.machine.multiblock.FOGAlloyBlastSmelterModule;
 import com.science.gtnl.common.machine.multiblock.FOGAlloySmelterModule;
@@ -87,6 +86,7 @@ import com.science.gtnl.common.machine.multiblock.module.steamElevator.SteamMons
 import com.science.gtnl.common.machine.multiblock.module.steamElevator.SteamOilDrillModule;
 import com.science.gtnl.common.machine.multiblock.module.steamElevator.SteamOreProcessorModule;
 import com.science.gtnl.common.machine.multiblock.module.steamElevator.SteamWeatherModule;
+import com.science.gtnl.common.machine.multiblock.sigma.SigmaBECFabryPerotResonator;
 import com.science.gtnl.common.machine.multiblock.steam.FurnaceArray;
 import com.science.gtnl.common.machine.multiblock.steam.HighPressureSteamFusionReactor;
 import com.science.gtnl.common.machine.multiblock.steam.LargeSteamAlloySmelter;
@@ -1519,8 +1519,12 @@ public class MultiblockLoader {
         AnimatedTooltipHandler
             .addItemTooltip(GTNLItemList.FutureCircularHadronCollider.get(1), AnimatedText.GT_NOT_LEISURE);
 
-        GTNLItemList.SigmaCelestialOrrery.set(new SigmaCelestialOrrery(GTNLMachineID.SIGMA_CELESTIAL_ORRERY.ID, "gtnl.sigma_celestial_orrery"));
-        AnimatedTooltipHandler.addItemTooltip(GTNLItemList.SigmaCelestialOrrery.get(1), AnimatedText.GT_NOT_LEISURE);
+        GTNLItemList.SigmaBECFabryPerotResonator.set(
+            new SigmaBECFabryPerotResonator(
+                GTNLMachineID.SIGMA_BEC_FABRY_PEROT_RESONATOR.ID,
+                "gtnl.sigma_bec_fabry_perot_resonator"));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.SigmaBECFabryPerotResonator.get(1), AnimatedText.GT_NOT_LEISURE);
 
         // Special Machine
         GTNLItemList.CheatOreProcessingFactory.set(

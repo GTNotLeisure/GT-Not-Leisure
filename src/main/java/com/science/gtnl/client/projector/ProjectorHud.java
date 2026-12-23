@@ -63,8 +63,7 @@ public class ProjectorHud {
 
     public static final String LANG = "gtnl.projector.hud.", ELLIPSIS = "...";
     public static final int WIDTH = 164, PAD = 6, LINE = 12, FIELD = 14, SMALL = 24, AXIS = 8, GAP = 2, BUTTON = 16,
-        SHIFT_STEP = 10, HELP_LINES = 6, WORLD_EDGE = 30_000_000,
-        BODY = FloatingPanel.SIDEBAR, INNER = WIDTH - PAD * 2,
+        SHIFT_STEP = 10, HELP_LINES = 6, WORLD_EDGE = 30_000_000, BODY = FloatingPanel.SIDEBAR, INNER = WIDTH - PAD * 2,
         NAME = INNER - SMALL * 2 - GAP, COORDINATE = INNER - AXIS - SMALL * 2 - GAP * 3;
     public static final KeyBinding HOLD = new KeyBinding(
         "key.gtnl.projector_hud",

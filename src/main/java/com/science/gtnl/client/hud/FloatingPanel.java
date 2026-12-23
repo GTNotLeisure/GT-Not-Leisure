@@ -51,11 +51,15 @@ public class FloatingPanel {
     }
 
     public static NumberEntryWidget number() {
-        return new NumberEntryWidget().wheel(true).textAlignment(Alignment.Center);
+        return new NumberEntryWidget().wheel(true)
+            .textAlignment(Alignment.Center);
     }
 
     public static Flow row(int height) {
-        return Flow.row().widthRel(1f).height(height).childPadding(2);
+        return Flow.row()
+            .widthRel(1f)
+            .height(height)
+            .childPadding(2);
     }
 
     public void takeFocus() {

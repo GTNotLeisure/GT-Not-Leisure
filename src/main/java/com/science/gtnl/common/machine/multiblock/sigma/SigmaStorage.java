@@ -95,7 +95,8 @@ public class SigmaStorage {
         online = true;
         if (amount > capacity && tick % 20 == 0) {
             contents.replaceAll((fluid, value) -> value - 1 - (value - 1) / 10);
-            if (contents.object2LongEntrySet().removeIf(e -> e.getLongValue() == 0)) invalidate.run();
+            if (contents.object2LongEntrySet()
+                .removeIf(e -> e.getLongValue() == 0)) invalidate.run();
             recount();
         }
     }

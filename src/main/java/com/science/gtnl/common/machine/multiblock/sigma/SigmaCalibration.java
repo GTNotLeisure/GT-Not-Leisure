@@ -28,7 +28,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 
 public class SigmaCalibration {
 
-    public static final String KEY = "gtnl.machine.sigma_celestial_orrery.";
+    public static final String KEY = "gtnl.machine.sigma_bec_fabry_perot_resonator.";
     public static final int LIMIT = 8;
     private static final Kind[] KINDS = Kind.values();
     private final List<Generator> sources = new ArrayList<>();
@@ -64,6 +64,7 @@ public class SigmaCalibration {
     public static boolean canDebug(EntityPlayer player) {
         return DebugConfig.enableDebugMode || player.capabilities.isCreativeMode;
     }
+
     private Puzzle puzzle;
     private Route route;
     private long lastEdit = Long.MIN_VALUE;
@@ -71,7 +72,23 @@ public class SigmaCalibration {
     private int revision;
 
     public enum Action {
-        STOCK, PLACE, MOVE, ROTATE, STRENGTH, RADIUS, REMOVE, POSITION, ANGLE, TRANSLATE, LAUNCH, UNDO, REDO, CLEAR, REFRESH, REFERENCE, RESTOCK
+        STOCK,
+        PLACE,
+        MOVE,
+        ROTATE,
+        STRENGTH,
+        RADIUS,
+        REMOVE,
+        POSITION,
+        ANGLE,
+        TRANSLATE,
+        LAUNCH,
+        UNDO,
+        REDO,
+        CLEAR,
+        REFRESH,
+        REFERENCE,
+        RESTOCK
     }
 
     public record Edit(Action action, int index, int axis, int value, int revision, int y, int z) {
@@ -117,30 +134,43 @@ public class SigmaCalibration {
     public Route route() {
         if (route == null) {
             int number = launch.tick() < 0 ? nextAttempt() : launch.number();
-            route = MagneticTrack.trace(puzzle(), sources).forAttempt(number);
+            route = MagneticTrack.trace(puzzle(), sources)
+                .forAttempt(number);
         }
         return route;
     }
 
     public static Vec3d origin(IGregTechTileEntity tile, ExtendedFacing facing) {
         return new Vec3d(tile.getXCoord() + 0.5, tile.getYCoord() + 0.5, tile.getZCoord() + 0.5)
-            .add(Vec3d.of(facing.getRelativeUpInWorld()).scale(SigmaStructure.UP))
-            .add(Vec3d.of(facing.getRelativeBackInWorld()).scale(SigmaStructure.BACK));
+            .add(
+                Vec3d.of(facing.getRelativeUpInWorld())
+                    .scale(SigmaStructure.UP))
+            .add(
+                Vec3d.of(facing.getRelativeBackInWorld())
+                    .scale(SigmaStructure.BACK));
     }
 
     private static Vec3d local(Vec3d v, ExtendedFacing facing) {
-        return new Vec3d(v.dot(Vec3d.of(facing.getRelativeRightInWorld())),
-            v.dot(Vec3d.of(facing.getRelativeUpInWorld())), v.dot(Vec3d.of(facing.getRelativeBackInWorld())));
+        return new Vec3d(
+            v.dot(Vec3d.of(facing.getRelativeRightInWorld())),
+            v.dot(Vec3d.of(facing.getRelativeUpInWorld())),
+            v.dot(Vec3d.of(facing.getRelativeBackInWorld())));
     }
 
     public boolean touchesNoise(EntityPlayer player, IGregTechTileEntity tile, ExtendedFacing facing) {
-        Vec3d eye = local(Vec3d.eye(player).subtract(origin(tile, facing)), facing);
+        Vec3d eye = local(
+            Vec3d.eye(player)
+                .subtract(origin(tile, facing)),
+            facing);
         Vec3d ray = local(Vec3d.look(player), facing).scale(52);
         return puzzle().obstruction(eye, ray) <= 1;
     }
 
     public static Vec3d eye(EntityPlayer player, IGregTechTileEntity tile, ExtendedFacing facing) {
-        return local(Vec3d.eye(player).subtract(origin(tile, facing)), facing);
+        return local(
+            Vec3d.eye(player)
+                .subtract(origin(tile, facing)),
+            facing);
     }
 
     public boolean visible(Vec3d eye, Vec3d point) {
@@ -173,7 +203,8 @@ public class SigmaCalibration {
         } else if (edit.action() == Action.UNDO || edit.action() == Action.REDO) {
             boolean back = edit.action() == Action.UNDO;
             Deque<Change> from = back ? undo : redo;
-            if (from.isEmpty() || !player.getUniqueID().equals(editor)) {
+            if (from.isEmpty() || !player.getUniqueID()
+                .equals(editor)) {
                 if (!back || suspended == null) return false;
                 Layout original = suspended;
                 clearHistory();
@@ -186,7 +217,10 @@ public class SigmaCalibration {
                     if (!back && !canDebug(player)) return false;
                     replace(change.original(), back);
                 } else {
-                    if (!apply(player, change.index(), back ? change.before() : change.after(),
+                    if (!apply(
+                        player,
+                        change.index(),
+                        back ? change.before() : change.after(),
                         back ? change.after() : change.before())) return false;
                     launch = back ? change.previousLaunch() : Launch.NONE;
                 }
@@ -197,8 +231,9 @@ public class SigmaCalibration {
             Generator after;
             if (edit.action() == Action.PLACE) {
                 if (suspended != null || index >= KINDS.length || sources.size() >= LIMIT) return false;
-                Vec3d feet = local(new Vec3d(player.posX, player.boundingBox.minY, player.posZ)
-                    .subtract(origin(tile, facing)), facing);
+                Vec3d feet = local(
+                    new Vec3d(player.posX, player.boundingBox.minY, player.posZ).subtract(origin(tile, facing)),
+                    facing);
                 Vec3d position = new Vec3d(round(feet.x()), round(feet.y()), round(feet.z()));
                 if (!validPosition(eye, position, -1)) return false;
                 after = new Generator(KINDS[index], position, Vec3d.ZERO, 0.2, 4, !player.capabilities.isCreativeMode);
@@ -209,8 +244,13 @@ public class SigmaCalibration {
                 if (!visible(eye, before.center())) return false;
                 after = switch (edit.action()) {
                     case REMOVE -> null;
-                    case TRANSLATE -> new Generator(before.kind(), new Vec3d(edit.value() / 1000.0, edit.y() / 1000.0,
-                        edit.z() / 1000.0), before.angles(), before.strength(), before.radius(), before.paid());
+                    case TRANSLATE -> new Generator(
+                        before.kind(),
+                        new Vec3d(edit.value() / 1000.0, edit.y() / 1000.0, edit.z() / 1000.0),
+                        before.angles(),
+                        before.strength(),
+                        before.radius(),
+                        before.paid());
                     default -> transform(before, edit.action(), edit.axis(), edit.value());
                 };
                 if (before.equals(after) || after != null && !validPosition(eye, after.center(), index)) return false;
@@ -233,7 +273,8 @@ public class SigmaCalibration {
     }
 
     private void remember(EntityPlayerMP player, Change change) {
-        if (!player.getUniqueID().equals(editor)) clearHistory();
+        if (!player.getUniqueID()
+            .equals(editor)) clearHistory();
         editor = player.getUniqueID();
         if (undo.size() >= 64) undo.removeLast();
         undo.push(change);
@@ -247,7 +288,8 @@ public class SigmaCalibration {
             sources.add(index, after);
         } else if (after == null) {
             sources.remove(index);
-            if (before.paid()) SigmaSupply.materials(before.kind()).forEach(stack -> SigmaSupply.give(player, stack));
+            if (before.paid()) SigmaSupply.materials(before.kind())
+                .forEach(stack -> SigmaSupply.give(player, stack));
         } else {
             sources.set(index, after);
         }
@@ -263,7 +305,9 @@ public class SigmaCalibration {
     public boolean validPosition(Vec3d eye, Vec3d position, int except) {
         if (!MagneticTrack.inside(position) || !visible(eye, position)) return false;
         for (int i = 0; i < sources.size(); i++) {
-            if (i != except && sources.get(i).center().distanceToSqr(position) < 0.25) return false;
+            if (i != except && sources.get(i)
+                .center()
+                .distanceToSqr(position) < 0.25) return false;
         }
         return true;
     }
@@ -283,7 +327,10 @@ public class SigmaCalibration {
     }
 
     private static Vec3d with(Vec3d vector, int axis, double value) {
-        return new Vec3d(axis == 0 ? value : vector.x(), axis == 1 ? value : vector.y(), axis == 2 ? value : vector.z());
+        return new Vec3d(
+            axis == 0 ? value : vector.x(),
+            axis == 1 ? value : vector.y(),
+            axis == 2 ? value : vector.z());
     }
 
     public static Generator transform(Generator g, Action action, int axis, int value) {
@@ -300,7 +347,9 @@ public class SigmaCalibration {
                 if (g.kind() == Kind.WIRE) return g;
                 radius = Math.max(0.8, Math.min(6, units));
             }
-            default -> { return g; }
+            default -> {
+                return g;
+            }
         }
         return new Generator(g.kind(), position, angles, strength, radius, g.paid());
     }
@@ -324,7 +373,8 @@ public class SigmaCalibration {
         revision++;
         route = null;
         for (Generator g : previous) {
-            if (g.paid()) SigmaSupply.materials(g.kind()).forEach(output);
+            if (g.paid()) SigmaSupply.materials(g.kind())
+                .forEach(output);
         }
     }
 
@@ -343,8 +393,14 @@ public class SigmaCalibration {
         tag.setTag("generators", saveSources(sources));
         if (suspended != null) {
             tag.setTag("reserved", saveSources(suspended.sources()));
-            tag.setLong("reservedLaunch", suspended.launch().tick());
-            tag.setInteger("reservedNumber", suspended.launch().number());
+            tag.setLong(
+                "reservedLaunch",
+                suspended.launch()
+                    .tick());
+            tag.setInteger(
+                "reservedNumber",
+                suspended.launch()
+                    .number());
         }
         return tag;
     }
@@ -353,16 +409,37 @@ public class SigmaCalibration {
         NBTTagList list = new NBTTagList();
         for (Generator g : sources) {
             NBTTagCompound entry = new NBTTagCompound();
-            entry.setInteger("kind", g.kind().ordinal());
-            entry.setDouble("rx", g.angles().x());
-            entry.setDouble("ry", g.angles().y());
-            entry.setDouble("rz", g.angles().z());
+            entry.setInteger(
+                "kind",
+                g.kind()
+                    .ordinal());
+            entry.setDouble(
+                "rx",
+                g.angles()
+                    .x());
+            entry.setDouble(
+                "ry",
+                g.angles()
+                    .y());
+            entry.setDouble(
+                "rz",
+                g.angles()
+                    .z());
             entry.setDouble("strength", g.strength());
             entry.setDouble("radius", g.radius());
             entry.setBoolean("paid", g.paid());
-            entry.setDouble("x", g.center().x());
-            entry.setDouble("y", g.center().y());
-            entry.setDouble("z", g.center().z());
+            entry.setDouble(
+                "x",
+                g.center()
+                    .x());
+            entry.setDouble(
+                "y",
+                g.center()
+                    .y());
+            entry.setDouble(
+                "z",
+                g.center()
+                    .z());
             list.appendTag(entry);
         }
         return list;
@@ -372,8 +449,10 @@ public class SigmaCalibration {
         seed = tag.getLong("seed");
         revision = tag.getInteger("revision");
         settings = tag.hasKey("target")
-            ? new Settings(Math.max(0, Math.min(100, tag.getInteger("target"))),
-                Math.max(-1, Math.min(2, tag.getInteger("rings"))), Math.max(-1, Math.min(5, tag.getInteger("walls"))),
+            ? new Settings(
+                Math.max(0, Math.min(100, tag.getInteger("target"))),
+                Math.max(-1, Math.min(2, tag.getInteger("rings"))),
+                Math.max(-1, Math.min(5, tag.getInteger("walls"))),
                 tag.getBoolean("flexible"))
             : new Settings(Math.max(0, Math.min(5, tag.getInteger("difficulty"))) * 20, -1, -1, false);
         launch = Launch.read(tag, "launchedAt", "launchNumber");
@@ -381,9 +460,15 @@ public class SigmaCalibration {
         clearHistory();
         sources.clear();
         sources.addAll(readSources(tag.getTagList("generators", 10)));
-        suspended = tag.hasKey("reserved") ? new Layout(readSources(tag.getTagList("reserved", 10)),
-            Launch.read(tag, "reservedLaunch", "reservedNumber")) : null;
-        if (suspended != null) attempts = Math.max(attempts, suspended.launch().number());
+        suspended = tag.hasKey("reserved")
+            ? new Layout(
+                readSources(tag.getTagList("reserved", 10)),
+                Launch.read(tag, "reservedLaunch", "reservedNumber"))
+            : null;
+        if (suspended != null) attempts = Math.max(
+            attempts,
+            suspended.launch()
+                .number());
         puzzle = null;
         route = null;
     }
@@ -396,8 +481,11 @@ public class SigmaCalibration {
             int kind = entry.getInteger("kind");
             Vec3d angles = new Vec3d(entry.getDouble("rx"), entry.getDouble("ry"), entry.getDouble("rz"));
             double radius = entry.getDouble("radius"), strength = entry.getDouble("strength");
-            if (kind < 0 || kind >= KINDS.length || !angles.finite() || !(radius >= 0.8 && radius <= 6)
-                || !(Math.abs(strength) <= 4.5) || !MagneticTrack.inside(center)) continue;
+            if (kind < 0 || kind >= KINDS.length
+                || !angles.finite()
+                || !(radius >= 0.8 && radius <= 6)
+                || !(Math.abs(strength) <= 4.5)
+                || !MagneticTrack.inside(center)) continue;
             sources.add(new Generator(KINDS[kind], center, angles, strength, radius, entry.getBoolean("paid")));
         }
         return List.copyOf(sources);

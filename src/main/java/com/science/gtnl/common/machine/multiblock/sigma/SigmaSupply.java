@@ -26,8 +26,10 @@ public class SigmaSupply {
 
     public static List<ItemStack> materials(Kind kind) {
         return switch (kind) {
-            case FIELD -> List.of(ItemList.FineStructureConstantManipulator.get(1), ItemList.CondensateGuidanceCoil.get(2));
-            case COIL -> List.of(ItemList.CondensateTransformativeCoil.get(1), ItemList.ElectromagneticWaveguide.get(2));
+            case FIELD -> List
+                .of(ItemList.FineStructureConstantManipulator.get(1), ItemList.CondensateGuidanceCoil.get(2));
+            case COIL -> List
+                .of(ItemList.CondensateTransformativeCoil.get(1), ItemList.ElectromagneticWaveguide.get(2));
             case WIRE -> List.of(ItemList.CoherencePreservingPlasmaConduit.get(2));
         };
     }
@@ -62,8 +64,11 @@ public class SigmaSupply {
             if (need == 0) continue;
             long stock = network == null ? 0 : network.extract(cost, need, Actionable.SIMULATE);
             if (stock < need) {
-                player.addChatMessage(new ChatComponentTranslation(SigmaCalibration.KEY + "missing", need - stock,
-                    cost.getDisplayName()));
+                player.addChatMessage(
+                    new ChatComponentTranslation(
+                        SigmaCalibration.KEY + "missing",
+                        need - stock,
+                        cost.getDisplayName()));
                 return false;
             }
             cost.stackSize = need;

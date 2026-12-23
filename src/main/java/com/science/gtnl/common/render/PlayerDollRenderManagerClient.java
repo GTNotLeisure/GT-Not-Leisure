@@ -102,11 +102,8 @@ public class PlayerDollRenderManagerClient {
             GL11.glEnable(GL11.GL_ALPHA_TEST);
             GL11.glAlphaFunc(GL11.GL_GREATER, 0f);
             GL11.glEnable(GL11.GL_BLEND);
-            OpenGlHelper.glBlendFunc(
-                GL11.GL_SRC_ALPHA,
-                GL11.GL_ONE_MINUS_SRC_ALPHA,
-                GL11.GL_ONE,
-                GL11.GL_ONE_MINUS_SRC_ALPHA);
+            OpenGlHelper
+                .glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
             renderSkin(skin == null ? DEFAULT_SKIN : skin);
             if (mode == 1 || mode == 2) {
@@ -341,7 +338,8 @@ public class PlayerDollRenderManagerClient {
         if (id == null) {
             BufferedImage img = TEXTURE_PENDING.remove(key);
             if (img == null) {
-                Minecraft.getMinecraft().renderEngine.bindTexture(key.startsWith("cape_") ? DEFAULT_CAPE : DEFAULT_SKIN);
+                Minecraft.getMinecraft().renderEngine
+                    .bindTexture(key.startsWith("cape_") ? DEFAULT_CAPE : DEFAULT_SKIN);
                 return;
             }
 

@@ -13,10 +13,10 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
 import com.gtnllib.utils.Vec3d;
-import com.science.gtnl.common.machine.multiblock.sigma.MagneticTrack.Generator;
 import com.science.gtnl.common.machine.multiblock.sigma.MagneticTrack;
-import com.science.gtnl.common.machine.multiblock.sigma.SigmaCalibration.Action;
+import com.science.gtnl.common.machine.multiblock.sigma.MagneticTrack.Generator;
 import com.science.gtnl.common.machine.multiblock.sigma.SigmaCalibration;
+import com.science.gtnl.common.machine.multiblock.sigma.SigmaCalibration.Action;
 import com.science.gtnl.common.render.tile.SigmaSources;
 
 import cpw.mods.fml.relauncher.Side;
@@ -36,7 +36,8 @@ public class SigmaGizmo {
             PADS[axis] = a.add(b);
             for (int i = 0; i <= SEGMENTS; i++) {
                 double angle = i * Math.PI * 2 / SEGMENTS;
-                CIRCLES[axis][i] = a.scale(Math.cos(angle)).add(b.scale(Math.sin(angle)));
+                CIRCLES[axis][i] = a.scale(Math.cos(angle))
+                    .add(b.scale(Math.sin(angle)));
             }
         }
     }
@@ -71,7 +72,10 @@ public class SigmaGizmo {
     private float dx, dy;
 
     public enum Mode {
-        MOVE("move", Keyboard.KEY_G), ROTATE("rotate", Keyboard.KEY_R), SCALE("scale", Keyboard.KEY_S);
+
+        MOVE("move", Keyboard.KEY_G),
+        ROTATE("rotate", Keyboard.KEY_R),
+        SCALE("scale", Keyboard.KEY_S);
 
         private final String key;
         private final int code;
@@ -100,7 +104,8 @@ public class SigmaGizmo {
         view.set(matrix);
         GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, matrix);
         focal = Math.abs(matrix.get(5));
-        transform.set(matrix).mul(view);
+        transform.set(matrix)
+            .mul(view);
         transform.invert(inverse);
     }
 
@@ -108,12 +113,19 @@ public class SigmaGizmo {
         point.set(x * 2 - 1, y * 2 - 1, 0.9f, 1);
         inverse.transform(point);
         if (point.w == 0) return false;
-        Vec3d ray = new Vec3d(point.x / point.w, point.y / point.w, point.z / point.w).subtract(eye).normalize();
-        double hit = track.puzzle().obstruction(eye, ray.scale(52)) * 52;
+        Vec3d ray = new Vec3d(point.x / point.w, point.y / point.w, point.z / point.w).subtract(eye)
+            .normalize();
+        double hit = track.puzzle()
+            .obstruction(eye, ray.scale(52)) * 52;
         if (!Double.isFinite(hit)) return false;
         for (Generator g : track.sources()) {
-            double d = g.center().subtract(eye).dot(ray);
-            if (d >= 0 && d < hit && eye.add(ray.scale(d)).distanceToSqr(g.center()) < 0.25) return false;
+            double d = g.center()
+                .subtract(eye)
+                .dot(ray);
+            if (d >= 0 && d < hit
+                && eye.add(ray.scale(d))
+                    .distanceToSqr(g.center()) < 0.25)
+                return false;
         }
         return true;
     }
@@ -150,10 +162,14 @@ public class SigmaGizmo {
     }
 
     public Generator selectedSource(SigmaCalibration track) {
-        if (selected < 0 || selected >= track.sources().size()) return null;
-        if (preview != null && (track.revision() != revision
-            || releaseTime != 0 && System.nanoTime() - releaseTime > 750_000_000L)) cancel();
-        return preview != null ? preview : track.sources().get(selected);
+        if (selected < 0 || selected >= track.sources()
+            .size()) return null;
+        if (preview != null
+            && (track.revision() != revision || releaseTime != 0 && System.nanoTime() - releaseTime > 750_000_000L))
+            cancel();
+        return preview != null ? preview
+            : track.sources()
+                .get(selected);
     }
 
     private boolean project(Vec3d p) {
@@ -161,8 +177,11 @@ public class SigmaGizmo {
     }
 
     private boolean project(Vec3d p, Vec3d offset, double scale) {
-        point.set((float) (p.x() + offset.x() * scale), (float) (p.y() + offset.y() * scale),
-            (float) (p.z() + offset.z() * scale), 1);
+        point.set(
+            (float) (p.x() + offset.x() * scale),
+            (float) (p.y() + offset.y() * scale),
+            (float) (p.z() + offset.z() * scale),
+            1);
         transform.transform(point);
         if (point.w <= 0.05f) return false;
         point.x = (1 + point.x / point.w) * width / 2;
@@ -172,15 +191,19 @@ public class SigmaGizmo {
 
     // Render and hit-test the same projected geometry. Keep distant handles large enough to grab.
     private void layout(SigmaCalibration track, Vec3d eye) {
-        for (int i = 0; i < track.sources().size(); i++) {
-            Vec3d p = (i == selected ? selectedSource(track) : track.sources().get(i)).center();
+        for (int i = 0; i < track.sources()
+            .size(); i++) {
+            Vec3d p = (i == selected ? selectedSource(track)
+                : track.sources()
+                    .get(i)).center();
             depths[i] = 0;
             if (!project(p) || !track.visible(eye, p)) continue;
             centerX[i] = point.x;
             centerY[i] = point.y;
             depths[i] = point.w;
         }
-        if (selected < 0 || selected >= track.sources().size() || depths[selected] == 0) return;
+        if (selected < 0 || selected >= track.sources()
+            .size() || depths[selected] == 0) return;
         Vec3d p = selectedSource(track).center();
         float pixels = height * focal * 0.5f / depths[selected];
         radius = Math.max(36, Math.min(68, 2 * pixels)) / pixels;
@@ -210,7 +233,8 @@ public class SigmaGizmo {
     private int nearestCenter(SigmaCalibration track, int x, int y) {
         int closest = NONE;
         float best = 100;
-        for (int i = 0; i < track.sources().size(); i++) {
+        for (int i = 0; i < track.sources()
+            .size(); i++) {
             if (depths[i] == 0) continue;
             float d = distance(x, y, centerX[i], centerY[i]);
             if (d < best || d == best && closest >= 0 && depths[i] < depths[closest]) {
@@ -265,15 +289,25 @@ public class SigmaGizmo {
         GL11.glDisable(GL11.GL_CULL_FACE);
         if (active) drawHandles(t, hot);
         t.startDrawing(GL11.GL_TRIANGLES);
-        for (int i = 0; i < track.sources().size(); i++) {
+        for (int i = 0; i < track.sources()
+            .size(); i++) {
             if (depths[i] == 0 || i == selected) continue;
-            marker(t, track.sources().get(i), i, hover == i);
+            marker(
+                t,
+                track.sources()
+                    .get(i),
+                i,
+                hover == i);
         }
         if (active) marker(t, selectedSource(track), selected, hover == selected || dragging == CENTER);
         t.draw();
         GL11.glPopAttrib();
-        for (int i = 0; i < track.sources().size(); i++) {
-            if (depths[i] > 0) font.drawStringWithShadow(NUMBERS[i], (int) centerX[i] + 8, (int) centerY[i] - 14,
+        for (int i = 0; i < track.sources()
+            .size(); i++) {
+            if (depths[i] > 0) font.drawStringWithShadow(
+                NUMBERS[i],
+                (int) centerX[i] + 8,
+                (int) centerY[i] - 14,
                 i == selected ? GOLD : 0xe9f8ff);
         }
         if (!active) return;
@@ -283,8 +317,11 @@ public class SigmaGizmo {
             float u = px - centerX[selected], v = py - centerY[selected];
             float length = (float) Math.hypot(u, v);
             if (!(length >= 12)) continue;
-            font.drawStringWithShadow(LABELS[a], (int) (px + 9 * u / length) - 3,
-                (int) (py + 9 * v / length) - 4, hot == a ? 0xffffff : COLORS[a]);
+            font.drawStringWithShadow(
+                LABELS[a],
+                (int) (px + 9 * u / length) - 3,
+                (int) (py + 9 * v / length) - 4,
+                hot == a ? 0xffffff : COLORS[a]);
         }
     }
 
@@ -375,7 +412,8 @@ public class SigmaGizmo {
         Vec3d ray = unproject(x, y, 0.9f).subtract(origin);
         double denom = normal.dot(ray);
         if (Math.abs(denom) < 1e-5) return null;
-        double depth = center.subtract(origin).dot(normal) / denom;
+        double depth = center.subtract(origin)
+            .dot(normal) / denom;
         return depth > 0 ? origin.add(ray.scale(depth)) : null;
     }
 
@@ -401,14 +439,17 @@ public class SigmaGizmo {
         startX = x;
         startY = y;
         Vec3d p = selectedSource(track).center();
-        Vec3d facing = eye.subtract(p).normalize();
+        Vec3d facing = eye.subtract(p)
+            .normalize();
         if (dragging == CENTER) {
             normal = facing;
         } else if (dragging >= 3) {
             normal = SigmaCalibration.axis(dragging - 3);
         } else {
             Vec3d axis = SigmaCalibration.axis(dragging);
-            normal = mode == Mode.ROTATE ? axis : facing.subtract(axis.scale(facing.dot(axis))).normalize();
+            normal = mode == Mode.ROTATE ? axis
+                : facing.subtract(axis.scale(facing.dot(axis)))
+                    .normalize();
         }
         anchor = intersect(p, x, y);
         if (mode == Mode.ROTATE && (anchor == null || Math.abs(facing.dot(normal)) < 0.12)) {
@@ -444,7 +485,8 @@ public class SigmaGizmo {
         }
         if (!moved && distance(x, y, startX, startY) < 4) return;
         moved = true;
-        Generator g = track.sources().get(selected);
+        Generator g = track.sources()
+            .get(selected);
         Vec3d p = g.center();
         Vec3d hit = anchor == null ? null : intersect(p, x, y);
         if (anchor != null && hit == null) return;
@@ -474,7 +516,8 @@ public class SigmaGizmo {
             if (!scaled.equals(preview)) preview = scaled;
             return;
         }
-        if (dragging < 3) offset = SigmaCalibration.axis(dragging).scale(SigmaCalibration.component(offset, dragging));
+        if (dragging < 3) offset = SigmaCalibration.axis(dragging)
+            .scale(SigmaCalibration.component(offset, dragging));
         double step = grid ? 0.5 : 0.01;
         Vec3d position = p.add(snap(offset.x(), step), snap(offset.y(), step), snap(offset.z(), step));
         if (position.equals(selectedSource(track).center()) || !track.validPosition(eye, position, selected)) return;
@@ -484,7 +527,10 @@ public class SigmaGizmo {
 
     public void release(SigmaCalibration track) {
         if (!dragging()) return;
-        if (track.revision() != revision || preview == null || preview.equals(track.sources().get(selected))) {
+        if (track.revision() != revision || preview == null
+            || preview.equals(
+                track.sources()
+                    .get(selected))) {
             cancel();
             return;
         }

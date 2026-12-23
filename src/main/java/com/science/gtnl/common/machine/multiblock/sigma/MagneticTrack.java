@@ -30,14 +30,16 @@ public class MagneticTrack {
     private MagneticTrack() {}
 
     public enum Kind {
-        FIELD, COIL, WIRE
+        FIELD,
+        COIL,
+        WIRE
     }
 
     public record Generator(Kind kind, Vec3d center, Vec3d angles, double strength, double radius, boolean paid) {
 
         public Quaterniond rotation() {
-            return new Quaterniond().rotationZYX(Math.toRadians(angles.z()), Math.toRadians(angles.y()),
-                Math.toRadians(angles.x()));
+            return new Quaterniond()
+                .rotationZYX(Math.toRadians(angles.z()), Math.toRadians(angles.y()), Math.toRadians(angles.x()));
         }
 
         public Vec3d direction() {
@@ -174,11 +176,15 @@ public class MagneticTrack {
         }
     }
 
-    public record Puzzle(Vec3d start, Box target, List<Vec3d> gates, List<Box> noise, double ambient, double parEnergy, List<Generator> reference, double gateRadius) {
+    public record Puzzle(Vec3d start, Box target, List<Vec3d> gates, List<Box> noise, double ambient, double parEnergy,
+        List<Generator> reference, double gateRadius) {
 
         public double obstruction(Vec3d eye, Vec3d delta) {
             double first = Double.POSITIVE_INFINITY;
-            for (int i = 0; i < noise.size(); i++) first = Math.min(first, noise.get(i).entry(eye, delta));
+            for (int i = 0; i < noise.size(); i++) first = Math.min(
+                first,
+                noise.get(i)
+                    .entry(eye, delta));
             return first;
         }
     }
@@ -191,8 +197,16 @@ public class MagneticTrack {
         public Route forAttempt(int number) {
             int bonus = Math.max(0, 4 - Math.max(1, number));
             if (score == 0 || bonus == attemptBonus) return this;
-            return new Route(points, passed, status, score - attemptBonus + bonus, seconds, span,
-                missDistance, precision, bonus);
+            return new Route(
+                points,
+                passed,
+                status,
+                score - attemptBonus + bonus,
+                seconds,
+                span,
+                missDistance,
+                precision,
+                bonus);
         }
 
         public int autonomousSpeedPercent() {
@@ -246,17 +260,38 @@ public class MagneticTrack {
         int sign = random.nextBoolean() ? 1 : -1;
         int z = random.nextInt(13) - 6;
         Vec3d start = new Vec3d(-13, -4 * sign, z);
-        Generator source = new Generator(Kind.FIELD, new Vec3d(random.nextInt(4) - 6, start.y(), z),
-            Vec3d.ZERO, -sign * (17 + random.nextInt(4) + difficulty) / 100.0, 4, false);
+        Generator source = new Generator(
+            Kind.FIELD,
+            new Vec3d(random.nextInt(4) - 6, start.y(), z),
+            Vec3d.ZERO,
+            -sign * (17 + random.nextInt(4) + difficulty) / 100.0,
+            4,
+            false);
         List<Generator> reference = new ArrayList<>(2);
         reference.add(source);
         if (difficulty >= 4) {
-            reference.add(new Generator(Kind.FIELD, new Vec3d(4, 0, z), Vec3d.ZERO, sign * (15 + random.nextInt(8)) / 100.0, 4, false));
+            reference.add(
+                new Generator(
+                    Kind.FIELD,
+                    new Vec3d(4, 0, z),
+                    Vec3d.ZERO,
+                    sign * (15 + random.nextInt(8)) / 100.0,
+                    4,
+                    false));
         }
         double ambient = (random.nextBoolean() ? 1 : -1) * settings.target() * 0.00025;
-        double par = reference.stream().mapToDouble(Generator::energy).sum();
-        Puzzle open = new Puzzle(start, new Box(new Vec3d(12, 0, 0), new Vec3d(0.1, 8, 16)),
-            List.of(), List.of(), ambient, par, List.of(), GATE_RADIUS);
+        double par = reference.stream()
+            .mapToDouble(Generator::energy)
+            .sum();
+        Puzzle open = new Puzzle(
+            start,
+            new Box(new Vec3d(12, 0, 0), new Vec3d(0.1, 8, 16)),
+            List.of(),
+            List.of(),
+            ambient,
+            par,
+            List.of(),
+            GATE_RADIUS);
         List<Vec3d> path = trace(open, reference, false).points();
         List<Vec3d> gates = new ArrayList<>();
         if (rings >= 1) gates.add(path.get(path.size() * 4 / 10));
@@ -271,8 +306,15 @@ public class MagneticTrack {
         }
         Vec3d target = path.get(path.size() - 1);
         double half = (settings.flexible() ? 1.65 : 1.15) - settings.target() * 0.003;
-        return new Puzzle(start, new Box(target, new Vec3d(half, half, half)), List.copyOf(gates),
-            List.copyOf(noise), ambient, par, List.copyOf(reference), settings.flexible() ? 1.9 : GATE_RADIUS);
+        return new Puzzle(
+            start,
+            new Box(target, new Vec3d(half, half, half)),
+            List.copyOf(gates),
+            List.copyOf(noise),
+            ambient,
+            par,
+            List.copyOf(reference),
+            settings.flexible() ? 1.9 : GATE_RADIUS);
     }
 
     /** Boris rotation preserves speed. Intersect the complete step before accepting a gate or receiver hit. */
@@ -282,7 +324,13 @@ public class MagneticTrack {
 
     private static Route trace(Puzzle puzzle, List<Generator> generators, boolean measure) {
         List<Vec3d> points = new ArrayList<>(256);
-        Vector3d p = new Vector3d(puzzle.start().x(), puzzle.start().y(), puzzle.start().z());
+        Vector3d p = new Vector3d(
+            puzzle.start()
+                .x(),
+            puzzle.start()
+                .y(),
+            puzzle.start()
+                .z());
         points.add(puzzle.start());
         Vector3d v = new Vector3d(4, 0, 0), t = new Vector3d(), w = new Vector3d();
         Field field = new Field(puzzle, generators);
@@ -302,42 +350,89 @@ public class MagneticTrack {
                 break;
             }
             t.mul(DT * 0.5);
-            v.cross(t, w).add(v);
+            v.cross(t, w)
+                .add(v);
             v.fma(2 / (1 + t.lengthSquared()), w.cross(t));
             double dx = v.x * DT, dy = v.y * DT, dz = v.z * DT;
             double wall = Double.POSITIVE_INFINITY;
-            for (int j = 0; j < puzzle.noise().size(); j++) {
-                Box box = puzzle.noise().get(j);
-                if (Math.abs(p.x - box.center().x()) > box.half().x() + Math.abs(dx)) continue;
+            for (int j = 0; j < puzzle.noise()
+                .size(); j++) {
+                Box box = puzzle.noise()
+                    .get(j);
+                if (Math.abs(
+                    p.x - box.center()
+                        .x())
+                    > box.half()
+                        .x() + Math.abs(dx))
+                    continue;
                 wall = Math.min(wall, box.entry(p.x, p.y, p.z, dx, dy, dz));
             }
             double target = hit == 0 ? receiver.entry(p.x, p.y, p.z, dx, dy, dz) : 0;
             double end = Math.min(1, Math.min(wall, target));
-            if (passed < puzzle.gates().size() && dx != 0) {
-                Vec3d gate = puzzle.gates().get(passed);
+            if (passed < puzzle.gates()
+                .size() && dx != 0) {
+                Vec3d gate = puzzle.gates()
+                    .get(passed);
                 double f = (gate.x() - p.x) / dx;
                 if (f >= 0 && f <= end) {
                     double y = p.y + f * dy - gate.y(), z = p.z + f * dz - gate.z();
                     if (y * y + z * z <= puzzle.gateRadius() * puzzle.gateRadius()) passed++;
                 }
             }
-            if (measure && hit == 0 && target <= 1 && target < wall && passed == puzzle.gates().size()) {
+            if (measure && hit == 0
+                && target <= 1
+                && target < wall
+                && passed == puzzle.gates()
+                    .size()) {
                 hit = i;
                 double energy = 0;
-                for (int k = 0; k < generators.size(); k++) energy += generators.get(k).energy();
-                double difficulty = Math.min(64, passed * 13 + puzzle.noise().size() * 6
-                    + Math.min(9, Math.abs(center.y() - puzzle.start().y())) + Math.abs(puzzle.ambient()) * 120);
+                for (int k = 0; k < generators.size(); k++) energy += generators.get(k)
+                    .energy();
+                double difficulty = Math.min(
+                    64,
+                    passed * 13 + puzzle.noise()
+                        .size() * 6
+                        + Math.min(
+                            9,
+                            Math.abs(
+                                center.y() - puzzle.start()
+                                    .y()))
+                        + Math.abs(puzzle.ambient()) * 120);
                 double quality = passed * 6 + Math.min(12, (max - min) * 2.2)
-                    + Math.min(10, i * DT * 1.7) + (energy <= puzzle.parEnergy() * 1.15 ? 6 : 2);
-                int extra = Math.max(0, generators.size() - 3 - puzzle.noise().size() / 2);
-                routePoints = Math.max(1, (int) Math.round(0.85 * Math.min(100, (difficulty + quality) / (1 + extra * 0.35))));
+                    + Math.min(10, i * DT * 1.7)
+                    + (energy <= puzzle.parEnergy() * 1.15 ? 6 : 2);
+                int extra = Math.max(
+                    0,
+                    generators.size() - 3
+                        - puzzle.noise()
+                            .size() / 2);
+                routePoints = Math
+                    .max(1, (int) Math.round(0.85 * Math.min(100, (difficulty + quality) / (1 + extra * 0.35))));
             }
             if (hit != 0 && measure) {
                 // Project the centre onto each clipped segment during the first pass through the receiver.
                 double exit = Math.min(1, wall);
-                exit = Math.min(exit, exitFraction(p.x - center.x(), dx, receiver.half().x()));
-                exit = Math.min(exit, exitFraction(p.y - center.y(), dy, receiver.half().y()));
-                exit = Math.min(exit, exitFraction(p.z - center.z(), dz, receiver.half().z()));
+                exit = Math.min(
+                    exit,
+                    exitFraction(
+                        p.x - center.x(),
+                        dx,
+                        receiver.half()
+                            .x()));
+                exit = Math.min(
+                    exit,
+                    exitFraction(
+                        p.y - center.y(),
+                        dy,
+                        receiver.half()
+                            .y()));
+                exit = Math.min(
+                    exit,
+                    exitFraction(
+                        p.z - center.z(),
+                        dz,
+                        receiver.half()
+                            .z()));
                 double dot = (center.x() - p.x) * dx + (center.y() - p.y) * dy + (center.z() - p.z) * dz;
                 double f = Math.max(target, Math.min(exit, dot / (dx * dx + dy * dy + dz * dz)));
                 double x = p.x + f * dx, y = p.y + f * dy, z = p.z + f * dz;
@@ -372,14 +467,25 @@ public class MagneticTrack {
                 break;
             }
         }
-        if (closest == null) return new Route(List.copyOf(points), passed, status, 0, elapsed, max - min, Double.NaN, 0, 0);
-        points.subList(closestIndex, points.size()).clear();
+        if (closest == null)
+            return new Route(List.copyOf(points), passed, status, 0, elapsed, max - min, Double.NaN, 0, 0);
+        points.subList(closestIndex, points.size())
+            .clear();
         points.add(new Vec3d(closest.x, closest.y, closest.z));
         double distance = Math.sqrt(nearest);
-        double radius = receiver.half().length();
+        double radius = receiver.half()
+            .length();
         int precision = (int) Math.round(12 * Math.max(0, 1 - distance / radius));
-        return new Route(List.copyOf(points), passed, "hit", routePoints + precision + 3, closestTime,
-            max - min, distance, precision, 3);
+        return new Route(
+            List.copyOf(points),
+            passed,
+            "hit",
+            routePoints + precision + 3,
+            closestTime,
+            max - min,
+            distance,
+            precision,
+            3);
     }
 
     private static double exitFraction(double offset, double step, double half) {

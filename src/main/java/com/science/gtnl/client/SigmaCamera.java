@@ -7,8 +7,8 @@ import net.minecraft.entity.player.EntityPlayer;
 
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnllib.utils.Vec3d;
+import com.science.gtnl.common.machine.multiblock.sigma.SigmaBECFabryPerotResonator;
 import com.science.gtnl.common.machine.multiblock.sigma.SigmaCalibration;
-import com.science.gtnl.common.machine.multiblock.sigma.SigmaCelestialOrrery;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -20,7 +20,12 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class SigmaCamera {
 
     public enum View {
-        PLAYER("player"), ISO("iso"), TOP("top"), FRONT("frontView"), SIDE("sideView");
+
+        PLAYER("player"),
+        ISO("iso"),
+        TOP("top"),
+        FRONT("frontView"),
+        SIDE("sideView");
 
         private final String key;
 
@@ -50,7 +55,7 @@ public class SigmaCamera {
         camera = null;
     }
 
-    public static void set(View view, SigmaCelestialOrrery machine) {
+    public static void set(View view, SigmaBECFabryPerotResonator machine) {
         reset();
         if (view == View.PLAYER || machine == null) return;
         Minecraft mc = Minecraft.getMinecraft();
@@ -59,10 +64,13 @@ public class SigmaCamera {
         Vec3d right = Vec3d.of(facing.getRelativeRightInWorld());
         Vec3d back = Vec3d.of(facing.getRelativeBackInWorld());
         Vec3d offset = switch (view) {
-            case TOP -> back.scale(-0.02).add(0, 25, 0);
+            case TOP -> back.scale(-0.02)
+                .add(0, 25, 0);
             case FRONT -> back.scale(-25);
             case SIDE -> right.scale(25);
-            default -> right.scale(13).add(0, 11, 0).add(back.scale(-18));
+            default -> right.scale(13)
+                .add(0, 11, 0)
+                .add(back.scale(-18));
         };
         Vec3d position = center.add(offset);
         float yaw = (float) Math.toDegrees(Math.atan2(offset.x(), -offset.z()));

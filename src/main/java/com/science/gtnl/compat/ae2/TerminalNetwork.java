@@ -41,7 +41,9 @@ public record TerminalNetwork(IGrid grid, PlayerSource source) {
         IEnergyGrid power = grid.getCache(IEnergyGrid.class);
         IStorageGrid storage = grid.getCache(IStorageGrid.class);
         if (power == null || storage == null) return 0;
-        var request = AEApi.instance().storage().createItemStack(item);
+        var request = AEApi.instance()
+            .storage()
+            .createItemStack(item);
         request.setStackSize(count);
         var result = Platform.poweredExtraction(power, storage.getItemInventory(), request, source, mode);
         return result == null ? 0 : result.getStackSize();

@@ -25,8 +25,8 @@ import com.gtnllib.utils.HotbarMessages;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.projector.ProjectorNetwork.Bound;
-import com.science.gtnl.compat.ae2.TerminalNetwork;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
+import com.science.gtnl.compat.ae2.TerminalNetwork;
 
 import appeng.api.AEApi;
 import appeng.api.config.SecurityPermissions;

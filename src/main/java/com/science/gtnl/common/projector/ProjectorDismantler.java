@@ -22,7 +22,6 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnllib.utils.HotbarMessages;
-import com.science.gtnl.compat.ae2.TerminalNetwork;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.StructureAnimationStartPacket.Start;
 import com.science.gtnl.common.packet.StructureAnimationStatePacket;
@@ -34,6 +33,7 @@ import com.science.gtnl.common.projector.ProjectorServer.Budget;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.common.structureanimation.StructureRevealGroups;
+import com.science.gtnl.compat.ae2.TerminalNetwork;
 import com.science.gtnl.config.MachineConfig;
 
 import appeng.api.config.SecurityPermissions;

@@ -1262,7 +1262,7 @@ public enum GTNLItemList implements IItemContainer {
     ZetaBeamSynthesisTower,
     EpsilonBECEntanglementCluster,
     FutureCircularHadronCollider,
-    SigmaCelestialOrrery,
+    SigmaBECFabryPerotResonator,
     ExplosionDynamoHatch,
     AutoConfigurationMaintenanceHatch,
     SterileConfigurationMaintenanceHatch,

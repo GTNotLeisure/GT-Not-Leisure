@@ -125,7 +125,8 @@ public class CommandSpoce extends CommandBase {
                         effect.layer(radius, color, alpha, lines, 1);
                     }
 
-                    if (effect.layers().isEmpty()) {
+                    if (effect.layers()
+                        .isEmpty()) {
                         sendMessage(sender, "gtnl.command.spoce.no_layers", EnumChatFormatting.YELLOW);
                         effect.layer(DEF_RADIUS, DEF_COLOR, DEF_ALPHA, DEF_LINES, 1);
                     }
@@ -139,7 +140,8 @@ public class CommandSpoce extends CommandBase {
                         x,
                         y,
                         z,
-                        effect.layers().size(),
+                        effect.layers()
+                            .size(),
                         life);
 
                 } catch (Exception e) {

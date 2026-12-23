@@ -37,7 +37,8 @@ public class SigmaNoiseRenderer {
     private static final ShaderEffect RING = shader("ring");
     private static final ShaderEffect COMPOSITE = shader("composite");
     private static final float[] WEIGHTS = { 1, 0.62f, 0.34f, 0.16f, 0.05f };
-    private static final ResourceLocation[] MAPS = { map("block_noise"), map("spark"), map("fd_noise"), map("touch_hover") };
+    private static final ResourceLocation[] MAPS = { map("block_noise"), map("spark"), map("fd_noise"),
+        map("touch_hover") };
     private static final String[] MAP_NAMES = { "uBlockNoise", "uSpark", "uFdNoise", "uTouchHover" };
     private static final int[] textures = new int[7];
     private static final int[] maps = new int[MAPS.length];
@@ -51,7 +52,8 @@ public class SigmaNoiseRenderer {
     private static float hover, lastTime;
 
     private static ShaderEffect shader(String pass) {
-        return new ShaderEffect(new ResourceLocation(ScienceNotLeisure.RESOURCE_ROOT_ID, "shaders/bec/noise.vert.glsl"),
+        return new ShaderEffect(
+            new ResourceLocation(ScienceNotLeisure.RESOURCE_ROOT_ID, "shaders/bec/noise.vert.glsl"),
             new ResourceLocation(ScienceNotLeisure.RESOURCE_ROOT_ID, "shaders/bec/noise_" + pass + ".frag.glsl"));
     }
 
@@ -82,8 +84,15 @@ public class SigmaNoiseRenderer {
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, filter);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, depth ? GL14.GL_DEPTH_COMPONENT24 : GL11.GL_RGBA8, w, h, 0,
-            depth ? GL11.GL_DEPTH_COMPONENT : GL11.GL_RGBA, depth ? GL11.GL_UNSIGNED_INT : GL11.GL_UNSIGNED_BYTE,
+        GL11.glTexImage2D(
+            GL11.GL_TEXTURE_2D,
+            0,
+            depth ? GL14.GL_DEPTH_COMPONENT24 : GL11.GL_RGBA8,
+            w,
+            h,
+            0,
+            depth ? GL11.GL_DEPTH_COMPONENT : GL11.GL_RGBA,
+            depth ? GL11.GL_UNSIGNED_INT : GL11.GL_UNSIGNED_BYTE,
             (ByteBuffer) null);
     }
 
@@ -98,8 +107,11 @@ public class SigmaNoiseRenderer {
         framebuffer = GL30.glGenFramebuffers();
         Minecraft mc = Minecraft.getMinecraft();
         for (int i = 0; i < MAPS.length; i++) {
-            mc.getTextureManager().bindTexture(MAPS[i]);
-            maps[i] = mc.getTextureManager().getTexture(MAPS[i]).getGlTextureId();
+            mc.getTextureManager()
+                .bindTexture(MAPS[i]);
+            maps[i] = mc.getTextureManager()
+                .getTexture(MAPS[i])
+                .getGlTextureId();
             int filter = i == 3 ? GL11.GL_LINEAR : GL11.GL_NEAREST;
             int wrap = i == 3 ? GL12.GL_CLAMP_TO_EDGE : GL14.GL_MIRRORED_REPEAT;
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
@@ -117,9 +129,18 @@ public class SigmaNoiseRenderer {
     }
 
     private static void target(int slot, int w, int h) {
-        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, textures[slot], 0);
-        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D,
-            slot == 2 ? textures[3] : 0, 0);
+        GL30.glFramebufferTexture2D(
+            GL30.GL_FRAMEBUFFER,
+            GL30.GL_COLOR_ATTACHMENT0,
+            GL11.GL_TEXTURE_2D,
+            textures[slot],
+            0);
+        GL30.glFramebufferTexture2D(
+            GL30.GL_FRAMEBUFFER,
+            GL30.GL_DEPTH_ATTACHMENT,
+            GL11.GL_TEXTURE_2D,
+            slot == 2 ? textures[3] : 0,
+            0);
         GL11.glViewport(0, 0, w, h);
     }
 
@@ -155,7 +176,7 @@ public class SigmaNoiseRenderer {
         Tessellator t = Tessellator.instance;
         t.startDrawingQuads();
         t.setColorOpaque_I(0xffffff);
-        for (Box wall : noise) SigmaArrayRenderer.box(t, wall.center(), wall.half(), true);
+        for (Box wall : noise) SigmaBECFabryPerotResonatorRenderer.box(t, wall.center(), wall.half(), true);
         t.draw();
         GL11.glDepthMask(false);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -207,14 +228,18 @@ public class SigmaNoiseRenderer {
 
     public static boolean render(List<Box> noise, float time, boolean touching) {
         if (noise.isEmpty()) return true;
-        if (unavailable || !OpenGlHelper.shadersSupported || !OpenGlHelper.isFramebufferEnabled()
+        if (unavailable || !OpenGlHelper.shadersSupported
+            || !OpenGlHelper.isFramebufferEnabled()
             || !GLContext.getCapabilities().OpenGL30) return false;
         Minecraft mc = Minecraft.getMinecraft();
         int original = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
         int active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
         int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-        GL11.glPushAttrib(GL11.GL_VIEWPORT_BIT | GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT
-            | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_CURRENT_BIT);
+        GL11.glPushAttrib(
+            GL11.GL_VIEWPORT_BIT | GL11.GL_ENABLE_BIT
+                | GL11.GL_COLOR_BUFFER_BIT
+                | GL11.GL_DEPTH_BUFFER_BIT
+                | GL11.GL_CURRENT_BIT);
         try {
             for (int i = 0; i < previous.length; i++) {
                 OpenGlHelper.setActiveTexture(GL13.GL_TEXTURE0 + i);
@@ -255,7 +280,9 @@ public class SigmaNoiseRenderer {
                 hover += ((touching ? 1 : 0) - hover) * (1 - (float) Math.exp(-14 * dt));
                 COMPOSITE.uniform2f("uScreenSize", width, height);
                 COMPOSITE.uniform2f("uMaskSize", maskWidth, maskHeight);
-                COMPOSITE.uniform2f("uTouchPos", mc.currentScreen == null ? 0.5f : Mouse.getX() / (float) width,
+                COMPOSITE.uniform2f(
+                    "uTouchPos",
+                    mc.currentScreen == null ? 0.5f : Mouse.getX() / (float) width,
                     mc.currentScreen == null ? 0.5f : Mouse.getY() / (float) height);
                 COMPOSITE.uniform1f("uHoverScale", hover);
                 COMPOSITE.uniform1f("uTime", time);

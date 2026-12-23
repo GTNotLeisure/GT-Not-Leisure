@@ -66,7 +66,8 @@ public class SigmaFieldVectors {
                 colors[i] = 0;
                 if (!field.sample(p.set(center.x(), center.y(), center.z()), b)) continue;
                 double strength = b.length();
-                if (strength < 1e-8 || track.puzzle().obstruction(center, Vec3d.ZERO) <= 1) continue;
+                if (strength < 1e-8 || track.puzzle()
+                    .obstruction(center, Vec3d.ZERO) <= 1) continue;
                 sparse[i] = i % (strength < 0.03 ? 5 : 3) == 0;
                 for (int k = 0; !sparse[i] && k < sources.size(); k++) {
                     Generator source = sources.get(k);
@@ -97,7 +98,8 @@ public class SigmaFieldVectors {
             vertex(base + 12, v, 1);
             vertex(base + 15, v, -1);
             colors[i] = (magnitude < 0.03 ? 160 : 225) << 24 | (int) (44 + 147 * t) << 16
-                | (int) (74 + 150 * t) << 8 | (int) (128 + 127 * t);
+                | (int) (74 + 150 * t) << 8
+                | (int) (128 + 127 * t);
         }
 
         private void vertex(int offset, Vector3d direction, double scale) {
@@ -116,9 +118,11 @@ public class SigmaFieldVectors {
         if (density == 0) return;
         int selected = SigmaTrackInput.selected(track);
         Generator preview = null;
-        if (selected >= 0 && selected < track.sources().size()) {
+        if (selected >= 0 && selected < track.sources()
+            .size()) {
             Generator source = SigmaTrackInput.preview(selected, track);
-            if (source != track.sources().get(selected)) preview = source;
+            if (source != track.sources()
+                .get(selected)) preview = source;
         }
         Lattice lattice = CACHE.computeIfAbsent(track, ignored -> new Lattice());
         lattice.refresh(track, selected, preview);

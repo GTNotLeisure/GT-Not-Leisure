@@ -30,11 +30,11 @@ import com.gtnewhorizon.structurelib.alignment.IAlignmentLimits;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Rotation;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.science.gtnl.api.IMultiblockTooltipRules;
-import com.science.gtnl.common.gui.modularui.multiblock.SigmaArrayGui;
+import com.science.gtnl.common.gui.modularui.multiblock.SigmaBECFabryPerotResonatorGui;
 import com.science.gtnl.common.machine.multiblock.sigma.MagneticTrack.Settings;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.packet.SigmaTrackPacket;
-import com.science.gtnl.common.render.tile.SigmaArrayRenderer;
+import com.science.gtnl.common.render.tile.SigmaBECFabryPerotResonatorRenderer;
 
 import appeng.api.storage.data.IAEFluidStack;
 import cpw.mods.fml.relauncher.Side;
@@ -66,13 +66,13 @@ import tectech.thing.metaTileEntity.multi.bec.MTEBECIONode;
 
 @IMetaTileEntity.SkipGenerateName
 @IMetaTileEntity.SkipGenerateDescription
-public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventory, IMTERenderer, IMultiblockTooltipRules {
+public class SigmaBECFabryPerotResonator extends MTEBECAssembler
+    implements BECInventory, IMTERenderer, IMultiblockTooltipRules {
 
     private final Map<EntityPlayer, Long> quotes = new WeakHashMap<>();
     private final SigmaCalibration calibration = new SigmaCalibration();
-    private final SigmaStorage storage = new SigmaStorage(() -> {
-        if (network != null) network.invalidateReachableCondensate();
-    });
+    private final SigmaStorage storage = new SigmaStorage(
+        () -> { if (network != null) network.invalidateReachableCondensate(); });
     private final List<MTEHatchNanite> nanites = new ArrayList<>();
     private final SigmaSwarm swarm = new SigmaSwarm();
     private long computationDemand;
@@ -83,18 +83,18 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
     private boolean synced;
     private NBTTagCompound snapshot;
 
-    public SigmaCelestialOrrery(int id, String name) {
+    public SigmaBECFabryPerotResonator(int id, String name) {
         super(id, name);
     }
 
-    private SigmaCelestialOrrery(SigmaCelestialOrrery prototype) {
+    private SigmaBECFabryPerotResonator(SigmaBECFabryPerotResonator prototype) {
         super(prototype);
         useLongPower = true;
     }
 
     @Override
     public IMetaTileEntity newMetaEntity(IGregTechTileEntity tile) {
-        return new SigmaCelestialOrrery(this);
+        return new SigmaBECFabryPerotResonator(this);
     }
 
     @Override
@@ -124,14 +124,17 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
         structure.addCasing('H', ElectromagneticWaveguide);
         structure.addCasing('1', ElectromagneticallyIsolatedCasing)
             .withUnlimitedHatches(1, List.of(Energy, ExoticEnergy, Port.NANITES, OutputBus, HatchElement.InputData));
-        structure.addCasing('2', FineStructureConstantManipulator).withUnlimitedHatches(2, List.of(BECHatches.Hatch));
+        structure.addCasing('2', FineStructureConstantManipulator)
+            .withUnlimitedHatches(2, List.of(BECHatches.Hatch));
         structure.addCasing('3', FineStructureConstantManipulator)
             .withUnlimitedHatches(3, List.of(AssemblerLineOfSightHatch.INSTANCE));
-        structure.addCasing('4', ElectromagneticallyIsolatedCasing).withUnlimitedHatches(4, List.of(Port.STORAGE));
+        structure.addCasing('4', ElectromagneticallyIsolatedCasing)
+            .withUnlimitedHatches(4, List.of(Port.STORAGE));
         return structure.buildStructure(definition);
     }
 
     private enum Port implements IHatchElement<MTEBECAssembler> {
+
         STORAGE(KEY + "storage_hatch", List.of(MTEHatchEnergy.class, MTEHatchEnergyMulti.class)),
         NANITES("GT5U.MBTT.NaniteContainmentBus", List.of(MTEHatchNanite.class));
 
@@ -151,14 +154,16 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
         @Override
         public IGTHatchAdder<MTEBECAssembler> adder() {
             return (machine, tile, texture) -> {
-                SigmaCelestialOrrery self = (SigmaCelestialOrrery) machine;
+                SigmaBECFabryPerotResonator self = (SigmaBECFabryPerotResonator) machine;
                 if (!(tile.getMetaTileEntity() instanceof MTEHatch hatch)) return false;
                 if (this == NANITES && hatch instanceof MTEHatchNanite bus) {
                     self.nanites.add(bus);
                     self.addIfSmartInput(bus);
-                } else if (this == STORAGE && (hatch instanceof MTEHatchEnergy || hatch instanceof MTEHatchEnergyMulti)) {
-                    self.storage.inputs().add(hatch);
-                } else return false;
+                } else
+                    if (this == STORAGE && (hatch instanceof MTEHatchEnergy || hatch instanceof MTEHatchEnergyMulti)) {
+                        self.storage.inputs()
+                            .add(hatch);
+                    } else return false;
                 hatch.updateTexture(texture);
                 hatch.updateCraftingIcon(self.getMachineCraftingIcon(), self.getBaseMetaTileEntity());
                 return true;
@@ -167,8 +172,9 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
 
         @Override
         public long count(MTEBECAssembler machine) {
-            SigmaCelestialOrrery self = (SigmaCelestialOrrery) machine;
-            return this == STORAGE ? self.storage.inputs().size() : self.nanites.size();
+            SigmaBECFabryPerotResonator self = (SigmaBECFabryPerotResonator) machine;
+            return this == STORAGE ? self.storage.inputs()
+                .size() : self.nanites.size();
         }
 
         @Override
@@ -188,7 +194,8 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
         clearCraftingIcons(nanites);
         clearCraftingIcons(storage.inputs());
         nanites.clear();
-        storage.inputs().clear();
+        storage.inputs()
+            .clear();
         swarmTick = Long.MIN_VALUE;
     }
 
@@ -206,13 +213,16 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
 
     private void require(List<StructureError> errors, IHatchElement<? super MTEBECAssembler> port) {
         if (port.count(this) == 0) {
-            errors.add(StructureErrors.hatchCount(ErrorType.TOO_FEW, TranslatableText.lang(port.getDescriptionLangKey()), 0, 1));
+            errors.add(
+                StructureErrors
+                    .hatchCount(ErrorType.TOO_FEW, TranslatableText.lang(port.getDescriptionLangKey()), 0, 1));
         }
     }
 
     @Override
     protected MultiblockTooltipBuilder createTooltip() {
-        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this).toolTipFinisher();
+        return new GTNLMultiblockTooltipBuilder().addAutoTooltip(this)
+            .toolTipFinisher();
     }
 
     @Override
@@ -225,13 +235,13 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
         if (key.equals(Port.STORAGE.key) || key.equals(BECHatches.Hatch.getDescriptionLangKey())) {
             return StatCollector.translateToLocal(KEY + "rear");
         }
-        return StatCollector.translateToLocal(KEY + (key.equals(AssemblerLineOfSightHatch.INSTANCE.getDescriptionLangKey())
-            ? "side" : "front"));
+        return StatCollector.translateToLocal(
+            KEY + (key.equals(AssemblerLineOfSightHatch.INSTANCE.getDescriptionLangKey()) ? "side" : "front"));
     }
 
     @Override
     protected MTEMultiBlockBaseGui<?> getGui() {
-        return new SigmaArrayGui(this);
+        return new SigmaBECFabryPerotResonatorGui(this);
     }
 
     @Override
@@ -274,11 +284,15 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
 
     @Override
     public int getSlowdowns(Collection<Fluid> validMaterials) {
-        return Math.max(0, super.getSlowdowns(validMaterials) - calibration.applied().freeContaminants());
+        return Math.max(
+            0,
+            super.getSlowdowns(validMaterials) - calibration.applied()
+                .freeContaminants());
     }
 
     public SigmaSwarm swarm() {
-        long tick = getBaseMetaTileEntity().getWorld().getTotalWorldTime();
+        long tick = getBaseMetaTileEntity().getWorld()
+            .getTotalWorldTime();
         if (swarmTick != tick) {
             swarmTick = tick;
             var route = calibration.applied();
@@ -335,7 +349,8 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
         if (tile.isClientSide()) return;
         boolean running = mMachine && tile.isAllowedToWork() && mMaxProgresstime > 0;
         var route = calibration.applied();
-        if (running && !storage.inputs().isEmpty()) storage.tick(tick, route.storageLitresPerEU());
+        if (running && !storage.inputs()
+            .isEmpty()) storage.tick(tick, route.storageLitresPerEU());
         else if (mStartUpCheck < 0) storage.stop();
         long budget = running ? Math.min(getEUVar(), getMaxInputEu()) : 0;
         long used = 0;
@@ -371,7 +386,8 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
 
     public void refresh(EntityPlayer player, Settings settings) {
         IGregTechTileEntity tile = getBaseMetaTileEntity();
-        long tick = tile.getWorld().getTotalWorldTime();
+        long tick = tile.getWorld()
+            .getTotalWorldTime();
         if (!mMachine || tile.isClientSide() || tick == lastRefresh) return;
         lastRefresh = tick;
         List<IOutputBus> buses = getOutputBusses();
@@ -414,7 +430,10 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
     @Override
     public void saveNBTData(NBTTagCompound tag) {
         super.saveNBTData(tag);
-        tag.setTag("sigmaStorage", storage.contents().saveToNBT());
+        tag.setTag(
+            "sigmaStorage",
+            storage.contents()
+                .saveToNBT());
         saveTrack(tag);
     }
 
@@ -439,7 +458,7 @@ public class SigmaCelestialOrrery extends MTEBECAssembler implements BECInventor
     @SideOnly(Side.CLIENT)
     @Override
     public void renderTESR(double x, double y, double z, float partial) {
-        if (mMachine) SigmaArrayRenderer.render(this, x, y, z, partial);
+        if (mMachine) SigmaBECFabryPerotResonatorRenderer.render(this, x, y, z, partial);
     }
 
     @Override

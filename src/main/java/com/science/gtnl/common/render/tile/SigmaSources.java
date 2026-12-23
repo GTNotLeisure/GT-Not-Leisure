@@ -39,18 +39,45 @@ public class SigmaSources {
         GL11.glLineWidth(2);
         t.startDrawing(GL11.GL_LINES);
         t.setColorOpaque_I(0xffda73);
-        arrow(t, track.puzzle().start(), new Vec3d(2, 0, 0), 0.45);
+        arrow(
+            t,
+            track.puzzle()
+                .start(),
+            new Vec3d(2, 0, 0),
+            0.45);
         t.draw();
         int selected = SigmaTrackInput.selected(track);
-        for (int i = 0; i < track.sources().size(); i++) {
+        for (int i = 0; i < track.sources()
+            .size(); i++) {
             Generator g = SigmaTrackInput.preview(i, track);
             boolean highlight = selected == i;
             int color = highlight ? 0xffb84d : color(g.kind());
             GL11.glPushMatrix();
-            GL11.glTranslated(g.center().x(), g.center().y(), g.center().z());
-            GL11.glRotated(g.angles().z(), 0, 0, 1);
-            GL11.glRotated(g.angles().y(), 0, 1, 0);
-            GL11.glRotated(g.angles().x(), 1, 0, 0);
+            GL11.glTranslated(
+                g.center()
+                    .x(),
+                g.center()
+                    .y(),
+                g.center()
+                    .z());
+            GL11.glRotated(
+                g.angles()
+                    .z(),
+                0,
+                0,
+                1);
+            GL11.glRotated(
+                g.angles()
+                    .y(),
+                0,
+                1,
+                0);
+            GL11.glRotated(
+                g.angles()
+                    .x(),
+                1,
+                0,
+                0);
             GL11.glPushMatrix();
             GL11.glScaled(0.21, 0.21, 0.21);
             tint(highlight ? 0xffe6a3 : 0xeeffff, 1);
@@ -60,7 +87,8 @@ public class SigmaSources {
             tint(color, 1);
             if (g.kind() == Kind.WIRE) GL11.glCallList(meshes[2]);
             else {
-                double length = Math.copySign(g.kind() == Kind.FIELD ? Math.min(g.radius() * 0.9, 2.2) : 2, g.strength());
+                double length = Math
+                    .copySign(g.kind() == Kind.FIELD ? Math.min(g.radius() * 0.9, 2.2) : 2, g.strength());
                 t.startDrawing(GL11.GL_LINES);
                 t.setColorOpaque_I(color);
                 arrow(t, Vec3d.ZERO, new Vec3d(0, 0, length), 0.45);
@@ -98,7 +126,8 @@ public class SigmaSources {
     private static void arrow(Tessellator t, Vec3d base, Vec3d vector, double length) {
         Vec3d end = base.add(vector);
         Vec3d n = vector.normalize();
-        Vec3d u = Vec3d.rightOf(n).scale(length * 0.38);
+        Vec3d u = Vec3d.rightOf(n)
+            .scale(length * 0.38);
         Vec3d v = n.cross(u);
         Vec3d stem = end.subtract(n.scale(length));
         segment(t, base, end);
