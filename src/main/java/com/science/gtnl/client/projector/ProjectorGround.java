@@ -67,7 +67,7 @@ public class ProjectorGround {
         toX = maxX;
         toZ = maxZ;
         surveyed = true;
-        unloaded = grounded = false;
+        unloaded = false;
         highest = Integer.MIN_VALUE;
         lowest = Integer.MAX_VALUE;
         for (int x = minX; x <= maxX; x++) {
@@ -76,12 +76,12 @@ public class ProjectorGround {
                 if (height == UNLOADED) {
                     unloaded = true;
                 } else if (height != WALL) {
-                    grounded = true;
                     highest = Math.max(highest, height);
                     lowest = Math.min(lowest, height);
                 }
             }
         }
+        grounded = highest > NONE;
     }
 
     private void findStorey(World current, EntityPlayer player) {

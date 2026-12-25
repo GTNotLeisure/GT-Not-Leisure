@@ -95,6 +95,8 @@ public class NetWorkHandler {
         registerServerbound(StructureAnimationReadyPacket.class);
         registerServerbound(ProjectorCraftPacket.class);
         registerClientbound(ProjectorLightPacket.class);
+        registerServerbound(ProjectorHiddenPacket.class);
+        registerClientbound(ProjectorHiddenResultPacket.class);
     }
 
     public static <T extends ClientboundPacket> void registerClientbound(Class<T> packet) {

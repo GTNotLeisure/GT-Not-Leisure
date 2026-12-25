@@ -38,11 +38,12 @@ public class ProjectorServer {
 
     public static final String LANG = "gtnl.projector.build.";
     public static final int BUILD_COOLDOWN_TICKS = 40, READ_COOLDOWN_TICKS = 100, QUOTE_COOLDOWN_TICKS = 20,
-        PLAN_COOLDOWN_TICKS = 4;
+        PLAN_COOLDOWN_TICKS = 4, HIDDEN_COOLDOWN_TICKS = 20;
     public static final long BUSY_TICK_NANOS = 45_000_000;
     public static final int LEAST_SHARE = 5;
     public static final Cooldown BUILDS = new Cooldown(BUILD_COOLDOWN_TICKS), READS = new Cooldown(READ_COOLDOWN_TICKS),
-        QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), PLANS = new Cooldown(PLAN_COOLDOWN_TICKS);
+        QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), PLANS = new Cooldown(PLAN_COOLDOWN_TICKS),
+        HIDDEN = new Cooldown(HIDDEN_COOLDOWN_TICKS);
     private static final Map<UUID, Map<ItemStack, NBTTagCompound>> LATE_PLANS = new HashMap<>();
 
     public static class Cooldown {
@@ -111,6 +112,7 @@ public class ProjectorServer {
         READS.prune();
         QUOTES.prune();
         PLANS.prune();
+        HIDDEN.prune();
         if (!LATE_PLANS.isEmpty()) guarded(share -> writeDuePlans(), null);
         int running = ProjectorPreparation.running() + ProjectorSession.running()
             + ProjectorReading.running()
@@ -179,6 +181,7 @@ public class ProjectorServer {
         READS.clear();
         QUOTES.clear();
         PLANS.clear();
+        HIDDEN.clear();
     }
 
     public static boolean busy(UUID id) {

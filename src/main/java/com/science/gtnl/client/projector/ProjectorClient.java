@@ -26,6 +26,7 @@ import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.event.BlockChangeNotifier;
+import com.gtnllib.client.fx.screen.FxSnapshot;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.client.structureanimation.StructureAnimations;
 import com.science.gtnl.common.item.items.MultiblockProjector;
@@ -110,6 +111,7 @@ public class ProjectorClient {
         if (!mc.isGamePaused()) ProjectorRemoteLight.tick(mc.theWorld);
         ticks++;
         ProjectorStructures.tick();
+        ProjectorMesh.releaseUnused();
         findActive(mc.thePlayer);
         visible = false;
         if (plan == null || !plan.hasMachine()
@@ -130,14 +132,24 @@ public class ProjectorClient {
         updatePlacement(mc);
         boolean still = x == lastX && y == lastY && z == lastZ && facing == lastFacing;
         settledTicks = still ? settledTicks + 1 : 0;
-        // A following projection is only checked once it stops, as every move rebuilds the whole check.
-        if (structure != null && visible && (placed || settledTicks >= SETTLE_TICKS)) {
+        // A following projection is only checked once it stops, as every move rebuilds the whole check. What cannot be
+        // built is not checked at all.
+        if (structure != null && visible && !structure.isTooBig() && (placed || settledTicks >= SETTLE_TICKS)) {
             CHECK.update(mc.theWorld, structure, facing, x, y, z, offsets);
-            if (placed) updateCompletion();
+            if (placed) {
+                if (!StructureAnimations.ownActive()) CHECK.askHidden();
+                updateCompletion();
+            }
         } else {
             CHECK.clear();
         }
         if (status == null || ticks % HUD_TICKS == 0) status = statusText();
+    }
+
+    // The preview would stutter while the shader compiles.
+    @SubscribeEvent
+    public static void load(WorldEvent.Load event) {
+        if (event.world.isRemote) FxSnapshot.prepare();
     }
 
     @SubscribeEvent
@@ -176,6 +188,7 @@ public class ProjectorClient {
         ProjectorGui.forgetDesigns();
         ProjectorHatchPage.forget();
         ProjectorRenderer.release();
+        ProjectorMesh.releaseAll();
     }
 
     private static void findActive(EntityPlayer player) {
@@ -454,7 +467,7 @@ public class ProjectorClient {
         MovingObjectPosition hit = trace(mc.theWorld, start, look, reach);
         int pivotX = plan.centerPivot ? middle(bounds, 0) : 0, pivotZ = plan.centerPivot ? middle(bounds, 2) : 0;
         boolean onBlock = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
-        boolean ground = onBlock && plan.groundSnap;
+        boolean ground = plan.groundSnap;
         ForgeDirection side = onBlock ? ForgeDirection.getOrientation(hit.sideHit) : ForgeDirection.UNKNOWN;
         int x, y, z;
         if (onBlock) {
@@ -546,10 +559,10 @@ public class ProjectorClient {
             if (floating >= FLOAT_WARNING)
                 text = joined(text, StatCollector.translateToLocalFormatted(LANG + "floating", floating));
             if (unloadedGround) text = joined(text, StatCollector.translateToLocal(LANG + "unloaded_ground"));
-            if (CHECK.scanned && CHECK.wrong > 0) text = joined(
-                text,
-                EnumChatFormatting.RED + StatCollector.translateToLocalFormatted(LANG + "overlaps", CHECK.wrong)
-                    + EnumChatFormatting.WHITE);
+            if (CHECK.scanned && CHECK.wrong > CHECK.kept) text = warned(text, "overlaps", CHECK.wrong - CHECK.kept);
+            if (CHECK.scanned && CHECK.kept > 0) text = warned(text, "overlaps_kept", CHECK.kept);
+        } else if (structure.isTooBig()) {
+            text = StatCollector.translateToLocal(ProjectorHud.LANG + "blocked.too_big");
         } else if (!CHECK.scanned) {
             text = StatCollector.translateToLocal(LANG + "checking");
         } else if (CHECK.isComplete()) {
@@ -562,6 +575,13 @@ public class ProjectorClient {
             EnumChatFormatting.RED + StatCollector.translateToLocal(ProjectorHud.LANG + "stack_shrunk")
                 + EnumChatFormatting.WHITE);
         return text;
+    }
+
+    private static String warned(String text, String key, int count) {
+        return joined(
+            text,
+            EnumChatFormatting.RED + StatCollector.translateToLocalFormatted(LANG + key, count)
+                + EnumChatFormatting.WHITE);
     }
 
     public static String joined(String first, String second) {

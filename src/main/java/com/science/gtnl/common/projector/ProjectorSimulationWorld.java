@@ -1,9 +1,11 @@
 package com.science.gtnl.common.projector;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.block.Block;
+import net.minecraft.command.IEntitySelector;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EnumCreatureType;
 import net.minecraft.entity.player.EntityPlayer;
@@ -11,6 +13,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.IProgressUpdate;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.ChunkPosition;
@@ -23,11 +26,14 @@ import net.minecraft.world.WorldType;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraft.world.chunk.storage.IChunkLoader;
 import net.minecraft.world.storage.IPlayerFileData;
 import net.minecraft.world.storage.ISaveHandler;
 import net.minecraft.world.storage.WorldInfo;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
@@ -42,9 +48,13 @@ public class ProjectorSimulationWorld extends World {
 
     public int placed;
     public boolean outOfHeight;
-    public final LongOpenHashSet positions = new LongOpenHashSet();
+    public final ProjectorWalk walk = new ProjectorWalk(this);
     private boolean changed;
+    private LongOpenHashSet touched;
     private Chunk last;
+    private Long2ObjectLinkedOpenHashMap<Kept> kept;
+
+    private record Kept(Block block, int meta) {}
 
     public ProjectorSimulationWorld() {
         super(new EmptySaveHandler(), "GTNLProjectorSimulation", SETTINGS, new WorldProviderSurface(), new Profiler());
@@ -63,8 +73,70 @@ public class ProjectorSimulationWorld extends World {
 
     @Override
     public Chunk getChunkFromChunkCoords(int x, int z) {
-        if (last == null || last.xPosition != x || last.zPosition != z) last = super.getChunkFromChunkCoords(x, z);
-        return last;
+        // Two threads may read a finished structure at once.
+        Chunk chunk = last;
+        if (chunk == null || chunk.xPosition != x || chunk.zPosition != z)
+            last = chunk = super.getChunkFromChunkCoords(x, z);
+        return chunk;
+    }
+
+    // Other mods add checks to the game's own version, which a world of one owner does not need.
+    @Override
+    public Block getBlock(int x, int y, int z) {
+        ExtendedBlockStorage storage = storageAt(x, y, z);
+        return storage == null ? Blocks.air : storage.getBlockByExtId(x & 15, y & 15, z & 15);
+    }
+
+    @Override
+    public int getBlockMetadata(int x, int y, int z) {
+        ExtendedBlockStorage storage = storageAt(x, y, z);
+        return storage == null ? 0 : storage.getExtBlockMetadata(x & 15, y & 15, z & 15);
+    }
+
+    private ExtendedBlockStorage storageAt(int x, int y, int z) {
+        return y < 0 || y >= 256 ? null : getChunkFromChunkCoords(x >> 4, z >> 4).getBlockStorageArray()[y >> 4];
+    }
+
+    /**
+     * From now on {@link #isTouched} is only true for positions where a block changes, before that for all.
+     */
+    public void trackChanges(boolean track) {
+        touched = track ? new LongOpenHashSet() : null;
+    }
+
+    public boolean isTouched(long position) {
+        return touched == null || touched.contains(position);
+    }
+
+    /**
+     * Puts every block back that a structure check replaces. Some machines do that with parts of their structure once
+     * it is complete, and those are not what has to be built. What a check adds to empty places, such as water, stays.
+     */
+    public void keepingBlocks(Runnable check) {
+        Long2ObjectLinkedOpenHashMap<Kept> changes = kept = new Long2ObjectLinkedOpenHashMap<>();
+        try {
+            check.run();
+        } finally {
+            kept = null;
+            restore(changes);
+        }
+    }
+
+    private void restore(Long2ObjectLinkedOpenHashMap<Kept> changes) {
+        for (Long2ObjectMap.Entry<Kept> change : changes.long2ObjectEntrySet()) {
+            long position = change.getLongKey();
+            setBlock(
+                ProjectorPlan.unpackA(position),
+                ProjectorPlan.unpackB(position),
+                ProjectorPlan.unpackC(position),
+                change.getValue().block,
+                change.getValue().meta,
+                2);
+        }
+    }
+
+    public List<Chunk> chunks() {
+        return new ArrayList<>(((ChunkStore) chunkProvider).loaded.values());
     }
 
     @Override
@@ -80,14 +152,20 @@ public class ProjectorSimulationWorld extends World {
             outOfHeight = true;
             return false;
         }
-        boolean wasAir = getBlock(x, y, z) == Blocks.air;
+        Block before = getBlock(x, y, z);
+        boolean wasAir = before == Blocks.air;
+        if (kept != null && !wasAir) {
+            int metaBefore = getBlockMetadata(x, y, z);
+            if (!before.hasTileEntity(metaBefore))
+                kept.putIfAbsent(ProjectorPlan.pack(x, y, z), new Kept(before, metaBefore));
+        }
         // Items place the flowing kind, but some machines accept only still lava.
         boolean result = super.setBlock(x, y, z, ProjectorBlocks.source(block), meta, flags);
         if (result) {
             changed = true;
+            walk.changed(x, y, z);
             if (wasAir != (block == Blocks.air)) placed += wasAir ? 1 : -1;
-            if (block == Blocks.air) positions.remove(ProjectorPlan.pack(x, y, z));
-            else positions.add(ProjectorPlan.pack(x, y, z));
+            if (touched != null) touched.add(ProjectorPlan.pack(x, y, z));
         }
         return result;
     }
@@ -95,8 +173,30 @@ public class ProjectorSimulationWorld extends World {
     @Override
     public boolean setBlockMetadataWithNotify(int x, int y, int z, int meta, int flags) {
         boolean result = super.setBlockMetadataWithNotify(x, y, z, meta, flags);
-        if (result) changed = true;
+        if (result) {
+            changed = true;
+            walk.changed(x, y, z);
+        }
         return result;
+    }
+
+    /**
+     * Copies the wanted blocks of one cube without telling their neighbours, because they stood like this before.
+     */
+    public void copyBlocks(ProjectorSimulationWorld from, int cubeX, int cubeY, int cubeZ, byte[] wanted) {
+        ExtendedBlockStorage source = from.getChunkFromChunkCoords(cubeX, cubeZ)
+            .getBlockStorageArray()[cubeY];
+        if (source == null) return;
+        ExtendedBlockStorage[] storages = getChunkFromChunkCoords(cubeX, cubeZ).getBlockStorageArray();
+        if (storages[cubeY] == null) storages[cubeY] = new ExtendedBlockStorage(cubeY << 4, false);
+        for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) {
+            if (wanted[ProjectorWalk.index(x, y, z)] == 0) continue;
+            Block block = source.getBlockByExtId(x, y, z);
+            if (block == Blocks.air) continue;
+            storages[cubeY].func_150818_a(x, y, z, block);
+            storages[cubeY].setExtBlockMetadata(x, y, z, source.getExtBlockMetadata(x, y, z));
+            placed++;
+        }
     }
 
     @Override
@@ -112,6 +212,13 @@ public class ProjectorSimulationWorld extends World {
     @Override
     public boolean spawnEntityInWorld(Entity entity) {
         return false;
+    }
+
+    // Items look for entities in the way before every block they place.
+    @Override
+    public List<Entity> getEntitiesWithinAABBExcludingEntity(Entity except, AxisAlignedBB box,
+        IEntitySelector selector) {
+        return new ArrayList<>(0);
     }
 
     @Override

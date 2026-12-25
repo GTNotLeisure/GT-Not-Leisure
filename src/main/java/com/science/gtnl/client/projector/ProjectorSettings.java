@@ -79,6 +79,21 @@ public class ProjectorSettings extends Flow {
             ProjectorGui.LANG + "controller_highlight_hint",
             () -> ClientConfig.projector.controllerHighlight,
             () -> ClientConfig.projector.controllerHighlight = !ClientConfig.projector.controllerHighlight);
+        // The HUD shows these settings too, but only the screen's preview has outlines.
+        if (onResetHud == null) {
+            toggleRow(
+                width,
+                ProjectorGui.LANG + "hatch_outlines",
+                "gtnl.gui.config.client.projector_hatch_outlines.tooltip",
+                () -> ClientConfig.projector.hatchOutlines,
+                () -> ClientConfig.projector.hatchOutlines = !ClientConfig.projector.hatchOutlines);
+            toggleRow(
+                width,
+                ProjectorGui.LANG + "outline_merge",
+                "gtnl.gui.config.client.projector_merge_outlines.tooltip",
+                () -> ClientConfig.projector.mergeOutlines,
+                () -> ClientConfig.projector.mergeOutlines = !ClientConfig.projector.mergeOutlines);
+        }
         String shake = "gtnl.gui.config.client.structure_landing_shake";
         toggleRow(
             width,

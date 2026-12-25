@@ -1,11 +1,13 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import net.minecraft.block.Block;
-import net.minecraft.tileentity.TileEntity;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -13,6 +15,7 @@ import com.gtnewhorizon.structurelib.StructureEvent.StructureElementVisitedEvent
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.packet.ProjectorHiddenResultPacket;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -24,6 +27,8 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 
 @EventBusSubscriber
 public class ProjectorCapture {
+
+    public static final int MAX_HIDDEN = 1 << 16;
 
     public record Result(LongOpenHashSet blocks, boolean formed) {}
 
@@ -38,20 +43,9 @@ public class ProjectorCapture {
     // Testing elements again is slow, so known positions are trusted; pass only ones already checked.
     public static Result of(World world, int x, int y, int z, LongSet known) {
         LongOpenHashSet blocks = new LongOpenHashSet();
-        Result nothing = new Result(blocks, false);
-        if (!world.blockExists(x, y, z) || StructureLibAPI.isInstrumentEnabled()) return nothing;
-        TileEntity tile = world.getTileEntity(x, y, z);
-        if (!(tile instanceof IGregTechTileEntity base)
-            || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)) return nothing;
-        ProjectorCapture capture = new ProjectorCapture(world);
-        StructureLibAPI.enableInstrument(capture);
-        try {
-            machine.checkStructure(true, base);
-        } catch (RuntimeException e) {
-            ScienceNotLeisure.LOG.debug("Projector capture of {} failed to finish", machine, e);
-        } finally {
-            StructureLibAPI.disableInstrument();
-        }
+        MTEMultiBlockBase machine = machineAt(world, x, y, z);
+        if (machine == null) return new Result(blocks, false);
+        ProjectorCapture capture = check(world, machine);
         blocks.add(CoordinatePacker.pack(x, y, z));
         blocks.ensureCapacity(capture.positions.size() + 1);
         boolean checkedAgain = false;
@@ -76,11 +70,60 @@ public class ProjectorCapture {
         if (!checkedAgain) return new Result(blocks, machine.mMachine);
         // Testing elements again registered hatches a second time; a clean check sets the machine right.
         try {
-            machine.checkStructure(true, base);
+            machine.checkStructure(true, machine.getBaseMetaTileEntity());
         } catch (RuntimeException e) {
             ScienceNotLeisure.LOG.debug("Projector capture of {} failed to reset", machine, e);
         }
         return new Result(blocks, machine.mMachine);
+    }
+
+    public static void answer(EntityPlayerMP player, int x, int y, int z) {
+        if (!(player.worldObj instanceof WorldServer world) || !world.blockExists(x, y, z)
+            || !world.getPlayerManager()
+                .isPlayerWatchingChunk(player, x >> 4, z >> 4)
+            || !ProjectorServer.HIDDEN.pass(player.getUniqueID())) return;
+        long[] positions = hidden(world, x, y, z).toLongArray();
+        if (positions.length > MAX_HIDDEN) positions = Arrays.copyOf(positions, MAX_HIDDEN);
+        if (positions.length > 0)
+            ScienceNotLeisure.network.sendTo(new ProjectorHiddenResultPacket(x, y, z, positions), player);
+    }
+
+    // Where a formed machine wants nothing, or the block that draws its animation, instead of what was built there.
+    public static LongOpenHashSet hidden(World world, int x, int y, int z) {
+        LongOpenHashSet hidden = new LongOpenHashSet();
+        MTEMultiBlockBase machine = machineAt(world, x, y, z);
+        if (machine == null || !machine.mMachine) return hidden;
+        ProjectorCapture capture = check(world, machine);
+        for (int i = 0; machine.mMachine && i < capture.positions.size(); i++) {
+            long position = capture.positions.getLong(i);
+            int px = CoordinatePacker.unpackX(position), py = CoordinatePacker.unpackY(position),
+                pz = CoordinatePacker.unpackZ(position);
+            if (py >= 0 && py <= 255
+                && world.blockExists(px, py, pz)
+                && (world.isAirBlock(px, py, pz)
+                    || ProjectorBlocks.isUnbreakable(world, world.getBlock(px, py, pz), px, py, pz))
+                && passes(capture.elements.get(i), machine, world, px, py, pz)) hidden.add(position);
+        }
+        return hidden;
+    }
+
+    private static MTEMultiBlockBase machineAt(World world, int x, int y, int z) {
+        return world.blockExists(x, y, z) && !StructureLibAPI.isInstrumentEnabled()
+            && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity base
+            && base.getMetaTileEntity() instanceof MTEMultiBlockBase machine ? machine : null;
+    }
+
+    private static ProjectorCapture check(World world, MTEMultiBlockBase machine) {
+        ProjectorCapture capture = new ProjectorCapture(world);
+        StructureLibAPI.enableInstrument(capture);
+        try {
+            machine.checkStructure(true, machine.getBaseMetaTileEntity());
+        } catch (RuntimeException e) {
+            ScienceNotLeisure.LOG.debug("Projector capture of {} failed to finish", machine, e);
+        } finally {
+            StructureLibAPI.disableInstrument();
+        }
+        return capture;
     }
 
     private static boolean passes(IStructureElement<Object> element, Object machine, World world, int x, int y, int z) {

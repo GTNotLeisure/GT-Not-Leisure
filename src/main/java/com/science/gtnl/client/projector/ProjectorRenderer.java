@@ -60,6 +60,7 @@ public class ProjectorRenderer {
     private static boolean translucent;
     private static final Map<FxBlockMesh.Section, Boolean> TRANSLUCENT = new IdentityHashMap<>();
     private static int[] bounds = new int[6], rotation;
+    private static boolean[] missing = {};
     private static int outlineList, outlineAccent;
     private static boolean outlineController;
     private static int checkRevision = -1, wrongRevision = -1, wrongList, focusList;
@@ -88,6 +89,7 @@ public class ProjectorRenderer {
     public static void texturesReloaded(TextureStitchEvent.Post event) {
         if (event.map.getTextureType() != 0) return;
         release();
+        ProjectorMesh.releaseAll();
     }
 
     @SubscribeEvent
@@ -237,9 +239,9 @@ public class ProjectorRenderer {
         while (GHOSTS.size() < meshes) GHOSTS.add(new ProjectorMesh());
         while (GHOSTS.size() > meshes) GHOSTS.remove(GHOSTS.size() - 1)
             .release();
-        int[][] positions = structure.simulationPositions();
+        FxBlockMesh whole = ProjectorMesh.of(structure);
         for (FxBlockMesh mesh : GHOSTS) {
-            if (mesh.prepare(structure, structure.world, positions[0], positions[1], positions[2])) {
+            if (mesh.slice(whole)) {
                 checkRevision = -1;
                 TRANSLUCENT.clear();
             }
@@ -250,19 +252,15 @@ public class ProjectorRenderer {
             checkRevision = -1;
         } else if (check.revision != checkRevision) {
             checkRevision = check.revision;
+            if (missing.length != structure.size) missing = new boolean[structure.size];
             for (int copy = 0; copy < meshes; copy++) {
                 FxBlockMesh mesh = GHOSTS.get(copy);
-                boolean[] missing = mesh.view.shown;
-                boolean changed = missing == null;
-                if (changed) missing = new boolean[structure.size];
                 int first = copy * check.site.perCopy;
                 for (int cell = 0; cell < structure.size; cell++) {
                     byte state = check.status[first + cell];
-                    boolean show = state == ProjectorSite.MISSING || state == ProjectorSite.UNKNOWN;
-                    changed |= missing[cell] != show;
-                    missing[cell] = show;
+                    missing[cell] = state == ProjectorSite.MISSING || state == ProjectorSite.UNKNOWN;
                 }
-                if (changed) mesh.show(missing);
+                mesh.show(missing);
             }
         }
         long deadline = System.nanoTime() + COMPILE_NANOS;
@@ -346,16 +344,11 @@ public class ProjectorRenderer {
             GL11.glTranslated(offsets[offset] + 0.5, offsets[offset + 1] + 0.5, offsets[offset + 2] + 0.5);
             GL11.glMultMatrix(MATRIX);
             GL11.glTranslatef(-structure.originX - 0.5f, -structure.originY - 0.5f, -structure.originZ - 0.5f);
+            FxBlockMesh mesh = GHOSTS.get(difference ? copy : 0);
             if (views != null) {
                 Predicate<FxBlockMesh.Section> test = views.get(copy);
-                GHOSTS.get(difference ? copy : 0)
-                    .draw(section -> test.test(section) && visible.add(section));
-            } else {
-                for (int i = 0; i < visible.size(); i++) {
-                    FxBlockMesh.Section section = visible.get(i);
-                    if (!alpha || needsAlpha(section)) GL11.glCallList(section.list);
-                }
-            }
+                mesh.draw(section -> test.test(section) && visible.add(section));
+            } else mesh.draw(visible, section -> !alpha || needsAlpha(section));
             GL11.glPopMatrix();
         }
     }

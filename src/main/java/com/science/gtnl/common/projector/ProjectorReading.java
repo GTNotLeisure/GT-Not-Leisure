@@ -15,7 +15,10 @@ import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.IChatComponent;
+import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -353,10 +356,15 @@ public class ProjectorReading {
             && alignment.getExtendedFacing() == reading.facing;
     }
 
-    private static String describe(TreeMap<String, Integer> channels) {
-        if (channels.isEmpty()) return "-";
-        List<String> parts = new ArrayList<>();
-        for (Map.Entry<String, Integer> entry : channels.entrySet()) parts.add(entry.getKey() + "=" + entry.getValue());
-        return String.join(", ", parts);
+    private static IChatComponent describe(TreeMap<String, Integer> channels) {
+        IChatComponent listed = null;
+        for (Map.Entry<String, Integer> entry : channels.entrySet()) {
+            String key = "gtnl.projector.channel." + entry.getKey();
+            IChatComponent part = StatCollector.canTranslate(key) ? new ChatComponentTranslation(key)
+                : new ChatComponentText(entry.getKey());
+            part.appendText(" " + entry.getValue());
+            listed = listed == null ? part : new ChatComponentTranslation("gtnl.projector.gui.list", listed, part);
+        }
+        return listed == null ? new ChatComponentTranslation(ProjectorServer.LANG + "read_none") : listed;
     }
 }

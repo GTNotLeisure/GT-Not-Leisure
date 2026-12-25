@@ -22,7 +22,7 @@ public enum Mixins implements IMixins {
     GREGTECH_EARLY(Side.COMMON, "gregtech.AccessorMTETieredMachineBlock", "gregtech.AccessorEyeOfHarmonyRecipe",
         "gregtech.AccessorGTRecipe", "gregtech.AccessorGTRecipeBuilder", "gregtech.AccessorGTRecipeWithAlt",
         "gregtech.MixinGTRecipe", "gregtech.AccessorGTLanguageManager", "gregtech.AccessorMTEHatch",
-        "gregtech.AccessorPositionedStructureError", "gregtech.AccessorProcessingLogic",
+        "gregtech.AccessorPositionedStructureError", "gregtech.AccessorLangText", "gregtech.AccessorProcessingLogic",
         "gregtech.AccessorRecipeDisplayInfo", "gregtech.AccessorCommonMetaTileEntity",
         "gregtech.MixinBaseMetaTileEntity", "gregtech.MixinCommonMetaTileEntity", "gregtech.MixinMetaTileEntity",
         "gregtech.assLineRemover.MixinGTMod", "gregtech.assLineRemover.MixinGTRecipeBuilder",
@@ -129,6 +129,13 @@ public enum Mixins implements IMixins {
     PROJECTOR_HELD_SYNC(new MixinBuilder("Projector holds block sync while the build animation plays")
         .addCommonMixins("minecraft.MixinPlayerManagerProjector")
         .setPhase(Phase.EARLY)),
+
+    PROJECTOR_WALK(new MixinBuilder("Projector simulation passes the blocks that stand already")
+        .addCommonMixins(
+            "gregtech.MixinMTEMultiBlockBaseSimulated",
+            "structureLib.MixinStructureUtility",
+            "structureLib.MixinSurvivalBuildStructureWalker")
+        .setPhase(Phase.LATE)),
 
     PROJECTOR_LIGHT(new MixinBuilder("Projector works out the light once its blocks stand")
         .addCommonMixins("minecraft.MixinWorldProjectorLight")

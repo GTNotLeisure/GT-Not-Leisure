@@ -2,6 +2,7 @@ package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +10,8 @@ import java.util.Map;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import com.gtnewhorizon.gtnhlib.util.map.ItemStackMap;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
@@ -17,6 +20,7 @@ import com.science.gtnl.common.projector.ProjectorStructure.Material;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -25,16 +29,32 @@ public class ProjectorPlanApplier {
 
     private final ProjectorSimulation simulation;
     private final ProjectorSimulationWorld world;
-    private final Map<IStructureElement<Object>, Boolean> anyMeta = new IdentityHashMap<>();
     private final int[] relative = new int[3];
     private Map.Entry<Long, String>[] cellChoices;
     private Long2IntOpenHashMap hatches;
     private long[] hatchSpots;
-    private LongArrayList optional;
-    private long[] cells;
-    private boolean measured;
+    private LongArrayList optional, cells;
+    private List<List<Chunk>> rows;
+    private int merged;
+    private Kind last;
+    private final Map<IStructureElement<Object>, Kind> kinds = new IdentityHashMap<>();
+    private boolean listed, measured;
     private ItemStackMap<Tally> totals;
+    private final Map<Block, Int2ObjectOpenHashMap<Tally>> tallies = new IdentityHashMap<>();
     private ProjectorStructure structure;
+
+    private static class Kind {
+
+        private final IStructureElement<Object> element;
+        private final int slot, choice;
+        private Boolean anyMeta;
+
+        private Kind(IStructureElement<Object> element, Integer slot, Integer choice) {
+            this.element = element;
+            this.slot = slot == null ? -1 : slot;
+            this.choice = choice == null ? -1 : choice;
+        }
+    }
 
     public ProjectorPlanApplier(ProjectorSimulation simulation) {
         this.simulation = simulation;
@@ -43,16 +63,16 @@ public class ProjectorPlanApplier {
 
     public boolean applyChoices(long deadline) {
         return simulation.settings.choices()
-            .isEmpty() || simulation.pass(simulation.spots.length, this::applyChoice, deadline);
+            .isEmpty() || simulation.pass(simulation.spots.size(), this::applyChoice, deadline);
     }
 
     private boolean applyChoice(int index) {
-        Choice choice = simulation.choiceFor(simulation.spotElements.get(index));
+        Choice choice = simulation.choiceFor(simulation.spots.elements.get(index));
         String key = choice == null ? null
             : simulation.settings.choices()
                 .get(choice.key());
         if (key == null) return false;
-        replace(choice, key, simulation.spots[index]);
+        replace(choice, key, simulation.spots.positions.getLong(index));
         return true;
     }
 
@@ -64,7 +84,7 @@ public class ProjectorPlanApplier {
         return simulation.pass(cellChoices.length, index -> {
             Map.Entry<Long, String> entry = cellChoices[index];
             long position = toWorld(entry.getKey());
-            Choice choice = simulation.choiceFor(simulation.elements.get(position));
+            Choice choice = simulation.choiceFor(simulation.spots.at(position));
             if (choice != null) replace(choice, entry.getValue(), position);
             return true;
         }, deadline);
@@ -94,7 +114,7 @@ public class ProjectorPlanApplier {
 
     private boolean applyHatch(int index) {
         long position = hatchSpots[index];
-        IStructureElement<Object> element = simulation.elements.get(position);
+        IStructureElement<Object> element = simulation.spots.at(position);
         Integer slot = element == null ? null : simulation.slotOfElement.get(element);
         int id = hatches.get(position);
         if (slot == null || slot < 0
@@ -105,6 +125,9 @@ public class ProjectorPlanApplier {
             z = ProjectorPlan.unpackC(position);
         world.setBlockToAir(x, y, z);
         simulation.placeMachine(id, x, y, z);
+        // The check gives the hatch the texture of its casing. Nothing else does that for a machine that is not
+        // checked.
+        if (simulation.isTooBig()) simulation.checks(element, x, y, z);
         return true;
     }
 
@@ -114,33 +137,38 @@ public class ProjectorPlanApplier {
             relative);
         return ProjectorPlan.pack(
             relative[0] + ProjectorSimulation.CONTROLLER_X,
-            relative[1] + ProjectorSimulation.CONTROLLER_Y,
+            relative[1] + simulation.controllerY,
             relative[2] + ProjectorSimulation.CONTROLLER_Z);
     }
 
     public ProjectorStructure collect(long deadline) {
-        if (cells == null) {
+        if (!listed) {
             if (optional == null) {
                 world.dropRemovedTileEntities();
                 simulation.emptyCells.clear();
                 optional = new LongArrayList();
             }
-            if (!simulation.pass(simulation.spots.length, this::findEmpty, deadline)) return null;
-            optional.addAll(world.positions);
-            cells = optional.toLongArray();
-            Arrays.sort(cells);
+            if (rows == null) {
+                if (!simulation.pass(simulation.spots.size(), this::findEmpty, deadline)) return null;
+                optional.sort(null);
+                rows = rows(world.chunks());
+                cells = new LongArrayList(world.placed + optional.size());
+            }
+            if (!simulation.pass(rows.size() * 16, this::findBlocks, deadline)) return null;
+            mergeUntil(Long.MAX_VALUE);
+            listed = true;
             int[] bounds = simulation.bounds;
             Arrays.fill(bounds, 0, 3, Integer.MAX_VALUE);
             Arrays.fill(bounds, 3, 6, Integer.MIN_VALUE);
         }
         if (!measured) {
-            if (!simulation.pass(cells.length, this::measure, deadline)) return null;
-            if (cells.length == 0) Arrays.fill(simulation.bounds, 0);
+            if (!simulation.pass(cells.size(), this::measure, deadline)) return null;
+            if (cells.isEmpty()) Arrays.fill(simulation.bounds, 0);
             measured = true;
             totals = new ItemStackMap<>(false);
-            structure = new ProjectorStructure(simulation, cells.length);
+            structure = new ProjectorStructure(simulation, cells.size());
         }
-        if (!simulation.pass(cells.length, this::read, deadline)) return null;
+        if (!simulation.pass(cells.size(), this::read, deadline)) return null;
         List<Material> materials = new ArrayList<>();
         for (Tally tally : totals.values()) materials.add(new Material(tally.stack, tally.count));
         materials.sort((first, second) -> Integer.compare(second.count(), first.count()));
@@ -149,11 +177,12 @@ public class ProjectorPlanApplier {
     }
 
     private boolean findEmpty(int index) {
-        long position = simulation.spots[index];
+        long position = simulation.spots.positions.getLong(index);
+        if (!simulation.airSpots.get(index) && !world.isTouched(position)) return false;
         int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
             z = ProjectorPlan.unpackC(position);
         if (!world.isAirBlock(x, y, z)) return false;
-        IStructureElement<Object> element = simulation.spotElements.get(index);
+        IStructureElement<Object> element = simulation.spots.elements.get(index);
         boolean empty = simulation.checks(element, x, y, z);
         if (empty && simulation.choiceFor(element) == null) {
             simulation.emptyCells.add(simulation.relativePosition(x, y, z));
@@ -166,8 +195,54 @@ public class ProjectorPlanApplier {
         return false;
     }
 
+    private static List<List<Chunk>> rows(List<Chunk> chunks) {
+        chunks.sort(Comparator.comparingLong(chunk -> ProjectorPlan.pack(chunk.xPosition, 0, chunk.zPosition)));
+        List<List<Chunk>> rows = new ArrayList<>();
+        for (Chunk chunk : chunks) {
+            if (rows.isEmpty() || rows.get(rows.size() - 1)
+                .get(0).xPosition != chunk.xPosition) rows.add(new ArrayList<>());
+            rows.get(rows.size() - 1)
+                .add(chunk);
+        }
+        return rows;
+    }
+
+    // One plane of blocks with the same x, from low to high packed positions, so that nothing has to be sorted.
+    private boolean findBlocks(int plane) {
+        List<Chunk> row = rows.get(plane >> 4);
+        int x = plane & 15;
+        for (int cube = 0; cube < 16; cube++) {
+            boolean empty = true;
+            for (int i = 0; empty && i < row.size(); i++) empty = isEmpty(row.get(i), cube);
+            if (empty) continue;
+            for (int y = 0; y < 16; y++) {
+                for (int i = 0; i < row.size(); i++) {
+                    Chunk chunk = row.get(i);
+                    if (isEmpty(chunk, cube)) continue;
+                    ExtendedBlockStorage storage = chunk.getBlockStorageArray()[cube];
+                    long first = ProjectorPlan.pack(chunk.xPosition << 4 | x, cube << 4 | y, chunk.zPosition << 4);
+                    for (int z = 0; z < 16; z++) {
+                        if (storage.getBlockByExtId(x, y, z) == Blocks.air) continue;
+                        mergeUntil(first | z);
+                        cells.add(first | z);
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isEmpty(Chunk chunk, int cube) {
+        ExtendedBlockStorage storage = chunk.getBlockStorageArray()[cube];
+        return storage == null || storage.isEmpty();
+    }
+
+    private void mergeUntil(long position) {
+        while (merged < optional.size() && optional.getLong(merged) < position) cells.add(optional.getLong(merged++));
+    }
+
     private boolean measure(int index) {
-        long cell = cells[index];
+        long cell = cells.getLong(index);
         simulation
             .relative(ProjectorPlan.unpackA(cell), ProjectorPlan.unpackB(cell), ProjectorPlan.unpackC(cell), relative);
         int[] bounds = simulation.bounds;
@@ -179,30 +254,35 @@ public class ProjectorPlanApplier {
     }
 
     private boolean read(int index) {
-        long cell = cells[index];
+        long cell = cells.getLong(index);
         int x = ProjectorPlan.unpackA(cell), y = ProjectorPlan.unpackB(cell), z = ProjectorPlan.unpackC(cell);
         simulation.relative(x, y, z, relative);
         Block block = world.getBlock(x, y, z);
         int meta = world.getBlockMetadata(x, y, z), id = 0, front = -1;
-        if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) {
+        if (block.hasTileEntity(meta) && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) {
             id = tile.getMetaTileID();
             if (id > 0) front = tile.getFrontFacing()
                 .ordinal();
         }
-        IStructureElement<Object> element = simulation.elements.get(cell);
-        Integer slot = element == null ? null : simulation.slotOfElement.get(element);
-        Integer choice = element == null ? null : simulation.choiceOfElement.get(element);
-        ItemStack item = id > 0 ? ProjectorMachines.stackOf(id)
-            : block == Blocks.air ? null : simulation.itemOf(block, meta, x, y, z);
-        if (item != null && StructurePlaceLayers.of(item.getItem()) != StructurePlaceLayers.FLUID) {
-            Tally tally = totals.computeIfAbsent(item, Tally::new);
-            tally.count++;
+        Kind kind = kindOf(simulation.spots.at(x, y, z));
+        Tally tally = id > 0 || block == Blocks.air ? null
+            : tallies.computeIfAbsent(block, key -> new Int2ObjectOpenHashMap<>())
+                .get(ProjectorStructure.damageOf(world, block, meta, x, y, z));
+        ItemStack item = tally != null ? tally.stack
+            : id > 0 ? ProjectorMachines.stackOf(id)
+                : block == Blocks.air ? null : simulation.itemOf(block, meta, x, y, z);
+        if (tally == null && item != null && StructurePlaceLayers.of(item.getItem()) != StructurePlaceLayers.FLUID) {
+            tally = totals.computeIfAbsent(item, Tally::new);
             item = tally.stack;
+            if (id == 0) tallies.get(block)
+                .put(item.getItemDamage(), tally);
         }
-        int known = anyMeta.size();
-        int shownMeta = id == 0 && element != null && block != Blocks.air && acceptsAnyMeta(element, x, y, z)
+        if (tally != null) tally.count++;
+        boolean known = kind == null || kind.anyMeta != null;
+        int shownMeta = id == 0 && kind != null && block != Blocks.air && acceptsAnyMeta(kind, x, y, z)
             ? ProjectorStructure.ANY_META
             : meta;
+        structure.stand(index, x, y, z);
         structure.set(
             index,
             relative[0],
@@ -212,24 +292,31 @@ public class ProjectorPlanApplier {
             shownMeta,
             id,
             front,
-            slot == null ? -1 : slot,
-            choice == null ? -1 : choice,
+            kind == null ? -1 : kind.slot,
+            kind == null ? -1 : kind.choice,
             item);
-        return anyMeta.size() != known;
+        return !known;
     }
 
-    private boolean acceptsAnyMeta(IStructureElement<Object> element, int x, int y, int z) {
-        Boolean known = anyMeta.get(element);
-        if (known != null) return known;
+    private Kind kindOf(IStructureElement<Object> element) {
+        if (element == null) return null;
+        if (last == null || last.element != element) last = kinds.computeIfAbsent(
+            element,
+            key -> new Kind(key, simulation.slotOfElement.get(key), simulation.choiceOfElement.get(key)));
+        return last;
+    }
+
+    private boolean acceptsAnyMeta(Kind kind, int x, int y, int z) {
+        if (kind.anyMeta != null) return kind.anyMeta;
         int meta = world.getBlockMetadata(x, y, z);
         boolean any = world.getTileEntity(x, y, z) == null;
         for (int other = 0; any && other < 16; other++) {
             if (other == meta) continue;
             world.setBlockMetadataWithNotify(x, y, z, other, 2);
-            any = simulation.checks(element, x, y, z);
+            any = simulation.checks(kind.element, x, y, z);
         }
         world.setBlockMetadataWithNotify(x, y, z, meta, 2);
-        anyMeta.put(element, any);
+        kind.anyMeta = any;
         return any;
     }
 

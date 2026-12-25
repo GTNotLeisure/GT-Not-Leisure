@@ -1,12 +1,11 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
+import net.minecraft.block.Block;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 
@@ -18,21 +17,53 @@ import com.gtnewhorizon.structurelib.structure.IStructureElement.BlocksToPlace;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 
 public class ProjectorChoiceProbe {
 
     public static final int MAX_OPTIONS = 64, MAX_CHANNEL_PROBE = 64, CHANNEL_PROBE_MISSES = 4;
+    private static final int MAX_BASES = 16;
 
     private final ProjectorSimulation simulation;
     private final ProjectorSimulationWorld world;
-    private final Map<IStructureElement<Object>, Long> any = new IdentityHashMap<>(), placed = new IdentityHashMap<>();
-    private final Set<IStructureElement<Object>> empty = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final List<IStructureElement<Object>> order = new ArrayList<>();
+    private final Map<IStructureElement<Object>, Kind> kinds = new IdentityHashMap<>();
+    private final List<Kind> order = new ArrayList<>();
     private final AutoPlaceEnvironment placement;
-    private boolean scanned;
+    private Kind last;
+    private boolean started, scanned;
+
+    /** An element with the first position it was found at, and the first of every other block there. */
+    private static class Kind {
+
+        private final IStructureElement<Object> element;
+        private final long any;
+        private final List<Block> blocks = new ArrayList<>();
+        private final IntArrayList metas = new IntArrayList();
+        private final LongArrayList accepted = new LongArrayList(), refused = new LongArrayList();
+        private Block lastBlock;
+        private int lastMeta;
+        private boolean empty;
+
+        private Kind(IStructureElement<Object> element, long any) {
+            this.element = element;
+            this.any = any;
+        }
+
+        private boolean isNew(Block block, int meta) {
+            if (block == lastBlock && meta == lastMeta) return false;
+            lastBlock = block;
+            lastMeta = meta;
+            for (int i = 0; i < blocks.size(); i++) {
+                if (blocks.get(i) == block && metas.getInt(i) == meta) return false;
+            }
+            if (blocks.size() >= MAX_BASES) return false;
+            blocks.add(block);
+            metas.add(meta);
+            return true;
+        }
+    }
 
     public ProjectorChoiceProbe(ProjectorSimulation simulation) {
         this.simulation = simulation;
@@ -41,42 +72,64 @@ public class ProjectorChoiceProbe {
     }
 
     public boolean findChoices(long deadline) {
-        if (!scanned) scanned = simulation.pass(simulation.spots.length, this::scan, deadline);
+        if (!started) {
+            started = true;
+            simulation.airSpots.clear();
+            world.trackChanges(true);
+        }
+        if (!scanned) scanned = simulation.pass(simulation.spots.size(), this::scan, deadline);
         return scanned && simulation.pass(order.size(), this::find, deadline);
     }
 
     private boolean scan(int index) {
-        IStructureElement<Object> element = simulation.spotElements.get(index);
-        long position = simulation.spots[index];
+        IStructureElement<Object> element = simulation.spots.elements.get(index);
+        long position = simulation.spots.positions.getLong(index);
         int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
             z = ProjectorPlan.unpackC(position);
-        if (any.putIfAbsent(element, position) == null) order.add(element);
-        if (world.isAirBlock(x, y, z)) {
-            if (simulation.checks(element, x, y, z)) empty.add(element);
-        } else if (!(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity)) {
-            placed.putIfAbsent(element, position);
+        if (last == null || last.element != element) {
+            last = kinds.get(element);
+            if (last == null) {
+                last = new Kind(element, position);
+                kinds.put(element, last);
+                order.add(last);
+            }
         }
+        Block block = world.getBlock(x, y, z);
+        if (block.isAir(world, x, y, z)) {
+            simulation.airSpots.set(index);
+            if (simulation.checks(element, x, y, z)) last.empty = true;
+        } else if (last.isNew(block, world.getBlockMetadata(x, y, z))
+            && !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity)) {
+                // Where two pieces overlap, a block may stand that belongs to the other one.
+                (simulation.checks(element, x, y, z) ? last.accepted : last.refused).add(position);
+            }
         return false;
     }
 
     private boolean find(int index) {
-        IStructureElement<Object> element = order.get(index);
-        Choice choice = choiceOf(element, any.get(element), placed.get(element), empty.contains(element));
+        Kind kind = order.get(index);
+        Choice choice = choiceOf(kind);
         if (choice != null) {
-            simulation.choiceOfElement.put(element, simulation.choices.size());
+            simulation.choiceOfElement.put(kind.element, simulation.choices.size());
             simulation.choices.add(choice);
         }
         return true;
     }
 
-    private Choice choiceOf(IStructureElement<Object> element, long position, Long basePosition, boolean air) {
-        int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
-            z = ProjectorPlan.unpackC(position);
+    private Choice choiceOf(Kind kind) {
+        IStructureElement<Object> element = kind.element;
+        int x = ProjectorPlan.unpackA(kind.any), y = ProjectorPlan.unpackB(kind.any),
+            z = ProjectorPlan.unpackC(kind.any);
+        boolean air = kind.empty;
         ItemStack base = null;
-        if (basePosition != null) {
-            int bx = ProjectorPlan.unpackA(basePosition), by = ProjectorPlan.unpackB(basePosition),
-                bz = ProjectorPlan.unpackC(basePosition);
-            base = simulation.itemOf(world.getBlock(bx, by, bz), world.getBlockMetadata(bx, by, bz), bx, by, bz);
+        for (long position : kind.accepted.isEmpty() ? kind.refused : kind.accepted) {
+            ItemStack item = itemAt(position);
+            // An element may take one coil and casings in all other places.
+            if (channelOf(element, item) != null) {
+                base = item;
+                break;
+            }
+            if (base == null) base = item;
         }
         String channel = channelOf(element, base);
         if (channel != null) return channelChoice(element, x, y, z, base, air, channel);
@@ -89,6 +142,12 @@ public class ProjectorChoiceProbe {
         }
         if (blocks.size() < 2 && !(air && !blocks.isEmpty())) return null;
         return Choice.of(base, blocks, air, null, new int[0]);
+    }
+
+    private ItemStack itemAt(long position) {
+        int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
+            z = ProjectorPlan.unpackC(position);
+        return simulation.itemOf(world.getBlock(x, y, z), world.getBlockMetadata(x, y, z), x, y, z);
     }
 
     // Other machines share channels such as machine_casing, so read the tiers from this element alone.
@@ -115,7 +174,7 @@ public class ProjectorChoiceProbe {
 
     private List<ItemStack> placeable(IStructureElement<Object> element, int x, int y, int z, ItemStack probe) {
         List<ItemStack> blocks = new ArrayList<>();
-        if (simulation.machine instanceof MTEMultiBlockBase multiblock) multiblock.clearHatches();
+        simulation.clearHatches();
         BlocksToPlace offered;
         try {
             offered = element.getBlocksToPlace(simulation.machine, world, x, y, z, probe, placement);

@@ -22,6 +22,7 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 
 public class ProjectorBlocks {
 
@@ -59,7 +60,8 @@ public class ProjectorBlocks {
         if (denied != ProjectorBuilder.CLEARED) return denied;
         if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != meta
             || block.hasTileEntity(meta) && world.getTileEntity(x, y, z) != tile) return ProjectorBuilder.REFUSED;
-        boolean capture = deferred != null && tile == null;
+        // A controller may put blocks back while it goes.
+        boolean capture = deferred != null && (tile == null || isMultiblock(tile));
         int first = world.capturedBlockSnapshots.size();
         world.captureBlockSnapshots = capture;
         try {
@@ -171,6 +173,10 @@ public class ProjectorBlocks {
 
     public static boolean isProtected(TileEntity tile) {
         return tile != null;
+    }
+
+    private static boolean isMultiblock(TileEntity tile) {
+        return tile instanceof IGregTechTileEntity base && base.getMetaTileEntity() instanceof MTEMultiBlockBase;
     }
 
     public static void face(IGregTechTileEntity tile, ExtendedFacing facing) {

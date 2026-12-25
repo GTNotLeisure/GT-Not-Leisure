@@ -2,9 +2,11 @@ package com.science.gtnl.client.projector;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
 
+import com.gtnllib.client.fx.world.FxBlockCells;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorSimulation;
 import com.science.gtnl.common.projector.ProjectorStructure;
@@ -15,21 +17,16 @@ import cpw.mods.fml.relauncher.SideOnly;
 @SideOnly(Side.CLIENT)
 public class ProjectorStructures {
 
-    public static final long STEP_NANOS = 8_000_000L;
-    private static final int CACHED = 4, QUEUED = 3, UNWANTED_TICKS = 10;
-    private static final Map<ProjectorPlan.Settings, ProjectorStructure> CACHE = new LinkedHashMap<>(8, 0.75f, true) {
-
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<ProjectorPlan.Settings, ProjectorStructure> eldest) {
-            return size() > CACHED;
-        }
-    };
+    private static final long TICK_NANOS = 8_000_000L, FRAME_NANOS = 12_000_000L;
+    private static final int QUEUED = 3, UNWANTED_TICKS = 10, MANY_BLOCKS = 20_000;
+    private static final Map<ProjectorPlan.Settings, ProjectorStructure> CACHE = new ProjectorSimulation.Results();
     private static final Deque<ProjectorPlan.Settings> QUEUE = new ArrayDeque<>();
     private static ProjectorSimulation running;
+    private static CompletableFuture<FxBlockCells> runningCells;
     private static int unwantedTicks;
     private static ProjectorPlan.Settings lastAsked;
     private static ProjectorStructure lastFound;
-    private static boolean askedThisTick;
+    private static boolean askedThisTick, steppedInFrame;
 
     private ProjectorStructures() {}
 
@@ -66,19 +63,51 @@ public class ProjectorStructures {
 
     public static void tick() {
         askedThisTick = false;
-        if (running != null && ++unwantedTicks > UNWANTED_TICKS && !QUEUE.isEmpty()) running = null;
+        if (running != null && ++unwantedTicks > UNWANTED_TICKS && !QUEUE.isEmpty()) stop();
+        if (!steppedInFrame) step(TICK_NANOS);
+        steppedInFrame = false;
+    }
+
+    // For a screen that waits for its structure: it leaves a frame more time than the game does.
+    public static void stepFrame() {
+        steppedInFrame = true;
+        step(FRAME_NANOS);
+    }
+
+    private static void step(long budgetNanos) {
         if (running == null) {
             unwantedTicks = 0;
             ProjectorPlan.Settings next = QUEUE.pollLast();
             if (next == null) return;
-            running = new ProjectorSimulation(next, ProjectorSimulation.ROUND_BUDGET);
+            running = new ProjectorSimulation(
+                next,
+                ProjectorSimulation.ROUND_BUDGET,
+                ProjectorSimulation.PREVIEW_BLOCKS);
         }
-        if (running.step(STEP_NANOS)) {
-            CACHE.put(running.settings, running.result());
-            ProjectorSimulation.share(running.result());
-            lastAsked = null;
-            running = null;
+        if (runningCells == null) {
+            if (!running.step(budgetNanos)) return;
+            ProjectorStructure result = running.result();
+            FxBlockCells before = ProjectorMesh.lastCells(result.settings.machine());
+            // Sorting a big structure into the cubes of its mesh would hold up a frame.
+            runningCells = CompletableFuture.supplyAsync(() -> {
+                FxBlockCells cells = ProjectorMesh.cellsOf(result);
+                if (before != null) cells.compare(before);
+                cells.findEnclosed();
+                return cells;
+            }, result.size > MANY_BLOCKS ? ForkJoinPool.commonPool() : Runnable::run);
         }
+        if (!runningCells.isDone()) return;
+        ProjectorStructure result = running.result();
+        ProjectorMesh.offer(result, runningCells.join());
+        CACHE.put(running.settings, result);
+        ProjectorSimulation.share(result);
+        lastAsked = null;
+        stop();
+    }
+
+    private static void stop() {
+        running = null;
+        runningCells = null;
     }
 
     public static void clear() {
@@ -86,6 +115,6 @@ public class ProjectorStructures {
         lastAsked = null;
         lastFound = null;
         QUEUE.clear();
-        running = null;
+        stop();
     }
 }

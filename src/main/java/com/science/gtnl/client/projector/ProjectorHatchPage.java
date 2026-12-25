@@ -5,14 +5,18 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.StatCollector;
@@ -27,6 +31,7 @@ import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
+import com.science.gtnl.common.projector.ProjectorStructure.Problem;
 import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ClientConfig.Projector.LayerStart;
 
@@ -67,6 +72,8 @@ public class ProjectorHatchPage {
     private int[] layers = new int[0];
     private HatchSlot groupedFor;
     private Map<Object, Map<String, List<Integer>>> grouped = Collections.emptyMap();
+    private ProjectorStructure missingIn;
+    private String missing = "";
 
     public static void forget() {
         REMEMBERED.clear();
@@ -129,8 +136,34 @@ public class ProjectorHatchPage {
         ProjectorStructure current = structure.get();
         if (current == null) return "";
         int cell = selected.getAsInt();
-        if (cell < 0) return StatCollector.translateToLocalFormatted(LANG + "hatch_hint", spots(current).length);
+        if (cell < 0) return StatCollector.translateToLocalFormatted(LANG + "spots", spots(current).length);
         return place(current, cell, "slot_place");
+    }
+
+    public boolean unselected() {
+        ProjectorStructure current = structure.get();
+        return current != null && selected.getAsInt() < 0 && spots(current).length > 0;
+    }
+
+    public String missingLine() {
+        ProjectorStructure current = structure.get();
+        if (current != missingIn) {
+            missingIn = current;
+            Set<String> names = new LinkedHashSet<>();
+            for (Problem problem : missingHatches()) names.add(problem.hatch());
+            missing = names.stream()
+                .reduce((first, next) -> StatCollector.translateToLocalFormatted(LANG + "list", first, next))
+                .map(all -> StatCollector.translateToLocalFormatted(LANG + "missing", all))
+                .orElse("");
+        }
+        return missing;
+    }
+
+    public List<Problem> missingHatches() {
+        ProjectorStructure current = structure.get();
+        List<Problem> hatches = new ArrayList<>();
+        if (current != null) for (Problem problem : current.problems) if (problem.hatch() != null) hatches.add(problem);
+        return hatches;
     }
 
     public String countLine() {
@@ -558,40 +591,53 @@ public class ProjectorHatchPage {
         if (position != index) setModel(current, selected.getAsInt(), choices.get(position));
     }
 
-    public List<Row> spotRows() {
+    public List<Row> spotRows(UnaryOperator<Row> header, int nameWidth) {
         List<Row> rows = new ArrayList<>();
         ProjectorStructure current = structure.get();
         if (current == null) return rows;
-        int cell = selected.getAsInt();
-        List<Integer> chosen = new ArrayList<>();
+        Map<String, List<Integer>> kinds = new LinkedHashMap<>();
+        int count = 0;
         for (int spot : spots(current)) {
-            if (working.hasHatch(current.positionOf(spot))) chosen.add(spot);
+            if (!working.hasHatch(current.positionOf(spot))) continue;
+            ItemStack item = current.items[spot];
+            kinds
+                .computeIfAbsent(
+                    item == null ? spotName(current, spot) : ProjectorPlan.blockKey(item),
+                    key -> new ArrayList<>())
+                .add(spot);
+            count++;
         }
-        rows.add(Row.header(StatCollector.translateToLocalFormatted(LANG + "chosen_slots", chosen.size())));
-        if (!chosen.isEmpty()) {
-            String resetHint = StatCollector.translateToLocal(LANG + "row_reset_hint");
-            for (int spot : chosen) {
-                ItemStack item = current.items[spot];
-                String name = item == null ? current.blocks[spot].getLocalizedName() : item.getDisplayName();
-                rows.add(
-                    Row.item(
-                        item,
-                        name,
-                        place(current, spot, "slot_place_short"),
-                        spot == cell,
-                        () -> select.accept(spot))
-                        .withTooltip(resetHint)
-                        .onRightClick(() -> put(current, spot, ProjectorPlan.CASING)));
-            }
-            rows.add(
-                Row.item(
-                    null,
-                    StatCollector.translateToLocal(LANG + "clear_hatches"),
-                    "",
-                    false,
-                    working::clearHatches));
-        }
+        Row title = Row.header(StatCollector.translateToLocalFormatted(LANG + "chosen_slots", count));
+        rows.add(count == 0 ? title : header.apply(title));
+        kinds.forEach((kind, cells) -> rows.add(kindRow(current, kind, cells, nameWidth)));
         return rows;
+    }
+
+    private Row kindRow(ProjectorStructure current, String kind, List<Integer> cells, int nameWidth) {
+        int first = cells.get(0);
+        ItemStack item = current.items[first];
+        String name = spotName(current, first);
+        if (cells.size() == 1) return spotRow(current, first, item, name, place(current, first, "slot_place_short"));
+        List<Row> places = new ArrayList<>();
+        for (int cell : cells) places.add(spotRow(current, cell, null, place(current, cell, "slot_place_short"), ""));
+        String count = StatCollector.translateToLocalFormatted(LANG + "same_hatches", cells.size());
+        String shown = ProjectorWidgets
+            .trim(name, nameWidth - Minecraft.getMinecraft().fontRenderer.getStringWidth(count));
+        return Row.dropdown(item, shown + count, "", cells.contains(selected.getAsInt()), places)
+            .keepOpen()
+            .withKey(kind)
+            .withTooltip(shown.equals(name) ? null : name);
+    }
+
+    private Row spotRow(ProjectorStructure current, int spot, ItemStack icon, String text, String detail) {
+        return Row.item(icon, text, detail, spot == selected.getAsInt(), () -> select.accept(spot))
+            .withTooltip(StatCollector.translateToLocal(LANG + "row_reset_hint"))
+            .onRightClick(() -> put(current, spot, ProjectorPlan.CASING));
+    }
+
+    private static String spotName(ProjectorStructure current, int spot) {
+        ItemStack item = current.items[spot];
+        return item == null ? current.blocks[spot].getLocalizedName() : item.getDisplayName();
     }
 
     private HatchSlot slot() {

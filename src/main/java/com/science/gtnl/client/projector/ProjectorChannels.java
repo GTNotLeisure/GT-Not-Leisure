@@ -42,6 +42,11 @@ public class ProjectorChannels {
         return description != null ? description : channel;
     }
 
+    public static String shortName(String channel) {
+        String key = "gtnl.projector.channel." + channel;
+        return StatCollector.canTranslate(key) ? StatCollector.translateToLocal(key) : title(channel);
+    }
+
     public static String title(String channel) {
         for (GTStructureChannels known : GTStructureChannels.values()) {
             if (!known.get()

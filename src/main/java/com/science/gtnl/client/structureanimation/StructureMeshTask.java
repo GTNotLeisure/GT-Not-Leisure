@@ -221,7 +221,6 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
         }
         FxBlockMesh mesh = new FxBlockMesh();
         mesh.prepare(mesh, copy, xs, ys, zs);
-        mesh.show(null);
         return mesh;
     }
 

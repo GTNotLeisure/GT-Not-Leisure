@@ -8,7 +8,6 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.overlay;
 import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -17,6 +16,7 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.api.widget.IWidget;
@@ -24,6 +24,7 @@ import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.widget.ParentWidget;
+import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnllib.gui.theme.ae2.AE2Draw;
 import com.gtnllib.gui.widget.AE2Button;
@@ -33,7 +34,6 @@ import com.gtnllib.gui.widget.IconRowList.Row;
 import com.gtnllib.gui.widget.ListRow;
 import com.gtnllib.gui.widget.ValueStepper;
 import com.science.gtnl.common.projector.ProjectorPlan;
-import com.science.gtnl.config.ClientConfig;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -43,15 +43,15 @@ public class ProjectorHatchTab {
 
     private static final String LANG = ProjectorGui.LANG;
     private static final int HEADER_HEIGHT = 26, CARD_HEIGHT = HEADER_HEIGHT + 5 * ROW + 2, NAME_Y = 9, TEXT_INSET = 17,
-        ICON_WIDTH = 19, NEVER = -1;
+        ICON_WIDTH = 19, NEVER = -1, CLEAR_WIDTH = 44, HINT_Y = 25, HINT_LINE = 12, HINT_INSET = 4, KIND_MARGIN = 36;
 
     private final ProjectorGui gui;
     private final ProjectorHatchPage hatches;
     private final IconRowList hatchList = new IconRowList(this::shownRows);
+    private final AE2Button clear = new AE2Button(ProjectorHatchTab::clearLabel, this::clearHatches);
     private final ItemDrawable spotIcon = new ItemDrawable();
     private List<Row> rows = Collections.emptyList();
     private int rowsVersion = NEVER;
-    private boolean rowsOutlined, rowsMerged;
 
     public ProjectorHatchTab(ProjectorGui gui) {
         this.gui = gui;
@@ -64,11 +64,14 @@ public class ProjectorHatchTab {
             casing = () -> editable.getAsBoolean() && ProjectorHatchPage.CASING.equals(hatches.kind()),
             model = () -> editable.getAsBoolean() && !casing.getAsBoolean(),
             casings = () -> casing.getAsBoolean() && hatches.casings()
-                .size() > 1;
+                .size() > 1,
+            any = () -> editable.getAsBoolean() || block.getAsBoolean();
         Flow card = column().size(cardWidth, CARD_HEIGHT)
+            .collapseDisabledChild()
             .padding(0, 0, 1, 1)
             .background(gui.fullWell())
             .child(new SpotHeader(cardWidth))
+            .child(new PickHint(cardWidth).setEnabledIf(w -> hatches.unselected()))
             .child(
                 new ListRow(
                     () -> StatCollector.translateToLocal(LANG + (block.getAsBoolean() ? "block" : "hatch_kind")))
@@ -76,37 +79,38 @@ public class ProjectorHatchTab {
                         .control(
                             overlay(
                                 kindDropdown().setEnabledIf(w -> editable.getAsBoolean()),
-                                blockDropdown().setEnabledIf(w -> block.getAsBoolean()))
-                                    .setEnabledIf(w -> editable.getAsBoolean() || block.getAsBoolean()),
+                                blockDropdown().setEnabledIf(w -> block.getAsBoolean())),
                             CONTROL,
-                            SMALL))
+                            SMALL)
+                        .setEnabledIf(w -> any.getAsBoolean()))
             .child(
                 new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_variant")).width(cardWidth)
                     .control(
                         overlay(
                             variantDropdown().setEnabledIf(w -> model.getAsBoolean()),
-                            casingDropdown().setEnabledIf(w -> casings.getAsBoolean()))
-                                .setEnabledIf(w -> model.getAsBoolean() || casings.getAsBoolean()),
+                            casingDropdown().setEnabledIf(w -> casings.getAsBoolean())),
                         CONTROL,
-                        SMALL))
+                        SMALL)
+                    .setEnabledIf(w -> model.getAsBoolean() || casings.getAsBoolean()))
             .child(
                 new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_level")).width(cardWidth)
                     .control(
                         new ValueStepper(hatches::tierLabel, hatches::stepTier).wheel(true)
-                            .size(CONTROL, SMALL)
-                            .setEnabledIf(w -> model.getAsBoolean() && hatches.hasTiers()),
+                            .size(CONTROL, SMALL),
                         CONTROL,
-                        SMALL))
+                        SMALL)
+                    .setEnabledIf(w -> model.getAsBoolean() && hatches.hasTiers()))
             .child(
                 new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_amperes")).width(cardWidth)
                     .control(
                         new ValueStepper(hatches::amperesLabel, hatches::stepAmperes).wheel(true)
-                            .size(CONTROL, SMALL)
-                            .setEnabledIf(w -> model.getAsBoolean() && hatches.hasAmperes()),
+                            .size(CONTROL, SMALL),
                         CONTROL,
-                        SMALL))
+                        SMALL)
+                    .setEnabledIf(w -> model.getAsBoolean() && hatches.hasAmperes()))
             .child(
                 new ParentWidget<>().size(cardWidth, ROW)
+                    .setEnabledIf(w -> any.getAsBoolean())
                     .child(
                         ProjectorWidgets.sameRow(hatches, LANG)
                             .width(cardWidth)
@@ -184,39 +188,43 @@ public class ProjectorHatchTab {
     }
 
     private List<Row> shownRows() {
-        boolean outlined = ClientConfig.projector.hatchOutlines, merged = ClientConfig.projector.mergeOutlines;
         int version = hatches.version();
-        if (version != rowsVersion || outlined != rowsOutlined || merged != rowsMerged) {
+        if (version != rowsVersion) {
             rowsVersion = version;
-            rowsOutlined = outlined;
-            rowsMerged = merged;
-            rows = hatchRows();
+            rows = hatches.spotRows(title -> title.withControl(clear, CLEAR_WIDTH), gui.wellWidth - KIND_MARGIN);
+            rows.addAll(hatches.choiceRows());
         }
         return rows;
     }
 
-    private List<Row> hatchRows() {
-        List<Row> rows = new ArrayList<>();
-        rows.addAll(hatches.spotRows());
-        rows.addAll(hatches.choiceRows());
-        rows.add(Row.header(StatCollector.translateToLocal(LANG + "outline")));
-        rows.add(
-            Row.checkbox(
-                StatCollector.translateToLocal(LANG + "hatch_outlines"),
-                ClientConfig.projector.hatchOutlines,
-                () -> {
-                    ClientConfig.projector.hatchOutlines = !ClientConfig.projector.hatchOutlines;
-                    gui.configChanged = true;
-                }));
-        rows.add(
-            Row.checkbox(
-                StatCollector.translateToLocal(LANG + "outline_merge"),
-                ClientConfig.projector.mergeOutlines,
-                () -> {
-                    ClientConfig.projector.mergeOutlines = !ClientConfig.projector.mergeOutlines;
-                    gui.configChanged = true;
-                }));
-        return rows;
+    private static String clearLabel() {
+        return ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_HATCHES)
+            ? EnumChatFormatting.RED + StatCollector.translateToLocal(ProjectorHud.LANG + "confirm")
+            : StatCollector.translateToLocal(LANG + "clear_hatches");
+    }
+
+    private void clearHatches() {
+        if (ProjectorBuildRequest.confirm(ProjectorBuildRequest.CLEAR_HATCHES)) gui.working.clearHatches();
+    }
+
+    private class PickHint extends Widget<PickHint> {
+
+        private PickHint(int width) {
+            size(width, CARD_HEIGHT - HEADER_HEIGHT - 2);
+        }
+
+        @Override
+        public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
+            FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+            int width = getArea().width, y = HINT_Y;
+            for (int part = 0; part < 2; part++) {
+                String text = StatCollector.translateToLocal(LANG + "pick_hint." + part);
+                for (String line : font.listFormattedStringToWidth(text, width - 2 * HINT_INSET)) {
+                    AE2Draw.text(line, (width - font.getStringWidth(line)) / 2, y, gui.muted, false);
+                    y += HINT_LINE;
+                }
+            }
+        }
     }
 
     private class SpotHeader extends ParentWidget<SpotHeader> {
@@ -246,8 +254,13 @@ public class ProjectorHatchTab {
             int left = TEXT_INSET, right = getArea().width - TEXT_INSET;
             String name = hatches.nameLine();
             if (name.isEmpty()) {
-                String hint = trim(hatches.placeLine(), right - left);
-                AE2Draw.text(hint, left + (right - left - font.getStringWidth(hint)) / 2, NAME_Y, gui.muted, false);
+                String spots = trim(hatches.placeLine(), right - left);
+                AE2Draw.text(
+                    spots,
+                    left + (right - left - font.getStringWidth(spots)) / 2,
+                    NAME_Y,
+                    gui.look.listText(),
+                    false);
                 return;
             }
             ItemStack icon = hatches.icon();

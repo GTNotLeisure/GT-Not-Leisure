@@ -1,7 +1,12 @@
 package com.science.gtnl.common.projector;
 
+import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -25,8 +30,7 @@ import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
-import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
-import com.gtnewhorizon.structurelib.StructureEvent.StructureElementVisitedEvent;
+import com.google.common.collect.Table;
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
@@ -36,40 +40,49 @@ import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.mojang.authlib.GameProfile;
 import com.science.gtnl.ScienceNotLeisure;
-import com.science.gtnl.common.me.InterfaceNameControllerContext;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 import com.science.gtnl.common.projector.ProjectorStructure.Problem;
+import com.science.gtnl.mixins.early.gregtech.AccessorLangText;
 import com.science.gtnl.mixins.early.gregtech.AccessorPositionedStructureError;
 import com.science.gtnl.utils.enums.GTNLStructureChannels;
 
-import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+import gregtech.api.enums.HatchElement;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.structure.error.StructureError;
+import gregtech.api.structure.error.TranslatableStructureError;
+import gregtech.api.structure.error.TranslatableText;
 import gregtech.common.misc.GTStructureChannels;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import gregtech.common.tileentities.machines.multi.nanochip.util.VacuumConveyorHatchMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 
-@EventBusSubscriber
 public class ProjectorSimulation {
 
+    // Nothing above MAX_BLOCKS can be built, so only the client's preview goes on to PREVIEW_BLOCKS.
     public static final int CONTROLLER_X = 0, CONTROLLER_Y = 128, CONTROLLER_Z = 0, MAX_ROUNDS = 2000,
-        STABLE_ROUNDS = 3, MAX_BLOCKS = 250_000, ROUND_BUDGET = 4096, LEAST_BUDGET = 500;
+        STABLE_ROUNDS = 3, MAX_BLOCKS = 250_000, PREVIEW_BLOCKS = 4_000_000, ROUND_BUDGET = 4096, LEAST_BUDGET = 500;
+    public static final String TOO_BIG = "build", CUT_OFF = "size";
     public static final String CHANNEL_TAG = "channels";
     public static final int CLOCK_MASK = 63;
-    public static final long SLOW_ROUND_NANOS = 15_000_000;
     private static final int NO_GOAL = -1;
+    private static final Set<String> MISSING_HATCH_KEYS = Set
+        .of("GT5U.gui.text.structure_error.missing_hatch", "GT5U.gui.text.structure_error.too_few_hatch");
+    private static final String EXACT_HATCHES_KEY = "GT5U.gui.text.structure_error.not_match_hatch";
     private static final GameProfile PROFILE = new GameProfile(
         UUID.nameUUIDFromBytes("gtnl_projector_simulation".getBytes()),
         "[GTNL Projector]");
 
     public enum Stage {
         SETUP,
+        RESUME,
         BUILD,
+        MEASURE,
         FIND_SLOTS,
         FILL_SPOTS,
         SHOW_CASINGS,
@@ -101,17 +114,18 @@ public class ProjectorSimulation {
     public int progress;
     public long nanos;
     public final int[] bounds = new int[6];
+    public int controllerY = CONTROLLER_Y;
     public Actor actor;
     public IMetaTileEntity machine;
     public ItemStack trigger;
     public ProjectorItemSource source;
-    public final Long2ObjectOpenHashMap<IStructureElement<Object>> elements = new Long2ObjectOpenHashMap<>();
-    public final List<IStructureElement<Object>> spotElements = new ArrayList<>();
-    public long[] spots = {};
+    public ProjectorWalk.Spots spots;
+    public final BitSet airSpots = new BitSet();
     public final Map<IStructureElement<Object>, Integer> slotOfElement = new IdentityHashMap<>();
     public final Map<IStructureElement<Object>, Integer> choiceOfElement = new IdentityHashMap<>();
-    private int elementBudget;
-    private double nanosPerBlock = Double.MAX_VALUE;
+    private final int roundBlocks, maxBlocks;
+    private boolean measured;
+    private long roundNanos;
     private boolean placingHatches;
     private final int[] offset = new int[3], relative = new int[3];
     private final Set<String> queried = new LinkedHashSet<>();
@@ -122,22 +136,40 @@ public class ProjectorSimulation {
     private ProjectorHatchProbe hatchProbe;
     private ProjectorChoiceProbe choiceProbe;
     private ProjectorPlanApplier applier;
+    private List<Field> ownFields;
     private int cursor, tierGoal = NO_GOAL, triedTier;
     private ProjectorStructure result;
     private static final Object LOCK = new Object();
-    private static final int SHARED_RESULTS = 4;
+    private static ProjectorSimulation latest;
+    // A new player goes through all crafting recipes, so the simulations take turns with one.
+    private static Actor sharedActor;
     private static final Map<ProjectorPlan.Settings, ProjectorStructure> SHARED = Collections
-        .synchronizedMap(new LinkedHashMap<>(8, 0.75f, true) {
+        .synchronizedMap(new Results());
 
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<ProjectorPlan.Settings, ProjectorStructure> eldest) {
-                return size() > SHARED_RESULTS;
-            }
-        });
+    public static class Results extends LinkedHashMap<ProjectorPlan.Settings, ProjectorStructure> {
 
-    public ProjectorSimulation(ProjectorPlan.Settings settings, int elementBudget) {
+        private static final int KEPT = 4, KEPT_BLOCKS = 1_500_000;
+
+        public Results() {
+            super(8, 0.75f, true);
+        }
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<ProjectorPlan.Settings, ProjectorStructure> eldest) {
+            int blocks = 0;
+            for (ProjectorStructure structure : values()) blocks += structure.size;
+            return size() > KEPT || size() > 1 && blocks > KEPT_BLOCKS;
+        }
+    }
+
+    public ProjectorSimulation(ProjectorPlan.Settings settings, int roundBlocks) {
+        this(settings, roundBlocks, MAX_BLOCKS);
+    }
+
+    public ProjectorSimulation(ProjectorPlan.Settings settings, int roundBlocks, int maxBlocks) {
         this.settings = settings;
-        this.elementBudget = elementBudget;
+        this.roundBlocks = roundBlocks;
+        this.maxBlocks = maxBlocks;
     }
 
     public static ProjectorStructure run(ProjectorPlan.Settings settings) {
@@ -167,15 +199,18 @@ public class ProjectorSimulation {
         long start = System.nanoTime();
         long deadline = start + budgetNanos;
         boolean updates = ProjectorMachineUpdates.pause();
+        if (actor != null) actor.setWorld(world);
         try {
             do {
                 progress++;
                 advance(deadline);
-            } while (stage != Stage.DONE && System.nanoTime() < deadline);
+                // A round cannot stop halfway, so one that would not fit waits for the next step.
+            } while (stage != Stage.DONE && System.nanoTime() + (stage == Stage.BUILD ? roundNanos : 0) < deadline);
         } catch (RuntimeException | LinkageError e) {
             fail(e);
         } finally {
             ProjectorMachineUpdates.resume(updates);
+            if (actor != null) actor.setWorld(null);
             nanos += System.nanoTime() - start;
             if (result != null) result.nanos = nanos;
         }
@@ -185,7 +220,11 @@ public class ProjectorSimulation {
     private void advance(long deadline) {
         switch (stage) {
             case SETUP -> setup();
+            case RESUME -> then(Stage.BUILD, !world.walk.copyNext());
             case BUILD -> buildRound();
+            case MEASURE -> {
+                if (!fitHeight()) stage = Stage.BUILD;
+            }
             case FIND_SLOTS -> then(Stage.FILL_SPOTS, hatchProbe.findSlots(deadline));
             case FILL_SPOTS -> then(Stage.SHOW_CASINGS, hatchProbe.fillHatchOnlySpots(deadline));
             case SHOW_CASINGS -> then(Stage.FIND_CHOICES, hatchProbe.replaceHatchesWithCasings(deadline));
@@ -199,9 +238,26 @@ public class ProjectorSimulation {
             case COLLECT -> {
                 result = applier.collect(deadline);
                 then(Stage.DONE, result != null);
+                if (result != null) keepBuild();
             }
             default -> {}
         }
+    }
+
+    // Another hatch or block choice needs the same build, so the next simulation can start with this one's.
+    private void keepBuild() {
+        if (latest != null) latest.world.walk.forget();
+        latest = (limit.isEmpty() || isTooBig()) && failure.isEmpty() ? this : null;
+        if (latest == null) world.walk.forget();
+    }
+
+    private boolean buildsLike(ProjectorSimulation other) {
+        ProjectorPlan.Settings wanted = other.settings;
+        return maxBlocks == other.maxBlocks && settings.machine() == wanted.machine()
+            && settings.master() == wanted.master()
+            && settings.hatchTier() == wanted.hatchTier()
+            && settings.channels()
+                .equals(wanted.channels());
     }
 
     private void then(Stage next, boolean finished) {
@@ -228,6 +284,10 @@ public class ProjectorSimulation {
 
     public static void clearShared() {
         SHARED.clear();
+        locked(() -> {
+            latest = null;
+            sharedActor = null;
+        });
     }
 
     private void fail(Throwable error) {
@@ -241,30 +301,35 @@ public class ProjectorSimulation {
             .getSimpleName() + ": "
             + error.getMessage();
         ScienceNotLeisure.LOG.warn("Projector simulation of machine {} failed", settings.machine(), error);
+        world.trackChanges(false);
         finishBuild(Stage.COLLECT);
     }
 
     private void finishBuild(Stage next) {
         cursor = 0;
-        spotElements.clear();
-        spots = new long[elements.size()];
-        for (Long2ObjectMap.Entry<IStructureElement<Object>> entry : elements.long2ObjectEntrySet()) {
-            spots[spotElements.size()] = entry.getLongKey();
-            spotElements.add(entry.getValue());
-        }
+        spots = world.walk.spots;
         hatchProbe = new ProjectorHatchProbe(this);
         choiceProbe = new ProjectorChoiceProbe(this);
         applier = new ProjectorPlanApplier(this);
         stage = next;
     }
 
+    public boolean isTooBig() {
+        return limit.equals(TOO_BIG) || limit.equals(CUT_OFF);
+    }
+
     private void setup() {
+        ProjectorSimulation like = !measured && latest != null && latest.buildsLike(this) ? latest : null;
+        if (like != null) controllerY = like.controllerY;
+        measured |= like != null;
         world = new ProjectorSimulationWorld();
-        actor = new Actor(world);
+        if (sharedActor == null) sharedActor = new Actor(world);
+        actor = sharedActor;
+        actor.setWorld(world);
         canonical = ProjectorOrientation.canonical(ProjectorMachines.validFacings(settings.machine()));
         ItemStack controller = ProjectorMachines.stackOf(settings.machine());
-        if (controller != null) place(controller, CONTROLLER_X, CONTROLLER_Y, CONTROLLER_Z);
-        TileEntity tile = world.getTileEntity(CONTROLLER_X, CONTROLLER_Y, CONTROLLER_Z);
+        if (controller != null) place(controller, CONTROLLER_X, controllerY, CONTROLLER_Z);
+        TileEntity tile = world.getTileEntity(CONTROLLER_X, controllerY, CONTROLLER_Z);
         if (!(tile instanceof IGregTechTileEntity controllerTile)
             || !(controllerTile.getMetaTileEntity() instanceof ISurvivalConstructable)) {
             failure = "gtnl.projector.failure.no_controller";
@@ -288,27 +353,58 @@ public class ProjectorSimulation {
         queried.clear();
         source = new ProjectorItemSource(settings.hatchTier());
         environment = ISurvivalBuildEnvironment.create(source, actor);
+        if (like != null) {
+            world.walk.resume(like.world.walk);
+            queried.addAll(like.queried);
+        }
         world.consumeChanged();
-        stage = Stage.BUILD;
+        stage = Stage.RESUME;
+    }
+
+    // Most structures fit around the middle of the world. For the others, start again at a height that takes all.
+    private boolean fitHeight() {
+        if (measured) return false;
+        measured = true;
+        world.walk.beginMeasuring(controllerY);
+        try {
+            ((ISurvivalConstructable) machine).survivalConstruct(trigger, maxBlocks, environment);
+        } finally {
+            world.walk.finish();
+        }
+        int fitting = world.walk.fittingHeight(controllerY);
+        if (fitting < 0 || fitting == controllerY) return false;
+        controllerY = fitting;
+        placingHatches = false;
+        stableRounds = 0;
+        stage = Stage.SETUP;
+        return true;
     }
 
     // A placed hatch ends a round and takes the place of a casing, so only a round after a stuck one may place one.
     private void buildRound() {
         int placedBefore = world.placed, result;
-        // Some machines raise a small budget to 500, which would cut a huge structure at a different block each time.
-        int left = MAX_BLOCKS - placedBefore, budget = left - elementBudget < LEAST_BUDGET ? left : elementBudget;
         long began = System.nanoTime();
         allowHatches(placingHatches);
-        boolean instrument = !StructureLibAPI.isInstrumentEnabled();
-        if (instrument) StructureLibAPI.enableInstrument(this);
+        world.walk.begin(roundBlocks, maxBlocks);
         try {
-            result = ((ISurvivalConstructable) machine).survivalConstruct(trigger, budget, environment);
+            result = ((ISurvivalConstructable) machine)
+                .survivalConstruct(trigger, maxBlocks - placedBefore, environment);
         } finally {
-            if (instrument) StructureLibAPI.disableInstrument();
+            world.walk.finish();
         }
         rounds++;
-        weighRound(System.nanoTime() - began, world.placed - placedBefore);
-        boolean complete = placingHatches && result == -1;
+        roundNanos = System.nanoTime() - began;
+        boolean unfinished = world.walk.isUnfinished(world.placed != placedBefore);
+        if (world.outOfHeight && fitHeight()) return;
+        // A structure with more than one round may be a big one, whose height takes a step of its own to find out.
+        if (unfinished && !measured) stage = Stage.MEASURE;
+        if (unfinished && rounds < MAX_ROUNDS && !world.outOfHeight) {
+            if (world.placed == placedBefore) return;
+            stableRounds = 0;
+            placingHatches = false;
+            return;
+        }
+        boolean complete = placingHatches && result == -1 && !unfinished;
         // Blocks that break themselves after placement (portals without a frame) would otherwise loop forever.
         if (world.placed != placedBefore) stableRounds = 0;
         else if (placingHatches) stableRounds++;
@@ -317,9 +413,10 @@ public class ProjectorSimulation {
         boolean changed = world.consumeChanged();
         boolean building = (changed || !complete) && stableRounds < STABLE_ROUNDS;
         if (world.outOfHeight) limit = "height";
-        else if (world.placed >= MAX_BLOCKS) limit = "size";
+        else if (world.placed >= maxBlocks) limit = CUT_OFF;
         else if (building && rounds >= MAX_ROUNDS) limit = "rounds";
         if (building && limit.isEmpty()) return;
+        if (limit.isEmpty() && world.placed > MAX_BLOCKS) limit = TOO_BIG;
         allowHatches(true);
         for (String channel : queried) {
             if (!channel.equals(GTStructureChannels.HATCH.get())
@@ -329,33 +426,14 @@ public class ProjectorSimulation {
         finishBuild(Stage.FIND_SLOTS);
     }
 
-    // Every round walks past all that stands already, so a slow one should spend as much time on placing.
-    private void weighRound(long took, int placed) {
-        if (placed <= 0) return;
-        nanosPerBlock = Math.min(nanosPerBlock, (double) took / placed);
-        if (took > SLOW_ROUND_NANOS && took > 2 * nanosPerBlock * placed && elementBudget < MAX_BLOCKS)
-            elementBudget *= 2;
-    }
-
     private void allowHatches(boolean allowed) {
         String channel = GTStructureChannels.HATCH.get();
         if (allowed) ChannelDataAccessor.setChannelData(trigger, channel, 1);
         else ChannelDataAccessor.unsetChannelData(trigger, channel);
     }
 
-    @SubscribeEvent
-    public static void visited(StructureElementVisitedEvent event) {
-        if (!(event.getInstrumentIdentifier() instanceof ProjectorSimulation simulation)
-            || event.getWorld() != simulation.world) return;
-        // The machine's own structure check walks past the built structure; only placement visits belong to it.
-        if (InterfaceNameControllerContext.current() == simulation.machine) return;
-        @SuppressWarnings("unchecked")
-        IStructureElement<Object> element = (IStructureElement<Object>) event.getElement();
-        simulation.elements.put(ProjectorPlan.pack(event.getX(), event.getY(), event.getZ()), element);
-    }
-
     private void check() {
-        if (!(machine instanceof MTEMultiBlockBase)) {
+        if (!(machine instanceof MTEMultiBlockBase) || isTooBig()) {
             stage = Stage.COLLECT;
             return;
         }
@@ -395,7 +473,7 @@ public class ProjectorSimulation {
         multiblock.clearHatches();
         checked = true;
         try {
-            multiblock.checkMachine(base, multiblock.mInventory[1], found);
+            world.keepingBlocks(() -> multiblock.checkMachine(base, multiblock.mInventory[1], found));
             formed = found.isEmpty();
         } catch (RuntimeException | LinkageError e) {
             // A check may fail while it words an error, such as for a glass tier without a name.
@@ -408,7 +486,8 @@ public class ProjectorSimulation {
                         e.getClass()
                             .getSimpleName()),
                     0,
-                    Collections.emptyList()));
+                    Collections.emptyList(),
+                    null));
         }
         for (StructureError error : found) {
             Problem problem = problemOf(error);
@@ -421,17 +500,44 @@ public class ProjectorSimulation {
             int x = wrong.gtnl$errorX(), y = wrong.gtnl$errorY(), z = wrong.gtnl$errorZ();
             long position = relativePosition(x, y, z);
             errorPositions.add(position);
-            IStructureElement<Object> element = elements.get(ProjectorPlan.pack(x, y, z));
-            return new Problem(null, position, element == null ? Collections.emptyList() : describe(element));
+            IStructureElement<Object> element = spots.at(x, y, z);
+            return new Problem(null, position, element == null ? Collections.emptyList() : describe(element), null);
         }
-        String line;
+        String line, hatch = null;
         try {
             line = error.getDisplayString();
+            hatch = missingHatch(error);
         } catch (RuntimeException | LinkageError e) {
             line = error.getId()
                 .name();
         }
-        return new Problem(line, 0, Collections.emptyList());
+        return new Problem(line, 0, Collections.emptyList(), hatch);
+    }
+
+    private String missingHatch(StructureError error) {
+        if (!(error instanceof TranslatableStructureError translatable)
+            || !(translatable.message() instanceof AccessorLangText text)) return null;
+        boolean exact = EXACT_HATCHES_KEY.equals(text.gtnl$key());
+        if (!exact && !MISSING_HATCH_KEYS.contains(text.gtnl$key())) return null;
+        TranslatableText[] args = text.gtnl$args();
+        String name = args[exact ? 1 : 0].translate();
+        // Several kinds joined into one have no name of their own.
+        if (name.startsWith("hatch_type_")) return null;
+        return exact && placedHatches(name) >= Integer.parseInt(args[0].translate()) ? null : name;
+    }
+
+    private int placedHatches(String name) {
+        int placed = 0;
+        for (Object tile : world.loadedTileEntityList) {
+            if (tile == base || !(tile instanceof IGregTechTileEntity hatch) || hatch.getMetaTileEntity() == null)
+                continue;
+            HatchElement kind = ProjectorMachines.kindOf(hatch.getMetaTileID());
+            if (kind != null && name.equals(kind.getDisplayName()) || name.equals(
+                ProjectorMachines.stackOf(hatch.getMetaTileID())
+                    .getDisplayName()))
+                placed++;
+        }
+        return placed;
     }
 
     // Some machines give their hatches the texture of the chosen casing only in this check.
@@ -445,6 +551,73 @@ public class ProjectorSimulation {
         } catch (RuntimeException | LinkageError e) {
             ScienceNotLeisure.LOG.debug("Projector structure check of {} failed to finish", multiblock, e);
         }
+    }
+
+    /**
+     * Makes the machine forget all hatches. Many machines keep some in fields of their own, which GT leaves alone, and
+     * then refuse others or stop to ask for them.
+     */
+    public void clearHatches() {
+        if (!(machine instanceof MTEMultiBlockBase multiblock)) return;
+        multiblock.clearHatches();
+        if (ownFields == null) ownFields = ownFields(machine.getClass());
+        for (Field field : ownFields) {
+            try {
+                Object value = field.get(machine);
+                if (value instanceof MTEHatch) field.set(machine, null);
+                else dropHatches(value);
+            } catch (IllegalAccessException | RuntimeException ignored) {
+                // A list that cannot change holds no hatch that was only tried out.
+            }
+        }
+    }
+
+    private static List<Field> ownFields(Class<?> type) {
+        List<Field> fields = new ArrayList<>();
+        for (; type != null && type != MTEMultiBlockBase.class; type = type.getSuperclass()) {
+            for (Field field : readableFields(type)) {
+                Class<?> kind = field.getType();
+                boolean single = MTEHatch.class.isAssignableFrom(kind) && !Modifier.isFinal(field.getModifiers());
+                boolean many = Collection.class.isAssignableFrom(kind) || Map.class.isAssignableFrom(kind)
+                    || Table.class.isAssignableFrom(kind)
+                    || kind == VacuumConveyorHatchMap.class;
+                if (Modifier.isStatic(field.getModifiers()) || !single && !many) continue;
+                field.setAccessible(true);
+                fields.add(field);
+            }
+        }
+        return fields;
+    }
+
+    // A field of a client class keeps a dedicated server from reading any field next to it. The client then leaves the
+    // same ones out, as both sides have to find the same hatches.
+    private static Field[] readableFields(Class<?> type) {
+        Field[] none = {};
+        try {
+            Field[] fields = type.getDeclaredFields();
+            for (Field field : fields) {
+                if (isClientOnly(field)) continue;
+                for (Class<?> kind = field.getType(); kind != null; kind = kind.getSuperclass())
+                    if (isClientOnly(kind)) return none;
+            }
+            return fields;
+        } catch (LinkageError e) {
+            return none;
+        }
+    }
+
+    private static boolean isClientOnly(AnnotatedElement element) {
+        SideOnly only = element.getAnnotation(SideOnly.class);
+        return only != null && only.value() == Side.CLIENT;
+    }
+
+    private static void dropHatches(Object kept) {
+        if (kept instanceof Collection<?>all) {
+            all.removeIf(one -> one instanceof MTEHatch);
+            all.forEach(ProjectorSimulation::dropHatches);
+        } else if (kept instanceof Map<?, ?>map) dropHatches(map.values());
+        else if (kept instanceof Table<?, ?, ?>table) dropHatches(table.values());
+        else if (kept instanceof VacuumConveyorHatchMap<?>conveyors) conveyors.clear();
     }
 
     public List<String> describe(IStructureElement<Object> element) {
@@ -464,7 +637,7 @@ public class ProjectorSimulation {
 
     public void relative(int x, int y, int z, int[] out) {
         offset[0] = x - CONTROLLER_X;
-        offset[1] = y - CONTROLLER_Y;
+        offset[1] = y - controllerY;
         offset[2] = z - CONTROLLER_Z;
         canonical.getOffsetABC(offset, out);
     }
@@ -507,7 +680,7 @@ public class ProjectorSimulation {
         ForgeDirection vertical = ForgeDirection.UNKNOWN;
         for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
             int nx = x + direction.offsetX, ny = y + direction.offsetY, nz = z + direction.offsetZ;
-            if (!world.isAirBlock(nx, ny, nz) || elements.containsKey(ProjectorPlan.pack(nx, ny, nz))) continue;
+            if (!world.isAirBlock(nx, ny, nz) || spots.at(nx, ny, nz) != null) continue;
             if (direction.offsetY == 0) return direction;
             if (vertical == ForgeDirection.UNKNOWN) vertical = direction;
         }

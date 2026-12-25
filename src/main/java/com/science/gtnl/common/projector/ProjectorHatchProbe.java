@@ -23,7 +23,6 @@ import com.gtnewhorizon.structurelib.structure.IStructureElementNoPlacement;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.util.HatchElementBuilder;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -42,6 +41,7 @@ public class ProjectorHatchProbe {
     private final ProjectorSimulationWorld world;
     private final AutoPlaceEnvironment placement;
     private final LongArrayList tierSpots = new LongArrayList();
+    private final IntArrayList slotSpots = new IntArrayList();
     private int spot, atX, atY, atZ;
     private Trial trial;
     private int[] ids;
@@ -59,17 +59,21 @@ public class ProjectorHatchProbe {
     }
 
     public boolean findSlots(long deadline) {
-        while (spot < simulation.spots.length) {
-            IStructureElement<Object> element = simulation.spotElements.get(spot);
+        while (spot < simulation.spots.size()) {
+            IStructureElement<Object> element = simulation.spots.elements.get(spot);
             if (trial == null) {
-                if (simulation.slotOfElement.containsKey(element)) {
+                Integer slot = simulation.slotOfElement.get(element);
+                if (slot != null) {
+                    if (slot >= 0) slotSpots.add(spot);
                     if ((++spot & ProjectorSimulation.CLOCK_MASK) == 0 && System.nanoTime() >= deadline) return false;
                     continue;
                 }
-                begin(element, simulation.spots[spot]);
+                begin(element, simulation.spots.positions.getLong(spot));
             }
             if (trial != null && !tryHatches(element, deadline)) return false;
-            simulation.slotOfElement.put(element, settle(element));
+            int slot = settle(element);
+            simulation.slotOfElement.put(element, slot);
+            if (slot >= 0) slotSpots.add(spot);
             trial = null;
             spot++;
             if (System.nanoTime() >= deadline) return false;
@@ -86,7 +90,7 @@ public class ProjectorHatchProbe {
         casing = null;
         tried = 0;
         // Hatch filters only accept kinds the machine still lacks, and earlier probes registered hatches with it.
-        clearHatches();
+        simulation.clearHatches();
         BlocksToPlace blocks;
         try {
             blocks = element.getBlocksToPlace(simulation.machine, world, atX, atY, atZ, simulation.trigger, placement);
@@ -136,7 +140,7 @@ public class ProjectorHatchProbe {
             } else {
                 world.setBlockToAir(atX, atY, atZ);
                 simulation.placeMachine(id, atX, atY, atZ);
-                clearHatches();
+                simulation.clearHatches();
                 if (simulation.checks(element, atX, atY, atZ)) {
                     if (trial == Trial.ANY || trial == Trial.OTHERS) {
                         passed.clear();
@@ -191,10 +195,6 @@ public class ProjectorHatchProbe {
         return simulation.hatchSlots.size() - 1;
     }
 
-    private void clearHatches() {
-        if (simulation.machine instanceof MTEMultiBlockBase multiblock) multiblock.clearHatches();
-    }
-
     private static int hintOf(IStructureElement<?> element, Set<IStructureElement<?>> visited) {
         if (!visited.add(element)) return 0;
         if (element instanceof IStructureElementChain<?>chain) {
@@ -223,14 +223,14 @@ public class ProjectorHatchProbe {
     }
 
     public boolean fillHatchOnlySpots(long deadline) {
-        return simulation.pass(simulation.spots.length, this::fillSpot, deadline);
+        return simulation.pass(slotSpots.size(), this::fillSpot, deadline);
     }
 
     private boolean fillSpot(int index) {
-        IStructureElement<Object> element = simulation.spotElements.get(index);
-        Integer slot = simulation.slotOfElement.get(element);
-        if (slot == null || slot < 0) return false;
-        long position = simulation.spots[index];
+        int spot = slotSpots.getInt(index);
+        IStructureElement<Object> element = simulation.spots.elements.get(spot);
+        int slot = simulation.slotOfElement.get(element);
+        long position = simulation.spots.positions.getLong(spot);
         int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
             z = ProjectorPlan.unpackC(position);
         if (!world.isAirBlock(x, y, z) || simulation.checks(element, x, y, z)) return false;
@@ -247,14 +247,13 @@ public class ProjectorHatchProbe {
     }
 
     public boolean replaceHatchesWithCasings(long deadline) {
-        return simulation.pass(simulation.spots.length, this::showCasing, deadline);
+        return simulation.pass(slotSpots.size(), this::showCasing, deadline);
     }
 
     private boolean showCasing(int index) {
-        Integer slot = simulation.slotOfElement.get(simulation.spotElements.get(index));
-        if (slot == null || slot < 0) return false;
-        HatchSlot kind = simulation.hatchSlots.get(slot);
-        long position = simulation.spots[index];
+        int spot = slotSpots.getInt(index);
+        HatchSlot kind = simulation.hatchSlots.get(simulation.slotOfElement.get(simulation.spots.elements.get(spot)));
+        long position = simulation.spots.positions.getLong(spot);
         int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
             z = ProjectorPlan.unpackC(position);
         if (!(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
@@ -276,7 +275,7 @@ public class ProjectorHatchProbe {
         for (long position : tierSpots) {
             int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
                 z = ProjectorPlan.unpackC(position);
-            int slot = simulation.slotOfElement.get(simulation.elements.get(position));
+            int slot = simulation.slotOfElement.get(simulation.spots.at(x, y, z));
             if (wanted[slot] == 0) wanted[slot] = preferred(slot, tier);
             if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
                 && tile.getMetaTileID() == wanted[slot]) continue;

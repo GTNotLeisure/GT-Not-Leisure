@@ -48,7 +48,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 public class ProjectorSpotScreen extends ModularScreen {
 
     public static final String LANG = "gtnl.projector.spot.";
-    private static final String NAME = "projector_spot";
+    private static final String NAME = "projector_spot", CANCEL = "cancel";
     private static final int PAD = 7, TOP = 6, LINE = 10, HEADER = 10, ROW = IconRowList.ROW, VISIBLE = 7,
         KIND_WIDTH = 76, MODEL_WIDTH = 150, TIER_WIDTH = 40, AMPERES_WIDTH = 64, CHOICE_WIDTH = 160, GAP = 2,
         TITLE_GAP = 6, BUTTON = 16, BUTTON_WIDTH = 60, CONFIRM_WIDTH = 50, CROSSHAIR_GAP = 12, SCREEN_MARGIN = 4,
@@ -79,7 +79,7 @@ public class ProjectorSpotScreen extends ModularScreen {
             amperes = AMPERES_WIDTH + SCROLL;
         int inner = kinds + GAP + models + GAP + tiers + GAP + amperes, listHeight = 2 + VISIBLE * ROW;
         ModularPanel panel = panel(inner, HEADER + 2 + listHeight + 4 + ROW);
-        title(panel, inner, StatCollector.translateToLocal(LANG + "hatch"), hatches.placeLine());
+        title(panel, inner, StatCollector.translateToLocal(LANG + "hatch"), hatches.placeLine(), "close");
         int headTop = TOP + LINE + 4, top = headTop + HEADER + 2;
         panel.child(
             muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_kind")).alignment(Alignment.CenterLeft)
@@ -171,7 +171,7 @@ public class ProjectorSpotScreen extends ModularScreen {
         }
         int listHeight = 2 + Math.min(VISIBLE, rows.size()) * ROW;
         panel.size(PAD * 2 + inner, TOP + LINE + 4 + listHeight + 4 + LINE + PAD);
-        title(panel, inner, title, detail);
+        title(panel, inner, title, detail, CANCEL);
         int top = TOP + LINE + 4;
         panel.child(
             new IconRowList(() -> rows).revealSelected()
@@ -220,7 +220,7 @@ public class ProjectorSpotScreen extends ModularScreen {
         }
         int listHeight = 2 + Math.min(VISIBLE, rows.size()) * ROW;
         panel.size(PAD * 2 + inner, TOP + LINE + 4 + listHeight + 4 + LINE + PAD);
-        title(panel, inner, title, detail);
+        title(panel, inner, title, detail, CANCEL);
         int top = TOP + LINE + 4;
         panel.child(
             new IconRowList(() -> rows).revealSelected()
@@ -336,12 +336,12 @@ public class ProjectorSpotScreen extends ModularScreen {
     private static int choiceWidth(String title, String detail, String hint) {
         FontRenderer font = Minecraft.getMinecraft().fontRenderer;
         int line = font.getStringWidth(title) + font.getStringWidth(detail)
-            + font.getStringWidth(StatCollector.translateToLocal(LANG + "close"))
+            + font.getStringWidth(StatCollector.translateToLocal(LANG + CANCEL))
             + 2 * (TITLE_GAP + 1);
         return Math.max(CHOICE_WIDTH + SCROLL, Math.max(line, font.getStringWidth(hint) + 1));
     }
 
-    private static void title(ModularPanel panel, int inner, String main, String detail) {
+    private static void title(ModularPanel panel, int inner, String main, String detail, String keys) {
         panel.child(
             Flow.row()
                 .pos(PAD, TOP)
@@ -357,7 +357,7 @@ public class ProjectorSpotScreen extends ModularScreen {
                         .expanded()
                         .height(LINE))
                 .child(
-                    muted(StatCollector.translateToLocal(LANG + "close")).alignment(Alignment.CenterRight)
+                    muted(StatCollector.translateToLocal(LANG + keys)).alignment(Alignment.CenterRight)
                         .height(LINE)));
     }
 

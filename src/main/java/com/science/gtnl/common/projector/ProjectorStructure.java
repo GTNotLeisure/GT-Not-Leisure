@@ -14,8 +14,8 @@ import net.minecraft.world.World;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 
 import gregtech.api.enums.HatchElement;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
 public class ProjectorStructure {
 
@@ -40,7 +40,8 @@ public class ProjectorStructure {
         }
     }
 
-    public record Problem(String text, long position, List<String> expected) {}
+    /** One thing the machine's own check complains about; {@code hatch} names a hatch it still lacks. */
+    public record Problem(String text, long position, List<String> expected, String hatch) {}
 
     public record Material(ItemStack stack, int count) {}
 
@@ -96,6 +97,7 @@ public class ProjectorStructure {
     public final ExtendedFacing canonical;
     public final int size;
     public final int[] a, b, c;
+    public final int[] xs, ys, zs;
     public final Block[] blocks;
     public final int[] metas;
     public final int[] machines;
@@ -117,9 +119,9 @@ public class ProjectorStructure {
     public final int minA, minB, minC, maxA, maxB, maxC;
     public final ProjectorSimulationWorld world;
     public final int originX, originY, originZ;
-    private final Long2IntOpenHashMap index;
+    private final ProjectorIndex index = new ProjectorIndex();
     private final byte[] fronts;
-    private int[][] simulationPositions;
+    private final IntArrayList slotCells = new IntArrayList();
 
     public ProjectorStructure(ProjectorSimulation simulation, int size) {
         settings = simulation.settings;
@@ -128,6 +130,9 @@ public class ProjectorStructure {
         a = new int[size];
         b = new int[size];
         c = new int[size];
+        xs = new int[size];
+        ys = new int[size];
+        zs = new int[size];
         blocks = new Block[size];
         metas = new int[size];
         machines = new int[size];
@@ -148,7 +153,7 @@ public class ProjectorStructure {
         rounds = simulation.rounds;
         world = simulation.world;
         originX = ProjectorSimulation.CONTROLLER_X;
-        originY = ProjectorSimulation.CONTROLLER_Y;
+        originY = simulation.controllerY;
         originZ = ProjectorSimulation.CONTROLLER_Z;
         int[] bounds = simulation.bounds;
         minA = bounds[0];
@@ -157,8 +162,12 @@ public class ProjectorStructure {
         maxA = bounds[3];
         maxB = bounds[4];
         maxC = bounds[5];
-        index = new Long2IntOpenHashMap(size);
-        index.defaultReturnValue(-1);
+    }
+
+    public void stand(int cell, int x, int y, int z) {
+        xs[cell] = x;
+        ys[cell] = y;
+        zs[cell] = z;
     }
 
     public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int machine, int front, int slot,
@@ -166,6 +175,7 @@ public class ProjectorStructure {
         a[cell] = cellA;
         b[cell] = cellB;
         c[cell] = cellC;
+        if (slot >= 0) slotCells.add(cell);
         blocks[cell] = block;
         metas[cell] = meta;
         machines[cell] = machine;
@@ -173,7 +183,7 @@ public class ProjectorStructure {
         slots[cell] = slot;
         choiceOf[cell] = choice;
         items[cell] = item;
-        index.put(ProjectorPlan.pack(cellA, cellB, cellC), cell);
+        index.put(cellA, cellB, cellC, cell);
     }
 
     public Choice choiceAt(int cell) {
@@ -216,12 +226,19 @@ public class ProjectorStructure {
         return size == 0;
     }
 
+    public boolean isTooBig() {
+        return limit.equals(ProjectorSimulation.TOO_BIG) || limit.equals(ProjectorSimulation.CUT_OFF);
+    }
+
     public int indexOf(int cellA, int cellB, int cellC) {
-        return indexOf(ProjectorPlan.pack(cellA, cellB, cellC));
+        return index.get(cellA, cellB, cellC);
     }
 
     public int indexOf(long position) {
-        return index.get(position);
+        return indexOf(
+            ProjectorPlan.unpackA(position),
+            ProjectorPlan.unpackB(position),
+            ProjectorPlan.unpackC(position));
     }
 
     public long positionOf(int cell) {
@@ -230,6 +247,14 @@ public class ProjectorStructure {
 
     public HatchSlot slotAt(int cell) {
         return cell < 0 || cell >= size || slots[cell] < 0 ? null : hatchSlots.get(slots[cell]);
+    }
+
+    public int slotCells() {
+        return slotCells.size();
+    }
+
+    public int slotCell(int index) {
+        return slotCells.getInt(index);
     }
 
     public int[] worldBounds(ExtendedFacing facing) {
@@ -246,26 +271,6 @@ public class ProjectorStructure {
 
     public int frontOf(int cell) {
         return cell < 0 || cell >= size ? -1 : fronts[cell];
-    }
-
-    public void simulationPosition(int cellA, int cellB, int cellC, int[] out) {
-        canonical.getWorldOffset(new int[] { cellA, cellB, cellC }, out);
-        out[0] += originX;
-        out[1] += originY;
-        out[2] += originZ;
-    }
-
-    public int[][] simulationPositions() {
-        if (simulationPositions == null) {
-            int[][] positions = new int[3][size];
-            int[] point = new int[3];
-            for (int cell = 0; cell < size; cell++) {
-                simulationPosition(a[cell], b[cell], c[cell], point);
-                for (int axis = 0; axis < 3; axis++) positions[axis][cell] = point[axis];
-            }
-            simulationPositions = positions;
-        }
-        return simulationPositions;
     }
 
     public static int damageOf(World world, Block block, int meta, int x, int y, int z) {

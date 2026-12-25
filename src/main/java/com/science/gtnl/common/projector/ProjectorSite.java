@@ -189,6 +189,13 @@ public class ProjectorSite {
         return slot != null && slot.accepts(actual);
     }
 
+    // A place that may be empty or not is up to the player.
+    public boolean mayBeHidden(int index) {
+        if (!isBlock(index)) return false;
+        Choice choice = structure.choiceAt(local(index));
+        return (choice == null || !choice.air()) && structure.slotAt(local(index)) == null;
+    }
+
     public byte frontOf(int index) {
         int simulated = structure.frontOf(local(index));
         if (simulated < 0) return -1;

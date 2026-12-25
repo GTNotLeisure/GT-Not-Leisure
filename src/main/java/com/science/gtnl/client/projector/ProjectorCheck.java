@@ -17,6 +17,8 @@ import net.minecraft.world.World;
 import com.google.common.primitives.Ints;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.packet.ProjectorHiddenPacket;
 import com.science.gtnl.common.projector.ProjectorBlocks;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorSite;
@@ -31,7 +33,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 @SideOnly(Side.CLIENT)
 public class ProjectorCheck {
 
-    private static final int CELLS_PER_TICK = 16384, CELLS_PER_CLOCK = 128, RECHECK_TICKS = 20, FULL_SCAN_TICKS = 600;
+    private static final int CELLS_PER_TICK = 16384, CELLS_PER_CLOCK = 128, RECHECK_TICKS = 20, FULL_SCAN_TICKS = 600,
+        ASK_TICKS = 25;
     private static final long NANOS_PER_TICK = 2_000_000L;
 
     public ProjectorStructure structure;
@@ -54,7 +57,8 @@ public class ProjectorCheck {
     private final BitSet dirty = new BitSet();
     private final IntArrayList machineCells = new IntArrayList();
     private boolean[] keptCells = new boolean[0];
-    private int cursor, dirtyCursor, ticks;
+    private final BitSet hidden = new BitSet();
+    private int cursor, dirtyCursor, ticks, askTicks, askRevision, askCopy;
 
     public ProjectorCheck() {
         byPosition.defaultReturnValue(-1);
@@ -75,6 +79,7 @@ public class ProjectorCheck {
         byPosition.clear();
         byChunk.clear();
         dirty.clear();
+        hidden.clear();
         machineCells.clear();
         correct = missing = wrong = unloaded = kept = 0;
         scanned = false;
@@ -139,6 +144,39 @@ public class ProjectorCheck {
         int x = worldX[cell], y = worldY[cell], z = worldZ[cell];
         return !site.facesWrong(world, cell) && (ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))
             || ProjectorBlocks.isUnbreakable(world, world.getBlock(x, y, z), x, y, z));
+    }
+
+    // Only the server knows which blocks a formed machine has turned into an animation.
+    public void askHidden() {
+        if (!scanned || missing == 0 && kept == 0) return;
+        if (askRevision != revision) {
+            askRevision = revision;
+            askTicks = askCopy = 0;
+        }
+        if (askCopy >= copies() || ++askTicks % ASK_TICKS != 0) return;
+        while (askCopy < copies()) {
+            int copy = askCopy++, x = originX + site.offsets[copy * 3], y = originY + site.offsets[copy * 3 + 1],
+                z = originZ + site.offsets[copy * 3 + 2], controller = indexAt(x, y, z);
+            if (controller < 0 || status[controller] != CORRECT || !lacksBlocks(copy)) continue;
+            ScienceNotLeisure.network.sendToServer(new ProjectorHiddenPacket(x, y, z));
+            return;
+        }
+    }
+
+    private boolean lacksBlocks(int copy) {
+        for (int cell = copy * site.perCopy, end = cell + site.perCopy; cell < end; cell++)
+            if (status[cell] == MISSING || keptCells[cell]) return true;
+        return false;
+    }
+
+    public void hide(int x, int y, int z, long[] positions) {
+        if (structure == null || !site.isController(x, y, z)) return;
+        for (long position : positions) {
+            int cell = byPosition.get(position);
+            if (cell < 0 || status[cell] != MISSING && !keptCells[cell] || !site.mayBeHidden(cell)) continue;
+            hidden.set(cell);
+            queue(cell);
+        }
     }
 
     public boolean buildable() {
@@ -272,6 +310,13 @@ public class ProjectorCheck {
     private void evaluate(int cell) {
         byte next = site.compute(world, cell);
         boolean keep = next == WRONG && keeps(cell);
+        if (!hidden.isEmpty()) {
+            if (next == CORRECT) hidden.clear(cell);
+            else if (hidden.get(cell) && (keep || next == MISSING)) {
+                next = CORRECT;
+                keep = false;
+            } else if (site.isController(worldX[cell], worldY[cell], worldZ[cell])) showHidden(cell / site.perCopy);
+        }
         if (keep != keptCells[cell]) {
             keptCells[cell] = keep;
             kept += keep ? 1 : -1;
@@ -284,6 +329,13 @@ public class ProjectorCheck {
         if (previous == WRONG || next == WRONG) wrongRevision++;
         status[cell] = next;
         revision++;
+    }
+
+    private void showHidden(int copy) {
+        int end = (copy + 1) * site.perCopy;
+        for (int cell = hidden.nextSetBit(copy * site.perCopy); cell >= 0
+            && cell < end; cell = hidden.nextSetBit(cell + 1)) queue(cell);
+        hidden.clear(copy * site.perCopy, end);
     }
 
     private void count(byte state, int delta) {

@@ -74,8 +74,8 @@ public class ProjectorHud {
 
     public static final String LANG = "gtnl.projector.hud.", ELLIPSIS = "...";
     public static final int WIDTH = 164, PAD = 6, LINE = 12, FIELD = 14, SMALL = 24, AXIS = 8, GAP = 2, BUTTON = 16,
-        SHIFT_STEP = 10, HELP_LINES = 6, HIDDEN_MOUSE = -10_000, WORLD_EDGE = 30_000_000,
-        BODY = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP, INNER = WIDTH - PAD * 2,
+        SHIFT_STEP = 10, HELP_LINES = 6, CHANGE_TOP = 12, CHANGE_COLOR = 0xFFFFFF, HIDDEN_MOUSE = -10_000,
+        WORLD_EDGE = 30_000_000, BODY = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP, INNER = WIDTH - PAD * 2,
         NAME = INNER - SMALL * 2 - GAP, COORDINATE = INNER - AXIS - SMALL * 2 - GAP * 3;
     public static final KeyBinding HOLD = new KeyBinding(
         "key.gtnl.projector_hud",
@@ -87,6 +87,7 @@ public class ProjectorHud {
     private static int floatingWidth, floatingHeight;
     private static boolean wasHeld, moved, stale;
     private static Framebuffer picture;
+    private static String change;
 
     private ProjectorHud() {}
 
@@ -127,6 +128,8 @@ public class ProjectorHud {
             if (!shown()) forgetPicture();
         }
         if (floating != null && mc.currentScreen == null && shown()) floating.onUpdate();
+        change = mc.currentScreen == null && shown() && ProjectorInput.canChangeTarget() ? ProjectorInput.changeHint()
+            : null;
     }
 
     @SubscribeEvent
@@ -135,6 +138,11 @@ public class ProjectorHud {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.currentScreen != null || mc.gameSettings.hideGUI || mc.gameSettings.showDebugInfo || !shown()) return;
         draw(event.resolution, event.partialTicks);
+        if (change == null) return;
+        FontRenderer font = mc.fontRenderer;
+        int left = (event.resolution.getScaledWidth() - font.getStringWidth(change)) / 2,
+            top = event.resolution.getScaledHeight() / 2 + CHANGE_TOP;
+        font.drawStringWithShadow(change, left, top, CHANGE_COLOR);
     }
 
     private static void draw(ScaledResolution resolution, float partialTicks) {
@@ -393,11 +401,17 @@ public class ProjectorHud {
     public static String buildBlocked(ProjectorPlan plan) {
         String common = commonBlocked(plan);
         if (common != null || ProjectorBuildRequest.canBuild(plan)) return common;
+        if (isTooBig(plan)) return "too_big";
         if (ProjectorStructures.isCutOff(plan)) return "limit";
         ProjectorCheck check = ProjectorClient.CHECK;
         if (!check.isActive() || !check.scanned) return "checking";
         if (check.missing > 0 || check.wrong > 0) return "kept";
         return check.unloaded > 0 ? "unloaded" : "complete";
+    }
+
+    private static boolean isTooBig(ProjectorPlan plan) {
+        ProjectorStructure structure = ProjectorStructures.get(plan.settings());
+        return structure != null && structure.isTooBig();
     }
 
     private static String dismantleBlocked() {
@@ -713,6 +727,7 @@ public class ProjectorHud {
         String step;
         if (plan.state == ProjectorPlan.State.FOLLOW)
             return ProjectorInput.lockHint(LANG + "next.follow", ProjectorClient.location != 0);
+        else if (isTooBig(plan)) return StatCollector.translateToLocal(LANG + "blocked.too_big");
         else if (!check.isActive() || !check.scanned) step = "checking";
         else if (check.missing == 0 && check.wrong == 0) step = check.unloaded > 0 ? "unloaded" : "complete";
         else if (!check.buildable()) step = "kept";

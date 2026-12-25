@@ -7,9 +7,12 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.MENU;
 import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
 import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.text;
+import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
@@ -18,11 +21,13 @@ import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -85,7 +90,7 @@ public class ProjectorGui extends ModularPanel {
     public static final String LANG = "gtnl.projector.gui.";
     public static final int MACHINES = 0, PARAMETERS = 1, HATCHES = 2, MATERIALS = 3;
     private static final int SETTINGS = 4, CHUNKS = 5;
-    private static final String NAME = "multiblock_projector";
+    private static final String NAME = "multiblock_projector", CUT = "...";
     private static final int WIDTH = MultiblockProjector.GUI_WIDTH, HEIGHT = MultiblockProjector.GUI_HEIGHT;
     private static final int BODY_LEFT = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP,
         BODY_RIGHT = AE2Theme.PAGE_TAB_SIZE - AE2Theme.PAGE_TAB_INSET, PAD = 8, TOP = 6, TABS_TOP = 22,
@@ -311,11 +316,13 @@ public class ProjectorGui extends ModularPanel {
         return column().size(RIGHT_WIDTH, BODY_HEIGHT)
             .childPadding(4)
             .child(
-                IKey.dynamic(() -> StatCollector.translateToLocal(LANG + TAB_NAMES[activePage()]))
-                    .asWidget()
-                    .alignment(Alignment.CenterLeft)
-                    .widthRel(1f)
-                    .height(LINE))
+                new ParentWidget<>().size(RIGHT_WIDTH, LINE)
+                    .child(
+                        IKey.dynamic(this::pageTitle)
+                            .asWidget()
+                            .alignment(Alignment.CenterLeft)
+                            .sizeRel(1f))
+                    .child(onPage(missingHatches(), HATCHES)))
             .child(pages)
             .child(
                 Flow.row()
@@ -354,6 +361,26 @@ public class ProjectorGui extends ModularPanel {
                                                 ? ProjectorHud.LANG + "confirm"
                                                 : LANG + "clear")))
                                 .size(BUTTON, BUTTON)));
+    }
+
+    private String pageTitle() {
+        return StatCollector.translateToLocal(LANG + TAB_NAMES[activePage()]);
+    }
+
+    private Widget<?> missingHatches() {
+        return IKey.dynamic(() -> {
+            FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+            int room = RIGHT_WIDTH - font.getStringWidth(pageTitle()) - PAD;
+            String line = hatches.missingLine();
+            return font.getStringWidth(line) <= room ? line : trim(line, room - font.getStringWidth(CUT)) + CUT;
+        })
+            .asWidget()
+            .color(variant == null ? look.bad() : variant.colors.warning())
+            .alignment(Alignment.CenterRight)
+            .sizeRel(1f)
+            .tooltipAutoUpdate(true)
+            .tooltipBuilder(
+                lines -> { for (Problem problem : hatches.missingHatches()) lines.addLine(problem.text()); });
     }
 
     private void buildTabs() {
@@ -454,12 +481,8 @@ public class ProjectorGui extends ModularPanel {
                     })
                     .selected(() -> preview.layer() != ProjectorPreviewWidget.ALL_LAYERS))
             .gap()
-            .add(
-                new IconButton(() -> AE2Icon.ARROW_UP, () -> raise(1)).repeat()
-                    .addTooltipLine(StatCollector.translateToLocal(LANG + "raise_one")))
-            .add(
-                new IconButton(() -> AE2Icon.ARROW_DOWN, () -> raise(-1)).repeat()
-                    .addTooltipLine(StatCollector.translateToLocal(LANG + "lower_one")))
+            .add(heightButton(AE2Icon.ARROW_UP, 1, "raise_one"))
+            .add(heightButton(AE2Icon.ARROW_DOWN, -1, "lower_one"))
             .add(
                 ProjectorWidgets
                     .mode(() -> AE2Icon.DOWNLOAD, () -> StatCollector.translateToLocal(LANG + "ground_snap"), step -> {
@@ -480,6 +503,26 @@ public class ProjectorGui extends ModularPanel {
                 new IconButton(() -> AE2Icon.GEAR, this::toggleSettings).selected(() -> activePage() == SETTINGS)
                     .addTooltipLine(StatCollector.translateToLocal(LANG + "settings")))
             .pos(0, 0);
+    }
+
+    private IconButton heightButton(AE2Icon icon, int step, String hint) {
+        return new IconButton(() -> icon, () -> setHeight(height() + step)) {
+
+            @Override
+            public Result onMousePressed(int button) {
+                if (button != 1) return super.onMousePressed(button);
+                setHeight(working.isPlaced() ? MathHelper.floor_double(Minecraft.getMinecraft().thePlayer.posY) : 0);
+                Interactable.playButtonClickSound();
+                return Result.SUCCESS;
+            }
+        }.repeat()
+            .tooltipAutoUpdate(true)
+            .tooltipBuilder(lines -> {
+                lines.addLine(StatCollector.translateToLocal(LANG + hint));
+                lines.addLine(
+                    EnumChatFormatting.GRAY + StatCollector
+                        .translateToLocalFormatted(LANG + (working.isPlaced() ? "height" : "raise"), height()));
+            });
     }
 
     public void openParameters() {
@@ -562,6 +605,7 @@ public class ProjectorGui extends ModularPanel {
 
     private void closed() {
         lastPage = page;
+        machines.remember(working.machine);
         lastLayerMachine = working.machine;
         lastLayer = preview.layer();
         lastLayerStart = ClientConfig.projector.layerStart;
@@ -739,16 +783,16 @@ public class ProjectorGui extends ModularPanel {
         configChanged = true;
     }
 
-    private void raise(int step) {
-        setHeight((working.isPlaced() ? working.y : working.verticalOffset) + step);
+    private int height() {
+        return working.isPlaced() ? working.y : working.verticalOffset;
     }
 
-    public void setHeight(int value) {
-        int previous = working.isPlaced() ? working.y : working.verticalOffset;
+    private void setHeight(int value) {
+        int previous = height();
         if (working.isPlaced()) working.y = ProjectorPlan.clampY(value);
         else working.verticalOffset = Math
             .max(working.groundSnap ? 0 : -ProjectorPlan.MAX_OFFSET, Math.min(ProjectorPlan.MAX_OFFSET, value));
-        history.recordMove(working, 1, getContext().isFocused() ? 0 : value - previous);
+        history.recordMove(working, 1, value - previous);
     }
 
     private String projectLabel() {
@@ -896,14 +940,17 @@ public class ProjectorGui extends ModularPanel {
             way[1] = -world[1];
             way[2] = -world[0] * front.offsetX - world[2] * front.offsetZ;
         }
-        StringJoiner steps = new StringJoiner(", ");
+        List<String> steps = new ArrayList<>();
         addStep(steps, way[0], "right", "left");
         addStep(steps, way[1], "down", "up");
         addStep(steps, way[2], "back", "front");
-        return StatCollector.translateToLocalFormatted(LANG + "from_controller", steps);
+        String listed = steps.stream()
+            .reduce((first, next) -> StatCollector.translateToLocalFormatted(LANG + "list", first, next))
+            .orElse("");
+        return StatCollector.translateToLocalFormatted(LANG + "from_controller", listed);
     }
 
-    private static void addStep(StringJoiner steps, int distance, String positive, String negative) {
+    private static void addStep(List<String> steps, int distance, String positive, String negative) {
         if (distance != 0) steps.add(
             StatCollector.translateToLocalFormatted(
                 LANG + "from_controller." + (distance > 0 ? positive : negative),

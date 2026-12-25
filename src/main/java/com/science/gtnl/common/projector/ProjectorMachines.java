@@ -24,6 +24,7 @@ import goodgenerator.blocks.tileEntity.AntimatterOutputHatch;
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
+import gregtech.api.interfaces.tileentity.RecipeMapWorkable;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEHatchDataAccess;
 import gregtech.api.metatileentity.implementations.MTEHatchDynamo;
@@ -96,6 +97,7 @@ public class ProjectorMachines {
         MTEHatchCreativeData.class, MTEHatchCreativeUncertainty.class, MTEHatchDebugDataAccess.class };
     private static final HatchElement[] SERIES_KINDS = { HatchElement.InputBus, HatchElement.OutputBus,
         HatchElement.InputHatch, HatchElement.OutputHatch };
+    private static final String OWN_PACKAGE = "com.science.gtnl.";
     private static int[] supported, hatches;
     private static byte[] kinds;
     private static Int2ObjectOpenHashMap<String> series;
@@ -189,6 +191,17 @@ public class ProjectorMachines {
 
     public static boolean isSupported(int id) {
         return prototype(id) instanceof ISurvivalConstructable;
+    }
+
+    public static boolean isRetired(int id) {
+        return prototype(id) instanceof RecipeMapWorkable machine && machine.isDeprecated();
+    }
+
+    public static boolean isOwn(int id) {
+        IMetaTileEntity prototype = prototype(id);
+        return prototype != null && prototype.getClass()
+            .getName()
+            .startsWith(OWN_PACKAGE);
     }
 
     public static synchronized int[] supported() {

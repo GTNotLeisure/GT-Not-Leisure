@@ -11,10 +11,8 @@ import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
@@ -23,6 +21,7 @@ import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ListWidget;
+import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnllib.gui.widget.CycleDropdown;
 import com.gtnllib.gui.widget.GTNLListWidget;
 import com.gtnllib.gui.widget.HandleScrollData;
@@ -45,7 +44,7 @@ public class ProjectorParameterTab {
     private final ListWidget<IWidget, ?> parameterList;
     private Object parameterLayout;
 
-    private record ParameterLayout(int machine, boolean locked, List<String> channels) {}
+    private record ParameterLayout(int machine, List<String> channels) {}
 
     public ProjectorParameterTab(ProjectorGui gui) {
         this.gui = gui;
@@ -70,7 +69,6 @@ public class ProjectorParameterTab {
         ProjectorStructure structure = gui.structure();
         ParameterLayout layout = new ParameterLayout(
             working.machine,
-            working.state == ProjectorPlan.State.LOCKED,
             structure == null ? List.of() : structure.channels);
         if (layout.equals(parameterLayout)) return;
         parameterLayout = layout;
@@ -81,7 +79,9 @@ public class ProjectorParameterTab {
                 LANG + "master",
                 entry(1, ProjectorPlan.MAX_MASTER, 1, () -> working.master, value -> working.master = (int) value))
                 .addTooltipLine(IKey.lang(LANG + "master_hint")));
-        add.accept(gui.controlRow(LANG + "hatch_tier", hatchTierDropdown()));
+        add.accept(
+            gui.controlRow(LANG + "hatch_tier", hatchTierDropdown())
+                .addTooltipLine(IKey.lang(LANG + "hatch_tier_hint")));
         if (!layout.channels()
             .isEmpty()) {
             add.accept(gui.header(LANG + "channels"));
@@ -93,7 +93,6 @@ public class ProjectorParameterTab {
                             .get(i),
                         i));
         }
-        if (layout.machine() > 0) addPoseRows(add, layout.locked());
         parameterList.scheduleResize();
     }
 
@@ -112,26 +111,21 @@ public class ProjectorParameterTab {
             .choices(tiers);
     }
 
-    private void addPoseRows(Consumer<IWidget> add, boolean locked) {
-        add.accept(gui.header(LANG + "pose"));
-        if (locked) add.accept(
-            gui.controlRow(
-                LANG + "height",
-                entry(
-                    0,
-                    ProjectorPlan.MAX_Y,
-                    MathHelper.floor_double(Minecraft.getMinecraft().thePlayer.posY),
-                    () -> working.y,
-                    value -> gui.setHeight((int) value))));
-        else add.accept(
-            gui.controlRow(
-                LANG + "raise",
-                entry(
-                    -ProjectorPlan.MAX_OFFSET,
-                    ProjectorPlan.MAX_OFFSET,
-                    0,
-                    () -> working.verticalOffset,
-                    value -> gui.setHeight((int) value))));
+    private String followsDefault(String key) {
+        return StatCollector.translateToLocalFormatted(LANG + key, working.master);
+    }
+
+    // CycleDropdown.iconOption keeps showing the old number: its scrolling text misses a change during a resize.
+    private IWidget defaultOption() {
+        return Flow.row()
+            .widthRel(1f)
+            .height(CycleDropdown.OPTION_HEIGHT)
+            .child(
+                IKey.dynamic(() -> followsDefault("channel_default"))
+                    .asWidget()
+                    .alignment(Alignment.CenterLeft)
+                    .expanded()
+                    .heightRel(1f));
     }
 
     private ListRow channelRow(String channel, int index) {
@@ -148,21 +142,21 @@ public class ProjectorParameterTab {
             List<Integer> choices = new ArrayList<>();
             choices.add(0);
             choices.addAll(tiers.keySet());
-            String fallback = StatCollector.translateToLocal(LANG + "channel_default");
             control = ProjectorWidgets
                 .dropdown(
                     "channel_" + Math.min(index, CHANNEL_MENUS - 1),
                     Integer.class,
                     () -> working.channel(channel),
                     value -> working.setChannel(channel, value == null ? 0 : value),
-                    value -> value == null || value == 0 ? CycleDropdown.iconOption(null, fallback)
+                    value -> value == null || value == 0 ? defaultOption()
                         : CycleDropdown.iconOption(tiers.get(value), ProjectorChannels.name(tiers.get(value))))
                 .ascendingWheel(true)
                 .choices(choices);
         }
         String description = ProjectorChannels.description(channel);
-        ListRow row = new ListRow(() -> channel).width(gui.parameterRowWidth())
+        ListRow row = new ListRow(() -> ProjectorChannels.shortName(channel)).width(gui.parameterRowWidth())
             .control(control, CONTROL, SMALL);
+        if (tiers.isEmpty()) row.addTooltipLine(IKey.dynamic(() -> followsDefault("channel_zero")));
         if (description != null && !description.isEmpty()) {
             String gray = EnumChatFormatting.GRAY.toString();
             String text = description.replace(EnumChatFormatting.RESET.toString(), gray);

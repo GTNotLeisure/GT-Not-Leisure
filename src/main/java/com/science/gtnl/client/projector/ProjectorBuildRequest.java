@@ -16,7 +16,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class ProjectorBuildRequest {
 
     public static final long CONFIRM_MILLIS = 3000;
-    public static final int CLEAR_PLAN = -2;
+    public static final int CLEAR_PLAN = -2, CLEAR_HATCHES = -3;
     private static int armed = -1;
     private static long armedAt;
 

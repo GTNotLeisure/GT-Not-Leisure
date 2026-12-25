@@ -42,7 +42,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class ProjectorInput {
 
     public static final String CATEGORY = "key.categories.gtnl";
-    private static final int SAY_TICKS = 40;
+    private static final int SAY_TICKS = 40, MIDDLE_BUTTON = -98;
     private static final KeyBinding ROTATE = new KeyBinding("key.gtnl.projector_rotate", Keyboard.KEY_R, CATEGORY);
     private static final KeyBinding DISPLAY = new KeyBinding("key.gtnl.projector_display", Keyboard.KEY_N, CATEGORY);
     private static final KeyBinding OPEN = new KeyBinding("key.gtnl.projector_open", Keyboard.KEY_NONE, CATEGORY);
@@ -124,10 +124,14 @@ public class ProjectorInput {
         if (mc.currentScreen == null && mc.thePlayer != null && pick(mc)) event.setCanceled(true);
     }
 
-    private static boolean pick(Minecraft mc) {
+    private record Target(ProjectorStructure shown, int cell, MovingObjectPosition hit) {}
+
+    // Without a cell the player looks at a block outside the projection; without a hit at a cell of the projection that
+    // has no block yet.
+    private static Target target(Minecraft mc) {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan == null || !plan.hasMachine() || plan.state == ProjectorPlan.State.IDLE || !ProjectorClient.visible)
-            return false;
+            return null;
         EntityPlayer player = mc.thePlayer;
         MovingObjectPosition hit = ProjectorClient.trace(mc.theWorld, player);
         boolean onBlock = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
@@ -136,16 +140,40 @@ public class ProjectorInput {
         Vec3 eye = ProjectorClient.eye(player);
         int ghost = check
             .firstCellAlong(eye, player.getLook(1.0f), onBlock ? eye.distanceTo(hit.hitVec) : ProjectorClient.REACH);
-        if (ghost >= 0 && ghost != hitIndex) return openSpot(check.structure, check.site.local(ghost), null, true);
-        int hitCell = hitIndex < 0 ? -1 : check.site.local(hitIndex);
-        if (!onBlock || ProjectorClient.location != 0 && !player.isSneaking()) return false;
-        ItemStack clicked = pickedStack(mc.theWorld, player, hit);
-        if (hitCell >= 0) return openSpot(check.structure, hitCell, clicked, false);
-        ProjectorStructure structure = ProjectorClient.structure;
-        String channel = structure == null ? null : ProjectorChannels.channelOf(clicked, structure.channels);
+        if (ghost >= 0 && ghost != hitIndex) return new Target(check.structure, check.site.local(ghost), null);
+        if (!onBlock || ProjectorClient.location != 0 && !player.isSneaking()) return null;
+        if (hitIndex >= 0) return new Target(check.structure, check.site.local(hitIndex), hit);
+        return ProjectorClient.structure == null ? null : new Target(ProjectorClient.structure, -1, hit);
+    }
+
+    private static boolean pick(Minecraft mc) {
+        Target target = target(mc);
+        if (target == null) return false;
+        ProjectorStructure shown = target.shown();
+        boolean ghost = target.hit() == null;
+        ItemStack clicked = ghost ? null : pickedStack(mc.theWorld, mc.thePlayer, target.hit());
+        if (target.cell() >= 0) return openSpot(shown, target.cell(), clicked, ghost);
+        String channel = ProjectorChannels.channelOf(clicked, shown.channels);
         if (channel == null) return false;
-        ProjectorSpotScreen.openChannel(structure, -1, channel, clicked);
+        ProjectorSpotScreen.openChannel(shown, -1, channel, clicked);
         return true;
+    }
+
+    public static boolean canChangeTarget() {
+        if (!ProjectorClient.CHECK.isActive() || !ProjectorClient.placed) return false;
+        Target target = target(Minecraft.getMinecraft());
+        if (target == null || target.cell() < 0) return false;
+        return target.shown()
+            .slotAt(target.cell()) != null
+            || target.shown()
+                .choiceAt(target.cell()) != null;
+    }
+
+    public static String changeHint() {
+        int code = Minecraft.getMinecraft().gameSettings.keyBindPickBlock.getKeyCode();
+        String key = code == MIDDLE_BUTTON ? StatCollector.translateToLocal(ProjectorHud.LANG + "middle_button")
+            : GameSettings.getKeyDisplayString(code);
+        return StatCollector.translateToLocalFormatted(ProjectorHud.LANG + "change", key);
     }
 
     private static boolean openSpot(ProjectorStructure shown, int cell, ItemStack clicked, boolean ghost) {
