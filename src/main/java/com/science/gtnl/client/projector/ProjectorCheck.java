@@ -2,6 +2,7 @@ package com.science.gtnl.client.projector;
 
 import static com.science.gtnl.common.projector.ProjectorSite.CORRECT;
 import static com.science.gtnl.common.projector.ProjectorSite.MISSING;
+import static com.science.gtnl.common.projector.ProjectorSite.UNKNOWN;
 import static com.science.gtnl.common.projector.ProjectorSite.UNLOADED;
 import static com.science.gtnl.common.projector.ProjectorSite.WRONG;
 
@@ -58,6 +59,9 @@ public class ProjectorCheck {
     private final IntArrayList machineCells = new IntArrayList();
     private boolean[] keptCells = new boolean[0];
     private final BitSet hidden = new BitSet();
+    private final BitSet excluded = new BitSet();
+    private final BitSet wrongCells = new BitSet();
+    private int projectionRevision;
     private int cursor, dirtyCursor, ticks, askTicks, askRevision, askCopy;
 
     public ProjectorCheck() {
@@ -80,6 +84,8 @@ public class ProjectorCheck {
         byChunk.clear();
         dirty.clear();
         hidden.clear();
+        excluded.clear();
+        wrongCells.clear();
         machineCells.clear();
         correct = missing = wrong = unloaded = kept = 0;
         scanned = false;
@@ -197,6 +203,19 @@ public class ProjectorCheck {
         return site == null ? 1 : site.copies();
     }
 
+    public int projectionRevision() {
+        return projectionRevision;
+    }
+
+    public int nextWrongCell(int from) {
+        return wrongCells.nextSetBit(from);
+    }
+
+    public BitSet excludedFromProjection(int copy) {
+        int first = copy * site.perCopy;
+        return excluded.get(first, first + structure.size);
+    }
+
     public int firstCellAlong(Vec3 start, Vec3 direction, double length) {
         if (structure == null) return -1;
         int x = MathHelper.floor_double(start.xCoord), y = MathHelper.floor_double(start.yCoord),
@@ -304,6 +323,7 @@ public class ProjectorCheck {
         announced &= next.equals(place);
         place = next;
         revision++;
+        projectionRevision++;
         wrongRevision++;
     }
 
@@ -326,7 +346,16 @@ public class ProjectorCheck {
         if (next == previous) return;
         count(previous, -1);
         count(next, 1);
-        if (previous == WRONG || next == WRONG) wrongRevision++;
+        if (previous == WRONG || next == WRONG) {
+            wrongCells.set(cell, next == WRONG);
+            wrongRevision++;
+        }
+        // Unknown cells stay visible during the first scan, just like missing blocks.
+        boolean hide = next != MISSING && next != UNKNOWN;
+        if (excluded.get(cell) != hide && site.isBlock(cell)) {
+            excluded.set(cell, hide);
+            projectionRevision++;
+        }
         status[cell] = next;
         revision++;
     }

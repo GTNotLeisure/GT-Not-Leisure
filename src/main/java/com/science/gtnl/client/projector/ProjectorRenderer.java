@@ -25,7 +25,6 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.client.fx.world.FxCamera;
 import com.gtnllib.client.fx.world.FxVoxelOutline;
-import com.gtnllib.utils.Vec3d;
 import com.science.gtnl.client.structureanimation.StructureAnimations;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
@@ -60,7 +59,6 @@ public class ProjectorRenderer {
     private static boolean translucent;
     private static final Map<FxBlockMesh.Section, Boolean> TRANSLUCENT = new IdentityHashMap<>();
     private static int[] bounds = new int[6], rotation;
-    private static boolean[] missing = {};
     private static int outlineList, outlineAccent;
     private static boolean outlineController;
     private static int checkRevision = -1, wrongRevision = -1, wrongList, focusList;
@@ -250,17 +248,11 @@ public class ProjectorRenderer {
         if (!difference || !current) {
             for (FxBlockMesh mesh : GHOSTS) mesh.show(null);
             checkRevision = -1;
-        } else if (check.revision != checkRevision) {
-            checkRevision = check.revision;
-            if (missing.length != structure.size) missing = new boolean[structure.size];
+        } else if (check.projectionRevision() != checkRevision) {
+            checkRevision = check.projectionRevision();
             for (int copy = 0; copy < meshes; copy++) {
-                FxBlockMesh mesh = GHOSTS.get(copy);
-                int first = copy * check.site.perCopy;
-                for (int cell = 0; cell < structure.size; cell++) {
-                    byte state = check.status[first + cell];
-                    missing[cell] = state == ProjectorSite.MISSING || state == ProjectorSite.UNKNOWN;
-                }
-                mesh.show(missing);
+                GHOSTS.get(copy)
+                    .hide(check.excludedFromProjection(copy));
             }
         }
         long deadline = System.nanoTime() + COMPILE_NANOS;
@@ -367,7 +359,7 @@ public class ProjectorRenderer {
             double wx = baseX + m[0] * sx + m[3] * sy + m[6] * sz, wy = baseY + m[1] * sx + m[4] * sy + m[7] * sz,
                 wz = baseZ + m[2] * sx + m[5] * sy + m[8] * sz;
             if (camera != null && camera.getDistanceSq(wx, wy, wz) > reach * reach) return false;
-            return FxCamera.inView(new Vec3d(wx, wy, wz), SECTION_RADIUS);
+            return FxCamera.inView(wx, wy, wz, SECTION_RADIUS);
         };
     }
 
@@ -432,9 +424,10 @@ public class ProjectorRenderer {
         if (wrongList == 0) wrongList = GL11.glGenLists(1);
         if (check.wrongRevision != wrongRevision) {
             wrongRevision = check.wrongRevision;
-            LongOpenHashSet cells = new LongOpenHashSet();
-            for (int cell = 0; cell < check.status.length && cells.size() < MAX_WRONG_BOXES; cell++) {
-                if (check.status[cell] == ProjectorSite.WRONG) cells.add(
+            LongOpenHashSet cells = new LongOpenHashSet(Math.min(check.wrong, MAX_WRONG_BOXES));
+            for (int cell = check.nextWrongCell(0); cell >= 0
+                && cells.size() < MAX_WRONG_BOXES; cell = check.nextWrongCell(cell + 1)) {
+                cells.add(
                     FxVoxelOutline.pack(
                         check.worldX[cell] - check.originX,
                         check.worldY[cell] - check.originY,
