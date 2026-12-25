@@ -76,7 +76,7 @@ public class ProjectorSimulationWorld extends World {
         // Two threads may read a finished structure at once.
         Chunk chunk = last;
         if (chunk == null || chunk.xPosition != x || chunk.zPosition != z)
-            last = chunk = super.getChunkFromChunkCoords(x, z);
+            last = chunk = chunkProvider.provideChunk(x, z);
         return chunk;
     }
 
@@ -168,6 +168,25 @@ public class ProjectorSimulationWorld extends World {
             if (touched != null) touched.add(ProjectorPlan.pack(x, y, z));
         }
         return result;
+    }
+
+    @Override
+    public void playSoundEffect(double x, double y, double z, String sound, float volume, float pitch) {}
+
+    // Deliver block callbacks in vanilla order without broadcasting updates to other mods' world trackers.
+    @Override
+    public void notifyBlocksOfNeighborChange(int x, int y, int z, Block block) {
+        notifyBlockOfNeighborChange(x - 1, y, z, block);
+        notifyBlockOfNeighborChange(x + 1, y, z, block);
+        notifyBlockOfNeighborChange(x, y - 1, z, block);
+        notifyBlockOfNeighborChange(x, y + 1, z, block);
+        notifyBlockOfNeighborChange(x, y, z - 1, block);
+        notifyBlockOfNeighborChange(x, y, z + 1, block);
+    }
+
+    @Override
+    public void notifyBlockOfNeighborChange(int x, int y, int z, Block block) {
+        getBlock(x, y, z).onNeighborBlockChange(this, x, y, z, block);
     }
 
     @Override

@@ -32,6 +32,7 @@ public class ProjectorStructures {
 
     public static ProjectorStructure get(ProjectorPlan.Settings settings) {
         if (settings.machine() <= 0) return null;
+        if (runningCells != null && runningCells.isDone()) publish();
         // The GUI asks many times a frame, and hashing a plan with many changes is not free.
         if (settings == lastAsked && (lastFound != null || askedThisTick)) return lastFound;
         ProjectorStructure structure = CACHE.get(settings);
@@ -96,7 +97,10 @@ public class ProjectorStructures {
                 return cells;
             }, result.size > MANY_BLOCKS ? ForkJoinPool.commonPool() : Runnable::run);
         }
-        if (!runningCells.isDone()) return;
+        if (runningCells.isDone()) publish();
+    }
+
+    private static void publish() {
         ProjectorStructure result = running.result();
         ProjectorMesh.offer(result, runningCells.join());
         CACHE.put(running.settings, result);

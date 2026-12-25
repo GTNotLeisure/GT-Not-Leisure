@@ -37,6 +37,7 @@ import com.cleanroommc.modularui.widget.Widget;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.client.fx.screen.FxSnapshot;
 import com.gtnllib.client.fx.world.FxBlockMesh;
+import com.gtnllib.client.fx.world.FxBlockView;
 import com.gtnllib.client.fx.world.FxVoxelOutline;
 import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.AE2Theme;
@@ -108,7 +109,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private BooleanSupplier showOutlines = () -> false;
     private ProjectorPlan plan = new ProjectorPlan();
     private ProjectorPlan.Settings markedSettings;
-    private boolean markersShown, markersMerged, markersWait;
+    private boolean markersShown, markersMerged;
     private CompletableFuture<Int2ObjectMap<float[]>> markerLines;
     private Supplier<ExtendedFacing> facingSource = () -> null;
     private final FloatBuffer orientation = BufferUtils.createFloatBuffer(16);
@@ -445,7 +446,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         if (!text.isEmpty()) {
             int maxWidth = Math.max(0, getArea().width - 28);
             String shown = font.trimStringToWidth(text, maxWidth);
-            drawLabel(shown, 3, AE2Theme.INSET_TOP + 1, labelWidth(font, shown), NAME_HEIGHT, variant);
+            drawLabel(shown, AE2Theme.INSET_EDGE, AE2Theme.INSET_TOP, labelWidth(font, shown), NAME_HEIGHT, variant);
         }
         drawFrameRate(font, variant);
         ProjectorStructures.stepFrame();
@@ -462,7 +463,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         if (frameRate == 0) return;
         String text = StatCollector.translateToLocalFormatted(ProjectorGui.LANG + "fps", frameRate);
         int width = labelWidth(font, text), border = Math.max(edge, 1) + 2 * LABEL_PADDING;
-        int x = getArea().width - border - width - 2, y = getArea().height - border - DIGIT_HEIGHT - 1;
+        int x = getArea().width - border - width, y = getArea().height - border - DIGIT_HEIGHT;
         drawLabel(text, x, y, width, DIGIT_HEIGHT, variant);
     }
 
@@ -533,13 +534,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             rebuilt = true;
         }
         frontFirst |= rebuilt;
-        // The outlines of a whole machine, its new mesh and its lists each take a frame of their own.
-        markersWait = rebuilt;
-        boolean marks = !rebuilt && !chunks
-            && layer == ALL_LAYERS
-            && showOutlines.getAsBoolean()
-            && (markersOutdated() || markerLines != null && markerLines.isDone());
-        render(context, mesh.compile(rebuilt || marks ? 0 : COMPILE_NANOS));
+        render(context, mesh.compile(rebuilt ? 0 : COMPILE_NANOS));
     }
 
     private void render(ModularGuiContext context, boolean complete) {
@@ -997,7 +992,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         else GL11.glEnable(GL11.GL_DEPTH_TEST);
         updateMarkers();
         Tessellator tessellator = Tessellator.instance;
-        if (markersShown) {
+        if (markersShown && markerLines == null) {
             GL11.glLineWidth(zoom > 65f ? 1f : 2f);
             if (zoom > 65f && ClientConfig.projector.outlinesThroughBlocks) {
                 GL11.glEnable(GL11.GL_BLEND);
@@ -1058,7 +1053,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private void updateMarkers() {
         markersShown = showOutlines.getAsBoolean();
         if (!markersShown) return;
-        if (markersWait) return;
         if (markersOutdated()) gatherMarkers();
         if (markerLines == null || !markerLines.isDone()) return;
         Int2ObjectMap<float[]> lines = markerLines.join();
@@ -1071,12 +1065,28 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         ProjectorPlan.Settings settings = plan.settings();
         markedSettings = settings;
         markersMerged = merge;
+        // A new layer replaces the box. Keep the old view independent of later edits and mesh releases.
+        FxBlockView view = new FxBlockView();
+        view.cells = mesh.view.cells;
+        view.box = mesh.view.box;
+        ProjectorStructure shape = structure;
+        int count = settings.choices()
+            .isEmpty() ? shape.slotCells() : shape.size;
+        if (markerLines != null) markerLines.cancel(false);
+        markerLines = CompletableFuture.supplyAsync(
+            () -> buildMarkers(shape, settings, view, merge),
+            count > MANY_MARKERS ? ForkJoinPool.commonPool() : Runnable::run);
+    }
+
+    private static Int2ObjectMap<float[]> buildMarkers(ProjectorStructure structure, ProjectorPlan.Settings settings,
+        FxBlockView view, boolean merge) {
         Int2ObjectLinkedOpenHashMap<LongOpenHashSet> groups = new Int2ObjectLinkedOpenHashMap<>();
         LongOpenHashSet changed = new LongOpenHashSet();
-        markChanged(
-            settings.cellChoices()
-                .keySet(),
-            changed);
+        for (long key : settings.cellChoices()
+            .keySet()) {
+            int cell = structure.indexOf(key);
+            if (cell >= 0 && view.isShown(cell)) changed.add(outlineKey(structure, cell));
+        }
         boolean hasHatches = !settings.hatches()
             .isEmpty(),
             hasChoices = !settings.choices()
@@ -1085,16 +1095,18 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         int count = hasChoices ? structure.size : structure.slotCells();
         for (int i = 0; i < count; i++) {
             int cell = hasChoices ? i : structure.slotCell(i);
-            if (!visible(cell)) continue;
+            if (!view.isShown(cell)) continue;
             HatchSlot slot = structure.slotAt(cell);
             Choice choice = hasChoices ? structure.choiceAt(cell) : null;
-            if (hasHatches && slot != null && plan.hasHatch(structure.positionOf(cell))
+            if (hasHatches && slot != null
+                && settings.hatches()
+                    .containsKey(structure.positionOf(cell))
                 || choice != null && choice.channel() == null
                     && settings.choices()
                         .containsKey(choice.key())) {
-                changed.add(outlineKey(cell));
+                changed.add(outlineKey(structure, cell));
             } else if (slot != null) {
-                long key = outlineKey(cell);
+                long key = outlineKey(structure, cell);
                 if (changed.contains(key)) continue;
                 int hint = slot.hint() > 0 ? slot.hint()
                     : slot.role()
@@ -1105,15 +1117,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             }
         }
         groups.put(OVERRIDDEN, changed);
-        int marked = 0;
-        for (LongOpenHashSet cells : groups.values()) marked += cells.size();
-        markerLines = CompletableFuture.supplyAsync(() -> {
-            Int2ObjectMap<float[]> lines = new Int2ObjectLinkedOpenHashMap<>();
-            for (var group : groups.int2ObjectEntrySet()) lines.put(
-                group.getIntKey(),
-                merge ? FxVoxelOutline.mergedLines(group.getValue()) : FxVoxelOutline.boxLines(group.getValue()));
-            return lines;
-        }, marked > MANY_MARKERS ? ForkJoinPool.commonPool() : Runnable::run);
+        Int2ObjectMap<float[]> lines = new Int2ObjectLinkedOpenHashMap<>();
+        for (var group : groups.int2ObjectEntrySet()) lines.put(
+            group.getIntKey(),
+            merge ? FxVoxelOutline.mergedLines(group.getValue()) : FxVoxelOutline.boxLines(group.getValue()));
+        return lines;
     }
 
     private void updateFocus() {
@@ -1124,7 +1132,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         LongOpenHashSet cells = new LongOpenHashSet();
         for (int cell = 0; cell < structure.size; cell++) {
             ItemStack item = structure.items[cell];
-            if (item != null && Choice.idOf(item) == kind && visible(cell)) cells.add(outlineKey(cell));
+            if (item != null && Choice.idOf(item) == kind && visible(cell)) cells.add(outlineKey(structure, cell));
         }
         focus.compile(Int2ObjectMaps.singleton(FOCUSED, FxVoxelOutline.mergedLines(cells)));
     }
@@ -1151,15 +1159,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
     }
 
-    private void markChanged(Iterable<Long> keys, LongOpenHashSet changedCells) {
-        for (long key : keys) {
-            int cell = structure.indexOf(key);
-            if (cell >= 0 && visible(cell)) changedCells.add(outlineKey(cell));
-        }
-    }
-
-    private long outlineKey(int cell) {
-        return FxVoxelOutline.pack(relativeX(cell), relativeY(cell), relativeZ(cell));
+    private static long outlineKey(ProjectorStructure structure, int cell) {
+        return FxVoxelOutline.pack(
+            structure.xs[cell] - structure.originX,
+            structure.ys[cell] - structure.originY,
+            structure.zs[cell] - structure.originZ);
     }
 
     public boolean isCellVisible(int cell) {

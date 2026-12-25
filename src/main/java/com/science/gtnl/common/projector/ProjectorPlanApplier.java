@@ -38,7 +38,6 @@ public class ProjectorPlanApplier {
     private int merged;
     private Kind last;
     private final Map<IStructureElement<Object>, Kind> kinds = new IdentityHashMap<>();
-    private boolean listed, measured;
     private ItemStackMap<Tally> totals;
     private final Map<Block, Int2ObjectOpenHashMap<Tally>> tallies = new IdentityHashMap<>();
     private ProjectorStructure structure;
@@ -142,11 +141,13 @@ public class ProjectorPlanApplier {
     }
 
     public ProjectorStructure collect(long deadline) {
-        if (!listed) {
+        if (structure == null) {
             if (optional == null) {
                 world.dropRemovedTileEntities();
                 simulation.emptyCells.clear();
                 optional = new LongArrayList();
+                Arrays.fill(simulation.bounds, 0, 3, Integer.MAX_VALUE);
+                Arrays.fill(simulation.bounds, 3, 6, Integer.MIN_VALUE);
             }
             if (rows == null) {
                 if (!simulation.pass(simulation.spots.size(), this::findEmpty, deadline)) return null;
@@ -156,15 +157,7 @@ public class ProjectorPlanApplier {
             }
             if (!simulation.pass(rows.size() * 16, this::findBlocks, deadline)) return null;
             mergeUntil(Long.MAX_VALUE);
-            listed = true;
-            int[] bounds = simulation.bounds;
-            Arrays.fill(bounds, 0, 3, Integer.MAX_VALUE);
-            Arrays.fill(bounds, 3, 6, Integer.MIN_VALUE);
-        }
-        if (!measured) {
-            if (!simulation.pass(cells.size(), this::measure, deadline)) return null;
-            if (cells.isEmpty()) Arrays.fill(simulation.bounds, 0);
-            measured = true;
+            finishBounds();
             totals = new ItemStackMap<>(false);
             structure = new ProjectorStructure(simulation, cells.size());
         }
@@ -225,6 +218,7 @@ public class ProjectorPlanApplier {
                         if (storage.getBlockByExtId(x, y, z) == Blocks.air) continue;
                         mergeUntil(first | z);
                         cells.add(first | z);
+                        include(chunk.xPosition << 4 | x, cube << 4 | y, chunk.zPosition << 4 | z);
                     }
                 }
             }
@@ -238,19 +232,37 @@ public class ProjectorPlanApplier {
     }
 
     private void mergeUntil(long position) {
-        while (merged < optional.size() && optional.getLong(merged) < position) cells.add(optional.getLong(merged++));
+        while (merged < optional.size() && optional.getLong(merged) < position) {
+            long cell = optional.getLong(merged++);
+            cells.add(cell);
+            include(ProjectorPlan.unpackA(cell), ProjectorPlan.unpackB(cell), ProjectorPlan.unpackC(cell));
+        }
     }
 
-    private boolean measure(int index) {
-        long cell = cells.getLong(index);
-        simulation
-            .relative(ProjectorPlan.unpackA(cell), ProjectorPlan.unpackB(cell), ProjectorPlan.unpackC(cell), relative);
+    private void include(int x, int y, int z) {
         int[] bounds = simulation.bounds;
-        for (int axis = 0; axis < 3; axis++) {
-            bounds[axis] = Math.min(bounds[axis], relative[axis]);
-            bounds[axis + 3] = Math.max(bounds[axis + 3], relative[axis]);
+        bounds[0] = Math.min(bounds[0], x);
+        bounds[1] = Math.min(bounds[1], y);
+        bounds[2] = Math.min(bounds[2], z);
+        bounds[3] = Math.max(bounds[3], x);
+        bounds[4] = Math.max(bounds[4], y);
+        bounds[5] = Math.max(bounds[5], z);
+    }
+
+    // ExtendedFacing only permutes and reverses axes, so two opposite corners give all six limits.
+    private void finishBounds() {
+        int[] bounds = simulation.bounds;
+        if (cells.isEmpty()) {
+            Arrays.fill(bounds, 0);
+            return;
         }
-        return false;
+        int[] first = new int[3];
+        simulation.relative(bounds[0], bounds[1], bounds[2], first);
+        simulation.relative(bounds[3], bounds[4], bounds[5], relative);
+        for (int axis = 0; axis < 3; axis++) {
+            bounds[axis] = Math.min(first[axis], relative[axis]);
+            bounds[axis + 3] = Math.max(first[axis], relative[axis]);
+        }
     }
 
     private boolean read(int index) {

@@ -133,6 +133,7 @@ public enum Mixins implements IMixins {
     PROJECTOR_WALK(new MixinBuilder("Projector simulation passes the blocks that stand already")
         .addCommonMixins(
             "gregtech.MixinMTEMultiBlockBaseSimulated",
+            "gregtech.MixinHatchElementSimulated",
             "structureLib.MixinStructureUtility",
             "structureLib.MixinSurvivalBuildStructureWalker")
         .setPhase(Phase.LATE)),
