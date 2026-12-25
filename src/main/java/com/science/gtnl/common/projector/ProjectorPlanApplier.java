@@ -275,8 +275,7 @@ public class ProjectorPlanApplier {
         Block block = world.getBlock(x, y, z);
         Kind kind = kindOf(simulation.spots.at(x, y, z));
         // A machine check can paint its tank even before the machine has all its hatches.
-        if (kind != null
-            && kind.choice >= 0
+        if (kind != null && kind.choice >= 0
             && ProjectorFluids.isDisplay(simulation.choices.get(kind.choice))
             && ProjectorFluids.isDisplay(block, world.getTileEntity(x, y, z))) {
             world.setBlock(x, y, z, Blocks.air, 0, 2);

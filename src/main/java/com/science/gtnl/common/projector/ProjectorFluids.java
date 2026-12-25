@@ -22,7 +22,7 @@ public class ProjectorFluids {
 
     // Both orders of the Bio Vat chain allow air, even when construction picked the fluid first.
     public static Choice displayChoice(IStructureElement<?> element, List<ItemStack> options) {
-        if (!(element instanceof IStructureElementChain<?> chain)) return null;
+        if (!(element instanceof IStructureElementChain<?>chain)) return null;
         ItemStack display = null;
         for (ItemStack option : options) {
             Block block = Block.getBlockFromItem(option.getItem());
@@ -34,7 +34,8 @@ public class ProjectorFluids {
             if (fallback != StructureUtility.isAir()) continue;
             // Legacy water is valid in place, but never offer it as a new construction material.
             Choice choice = Choice.of(null, List.of(display), true, null, new int[0]);
-            for (ItemStack option : options) choice.accepted().add(Choice.idOf(option));
+            for (ItemStack option : options) choice.accepted()
+                .add(Choice.idOf(option));
             return choice;
         }
         return null;

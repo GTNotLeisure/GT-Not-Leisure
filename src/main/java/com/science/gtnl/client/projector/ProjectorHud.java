@@ -86,6 +86,7 @@ public class ProjectorHud {
     private static ModularScreen floating;
     private static String floatingTheme;
     private static int floatingWidth, floatingHeight;
+    private static double floatingScale;
     private static boolean wasHeld, moved, stale;
     private static Framebuffer picture;
     private static String change;
@@ -192,10 +193,12 @@ public class ProjectorHud {
             floatingWidth = -1;
             stale = true;
         }
-        if (width != floatingWidth || height != floatingHeight) {
+        double scale = ClientConfig.projector.hudScale;
+        if (width != floatingWidth || height != floatingHeight || scale != floatingScale) {
             floating.onResize(width, height);
             floatingWidth = width;
             floatingHeight = height;
+            floatingScale = scale;
             stale = true;
         }
         if (OpenGlHelper.isFramebufferEnabled()) showPicture(resolution, partialTicks);
