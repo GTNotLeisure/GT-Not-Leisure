@@ -87,9 +87,9 @@ public class ProjectorBroadcast {
         }
 
         public boolean fits() {
-            return sizeX <= ProjectorBuilder.MAX_SIDE && sizeY <= ProjectorBuilder.MAX_SIDE
-                && sizeZ <= ProjectorBuilder.MAX_SIDE
-                && (long) sizeX * sizeY * sizeZ <= ProjectorBuilder.MAX_VOLUME;
+            return sizeX <= StructureAnimationStartPacket.MAX_SIDE && sizeY <= StructureAnimationStartPacket.MAX_SIDE
+                && sizeZ <= StructureAnimationStartPacket.MAX_SIDE
+                && (long) sizeX * sizeY * sizeZ <= 4_000_000;
         }
 
         public boolean inView(Entity entity) {
@@ -114,7 +114,7 @@ public class ProjectorBroadcast {
 
         public static Show of(StructureAnimationStyle style, List<Cell> cells, Box box, Viewpoint viewpoint,
             int originX, int originY, int originZ, int facing, boolean reversed) {
-            if (cells.size() > StructureAnimationStartPacket.MAX_CELLS) return null;
+            if (!ProjectorBatches.canAnimate(box, cells.size())) return null;
             Kinds kinds = kindsOf(cells, box);
             if (kinds == null) return null;
             int[][] coordinates = coordinates(cells);

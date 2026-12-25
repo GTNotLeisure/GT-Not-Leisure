@@ -53,7 +53,8 @@ public class ProjectorQuote {
 
     public static void tick(Budget budget) {
         if (PENDING.isEmpty()) return;
-        Iterator<Map.Entry<UUID, ProjectorQuote>> iterator = PENDING.entrySet().iterator();
+        Iterator<Map.Entry<UUID, ProjectorQuote>> iterator = PENDING.entrySet()
+            .iterator();
         while (iterator.hasNext()) {
             long share = budget.share();
             Map.Entry<UUID, ProjectorQuote> entry = iterator.next();

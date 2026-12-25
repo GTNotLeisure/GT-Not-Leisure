@@ -140,6 +140,8 @@ public class ProjectorChoiceProbe {
             if (blocks.size() >= MAX_OPTIONS) break;
             if (seen.add(Choice.idOf(block))) blocks.add(block);
         }
+        Choice display = ProjectorFluids.displayChoice(element, blocks);
+        if (display != null) return display;
         if (blocks.size() < 2 && !(air && !blocks.isEmpty())) return null;
         return Choice.of(base, blocks, air, null, new int[0]);
     }

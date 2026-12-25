@@ -58,17 +58,17 @@ import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.structure.error.TranslatableStructureError;
 import gregtech.api.structure.error.TranslatableText;
+import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.misc.GTStructureChannels;
 import gregtech.common.tileentities.machines.multi.nanochip.util.VacuumConveyorHatchMap;
-import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 
 public class ProjectorSimulation {
 
-    // Nothing above MAX_BLOCKS can be built, so only the client's preview goes on to PREVIEW_BLOCKS.
+    // The preview may finish larger structures even when the server will not admit them for construction.
     public static final int CONTROLLER_X = 0, CONTROLLER_Y = 128, CONTROLLER_Z = 0, MAX_ROUNDS = 2000,
-        STABLE_ROUNDS = 3, MAX_BLOCKS = 250_000, PREVIEW_BLOCKS = 4_000_000, ROUND_BUDGET = 4096, LEAST_BUDGET = 500;
+        STABLE_ROUNDS = 3, MAX_BLOCKS = 2_500_000, PREVIEW_BLOCKS = 4_000_000, ROUND_BUDGET = 4096, LEAST_BUDGET = 500;
     public static final String TOO_BIG = "build", CUT_OFF = "size";
     public static final String CHANNEL_TAG = "channels";
     public static final int CLOCK_MASK = 63;
@@ -144,6 +144,7 @@ public class ProjectorSimulation {
     private int cursor, tierGoal = NO_GOAL, triedTier;
     private ProjectorStructure result;
     private static final Object LOCK = new Object();
+
     private record Previous(ProjectorPlan.Settings settings, int maxBlocks, int controllerY, ProjectorWalk walk,
         Set<String> queried) {}
 
@@ -177,13 +178,14 @@ public class ProjectorSimulation {
     }
 
     public ProjectorSimulation(ProjectorPlan.Settings settings, int roundBlocks) {
-        this(settings, roundBlocks, MAX_BLOCKS);
+        this(settings, roundBlocks, ProjectorBatches.limit());
     }
 
     public ProjectorSimulation(ProjectorPlan.Settings settings, int roundBlocks, int maxBlocks) {
         this.settings = settings;
         this.roundBlocks = roundBlocks;
-        this.maxBlocks = maxBlocks;
+        // One sentinel distinguishes an exactly full structure from a truncated one.
+        this.maxBlocks = Math.min(maxBlocks, PREVIEW_BLOCKS) + 1;
     }
 
     public static ProjectorStructure run(ProjectorPlan.Settings settings) {
@@ -264,7 +266,8 @@ public class ProjectorSimulation {
         world.trackChanges(false);
         if (latest != null) latest.walk.forget();
         latest = (limit.isEmpty() || isTooBig()) && failure.isEmpty()
-            ? new Previous(settings, maxBlocks, controllerY, world.walk, queried) : null;
+            ? new Previous(settings, maxBlocks, controllerY, world.walk, queried)
+            : null;
         if (latest == null) world.walk.forget();
     }
 
@@ -434,7 +437,7 @@ public class ProjectorSimulation {
         if (world.outOfHeight && fitHeight()) return;
         // A structure with more than one round may be a big one, whose height takes a step of its own to find out.
         if (unfinished && !measured) stage = Stage.MEASURE;
-        if (unfinished && rounds < MAX_ROUNDS && !world.outOfHeight) {
+        if (unfinished && rounds < MAX_ROUNDS && world.placed < maxBlocks && !world.outOfHeight) {
             if (world.placed == placedBefore) return;
             stableRounds = 0;
             placingHatches = false;
@@ -452,7 +455,7 @@ public class ProjectorSimulation {
         else if (world.placed >= maxBlocks) limit = CUT_OFF;
         else if (building && rounds >= MAX_ROUNDS) limit = "rounds";
         if (building && limit.isEmpty()) return;
-        if (limit.isEmpty() && world.placed > MAX_BLOCKS) limit = TOO_BIG;
+        if (limit.isEmpty() && world.placed > ProjectorBatches.limit()) limit = TOO_BIG;
         allowHatches(true);
         for (String channel : queried) {
             if (!channel.equals(GTStructureChannels.HATCH.get())

@@ -31,6 +31,7 @@ import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.structure.GTNLStructureErrors;
+import com.science.gtnl.utils.structure.StructureDisplay;
 
 import bartworks.common.loaders.FluidLoader;
 import gregtech.api.GregTechAPI;
@@ -72,6 +73,12 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
     private static final String HTH_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/highway_to_hell";
     private static final String WIRELESS_GLASS_LIMIT_TOOLTIP_KEY = "gtnl.machine.highway_to_hell.wireless_glass_limit";
     private static final String[][] shape = StructureUtils.readStructureFromFile(HTH_STRUCTURE_FILE_PATH);
+    private static final StructureDisplay TANK = new StructureDisplay(
+        shape,
+        'M',
+        HORIZONTAL_OFF_SET,
+        VERTICAL_OFF_SET,
+        DEPTH_OFF_SET);
 
     public ObjectArrayList<MTEHatchTurbine> mTurbineHatches = new ObjectArrayList<>();
     public LimitingItemStackHandler turbineHolder = new LimitingItemStackHandler(4, 1) {
@@ -171,17 +178,7 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
         if (!checkPiece(STRUCTURE_PIECE_MAIN, HORIZONTAL_OFF_SET, VERTICAL_OFF_SET, DEPTH_OFF_SET, errors)) return;
         setupParameters();
         syncTurbineHolderWithHatches();
-        boolean isFlipped = this.getFlip()
-            .isHorizontallyFlipped();
-        StructureUtils.setStringBlockXZ(
-            aBaseMetaTileEntity,
-            HORIZONTAL_OFF_SET,
-            VERTICAL_OFF_SET,
-            DEPTH_OFF_SET,
-            shape,
-            isFlipped,
-            "M",
-            FluidLoader.bioFluidBlock);
+        TANK.replace(aBaseMetaTileEntity, getExtendedFacing(), Blocks.air, FluidLoader.bioFluidBlock);
         checkHatch(errors);
         checkHatchExact(errors, HatchElement.Muffler, 1);
         checkHatchExact(errors, CustomHatchElement.ROTOR_ASSEMBLY, 4);
@@ -376,16 +373,7 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
 
     @Override
     public void onRemoval() {
-        boolean isFlipped = getFlip().isHorizontallyFlipped();
-        StructureUtils.setStringBlockXZ(
-            getBaseMetaTileEntity(),
-            HORIZONTAL_OFF_SET,
-            VERTICAL_OFF_SET,
-            DEPTH_OFF_SET,
-            shape,
-            isFlipped,
-            "M",
-            Blocks.air);
+        TANK.replace(getBaseMetaTileEntity(), getExtendedFacing(), FluidLoader.bioFluidBlock, Blocks.air);
         super.onRemoval();
     }
 
@@ -395,6 +383,7 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
         if (baseMetaTileEntity != null && baseMetaTileEntity.isServerSide()) {
             for (int slot = 0; slot < turbineHolder.getSlots(); slot++) {
                 MTEHatchTurbine hatch = slot < mTurbineHatches.size() ? mTurbineHatches.get(slot) : null;
+                if (hatch != null && !hatch.isValid()) hatch = null;
                 ItemStack turbine = hatch == null ? null : hatch.getTurbine();
                 if (!MTELargerTurbineBaseLegacy.isValidTurbine(turbine)) {
                     turbine = turbineHolder.getStackInSlot(slot);
@@ -438,7 +427,8 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
         if (slot < 0 || slot >= mTurbineHatches.size()) return;
         IGregTechTileEntity baseMetaTileEntity = getBaseMetaTileEntity();
         MTEHatchTurbine hatch = mTurbineHatches.get(slot);
-        if (hatch == null || baseMetaTileEntity == null || baseMetaTileEntity.isClientSide()) return;
+        if (hatch == null || !hatch.isValid() || baseMetaTileEntity == null || baseMetaTileEntity.isClientSide())
+            return;
 
         ItemStack turbine = turbineHolder.getStackInSlot(slot);
         if (MTELargerTurbineBaseLegacy.isValidTurbine(turbine)) {
@@ -451,7 +441,7 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
     private void syncTurbineHolderWithHatches() {
         for (int slot = 0; slot < turbineHolder.getSlots() && slot < mTurbineHatches.size(); slot++) {
             MTEHatchTurbine hatch = mTurbineHatches.get(slot);
-            if (hatch == null) continue;
+            if (hatch == null || !hatch.isValid()) continue;
 
             ItemStack holderTurbine = turbineHolder.getStackInSlot(slot);
             ItemStack hatchTurbine = hatch.getTurbine();

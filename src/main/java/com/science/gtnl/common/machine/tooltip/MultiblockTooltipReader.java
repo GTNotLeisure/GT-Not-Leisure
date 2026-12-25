@@ -610,13 +610,13 @@ public class MultiblockTooltipReader {
             tierGroups.add(read.groups());
             hatchKeys.addAll(read.hatchKeys());
             tierDetails.add(
-                independentTiers
-                    ? new TierDetails(
-                        layouts.get(tier).size(),
-                        layouts.get(tier).hollow,
-                        layouts.get(tier).controller(),
-                        read.hatchLines())
-                    : null);
+                independentTiers ? new TierDetails(
+                    layouts.get(tier)
+                        .size(),
+                    layouts.get(tier).hollow,
+                    layouts.get(tier)
+                        .controller(),
+                    read.hatchLines()) : null);
         }
         for (Map.Entry<IStructureElement<T>, Set<String>> entry : elementChannels.entrySet()) {
             StructureTooltipHooks.recordChannels(controller, entry.getKey(), entry.getValue(), problems);
@@ -642,10 +642,12 @@ public class MultiblockTooltipReader {
 
         IStructureElement<T> casing = casingElement(controller, elementChannels, problems);
         return new StructureSummary(
-            layouts.get(0).size(),
+            layouts.get(0)
+                .size(),
             full.size(),
             full.hollow,
-            layouts.get(0).controller(),
+            layouts.get(0)
+                .controller(),
             independentTiers ? Collections.emptyList()
                 : toHatchLines(hatches, checks.hatchRules(), checks.failure() == null),
             new ObjectArrayList<>(hatchKeys),
@@ -746,13 +748,15 @@ public class MultiblockTooltipReader {
                 var piece = pieces.computeIfAbsent(flat, key -> Plane.read(definition, key, kept));
                 for (var entry : piece.int2ObjectEntrySet()) {
                     int height = entry.getIntKey() - call.verticalOffset();
-                    planes.computeIfAbsent(height, y -> new ObjectArrayList<>(1)).add(entry.getValue());
+                    planes.computeIfAbsent(height, y -> new ObjectArrayList<>(1))
+                        .add(entry.getValue());
                 }
             }
             Object2IntOpenHashMap<IStructureElement<T>> counts = new Object2IntOpenHashMap<>();
             for (var group : planes.values()) {
                 var row = combinations.computeIfAbsent(group, Plane::count);
-                var entries = row.object2IntEntrySet().fastIterator();
+                var entries = row.object2IntEntrySet()
+                    .fastIterator();
                 while (entries.hasNext()) {
                     var entry = entries.next();
                     counts.addTo(entry.getKey(), entry.getIntValue());
@@ -775,9 +779,13 @@ public class MultiblockTooltipReader {
         private static <T> Int2ObjectOpenHashMap<Plane<T>> read(IStructureDefinition<T> definition, PieceCall call,
             Predicate<IStructureElement<T>> kept) {
             Int2ObjectOpenHashMap<Plane<T>> planes = new Int2ObjectOpenHashMap<>();
-            visit(definition, List.of(call), (element, a, b, c) -> {
-                if (kept.test(element)) planes.computeIfAbsent(b, y -> new Plane<>()).cells.put(pair(a, c), element);
-            });
+            visit(
+                definition,
+                List.of(call),
+                (element, a, b, c) -> {
+                    if (kept.test(element))
+                        planes.computeIfAbsent(b, y -> new Plane<>()).cells.put(pair(a, c), element);
+                });
             return planes;
         }
 

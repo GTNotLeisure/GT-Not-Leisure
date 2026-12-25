@@ -507,6 +507,8 @@ gtnl.gui.config.machine.beam_former_length=ME Beam Бывшая максимал
 gtnl.gui.config.machine.beam_former_length.tooltip=ME Beam Бывшая максимальная длина луча (в блоках)
 
 gtnl.gui.config.machine.projector=Мультиблочный проектор
+gtnl.gui.config.machine.projector_structure_limit=Лимит блоков на задачу проектора
+gtnl.gui.config.machine.projector_structure_limit.tooltip=Максимум блоков для постройки, замены или разборки с учётом всех копий. По умолчанию 2 500 000, допустимо от 1 до 4 000 000.
 gtnl.gui.config.machine.projector_place_budget=Лимит времени проектора за тик (мс)
 gtnl.gui.config.machine.projector_place_budget.tooltip=Общее время для всех игроков. По умолчанию -1, зависит от нагрузки сервера. Положительное число задаёт предел. При длительной перегрузке задачи выполняются по очереди с меньшей скоростью.
 gtnl.gui.config.machine.projector_place_limit=Лимит установки за тик (блоков)
@@ -1165,7 +1167,7 @@ gtnl.projector.hud.stack_summary=Копий: %s · размер %s×%s×%s
 gtnl.projector.hud.stack_clear=Убрать копии
 gtnl.projector.hud.snap_active=Привязка %s · Сбросить
 gtnl.projector.hud.stack_limit=Не более 64 копий
-gtnl.projector.hud.stack_too_big=Слишком много копий (макс. 200 000 блоков, 256 по оси, объём 4 000 000)
+gtnl.projector.hud.stack_too_big=Слишком много блоков или слишком большие габариты у группы копий
 gtnl.projector.hud.stack_shrunk=Превышен лимит, показана 1 копия
 gtnl.projector.hud.undo=Откат
 gtnl.projector.hud.undo.tooltip=Удаляет неизменённые блоки последней постройки и возвращает их в AE или инвентарь

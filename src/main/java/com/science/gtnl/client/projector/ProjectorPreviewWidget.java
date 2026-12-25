@@ -1138,7 +1138,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private static Int2ObjectMap<float[]> buildFocus(ProjectorStructure shape, FxBlockView view, Material material) {
         LongOpenHashSet cells = new LongOpenHashSet(material.count());
         for (int i = 0; i < material.count(); i++) {
-            int cell = material.cells().getInt(i);
+            int cell = material.cells()
+                .getInt(i);
             if (view.isShown(cell)) cells.add(outlineKey(shape, cell));
         }
         return Int2ObjectMaps.singleton(FOCUSED, FxVoxelOutline.mergedLines(cells));
@@ -1151,9 +1152,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
         private void request(int cells, Supplier<Int2ObjectMap<float[]>> build) {
             if (pending != null) pending.cancel(false);
-            pending = CompletableFuture.supplyAsync(
-                build,
-                cells > MANY_MARKERS ? ForkJoinPool.commonPool() : Runnable::run);
+            pending = CompletableFuture
+                .supplyAsync(build, cells > MANY_MARKERS ? ForkJoinPool.commonPool() : Runnable::run);
         }
 
         private void compile(Int2ObjectMap<float[]> lines) {

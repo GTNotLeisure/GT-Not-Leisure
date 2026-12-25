@@ -145,7 +145,6 @@ public class ProjectorPlanApplier {
     public ProjectorStructure collect(long deadline) {
         if (structure == null) {
             if (optional == null) {
-                world.dropRemovedTileEntities();
                 simulation.emptyCells.clear();
                 optional = new LongArrayList();
                 Arrays.fill(simulation.bounds, 0, 3, Integer.MAX_VALUE);
@@ -164,8 +163,10 @@ public class ProjectorPlanApplier {
             structure = new ProjectorStructure(simulation, cells.size());
         }
         if (!simulation.pass(cells.size(), this::read, deadline)) return null;
+        world.dropRemovedTileEntities();
         List<Material> materials = new ArrayList<>();
-        for (Tally tally : totals.values()) materials.add(new Material(tally.stack, IntLists.unmodifiable(tally.cells)));
+        for (Tally tally : totals.values())
+            materials.add(new Material(tally.stack, IntLists.unmodifiable(tally.cells)));
         materials.sort((first, second) -> Integer.compare(second.count(), first.count()));
         structure.materials = materials;
         return structure;
@@ -272,6 +273,15 @@ public class ProjectorPlanApplier {
         int x = ProjectorPlan.unpackA(cell), y = ProjectorPlan.unpackB(cell), z = ProjectorPlan.unpackC(cell);
         simulation.relative(x, y, z, relative);
         Block block = world.getBlock(x, y, z);
+        Kind kind = kindOf(simulation.spots.at(x, y, z));
+        // A machine check can paint its tank even before the machine has all its hatches.
+        if (kind != null
+            && kind.choice >= 0
+            && ProjectorFluids.isDisplay(simulation.choices.get(kind.choice))
+            && ProjectorFluids.isDisplay(block, world.getTileEntity(x, y, z))) {
+            world.setBlock(x, y, z, Blocks.air, 0, 2);
+            block = Blocks.air;
+        }
         if (simulation.settings.machine() >= ProjectorContainers.FIRST_ID) {
             Block material = ProjectorContainers.survivalBlock(simulation.settings.machine(), block);
             if (material != block) {
@@ -285,7 +295,6 @@ public class ProjectorPlanApplier {
             if (id > 0) front = tile.getFrontFacing()
                 .ordinal();
         }
-        Kind kind = kindOf(simulation.spots.at(x, y, z));
         Tally tally = id > 0 || block == Blocks.air ? null
             : tallies.computeIfAbsent(block, key -> new Int2ObjectOpenHashMap<>())
                 .get(ProjectorStructure.damageOf(world, block, meta, x, y, z));

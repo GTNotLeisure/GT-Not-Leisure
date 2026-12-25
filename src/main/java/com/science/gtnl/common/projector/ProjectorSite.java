@@ -68,8 +68,7 @@ public class ProjectorSite {
         axisY = Axis.of(structure, axes[1]);
         axisZ = Axis.of(structure, axes[2]);
         fronts = new byte[ForgeDirection.VALID_DIRECTIONS.length];
-        for (ForgeDirection front : ForgeDirection.VALID_DIRECTIONS)
-            fronts[front.ordinal()] = rotate(front);
+        for (ForgeDirection front : ForgeDirection.VALID_DIRECTIONS) fronts[front.ordinal()] = rotate(front);
         controllers = copies() > 1 ? new LongOpenHashSet(copies()) : null;
         relativeOffsets = copies() > 1 ? new int[offsets.length] : null;
         boolean intersects = false;
@@ -119,8 +118,12 @@ public class ProjectorSite {
         for (int i = 0; i < end; i += 3) {
             if (i == own) continue;
             int da = a - relativeOffsets[i], db = b - relativeOffsets[i + 1], dc = c - relativeOffsets[i + 2];
-            if (da >= structure.minA && da <= structure.maxA && db >= structure.minB && db <= structure.maxB
-                && dc >= structure.minC && dc <= structure.maxC && structure.indexOf(da, db, dc) >= 0) return true;
+            if (da >= structure.minA && da <= structure.maxA
+                && db >= structure.minB
+                && db <= structure.maxB
+                && dc >= structure.minC
+                && dc <= structure.maxC
+                && structure.indexOf(da, db, dc) >= 0) return true;
         }
         return false;
     }
@@ -142,7 +145,8 @@ public class ProjectorSite {
     }
 
     public boolean isController(int x, int y, int z) {
-        if (controllers == null) return x == originX + offsets[0] && y == originY + offsets[1] && z == originZ + offsets[2];
+        if (controllers == null)
+            return x == originX + offsets[0] && y == originY + offsets[1] && z == originZ + offsets[2];
         return controllers.contains(ProjectorPlan.pack(x - originX, y - originY, z - originZ));
     }
 
@@ -161,9 +165,10 @@ public class ProjectorSite {
         if (block == Blocks.air) return structure.blocks[cell] == Blocks.air ? CORRECT : MISSING;
         int meta = chunk.getBlockMetadata(x & 15, y, z & 15);
         if (structure.blocks[cell] == Blocks.air) {
-            boolean free = block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z);
             Choice choice = structure.choiceAt(cell);
-            if (choice == null || free) return CORRECT;
+            if (ProjectorFluids.isDisplay(choice))
+                return ProjectorFluids.matches(choice, block, world.getTileEntity(x, y, z)) ? CORRECT : WRONG;
+            if (choice == null || block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z)) return CORRECT;
             return matches(world, cell, block, meta, x, y, z) ? CORRECT : WRONG;
         }
         if (matches(world, cell, block, meta, x, y, z)) return facesWrong(world, index) ? WRONG : CORRECT;
@@ -222,7 +227,10 @@ public class ProjectorSite {
         int x = x(index), y = y(index), z = z(index), cell = local(index);
         if (block.isAir(world, x, y, z)) return false;
         if (structure.blocks[cell] == Blocks.air) {
-            if (structure.choiceAt(cell) == null && structure.slotAt(cell) == null) return false;
+            Choice choice = structure.choiceAt(cell);
+            if (ProjectorFluids.isDisplay(choice))
+                return ProjectorFluids.matches(choice, block, world.getTileEntity(x, y, z));
+            if (choice == null && structure.slotAt(cell) == null) return false;
             if (block.isReplaceable(world, x, y, z)) return false;
         }
         return matches(world, cell, block, meta, x, y, z, true);
@@ -238,12 +246,13 @@ public class ProjectorSite {
         if (StructurePlaceLayers.of(source) == StructurePlaceLayers.FLUID) {
             // Only the controller may release converted fluids during dismantling.
             if (anyTier) return !block.hasTileEntity(meta) && ProjectorBlocks.source(block) == source;
-            if (block != source) return structure.world.convertedFluid(
-                structure.xs[cell], structure.ys[cell], structure.zs[cell], block, meta);
+            if (block != source) return structure.world
+                .convertedFluid(structure.xs[cell], structure.ys[cell], structure.zs[cell], block, meta);
             if (source == Blocks.water || source == Blocks.lava) return meta == 0;
         }
         if (expected <= 0 && block == structure.blocks[cell]
             && (meta == structure.metas[cell] || structure.metas[cell] == ProjectorStructure.ANY_META)) return true;
+        if (ProjectorBlocks.convertedBeacon(world, x, y, z, source, block)) return true;
         if (structure.settings.machine() >= ProjectorContainers.FIRST_ID
             && ProjectorContainers.accepts(structure.settings.machine(), source, block, anyTier)) return true;
         Choice choice = structure.choiceAt(cell);

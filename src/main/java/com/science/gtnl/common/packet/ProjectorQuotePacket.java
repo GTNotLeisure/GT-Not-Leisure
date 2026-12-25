@@ -55,6 +55,7 @@ public class ProjectorQuotePacket extends ServerboundPacket {
 
     @Override
     public void handleServer(EntityPlayerMP player) {
-        ServerThreadUtil.addScheduledTask(() -> ProjectorQuote.answer(player, request, location, items, damages, counts));
+        ServerThreadUtil
+            .addScheduledTask(() -> ProjectorQuote.answer(player, request, location, items, damages, counts));
     }
 }

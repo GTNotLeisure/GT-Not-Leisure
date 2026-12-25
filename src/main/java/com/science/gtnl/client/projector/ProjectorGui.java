@@ -545,7 +545,10 @@ public class ProjectorGui extends ModularPanel {
         Material material = structure == null ? null : structure.material(kind);
         if (material == null) return;
         for (int i = 0; i < material.count(); i++) {
-            if (preview.isCellVisible(material.cells().getInt(i))) return;
+            if (preview.isCellVisible(
+                material.cells()
+                    .getInt(i)))
+                return;
         }
         preview.showAllLayers();
     }

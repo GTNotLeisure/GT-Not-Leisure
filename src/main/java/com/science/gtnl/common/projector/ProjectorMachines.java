@@ -193,7 +193,8 @@ public class ProjectorMachines {
     }
 
     public static boolean isSupported(int id) {
-        if (id >= ProjectorContainers.FIRST_ID) return !ProjectorContainers.className(id).isEmpty();
+        if (id >= ProjectorContainers.FIRST_ID) return !ProjectorContainers.className(id)
+            .isEmpty();
         return prototype(id) instanceof IConstructable;
     }
 
@@ -361,8 +362,11 @@ public class ProjectorMachines {
 
     public static int controllerId(TileEntity tile) {
         if (tile == null) return 0;
-        if (tile instanceof IGregTechTileEntity base) return isSupported(base.getMetaTileID()) ? base.getMetaTileID() : 0;
-        return ProjectorContainers.idOf(tile.getClass().getCanonicalName());
+        if (tile instanceof IGregTechTileEntity base)
+            return isSupported(base.getMetaTileID()) ? base.getMetaTileID() : 0;
+        return ProjectorContainers.idOf(
+            tile.getClass()
+                .getCanonicalName());
     }
 
     public static ExtendedFacing controllerFacing(TileEntity tile) {
@@ -375,8 +379,9 @@ public class ProjectorMachines {
     }
 
     public static Predicate<ExtendedFacing> validFacings(int id) {
-        if (id >= ProjectorContainers.FIRST_ID) return facing -> facing.getDirection().offsetY == 0
-            && facing.getRotation() == Rotation.NORMAL && facing.getFlip() == Flip.NONE;
+        if (id >= ProjectorContainers.FIRST_ID)
+            return facing -> facing.getDirection().offsetY == 0 && facing.getRotation() == Rotation.NORMAL
+                && facing.getFlip() == Flip.NONE;
         IMetaTileEntity prototype = prototype(id);
         if (prototype instanceof IAlignment alignment) return alignment::isNewExtendedFacingValid;
         return facing -> facing.getRotation() == Rotation.NORMAL && facing.getFlip() == Flip.NONE

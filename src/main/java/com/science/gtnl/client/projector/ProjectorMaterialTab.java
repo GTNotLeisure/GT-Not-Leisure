@@ -91,7 +91,8 @@ public class ProjectorMaterialTab {
             quote.clear();
             cachedRows = null;
         }
-        if (structure == null || structure.materials.isEmpty() || ticks < nextRequest
+        if (structure == null || structure.materials.isEmpty()
+            || ticks < nextRequest
             || ticks - lastRequest < ProjectorServer.QUOTE_COOLDOWN_TICKS) return;
         lastRequest = ticks;
         nextRequest = ticks + QUOTE_TICKS;
@@ -126,8 +127,8 @@ public class ProjectorMaterialTab {
 
     private boolean updateContext(ProjectorStructure structure) {
         ProjectorCheck check = ProjectorClient.CHECK;
-        ProjectorSite site = check.scanned && check.structure == structure && check.covers(gui.working)
-            ? check.site : null;
+        ProjectorSite site = check.scanned && check.structure == structure && check.covers(gui.working) ? check.site
+            : null;
         int copies = gui.working.copies();
         if (quotedStructure != structure || quotedSite != site || quotedCopies != copies) {
             quotedStructure = structure;

@@ -176,7 +176,8 @@ public class ProjectorLight {
         if (type == EnumSkyBlock.Sky && chunk.canBlockSeeTheSky(x & 15, y, z & 15)) best = FULL;
         else for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
             if (best == FULL - 1) break;
-            best = Math.max(best, world.getSavedLightValue(type, x + side.offsetX, y + side.offsetY, z + side.offsetZ) - 1);
+            best = Math
+                .max(best, world.getSavedLightValue(type, x + side.offsetX, y + side.offsetY, z + side.offsetZ) - 1);
         }
         if (best > current) chunk.setLightValue(type, x & 15, y, z & 15, best);
     }
@@ -292,7 +293,8 @@ public class ProjectorLight {
             for (int i = 0; i < tile.late.size(); i += 2) {
                 long position = tile.late.getLong(i);
                 int x = CoordinatePacker.unpackX(position), z = CoordinatePacker.unpackZ(position);
-                world.updateLightByType(TYPES[(int) tile.late.getLong(i + 1)], x, CoordinatePacker.unpackY(position), z);
+                world
+                    .updateLightByType(TYPES[(int) tile.late.getLong(i + 1)], x, CoordinatePacker.unpackY(position), z);
             }
         } finally {
             replaying = false;

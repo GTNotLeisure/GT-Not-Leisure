@@ -48,14 +48,15 @@ public class ProjectorChunks {
         }
     }
 
-    // A chunk that was never generated is made on the spot, so one of those uses up the whole tick.
+    // Cold chunks generate synchronously. Use the slowest load in this slice to budget the next one.
     public boolean load(EntityPlayerMP owner, long deadline) {
         ProjectorChunks before = HOLDING.put(owner.getUniqueID(), this);
         if (before != null && before != this) RELEASING.addAll(before.tickets);
         WorldServer world = (WorldServer) owner.worldObj;
         ChunkProviderServer provider = world.theChunkProviderServer;
         int started = 0;
-        while (cursor < chunks.size() && started < LOADS_PER_TICK && System.nanoTime() < deadline) {
+        long reserve = 0;
+        while (cursor < chunks.size() && started < LOADS_PER_TICK && System.nanoTime() < deadline - reserve) {
             long packed = chunks.getLong(cursor++);
             int chunkX = (int) packed, chunkZ = (int) (packed >> 32);
             Ticket ticket = ticketIn(world);
@@ -67,8 +68,10 @@ public class ProjectorChunks {
             loading++;
             boolean saved = provider.currentChunkLoader instanceof AnvilChunkLoader loader
                 && loader.chunkExists(world, chunkX, chunkZ);
-            started += saved ? 1 : LOADS_PER_TICK;
+            started++;
+            long began = System.nanoTime();
             provider.loadChunk(chunkX, chunkZ, () -> loading--);
+            if (!saved) reserve = Math.max(reserve, System.nanoTime() - began);
         }
         return cursor >= chunks.size() && (loading <= 0 || ++waited > LOAD_TICKS);
     }
@@ -97,7 +100,8 @@ public class ProjectorChunks {
         for (int left = HOLDS_PER_TICK; left > 0 && !RELEASING.isEmpty(); left--) {
             Ticket ticket = RELEASING.peek();
             boolean loaded = DimensionManager.getWorld(ticket.world.provider.dimensionId) == ticket.world;
-            if (loaded && releasing == null) releasing = ticket.getChunkList().iterator();
+            if (loaded && releasing == null) releasing = ticket.getChunkList()
+                .iterator();
             if (loaded && releasing.hasNext()) {
                 ForgeChunkManager.unforceChunk(ticket, releasing.next());
                 continue;

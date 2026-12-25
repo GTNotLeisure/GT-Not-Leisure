@@ -286,6 +286,7 @@ public class ProjectorWalk {
 
     @SuppressWarnings("unchecked")
     public boolean visits(IStructureElement<?> element, int x, int y, int z) {
+        if (world.placed >= most) return false;
         // The last blocks below the limit belong to one round, or the limit would cut elsewhere.
         ended |= progress >= Math.max(budget, WORTH * overhead)
             && world.placed < most - ProjectorSimulation.LEAST_BUDGET;

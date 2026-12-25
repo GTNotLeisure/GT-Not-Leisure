@@ -218,6 +218,13 @@ public class MachineConfig {
     @Comment("Multiblock projector")
     public static class Projector {
 
+        @Comment("Maximum number of cells in a projector job, including stacked copies. Independent of the per-tick budget.")
+        @LangKey("gtnl.gui.config.machine.projector_structure_limit")
+        @DefaultInt(2_500_000)
+        @RangeInt(min = 1, max = 4_000_000)
+        @RequiresMcRestart
+        public int structureBlockLimit = 2_500_000;
+
         @Comment("Shared projector time limit per server tick in milliseconds. Non-positive values use the available tick time.")
         @LangKey("gtnl.gui.config.machine.projector_place_budget")
         @DefaultInt(-1)

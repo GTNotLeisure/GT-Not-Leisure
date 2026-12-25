@@ -14,7 +14,6 @@ import net.minecraftforge.common.DimensionManager;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnllib.utils.HotbarMessages;
 import com.science.gtnl.ScienceNotLeisure;
-import com.science.gtnl.common.packet.StructureAnimationStartPacket;
 import com.science.gtnl.common.packet.StructureAnimationStatePacket;
 import com.science.gtnl.common.projector.ProjectorArrangement.Cell;
 import com.science.gtnl.common.projector.ProjectorBroadcast.Box;
@@ -29,9 +28,8 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorBuilder extends ProjectorSession {
 
-    public static final int MAX_CELLS = ProjectorSimulation.MAX_BLOCKS,
-        MAX_SIDE = StructureAnimationStartPacket.MAX_SIDE, MAX_VOLUME = 4_000_000, RELEASE_TICKS = 4,
-        LEFT_CHUNKS_PER_TICK = 2, BUILT_TICKS = 5, LEDGER_TICKS = 200, DENIED_LIMIT = 256;
+    public static final int MAX_CELLS = ProjectorSimulation.MAX_BLOCKS, MAX_SIDE = 1024, MAX_VOLUME = 128 * 1024 * 1024,
+        RELEASE_TICKS = 4, LEFT_CHUNKS_PER_TICK = 2, BUILT_TICKS = 5, LEDGER_TICKS = 200, DENIED_LIMIT = 256;
     public static final int PLACED = 0, EXISTING = 1, SHORT = 2, BLOCKED = 3, REFUSED = 4, FAILED = 5, OCCUPIED = 6,
         UNLOADED = 7, OBSTRUCTED = 8, OUTCOMES = 9;
     public static final int CLEARED = -1;
@@ -174,13 +172,13 @@ public class ProjectorBuilder extends ProjectorSession {
         return arrangement == null ? null : arrangement.show;
     }
 
-    // Only stacked copies are limited here; a single structure is limited by the cells it still lacks.
+    // Bound the footprint before requesting tickets, even when only a few of the planned blocks are missing.
     public static boolean fits(ProjectorStructure structure, int[] single, int[] offsets) {
-        if (offsets.length <= 3) return true;
-        int[] all = ProjectorPlan.stackedBounds(single, offsets);
+        int[] all = offsets.length == 3 ? single : ProjectorPlan.stackedBounds(single, offsets);
         long sizeX = all[3] - all[0] + 1, sizeY = all[4] - all[1] + 1, sizeZ = all[5] - all[2] + 1;
-        return (long) structure.size * (offsets.length / 3) <= StructureAnimationStartPacket.MAX_CELLS && sizeX <= MAX_SIDE
-            && sizeY <= MAX_SIDE
+        long cells = ((long) structure.size + structure.emptyCells.length) * (offsets.length / 3);
+        return cells <= ProjectorBatches.limit() && sizeX <= MAX_SIDE
+            && sizeY <= 256
             && sizeZ <= MAX_SIDE
             && sizeX * sizeY * sizeZ <= MAX_VOLUME;
     }

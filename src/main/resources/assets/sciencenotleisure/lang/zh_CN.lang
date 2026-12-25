@@ -507,6 +507,8 @@ gtnl.gui.config.machine.beam_former_length=ME光束成型器激光最大长度
 gtnl.gui.config.machine.beam_former_length.tooltip=ME光束成型器激光的最大长度（单位 方块）
 
 gtnl.gui.config.machine.projector=多方块投影仪
+gtnl.gui.config.machine.projector_structure_limit=投影仪单次施工上限（格）
+gtnl.gui.config.machine.projector_structure_limit.tooltip=单次搭建、替换或拆除允许的总格数，含堆叠副本。默认 250 万格，范围 1–400 万格。
 gtnl.gui.config.machine.projector_place_budget=投影仪每 Tick 时间上限（毫秒）
 gtnl.gui.config.machine.projector_place_budget.tooltip=全服任务共用时间。默认 -1，按服务器负载自动调节。正数限制每 Tick 用时。持续过载时轮流低速推进。
 gtnl.gui.config.machine.projector_place_limit=投影仪每 Tick 放置上限（格）
@@ -1165,7 +1167,7 @@ gtnl.projector.hud.stack_summary=共 %s 台 · 单台 %s×%s×%s
 gtnl.projector.hud.stack_clear=只留一台
 gtnl.projector.hud.snap_active=已吸附 %s · 点此关闭
 gtnl.projector.hud.stack_limit=最多 64 台
-gtnl.projector.hud.stack_too_big=超出上限（20 万格，单边 256 格，总体积 400 万格）
+gtnl.projector.hud.stack_too_big=堆叠超出施工格数或空间范围上限
 gtnl.projector.hud.stack_shrunk=台数过多，仅显示 1 台
 gtnl.projector.hud.undo=撤销
 gtnl.projector.hud.undo.tooltip=撤回上次搭建（改动过的方块除外），物品退回 AE 或背包

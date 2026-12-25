@@ -93,11 +93,13 @@ public class ProjectorHatchProbe {
         tried = 0;
         HatchElementBuilder<?> builder = builderOf(element, Collections.newSetFromMap(new IdentityHashMap<>()));
         hint = builder == null ? 0 : builder.getHint();
-        if (builder != null && !builder.getDisallowedDirection().isEmpty()) {
+        if (builder != null && !builder.getDisallowedDirection()
+            .isEmpty()) {
             int mask = 0;
             // HatchElementBuilder uses ABC directions, with the vertical axis reversed before rotation.
             for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
-                if (builder.getDisallowedDirection().contains(side)) continue;
+                if (builder.getDisallowedDirection()
+                    .contains(side)) continue;
                 mask |= simulation.canonical.getWorldDirection(side.offsetY == 0 ? side : side.getOpposite()).flag;
             }
             if (mask != 0) allowedFaces.put(element, mask);

@@ -507,6 +507,8 @@ gtnl.gui.config.machine.beam_former_length=ME Beam Former maximum beam length (i
 gtnl.gui.config.machine.beam_former_length.tooltip=ME Beam Former maximum beam length (in blocks)
 
 gtnl.gui.config.machine.projector=Multiblock projector
+gtnl.gui.config.machine.projector_structure_limit=Projector job limit (blocks)
+gtnl.gui.config.machine.projector_structure_limit.tooltip=Maximum blocks per build, replacement or dismantling job, including stacked copies. Default 2,500,000. Range 1 to 4,000,000.
 gtnl.gui.config.machine.projector_place_budget=Projector time limit per tick (ms)
 gtnl.gui.config.machine.projector_place_budget.tooltip=All players share this budget. The default of -1 adapts to server load. A positive value caps the time per tick. Tasks take turns at reduced speed under sustained load.
 gtnl.gui.config.machine.projector_place_limit=Projector placement limit per tick (blocks)
@@ -1165,7 +1167,7 @@ gtnl.projector.hud.stack_summary=%s copies · each %s×%s×%s
 gtnl.projector.hud.stack_clear=Keep 1 copy
 gtnl.projector.hud.snap_active=Snap %s on · Clear
 gtnl.projector.hud.stack_limit=At most 64 copies
-gtnl.projector.hud.stack_too_big=Stack exceeds limits (max 200,000 blocks, 256 per side, 4,000,000 volume)
+gtnl.projector.hud.stack_too_big=Stack exceeds the block count or dimensions allowed for construction
 gtnl.projector.hud.stack_shrunk=Stack too large, showing 1 copy
 gtnl.projector.hud.undo=Undo
 gtnl.projector.hud.undo.tooltip=Removes unchanged blocks from the last build and returns them to AE or inventory

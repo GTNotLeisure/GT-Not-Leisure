@@ -110,6 +110,8 @@ public class ProjectorPlacer {
             int limit = MachineConfig.projector.placeBatchLimit;
             for (int processed = 0; (limit <= 0 || processed < limit) && !job.placedAll(); processed++) {
                 if (System.nanoTime() >= deadline - job.reserve(size + cleared.size(), nanos) || !step(deadline)) break;
+                if (size >= ProjectorBatches.BUFFER_SIZE) flush();
+                if (cleared.size() >= ProjectorBatches.BUFFER_SIZE) publishClears();
             }
         } finally {
             try {
@@ -188,7 +190,8 @@ public class ProjectorPlacer {
         int x = site.x(cell), y = site.y(cell), z = site.z(cell), outcome;
         try {
             outcome = site.compute(world, cell) == ProjectorSite.WRONG && site.canClear(world, cell)
-                ? harvest.clear(player, x, y, z, this::refund, cleared) : EXISTING;
+                ? harvest.clear(player, x, y, z, this::refund, cleared)
+                : EXISTING;
         } catch (RuntimeException e) {
             ScienceNotLeisure.LOG.warn("Projector build {} could not clear {} {} {}", job.id, x, y, z, e);
             return true;
@@ -202,11 +205,7 @@ public class ProjectorPlacer {
     }
 
     private void publishClears() {
-        if (cleared.isEmpty()) return;
-        long began = System.nanoTime();
-        for (BlockSnapshot snapshot : cleared) ProjectorBlocks.publish(world, snapshot);
-        job.published(cleared.size(), began);
-        cleared.clear();
+        ProjectorBatches.publish(job, world, cleared);
     }
 
     private int placeSafely(int index) {
@@ -295,9 +294,9 @@ public class ProjectorPlacer {
                 orient(cell, tile);
             } else if (site.structure.settings.machine() >= ProjectorContainers.FIRST_ID && site.isController(x, y, z)
                 && !ProjectorContainers.dormant(site.structure.settings.machine(), block)) {
-                if (ProjectorMachines.controllerId(placedTile) != site.structure.settings.machine()) return FAILED;
-                if (!ProjectorContainers.face(placedTile, site.facing, player)) return REFUSED;
-            }
+                    if (ProjectorMachines.controllerId(placedTile) != site.structure.settings.machine()) return FAILED;
+                    if (!ProjectorContainers.face(placedTile, site.facing, player)) return REFUSED;
+                }
             int placedMeta = world.getBlockMetadata(x, y, z);
             if (!allowed(snapshots)) return REFUSED;
             if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != placedMeta
@@ -374,8 +373,8 @@ public class ProjectorPlacer {
     }
 
     private boolean isPlain(List<BlockSnapshot> snapshots, Replacement replacement, int x, int y, int z) {
-        if (snapshots.size() != 1 || replacement != null && removed.size() != 1
-            || world.getTileEntity(x, y, z) != null) return false;
+        if (snapshots.size() != 1 || replacement != null && removed.size() != 1 || world.getTileEntity(x, y, z) != null)
+            return false;
         BlockSnapshot snapshot = snapshots.get(0);
         return snapshot.x == x && snapshot.y == y && snapshot.z == z;
     }
@@ -522,8 +521,8 @@ public class ProjectorPlacer {
                 if (!open.isEmpty()) spread();
                 else {
                     Cell cell = job.cells[checked++];
-                    if (!blocked.contains(CoordinatePacker.pack(cell.x(), cell.y(), cell.z())) && !contained(cell, true))
-                        block(cell);
+                    if (!blocked.contains(CoordinatePacker.pack(cell.x(), cell.y(), cell.z()))
+                        && !contained(cell, true)) block(cell);
                 }
             }
             return true;
@@ -552,8 +551,8 @@ public class ProjectorPlacer {
             Block source = source(cell);
             ForgeDirection flow = StructurePlaceLayers.rises(source) ? ForgeDirection.UP : ForgeDirection.DOWN;
             Block current = world.getBlock(cell.x(), cell.y(), cell.z());
-            if (StructurePlaceLayers.of(current) == StructurePlaceLayers.FLUID && ProjectorBlocks.source(current) != source)
-                return false;
+            if (StructurePlaceLayers.of(current) == StructurePlaceLayers.FLUID
+                && ProjectorBlocks.source(current) != source) return false;
             for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
                 int x = cell.x() + side.offsetX, y = cell.y() + side.offsetY, z = cell.z() + side.offsetZ;
                 if (!world.blockExists(x, y, z)) return false;

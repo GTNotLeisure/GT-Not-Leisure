@@ -802,10 +802,12 @@ public class ProjectorHatchPage {
 
     // The chosen list is usually tiny even when there are tens of thousands of possible positions.
     private int[] chosenSpots(ProjectorStructure current) {
-        var choices = working.settings().hatches();
+        var choices = working.settings()
+            .hatches();
         if (choices.isEmpty()) return new int[0];
         IntArrayList cells = new IntArrayList(choices.size());
-        var positions = choices.keySet().iterator();
+        var positions = choices.keySet()
+            .iterator();
         while (positions.hasNext()) {
             int cell = current.indexOf(positions.nextLong());
             if (current.slotAt(cell) != null) cells.add(cell);
@@ -843,10 +845,8 @@ public class ProjectorHatchPage {
             local[2] = current.c[cell];
             facing.getWorldOffset(local, offset);
             order[i] = i;
-            keys[i] = ProjectorPlan.pack(
-                layer(start, offset, bounds),
-                offset[second] - bounds[second],
-                offset[third] - bounds[third]);
+            keys[i] = ProjectorPlan
+                .pack(layer(start, offset, bounds), offset[second] - bounds[second], offset[third] - bounds[third]);
         }
         LongArrays.radixSortIndirect(order, keys, false);
         for (int i = 0; i < order.length; i++) order[i] = cells[order[i]];

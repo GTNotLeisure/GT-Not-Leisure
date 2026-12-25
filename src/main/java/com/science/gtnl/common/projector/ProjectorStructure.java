@@ -217,7 +217,10 @@ public class ProjectorStructure {
     public int countChannel(String channel) {
         int count = 0;
         for (int group = 0; group < choices.size(); group++) {
-            if (channel.equals(choices.get(group).channel())) count += countOf(group);
+            if (channel.equals(
+                choices.get(group)
+                    .channel()))
+                count += countOf(group);
         }
         return count;
     }

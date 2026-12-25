@@ -121,7 +121,8 @@ public class ProjectorLightRegion {
         int top = 0;
         for (int i = 0; i < chunks.length; i++) {
             int x = (minX >> 4) + i % width, z = (minZ >> 4) + i / width;
-            if (!world.getChunkProvider().chunkExists(x, z)) {
+            if (!world.getChunkProvider()
+                .chunkExists(x, z)) {
                 present[i] = -1;
                 continue;
             }
@@ -228,7 +229,8 @@ public class ProjectorLightRegion {
         int localX = x - minX, localZ = z - minZ;
         int index = (localZ >> 4) * width + (localX >> 4);
         Chunk chunk = chunks[index];
-        if (!world.getChunkProvider().chunkExists(x >> 4, z >> 4)) return present[index] != -1;
+        if (!world.getChunkProvider()
+            .chunkExists(x >> 4, z >> 4)) return present[index] != -1;
         if (present[index] == -1 || !chunk.isChunkLoaded || world.getChunkFromChunkCoords(x >> 4, z >> 4) != chunk)
             return true;
         int start = column(localX, localZ);
@@ -267,7 +269,8 @@ public class ProjectorLightRegion {
             collect(sky, true);
             if (!lamps.isEmpty()) for (int cell = 0; cell < cells.length; cell++) cells[cell] &= WALL;
         }
-        var sources = lamps.int2ByteEntrySet().fastIterator();
+        var sources = lamps.int2ByteEntrySet()
+            .fastIterator();
         while (sources.hasNext()) {
             var source = sources.next();
             int cell = source.getIntKey();
@@ -356,8 +359,10 @@ public class ProjectorLightRegion {
     public void apply(SectionConsumer changed) {
         for (int i = 0; i < chunks.length; i++) {
             Chunk chunk = chunks[i];
-            if (chunk == null || !chunk.isChunkLoaded || stale[i] || !world.getChunkProvider()
-                .chunkExists(chunk.xPosition, chunk.zPosition)
+            if (chunk == null || !chunk.isChunkLoaded
+                || stale[i]
+                || !world.getChunkProvider()
+                    .chunkExists(chunk.xPosition, chunk.zPosition)
                 || world.getChunkFromChunkCoords(chunk.xPosition, chunk.zPosition) != chunk) continue;
             int mask = 0;
             for (int section = 0; section < sections; section++) {

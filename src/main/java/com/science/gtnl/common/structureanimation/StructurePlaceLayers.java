@@ -27,7 +27,9 @@ public class StructurePlaceLayers {
     }
 
     public static boolean rises(Block block) {
-        return block instanceof IFluidBlock fluid && fluid.getFluid() != null && fluid.getFluid().getDensity() <= 0;
+        return block instanceof IFluidBlock fluid && fluid.getFluid() != null
+            && fluid.getFluid()
+                .getDensity() <= 0;
     }
 
     public static byte placementLayer(Item item) {

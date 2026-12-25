@@ -6,11 +6,13 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockBeacon;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityBeacon;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
@@ -21,10 +23,12 @@ import net.minecraftforge.event.world.BlockEvent;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnllib.utils.GameUtils;
 import com.mojang.authlib.GameProfile;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
+import gregtech.api.enums.Mods;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 
@@ -46,7 +50,8 @@ public class ProjectorBlocks {
             int outcome = replace(player, x, y, z, sink, deferred);
             // Only remove water left by broken ice. A callback may have installed a different block.
             return outcome == ProjectorBuilder.CLEARED && ice && source(world.getBlock(x, y, z)) == Blocks.water
-                ? replace(player, x, y, z, sink, deferred) : outcome;
+                ? replace(player, x, y, z, sink, deferred)
+                : outcome;
         }
 
         public int replace(EntityPlayerMP player, int x, int y, int z, Consumer<ItemStack> sink,
@@ -95,6 +100,8 @@ public class ProjectorBlocks {
         int meta = world.getBlockMetadata(x, y, z);
         TileEntity tile = block.hasTileEntity(meta) ? world.getTileEntity(x, y, z) : null;
         if (isUnbreakable(world, block, x, y, z) || protect && isProtected(tile)) return ProjectorBuilder.OCCUPIED;
+        if (block.hasTileEntity(meta) && StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID
+            && !ProjectorFluids.isDisplay(block, tile)) return ProjectorBuilder.OCCUPIED;
         int denied = denial(player, block, tile, x, y, z);
         if (denied != ProjectorBuilder.CLEARED) return denied;
         if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != meta
@@ -218,6 +225,13 @@ public class ProjectorBlocks {
         if (block == Blocks.flowing_water) return Blocks.water;
         if (block == Blocks.flowing_lava) return Blocks.lava;
         return block;
+    }
+
+    // Et Futurum upgrades a placed vanilla beacon on a later tick.
+    public static boolean convertedBeacon(World world, int x, int y, int z, Block expected, Block actual) {
+        return expected == Blocks.beacon && actual instanceof BlockBeacon
+            && actual == GameUtils.blockOr(Mods.EtFuturumRequiem.ID, "beacon", null)
+            && world.getTileEntity(x, y, z) instanceof TileEntityBeacon;
     }
 
     public static boolean isUnbreakable(World world, Block block, int x, int y, int z) {

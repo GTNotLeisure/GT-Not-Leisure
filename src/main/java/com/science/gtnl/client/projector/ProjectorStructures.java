@@ -20,6 +20,7 @@ public class ProjectorStructures {
     private static final long TICK_NANOS = 8_000_000L, FRAME_NANOS = 12_000_000L, MIN_NANOS = 1_000_000L;
     private static final int QUEUED = 3, UNWANTED_TICKS = 3, MANY_BLOCKS = 20_000;
     private static final Map<ProjectorPlan.Settings, ProjectorStructure> CACHE = new ProjectorSimulation.Results();
+
     private record Request(ProjectorPlan.Settings settings, int tick) {}
 
     private static final Deque<Request> QUEUE = new ArrayDeque<>();

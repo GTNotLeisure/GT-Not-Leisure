@@ -31,7 +31,9 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 public class ProjectorLedger extends WorldSavedData {
 
     public static final String NAME = "gtnl_projector_ledger";
-    public static final int MAX_SITES = 16, MAX_BUILDS = 16, MAX_CELLS = 400_000, MAX_TOTAL_CELLS = 1_000_000;
+    // Keep both a full build and its replacement, including unchanged machines from the first build.
+    public static final int MAX_SITES = 16, MAX_BUILDS = 16, MAX_CELLS = 2 * ProjectorSimulation.PREVIEW_BLOCKS,
+        MAX_TOTAL_CELLS = 2 * MAX_CELLS;
     public static final long KEEP_MILLIS = 14L * 24 * 60 * 60 * 1000;
     private static final int CODE_BITS = 16, VAR_INT_BYTES = 5, ASYNC_CELLS = 8192;
 
@@ -53,7 +55,11 @@ public class ProjectorLedger extends WorldSavedData {
             Item item = Item.getItemFromBlock(ProjectorBlocks.source(block));
             if (item == null || block.isAir(world, x, y, z)) return null;
             int damage = ProjectorStructure.damageOf(world, block, meta, x, y, z);
-            return new Kind(Item.getIdFromItem(item), damage, Block.getIdFromBlock(block), meta,
+            return new Kind(
+                Item.getIdFromItem(item),
+                damage,
+                Block.getIdFromBlock(block),
+                meta,
                 machineAt(world, block, meta, x, y, z));
         }
 
@@ -140,6 +146,9 @@ public class ProjectorLedger extends WorldSavedData {
             int meta = world.getBlockMetadata(x, y, z);
             if (Block.getIdFromBlock(block) == kind.block() && meta == kind.meta()
                 && Kind.machineAt(world, block, meta, x, y, z) == kind.machine()) return State.SAME;
+            if (meta == kind.meta()
+                && ProjectorBlocks.convertedBeacon(world, x, y, z, Block.getBlockById(kind.block()), block))
+                return State.SAME;
             // A source can start flowing between the survey and the removal.
             if (kind.machine() < 0 && !block.hasTileEntity(meta)
                 && StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID
@@ -228,7 +237,8 @@ public class ProjectorLedger extends WorldSavedData {
             for (int i = 0; i < codes.length; i++) {
                 int p = i * 5;
                 codes[i] = Item.getItemById(palette[p]) == null ? -1
-                    : build.codeFor(new Kind(palette[p], palette[p + 1], palette[p + 2], palette[p + 3], palette[p + 4]));
+                    : build
+                        .codeFor(new Kind(palette[p], palette[p + 1], palette[p + 2], palette[p + 3], palette[p + 4]));
                 if (codes[i] != i) unchanged = false;
             }
             byte[] data = tag.getByteArray("Cells");

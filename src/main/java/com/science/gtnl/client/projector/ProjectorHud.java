@@ -791,8 +791,10 @@ public class ProjectorHud {
         @Override
         public String get() {
             int now = Minecraft.getMinecraft().ingameGUI.getUpdateCounter();
-            if (text == null || plan != ProjectorClient.plan || revision != pictureRevision
-                || now - builtAt >= TICKS || now < builtAt) {
+            if (text == null || plan != ProjectorClient.plan
+                || revision != pictureRevision
+                || now - builtAt >= TICKS
+                || now < builtAt) {
                 revision = pictureRevision;
                 plan = ProjectorClient.plan;
                 builtAt = now;

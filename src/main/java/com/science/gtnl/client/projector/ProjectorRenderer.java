@@ -238,7 +238,8 @@ public class ProjectorRenderer {
         long deadline = System.nanoTime() + COMPILE_NANOS;
         while (VIEWS.size() < copies) VIEWS.add(new CopyView());
         while (VIEWS.size() > copies) VIEWS.remove(VIEWS.size() - 1);
-        for (int copy = 0; copy < copies; copy++) VIEWS.get(copy).prepare(offsets, copy * 3);
+        for (int copy = 0; copy < copies; copy++) VIEWS.get(copy)
+            .prepare(offsets, copy * 3);
         for (int i = 0; i < meshes; i++) {
             Predicate<Section> ready = difference || copies == 1 ? VIEWS.get(i) : ProjectorRenderer::inAnyView;
             GHOSTS.get(i)
@@ -306,7 +307,8 @@ public class ProjectorRenderer {
     }
 
     private static boolean inAnyView(Section section) {
-        for (int i = 0; i < VIEWS.size(); i++) if (VIEWS.get(i).test(section)) return true;
+        for (int i = 0; i < VIEWS.size(); i++) if (VIEWS.get(i)
+            .test(section)) return true;
         return false;
     }
 

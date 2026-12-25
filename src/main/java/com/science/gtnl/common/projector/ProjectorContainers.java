@@ -64,10 +64,12 @@ public class ProjectorContainers {
         tile.setWorldObj(world);
         tile.yCoord = y;
         IMultiblockInfoContainer<TileEntity> container = IMultiblockInfoContainer.get(tile.getClass());
-        container.construct(new ItemStack(StructureLibAPI.getDefaultHologramItem()), false, tile, ExtendedFacing.DEFAULT);
+        container
+            .construct(new ItemStack(StructureLibAPI.getDefaultHologramItem()), false, tile, ExtendedFacing.DEFAULT);
         Block block = world.getBlock(0, y, 0);
         int meta = world.getBlockMetadata(0, y, 0);
-        if (!tile.getClass().isInstance(world.getTileEntity(0, y, 0))) return;
+        if (!tile.getClass()
+            .isInstance(world.getTileEntity(0, y, 0))) return;
         int damage = ProjectorStructure.damageOf(world, block, meta, 0, y, 0);
         ItemStack stack = new ItemStack(block, 1, damage);
         if (!(stack.getItem() instanceof ItemBlock)) return;
@@ -85,7 +87,8 @@ public class ProjectorContainers {
     private static class RailMachines {
 
         private static boolean enabled(TileEntity tile) {
-            return !(tile instanceof TileMachineBase machine) || machine.getMachineType().isAvaliable();
+            return !(tile instanceof TileMachineBase machine) || machine.getMachineType()
+                .isAvaliable();
         }
     }
 
@@ -122,20 +125,25 @@ public class ProjectorContainers {
 
     public static int idOf(ItemStack stack) {
         for (var entry : CONTROLLERS.int2ObjectEntrySet()) {
-            if (entry.getValue().stack().isItemEqual(stack)) return entry.getIntKey();
+            if (entry.getValue()
+                .stack()
+                .isItemEqual(stack)) return entry.getIntKey();
         }
         return 0;
     }
 
     public static ItemStack stackOf(int id) {
         Controller controller = CONTROLLERS.get(id);
-        return controller == null ? null : controller.stack().copy();
+        return controller == null ? null
+            : controller.stack()
+                .copy();
     }
 
     public static ExtendedFacing facing(TileEntity tile) {
         if (tile instanceof IAlignment alignment) return alignment.getExtendedFacing();
         if (tile instanceof IWrenchable wrenchable) return ExtendedFacing.of(
-            ForgeDirection.getOrientation(wrenchable.getFacing()).getOpposite());
+            ForgeDirection.getOrientation(wrenchable.getFacing())
+                .getOpposite());
         return ExtendedFacing.DEFAULT;
     }
 
@@ -146,7 +154,9 @@ public class ProjectorContainers {
     public static boolean face(TileEntity tile, ExtendedFacing facing, EntityPlayerMP player) {
         if (tile instanceof IAlignment alignment) return alignment.checkedSetExtendedFacing(facing);
         if (tile instanceof IWrenchable wrenchable) {
-            short side = (short) facing.getDirection().getOpposite().ordinal();
+            short side = (short) facing.getDirection()
+                .getOpposite()
+                .ordinal();
             if (wrenchable.getFacing() == side) return true;
             if (player != null && !wrenchable.wrenchCanSetFacing(player, side)) return false;
             wrenchable.setFacing(side);
@@ -156,7 +166,10 @@ public class ProjectorContainers {
     }
 
     public static ISurvivalConstructable bind(int id, TileEntity tile, ExtendedFacing facing) {
-        if (tile == null || idOf(tile.getClass().getCanonicalName()) != id) return null;
+        if (tile == null || idOf(
+            tile.getClass()
+                .getCanonicalName())
+            != id) return null;
         IMultiblockInfoContainer<TileEntity> container = IMultiblockInfoContainer.get(tile.getClass());
         return container.toConstructable(tile, facing);
     }

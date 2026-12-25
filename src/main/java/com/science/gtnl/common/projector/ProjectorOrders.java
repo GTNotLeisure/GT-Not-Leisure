@@ -167,7 +167,10 @@ public class ProjectorOrders {
 
         private Order(EntityPlayerMP player, long key, int location, ProjectorPlan plan, boolean build) {
             owner = player.getUniqueID();
-            playerId = AEApi.instance().registries().players().getID(player);
+            playerId = AEApi.instance()
+                .registries()
+                .players()
+                .getID(player);
             this.key = key;
             this.location = location;
             this.plan = plan;
@@ -278,7 +281,10 @@ public class ProjectorOrders {
                 save();
             }
             if (playerId < 0 && player != null) {
-                playerId = AEApi.instance().registries().players().getID(player);
+                playerId = AEApi.instance()
+                    .registries()
+                    .players()
+                    .getID(player);
                 save();
             }
             IGridNode node = getActionableNode();
@@ -991,7 +997,8 @@ public class ProjectorOrders {
                     last.build = true;
                     save();
                 }
-                ProjectorServer.refuse(owner, same ? last.build ? "order_active_build" : "order_active" : "order_other");
+                ProjectorServer
+                    .refuse(owner, same ? last.build ? "order_active_build" : "order_active" : "order_other");
                 // Half a machine would use up what the running order counts on.
                 accepted = same || build;
                 return true;
@@ -1014,7 +1021,8 @@ public class ProjectorOrders {
                 return true;
             }
             if (supply == null || !supply.uses(link)) supply = new ProjectorSupply(owner, link);
-            ICraftingGrid crafting = link.grid().getCache(ICraftingGrid.class);
+            ICraftingGrid crafting = link.grid()
+                .getCache(ICraftingGrid.class);
             while (cursor < needs.size()) {
                 choose(owner, supply, crafting, needs.get(cursor++));
                 if (cursor < needs.size() && System.nanoTime() >= deadline) return false;
@@ -1046,8 +1054,11 @@ public class ProjectorOrders {
             int stored = (int) Math.min(wanted, supply.stored(need, wanted));
             ItemStack target = ProjectorBlocks.single(need, wanted);
             if (stored < wanted) {
-                IAEItemStack probe = AEApi.instance().storage().createItemStack(target);
-                if (crafting.getCraftingFor(probe, null, -1, owner.worldObj).isEmpty() && !crafting.canEmitFor(probe)) {
+                IAEItemStack probe = AEApi.instance()
+                    .storage()
+                    .createItemStack(target);
+                if (crafting.getCraftingFor(probe, null, -1, owner.worldObj)
+                    .isEmpty() && !crafting.canEmitFor(probe)) {
                     skipped.add(ProjectorBlocks.single(need, wanted - stored));
                     return;
                 }
