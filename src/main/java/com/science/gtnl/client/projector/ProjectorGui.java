@@ -76,6 +76,7 @@ import com.science.gtnl.common.projector.ProjectorServer;
 import com.science.gtnl.common.projector.ProjectorSimulation;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
+import com.science.gtnl.common.projector.ProjectorStructure.Material;
 import com.science.gtnl.common.projector.ProjectorStructure.Problem;
 import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ClientConfig.Projector.LayerStart;
@@ -539,20 +540,14 @@ public class ProjectorGui extends ModularPanel {
 
     public void focusMaterial(int kind) {
         materials.focusKind = materials.focusKind == kind ? -1 : kind;
-        if (materials.focusKind >= 0 && preview.layer() != ProjectorPreviewWidget.ALL_LAYERS) {
-            ProjectorStructure structure = structure();
-            if (structure != null) {
-                boolean anyVisible = false;
-                for (int cell = 0; cell < structure.size; cell++) {
-                    ItemStack item = structure.items[cell];
-                    if (item != null && Choice.idOf(item) == kind && preview.isCellVisible(cell)) {
-                        anyVisible = true;
-                        break;
-                    }
-                }
-                if (!anyVisible) preview.showAllLayers();
-            }
+        if (materials.focusKind < 0 || preview.layer() == ProjectorPreviewWidget.ALL_LAYERS) return;
+        ProjectorStructure structure = structure();
+        Material material = structure == null ? null : structure.material(kind);
+        if (material == null) return;
+        for (int i = 0; i < material.count(); i++) {
+            if (preview.isCellVisible(material.cells().getInt(i))) return;
         }
+        preview.showAllLayers();
     }
 
     private int activePage() {
@@ -639,6 +634,12 @@ public class ProjectorGui extends ModularPanel {
         working.merge(stored, read);
         stored.readFromNBT(tag);
         info("read_in");
+    }
+
+    public static void quoted(int request, int[] kinds, int[] available) {
+        ModularScreen screen = ModularScreen.getCurrent();
+        if (screen != null && screen.getMainPanel() instanceof ProjectorGui gui)
+            gui.materials.quoted(request, kinds, available);
     }
 
     public ProjectorStructure structure() {

@@ -32,8 +32,8 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import com.google.common.collect.Table;
 import com.gtnewhorizon.structurelib.StructureLibAPI;
-import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
+import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
@@ -50,6 +50,7 @@ import com.science.gtnl.utils.enums.GTNLStructureChannels;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.enums.HatchElement;
+import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatch;
@@ -59,6 +60,7 @@ import gregtech.api.structure.error.TranslatableStructureError;
 import gregtech.api.structure.error.TranslatableText;
 import gregtech.common.misc.GTStructureChannels;
 import gregtech.common.tileentities.machines.multi.nanochip.util.VacuumConveyorHatchMap;
+import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 
@@ -132,6 +134,8 @@ public class ProjectorSimulation {
     private int stableRounds;
     private Stage stage = Stage.SETUP;
     private IGregTechTileEntity base;
+    private TileEntity controller;
+    private IConstructable constructable;
     private ISurvivalBuildEnvironment environment;
     private ProjectorHatchProbe hatchProbe;
     private ProjectorChoiceProbe choiceProbe;
@@ -140,7 +144,10 @@ public class ProjectorSimulation {
     private int cursor, tierGoal = NO_GOAL, triedTier;
     private ProjectorStructure result;
     private static final Object LOCK = new Object();
-    private static ProjectorSimulation latest;
+    private record Previous(ProjectorPlan.Settings settings, int maxBlocks, int controllerY, ProjectorWalk walk,
+        Set<String> queried) {}
+
+    private static Previous latest;
     // A new player goes through all crafting recipes, so the simulations take turns with one.
     private static Actor sharedActor;
     private static final Map<ProjectorPlan.Settings, ProjectorStructure> SHARED = Collections
@@ -155,10 +162,17 @@ public class ProjectorSimulation {
         }
 
         @Override
-        protected boolean removeEldestEntry(Map.Entry<ProjectorPlan.Settings, ProjectorStructure> eldest) {
-            int blocks = 0;
-            for (ProjectorStructure structure : values()) blocks += structure.size;
-            return size() > KEPT || size() > 1 && blocks > KEPT_BLOCKS;
+        public ProjectorStructure put(ProjectorPlan.Settings key, ProjectorStructure value) {
+            ProjectorStructure previous = super.put(key, value);
+            int cells = 0;
+            for (ProjectorStructure structure : values()) cells += structure.size + structure.emptyCells.length;
+            var oldest = values().iterator();
+            while (size() > KEPT || size() > 1 && cells > KEPT_BLOCKS) {
+                ProjectorStructure evicted = oldest.next();
+                cells -= evicted.size + evicted.emptyCells.length;
+                oldest.remove();
+            }
+            return previous;
         }
     }
 
@@ -198,7 +212,8 @@ public class ProjectorSimulation {
     private boolean stepLocked(long budgetNanos) {
         long start = System.nanoTime();
         long deadline = start + budgetNanos;
-        boolean updates = ProjectorMachineUpdates.pause();
+        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        RunnableMachineUpdate.setCurrentThreadEnabled(false);
         if (actor != null) actor.setWorld(world);
         try {
             do {
@@ -209,7 +224,7 @@ public class ProjectorSimulation {
         } catch (RuntimeException | LinkageError e) {
             fail(e);
         } finally {
-            ProjectorMachineUpdates.resume(updates);
+            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
             if (actor != null) actor.setWorld(null);
             nanos += System.nanoTime() - start;
             if (result != null) result.nanos = nanos;
@@ -246,12 +261,14 @@ public class ProjectorSimulation {
 
     // Another hatch or block choice needs the same build, so the next simulation can start with this one's.
     private void keepBuild() {
-        if (latest != null) latest.world.walk.forget();
-        latest = (limit.isEmpty() || isTooBig()) && failure.isEmpty() ? this : null;
+        world.trackChanges(false);
+        if (latest != null) latest.walk.forget();
+        latest = (limit.isEmpty() || isTooBig()) && failure.isEmpty()
+            ? new Previous(settings, maxBlocks, controllerY, world.walk, queried) : null;
         if (latest == null) world.walk.forget();
     }
 
-    private boolean buildsLike(ProjectorSimulation other) {
+    private boolean buildsLike(Previous other) {
         ProjectorPlan.Settings wanted = other.settings;
         return maxBlocks == other.maxBlocks && settings.machine() == wanted.machine()
             && settings.master() == wanted.master()
@@ -285,6 +302,7 @@ public class ProjectorSimulation {
     public static void clearShared() {
         SHARED.clear();
         locked(() -> {
+            if (latest != null) latest.walk.forget();
             latest = null;
             sharedActor = null;
         });
@@ -308,6 +326,7 @@ public class ProjectorSimulation {
     private void finishBuild(Stage next) {
         cursor = 0;
         spots = world.walk.spots;
+        world.walk.finishPieces();
         hatchProbe = new ProjectorHatchProbe(this);
         choiceProbe = new ProjectorChoiceProbe(this);
         applier = new ProjectorPlanApplier(this);
@@ -319,7 +338,7 @@ public class ProjectorSimulation {
     }
 
     private void setup() {
-        ProjectorSimulation like = !measured && latest != null && latest.buildsLike(this) ? latest : null;
+        Previous like = !measured && latest != null && buildsLike(latest) ? latest : null;
         if (like != null) controllerY = like.controllerY;
         measured |= like != null;
         world = new ProjectorSimulationWorld();
@@ -327,19 +346,24 @@ public class ProjectorSimulation {
         actor = sharedActor;
         actor.setWorld(world);
         canonical = ProjectorOrientation.canonical(ProjectorMachines.validFacings(settings.machine()));
-        ItemStack controller = ProjectorMachines.stackOf(settings.machine());
-        if (controller != null) place(controller, CONTROLLER_X, controllerY, CONTROLLER_Z);
-        TileEntity tile = world.getTileEntity(CONTROLLER_X, controllerY, CONTROLLER_Z);
-        if (!(tile instanceof IGregTechTileEntity controllerTile)
-            || !(controllerTile.getMetaTileEntity() instanceof ISurvivalConstructable)) {
+        ItemStack stack = ProjectorMachines.stackOf(settings.machine());
+        if (stack != null) place(stack, CONTROLLER_X, controllerY, CONTROLLER_Z);
+        controller = world.getTileEntity(CONTROLLER_X, controllerY, CONTROLLER_Z);
+        if (controller instanceof IGregTechTileEntity tile && tile.getMetaTileID() == settings.machine()
+            && tile.getMetaTileEntity() instanceof IConstructable definition) {
+            base = tile;
+            machine = tile.getMetaTileEntity();
+            constructable = definition;
+            ProjectorBlocks.face(base, canonical);
+        } else if (settings.machine() >= ProjectorContainers.FIRST_ID) {
+            constructable = ProjectorContainers.bind(settings.machine(), controller, canonical);
+            if (constructable != null) ProjectorContainers.face(controller, canonical, null);
+        } else constructable = null;
+        if (constructable == null) {
             failure = "gtnl.projector.failure.no_controller";
             finishBuild(Stage.COLLECT);
             return;
         }
-        base = controllerTile;
-        machine = controllerTile.getMetaTileEntity();
-        base.setFrontFacing(canonical.getDirection());
-        if (machine instanceof IAlignment alignment) alignment.setExtendedFacing(canonical);
         trigger = new ItemStack(StructureLibAPI.getDefaultHologramItem(), settings.master());
         trigger.setTagCompound(new NBTTagCompound());
         trigger.getTagCompound()
@@ -351,14 +375,27 @@ public class ProjectorSimulation {
         }
         ChannelDataAccessor.setChannelData(trigger, GTNLStructureChannels.STRUCTURE_RENDER.get(), 1);
         queried.clear();
+        if (machine instanceof INEIPreviewModifier modifier) modifier.onPreviewConstruct(trigger);
         source = new ProjectorItemSource(settings.hatchTier());
         environment = ISurvivalBuildEnvironment.create(source, actor);
         if (like != null) {
-            world.walk.resume(like.world.walk);
+            world.walk.resume(like.walk);
             queried.addAll(like.queried);
         }
         world.consumeChanged();
         stage = Stage.RESUME;
+    }
+
+    public Object context() {
+        return machine != null ? machine : controller;
+    }
+
+    private int construct(int budget) {
+        if (constructable instanceof ISurvivalConstructable survival)
+            return survival.survivalConstruct(trigger, budget, environment);
+        // Older machines only describe the structure. Real placement still goes through the survival placer.
+        constructable.construct(trigger, false);
+        return -1;
     }
 
     // Most structures fit around the middle of the world. For the others, start again at a height that takes all.
@@ -367,7 +404,7 @@ public class ProjectorSimulation {
         measured = true;
         world.walk.beginMeasuring(controllerY);
         try {
-            ((ISurvivalConstructable) machine).survivalConstruct(trigger, maxBlocks, environment);
+            construct(maxBlocks);
         } finally {
             world.walk.finish();
         }
@@ -387,8 +424,7 @@ public class ProjectorSimulation {
         allowHatches(placingHatches);
         world.walk.begin(roundBlocks, maxBlocks);
         try {
-            result = ((ISurvivalConstructable) machine)
-                .survivalConstruct(trigger, maxBlocks - placedBefore, environment);
+            result = construct(maxBlocks - placedBefore);
         } finally {
             world.walk.finish();
         }
@@ -423,7 +459,8 @@ public class ProjectorSimulation {
                 && !channel.equals(GTNLStructureChannels.STRUCTURE_RENDER.get())
                 && !channel.equals(StructureLibAPI.CHANNEL_SHOW_ERROR)) channels.add(channel);
         }
-        finishBuild(Stage.FIND_SLOTS);
+        if (world.placed <= 1 && world.walk.spots.size() == 0) failure = "gtnl.projector.failure.no_controller";
+        finishBuild(machine == null ? Stage.FIND_CHOICES : Stage.FIND_SLOTS);
     }
 
     private void allowHatches(boolean allowed) {
@@ -543,6 +580,7 @@ public class ProjectorSimulation {
     // Some machines give their hatches the texture of the chosen casing only in this check.
     private void fullCheck() {
         stage = Stage.COLLECT;
+        if (machine instanceof INEIPreviewModifier modifier) modifier.onPreviewStructureComplete(trigger);
         if (settings.hatches()
             .isEmpty()) return;
         MTEMultiBlockBase multiblock = (MTEMultiBlockBase) machine;
@@ -622,7 +660,7 @@ public class ProjectorSimulation {
 
     public List<String> describe(IStructureElement<Object> element) {
         try {
-            List<String> description = element.getDescription(machine);
+            List<String> description = element.getDescription(context());
             return description == null ? Collections.emptyList() : description;
         } catch (RuntimeException e) {
             return Collections.emptyList();
@@ -657,7 +695,8 @@ public class ProjectorSimulation {
     public void placeMachine(int id, int x, int y, int z) {
         ItemStack stack = ProjectorMachines.stackOf(id);
         if (stack == null || !place(stack, x, y, z)) return;
-        if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) tile.setFrontFacing(outward(x, y, z));
+        if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
+            tile.setFrontFacing(outward(tile, x, y, z));
     }
 
     public boolean place(ItemStack stack, int x, int y, int z) {
@@ -676,20 +715,24 @@ public class ProjectorSimulation {
             itemBlock.getMetadata(stack.getItemDamage()));
     }
 
-    private ForgeDirection outward(int x, int y, int z) {
-        ForgeDirection vertical = ForgeDirection.UNKNOWN;
+    private ForgeDirection outward(IGregTechTileEntity tile, int x, int y, int z) {
+        int allowed = hatchProbe.allowedFaces(x, y, z);
+        ForgeDirection vertical = null, fallback = null;
         for (ForgeDirection direction : ForgeDirection.VALID_DIRECTIONS) {
+            if ((direction.flag & allowed) == 0 || !tile.isValidFacing(direction)) continue;
+            if (fallback == null || direction == canonical.getDirection()) fallback = direction;
             int nx = x + direction.offsetX, ny = y + direction.offsetY, nz = z + direction.offsetZ;
             if (!world.isAirBlock(nx, ny, nz) || spots.at(nx, ny, nz) != null) continue;
             if (direction.offsetY == 0) return direction;
-            if (vertical == ForgeDirection.UNKNOWN) vertical = direction;
+            if (vertical == null) vertical = direction;
         }
-        return vertical == ForgeDirection.UNKNOWN ? canonical.getDirection() : vertical;
+        if (vertical != null) return vertical;
+        return fallback != null ? fallback : tile.getFrontFacing();
     }
 
     public boolean checks(IStructureElement<Object> element, int x, int y, int z) {
         try {
-            return element.check(machine, world, x, y, z);
+            return element.check(context(), world, x, y, z);
         } catch (RuntimeException e) {
             return false;
         }

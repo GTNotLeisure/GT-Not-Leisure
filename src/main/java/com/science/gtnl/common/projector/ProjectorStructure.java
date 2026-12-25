@@ -15,6 +15,7 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 
 import gregtech.api.enums.HatchElement;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 
 public class ProjectorStructure {
@@ -43,7 +44,12 @@ public class ProjectorStructure {
     /** One thing the machine's own check complains about; {@code hatch} names a hatch it still lacks. */
     public record Problem(String text, long position, List<String> expected, String hatch) {}
 
-    public record Material(ItemStack stack, int count) {}
+    public record Material(ItemStack stack, IntList cells) {
+
+        public int count() {
+            return cells.size();
+        }
+    }
 
     public record Choice(String key, ItemStack base, List<ItemStack> blocks, boolean air, String channel, int[] tiers,
         IntOpenHashSet accepted) {
@@ -121,6 +127,7 @@ public class ProjectorStructure {
     public final int originX, originY, originZ;
     private final ProjectorIndex index = new ProjectorIndex();
     private final byte[] fronts;
+    private final int[] choiceCounts;
     private final IntArrayList slotCells = new IntArrayList();
 
     public ProjectorStructure(ProjectorSimulation simulation, int size) {
@@ -142,6 +149,7 @@ public class ProjectorStructure {
         fronts = new byte[size];
         hatchSlots = simulation.hatchSlots;
         choices = simulation.choices;
+        choiceCounts = new int[choices.size() + 1];
         emptyCells = simulation.emptyCells.toLongArray();
         channels = Collections.unmodifiableList(simulation.channels);
         formed = simulation.formed;
@@ -182,6 +190,7 @@ public class ProjectorStructure {
         fronts[cell] = (byte) front;
         slots[cell] = slot;
         choiceOf[cell] = choice;
+        choiceCounts[choice + 1]++;
         items[cell] = item;
         index.put(cellA, cellB, cellC, cell);
     }
@@ -207,19 +216,21 @@ public class ProjectorStructure {
 
     public int countChannel(String channel) {
         int count = 0;
-        for (int cell = 0; cell < size; cell++) {
-            Choice choice = choiceAt(cell);
-            if (choice != null && channel.equals(choice.channel())) count++;
+        for (int group = 0; group < choices.size(); group++) {
+            if (channel.equals(choices.get(group).channel())) count += countOf(group);
         }
         return count;
     }
 
     public int countOf(int choice) {
-        int count = 0;
-        for (int cell = 0; cell < size; cell++) {
-            if (choiceOf[cell] == choice) count++;
+        return choiceCounts[choice + 1];
+    }
+
+    public Material material(int kind) {
+        for (Material material : materials) {
+            if (Choice.idOf(material.stack()) == kind) return material;
         }
-        return count;
+        return null;
     }
 
     public boolean isEmpty() {

@@ -177,7 +177,7 @@ public class ProjectorChoiceProbe {
         simulation.clearHatches();
         BlocksToPlace offered;
         try {
-            offered = element.getBlocksToPlace(simulation.machine, world, x, y, z, probe, placement);
+            offered = element.getBlocksToPlace(simulation.context(), world, x, y, z, probe, placement);
         } catch (RuntimeException e) {
             return blocks;
         }

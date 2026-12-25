@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
@@ -23,7 +24,6 @@ import net.minecraftforge.event.world.WorldEvent;
 
 import com.gtnewhorizon.gtnhlib.compat.BaublesCompat;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
-import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.event.BlockChangeNotifier;
 import com.gtnllib.client.fx.screen.FxSnapshot;
@@ -48,7 +48,6 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 
 @SideOnly(Side.CLIENT)
@@ -58,7 +57,7 @@ public class ProjectorClient {
     public static final String LANG = "gtnl.projector.";
     public static final int REACH = 128, SEGMENT = 64, FLOAT_WARNING = 3, COMPLETE_TICKS = 40, HUD_TICKS = 10,
         BLOCK_PREVIEW_LIMIT = 20_000;
-    private static final int CLICK_GAP = 6, MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5, QUOTE_TICKS = 100,
+    private static final int CLICK_GAP = 6, MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5,
         NOTICE_TICKS = 60;
     private static final int[] SINGLE = new int[3];
     private static final ArrayDeque<NBTTagCompound> inFlight = new ArrayDeque<>();
@@ -77,8 +76,6 @@ public class ProjectorClient {
     public static int focusColor;
     public static final ProjectorCheck CHECK = new ProjectorCheck();
     public static final ProjectorGround GROUND = new ProjectorGround();
-    private static final Int2IntOpenHashMap QUOTE = new Int2IntOpenHashMap();
-    private static long quoteTick = Long.MIN_VALUE / 2;
     private static NBTTagCompound planTag;
     private static boolean listening, connected;
     private static int brokenTicks;
@@ -179,7 +176,6 @@ public class ProjectorClient {
         status = null;
         visible = placed = followed = false;
         completeTicks = 0;
-        QUOTE.clear();
         ProjectorBuildRequest.reset();
         ProjectorHud.resetFloating();
         CHECK.clear();
@@ -322,13 +318,10 @@ public class ProjectorClient {
     private static boolean alignToController(EntityPlayer player) {
         MovingObjectPosition hit = Minecraft.getMinecraft().objectMouseOver;
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return false;
-        if (!(player.worldObj.getTileEntity(hit.blockX, hit.blockY, hit.blockZ) instanceof IGregTechTileEntity tile))
-            return false;
-        int id = tile.getMetaTileID();
-        if (!ProjectorMachines.isSupported(id)) return false;
-        ExtendedFacing facing = tile.getMetaTileEntity() instanceof IAlignment alignment ? alignment.getExtendedFacing()
-            : ProjectorOrientation
-                .withFront(initialFacing(id), tile.getFrontFacing(), ProjectorMachines.validFacings(id));
+        TileEntity controller = player.worldObj.getTileEntity(hit.blockX, hit.blockY, hit.blockZ);
+        int id = ProjectorMachines.controllerId(controller);
+        if (id == 0) return false;
+        ExtendedFacing facing = ProjectorMachines.controllerFacing(controller);
         // Reading a machine the projection already stands on would replace the tiers and hatches chosen for it.
         if (plan.machine == id && isMarked(player, hit, facing)) return false;
         ProjectorPlan next = plan.copy();
@@ -606,16 +599,6 @@ public class ProjectorClient {
             }
         }
         return stacks;
-    }
-
-    public static void quoted(int[] kinds, int[] available) {
-        QUOTE.clear();
-        for (int i = 0; i < kinds.length; i++) if (kinds[i] >= 0) QUOTE.put(kinds[i], available[i]);
-        quoteTick = ticks;
-    }
-
-    public static int quoted(int kind) {
-        return ticks - quoteTick > QUOTE_TICKS || !QUOTE.containsKey(kind) ? -1 : QUOTE.get(kind);
     }
 
     public static Int2IntOpenHashMap inventory(EntityPlayer player) {

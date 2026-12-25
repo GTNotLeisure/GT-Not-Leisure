@@ -16,7 +16,6 @@ import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -53,6 +52,7 @@ import com.science.gtnl.common.projector.ProjectorPlan.ChunkSnap;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
+import com.science.gtnl.common.projector.ProjectorStructure.Material;
 import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ClientConfig.Projector.LayerStart;
 
@@ -75,7 +75,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     // How long the blocks are shown without drawing them again, longer for the ones that take longer.
     private static final long PICTURE_NANOS = 50_000_000L, PICTURE_NANOS_PER_BLOCK = 100L;
     // Half a section and some room for models that stick out of their block.
-    private static final int MANY_MARKERS = 32_768, SECTION_REACH = 12;
+    private static final int MANY_MARKERS = 8_192, SECTION_REACH = 12;
     private static final int BACKGROUND = 0xFF101016, DRAG_THRESHOLD = 5, PLAIN_TEXT = 0xFFFFFFFF;
     private static final int STRUCTURE_COLOR = 0x7BDBFF, CHUNK_COLOR = 0x9CBED4;
     private static final int DIMENSION_ALPHA = 200, X_COLOR = 0xE86464, Y_COLOR = 0x64C864, Z_COLOR = 0xE8C850;
@@ -110,7 +110,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private ProjectorPlan plan = new ProjectorPlan();
     private ProjectorPlan.Settings markedSettings;
     private boolean markersShown, markersMerged;
-    private CompletableFuture<Int2ObjectMap<float[]>> markerLines;
     private Supplier<ExtendedFacing> facingSource = () -> null;
     private final FloatBuffer orientation = BufferUtils.createFloatBuffer(16);
     private ExtendedFacing facing, storedFacing, followedFacing;
@@ -211,7 +210,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         slots.release();
         focus.release();
         markedSettings = null;
-        markerLines = null;
         released = true;
     }
 
@@ -411,6 +409,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     @Override
     public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
+        long frameStart = System.nanoTime();
         AE2Variant variant = AE2Theme.active(context);
         edge = variant == null ? 0 : AE2Theme.INSET_EDGE;
         dimensions = 0;
@@ -449,7 +448,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             drawLabel(shown, AE2Theme.INSET_EDGE, AE2Theme.INSET_TOP, labelWidth(font, shown), NAME_HEIGHT, variant);
         }
         drawFrameRate(font, variant);
-        ProjectorStructures.stepFrame();
+        ProjectorStructures.stepFrame(frameStart);
     }
 
     private void drawFrameRate(FontRenderer font, AE2Variant variant) {
@@ -992,7 +991,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         else GL11.glEnable(GL11.GL_DEPTH_TEST);
         updateMarkers();
         Tessellator tessellator = Tessellator.instance;
-        if (markersShown && markerLines == null) {
+        if (markersShown) {
             GL11.glLineWidth(zoom > 65f ? 1f : 2f);
             if (zoom > 65f && ClientConfig.projector.outlinesThroughBlocks) {
                 GL11.glEnable(GL11.GL_BLEND);
@@ -1054,10 +1053,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         markersShown = showOutlines.getAsBoolean();
         if (!markersShown) return;
         if (markersOutdated()) gatherMarkers();
-        if (markerLines == null || !markerLines.isDone()) return;
-        Int2ObjectMap<float[]> lines = markerLines.join();
-        markerLines = null;
-        slots.compile(lines);
+    }
+
+    private FxBlockView layerView() {
+        // showBox replaces the box, so previous layers remain independent without copying the cells.
+        FxBlockView view = new FxBlockView();
+        view.cells = mesh.view.cells;
+        view.box = mesh.view.box;
+        return view;
     }
 
     private void gatherMarkers() {
@@ -1065,17 +1068,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         ProjectorPlan.Settings settings = plan.settings();
         markedSettings = settings;
         markersMerged = merge;
-        // A new layer replaces the box. Keep the old view independent of later edits and mesh releases.
-        FxBlockView view = new FxBlockView();
-        view.cells = mesh.view.cells;
-        view.box = mesh.view.box;
+        FxBlockView view = layerView();
         ProjectorStructure shape = structure;
         int count = settings.choices()
             .isEmpty() ? shape.slotCells() : shape.size;
-        if (markerLines != null) markerLines.cancel(false);
-        markerLines = CompletableFuture.supplyAsync(
-            () -> buildMarkers(shape, settings, view, merge),
-            count > MANY_MARKERS ? ForkJoinPool.commonPool() : Runnable::run);
+        slots.request(count, () -> buildMarkers(shape, settings, view, merge));
     }
 
     private static Int2ObjectMap<float[]> buildMarkers(ProjectorStructure structure, ProjectorPlan.Settings settings,
@@ -1128,18 +1125,36 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         int kind = focusKind.getAsInt();
         if (focusedKind == kind) return;
         focusedKind = kind;
-        if (kind < 0) return;
-        LongOpenHashSet cells = new LongOpenHashSet();
-        for (int cell = 0; cell < structure.size; cell++) {
-            ItemStack item = structure.items[cell];
-            if (item != null && Choice.idOf(item) == kind && visible(cell)) cells.add(outlineKey(structure, cell));
+        ProjectorStructure shape = structure;
+        Material material = kind < 0 ? null : shape.material(kind);
+        if (material == null) {
+            focus.release();
+            return;
         }
-        focus.compile(Int2ObjectMaps.singleton(FOCUSED, FxVoxelOutline.mergedLines(cells)));
+        FxBlockView view = layerView();
+        focus.request(material.count(), () -> buildFocus(shape, view, material));
+    }
+
+    private static Int2ObjectMap<float[]> buildFocus(ProjectorStructure shape, FxBlockView view, Material material) {
+        LongOpenHashSet cells = new LongOpenHashSet(material.count());
+        for (int i = 0; i < material.count(); i++) {
+            int cell = material.cells().getInt(i);
+            if (view.isShown(cell)) cells.add(outlineKey(shape, cell));
+        }
+        return Int2ObjectMaps.singleton(FOCUSED, FxVoxelOutline.mergedLines(cells));
     }
 
     private static class OutlineList {
 
         private int id;
+        private CompletableFuture<Int2ObjectMap<float[]>> pending;
+
+        private void request(int cells, Supplier<Int2ObjectMap<float[]>> build) {
+            if (pending != null) pending.cancel(false);
+            pending = CompletableFuture.supplyAsync(
+                build,
+                cells > MANY_MARKERS ? ForkJoinPool.commonPool() : Runnable::run);
+        }
 
         private void compile(Int2ObjectMap<float[]> lines) {
             if (id == 0) id = GL11.glGenLists(1);
@@ -1150,10 +1165,17 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
 
         private void draw() {
+            if (pending != null) {
+                if (!pending.isDone()) return;
+                compile(pending.join());
+                pending = null;
+            }
             if (id != 0) GL11.glCallList(id);
         }
 
         private void release() {
+            if (pending != null) pending.cancel(false);
+            pending = null;
             if (id != 0) GL11.glDeleteLists(id, 1);
             id = 0;
         }

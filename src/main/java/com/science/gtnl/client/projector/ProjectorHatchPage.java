@@ -42,6 +42,7 @@ import gregtech.api.enums.HatchElement;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.util.GTUtility;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrays;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorHatchPage {
@@ -68,8 +69,7 @@ public class ProjectorHatchPage {
     private LayerStart shownStart;
     private ExtendedFacing placedFor;
     private LayerStart orderedFrom;
-    private String[] places = new String[0];
-    private int[] layers = new int[0];
+    private int[] spotIndex = new int[0];
     private HatchSlot groupedFor;
     private Map<Object, Map<String, List<Integer>>> grouped = Collections.emptyMap();
     private ProjectorStructure missingIn;
@@ -136,13 +136,13 @@ public class ProjectorHatchPage {
         ProjectorStructure current = structure.get();
         if (current == null) return "";
         int cell = selected.getAsInt();
-        if (cell < 0) return StatCollector.translateToLocalFormatted(LANG + "spots", spots(current).length);
+        if (cell < 0) return StatCollector.translateToLocalFormatted(LANG + "spots", current.slotCells());
         return place(current, cell, "slot_place");
     }
 
     public boolean unselected() {
         ProjectorStructure current = structure.get();
-        return current != null && selected.getAsInt() < 0 && spots(current).length > 0;
+        return current != null && selected.getAsInt() < 0 && current.slotCells() > 0;
     }
 
     public String missingLine() {
@@ -168,8 +168,10 @@ public class ProjectorHatchPage {
 
     public String countLine() {
         ProjectorStructure current = structure.get();
-        int index = indexOf(selected.getAsInt());
-        return current == null || index < 0 ? "" : (index + 1) + "/" + spots(current).length;
+        int cell = selected.getAsInt();
+        if (current == null || current.slotAt(cell) == null) return "";
+        spots(current);
+        return (indexOf(cell) + 1) + "/" + spots.length;
     }
 
     public String nameLine() {
@@ -597,8 +599,7 @@ public class ProjectorHatchPage {
         if (current == null) return rows;
         Map<String, List<Integer>> kinds = new LinkedHashMap<>();
         int count = 0;
-        for (int spot : spots(current)) {
-            if (!working.hasHatch(current.positionOf(spot))) continue;
+        for (int spot : chosenSpots(current)) {
             ItemStack item = current.items[spot];
             kinds
                 .computeIfAbsent(
@@ -796,10 +797,20 @@ public class ProjectorHatchPage {
     }
 
     private int indexOf(int cell) {
-        for (int i = 0; i < spots.length; i++) {
-            if (spots[i] == cell) return i;
+        return cell < 0 || cell >= spotIndex.length ? -1 : spotIndex[cell] - 1;
+    }
+
+    // The chosen list is usually tiny even when there are tens of thousands of possible positions.
+    private int[] chosenSpots(ProjectorStructure current) {
+        var choices = working.settings().hatches();
+        if (choices.isEmpty()) return new int[0];
+        IntArrayList cells = new IntArrayList(choices.size());
+        var positions = choices.keySet().iterator();
+        while (positions.hasNext()) {
+            int cell = current.indexOf(positions.nextLong());
+            if (current.slotAt(cell) != null) cells.add(cell);
         }
-        return -1;
+        return sorted(current, cells.toIntArray(), facing.get(), ClientConfig.projector.layerStart);
     }
 
     private int[] spots(ProjectorStructure current) {
@@ -809,42 +820,56 @@ public class ProjectorHatchPage {
             ordered = current;
             placedFor = next;
             orderedFrom = start;
-            int[] bounds = current.worldBounds(next);
-            int[] offset = new int[3];
-            IntArrayList cells = new IntArrayList();
-            for (int cell = 0; cell < current.size; cell++) {
-                if (current.slots[cell] >= 0) cells.add(cell);
-            }
-            int[][] world = new int[current.size][];
-            layers = new int[current.size];
-            for (int cell : cells) {
-                next.getWorldOffset(new int[] { current.a[cell], current.b[cell], current.c[cell] }, offset);
-                world[cell] = offset.clone();
-                int axis = start.axis;
-                layers[cell] = start.fromMax ? bounds[axis + 3] - offset[axis] + 1 : offset[axis] - bounds[axis] + 1;
-            }
-            cells.sort((first, second) -> {
-                if (layers[first] != layers[second]) return Integer.compare(layers[first], layers[second]);
-                int[] one = world[first], two = world[second];
-                if (one[1] != two[1]) return Integer.compare(one[1], two[1]);
-                if (one[2] != two[2]) return Integer.compare(one[2], two[2]);
-                return Integer.compare(one[0], two[0]);
-            });
-            spots = cells.toIntArray();
-            places = new String[current.size];
-            for (int cell : spots) places[cell] = placeWords(world[cell], bounds);
+            int[] cells = new int[current.slotCells()];
+            for (int i = 0; i < cells.length; i++) cells[i] = current.slotCell(i);
+            spots = sorted(current, cells, next, start);
+            spotIndex = new int[current.size];
+            for (int i = 0; i < spots.length; i++) spotIndex[spots[i]] = i + 1;
         }
         return spots;
     }
 
-    private String place(ProjectorStructure current, int cell, String key) {
-        spots(current);
-        if (cell >= layers.length || places[cell] == null) return "";
-        return StatCollector.translateToLocalFormatted(LANG + key, layers[cell], places[cell]);
+    // Sort by layer, then by the remaining axes in Y, Z, X order.
+    private static int[] sorted(ProjectorStructure current, int[] cells, ExtendedFacing facing, LayerStart start) {
+        if (cells.length < 2) return cells;
+        int[] bounds = current.worldBounds(facing), local = new int[3], offset = new int[3];
+        int second = start.axis == 1 ? 2 : 1, third = start.axis == 0 ? 2 : 0;
+        int[] order = new int[cells.length];
+        long[] keys = new long[cells.length];
+        for (int i = 0; i < cells.length; i++) {
+            int cell = cells[i];
+            local[0] = current.a[cell];
+            local[1] = current.b[cell];
+            local[2] = current.c[cell];
+            facing.getWorldOffset(local, offset);
+            order[i] = i;
+            keys[i] = ProjectorPlan.pack(
+                layer(start, offset, bounds),
+                offset[second] - bounds[second],
+                offset[third] - bounds[third]);
+        }
+        LongArrays.radixSortIndirect(order, keys, false);
+        for (int i = 0; i < order.length; i++) order[i] = cells[order[i]];
+        return order;
     }
 
-    private String placeWords(int[] world, int[] bounds) {
-        ForgeDirection front = placedFor.getDirection();
+    private static int layer(LayerStart start, int[] offset, int[] bounds) {
+        int axis = start.axis;
+        return start.fromMax ? bounds[axis + 3] - offset[axis] + 1 : offset[axis] - bounds[axis] + 1;
+    }
+
+    private String place(ProjectorStructure current, int cell, String key) {
+        if (cell < 0 || cell >= current.size) return "";
+        ExtendedFacing side = facing.get();
+        int[] bounds = current.worldBounds(side), offset = new int[3];
+        side.getWorldOffset(new int[] { current.a[cell], current.b[cell], current.c[cell] }, offset);
+        return StatCollector.translateToLocalFormatted(
+            LANG + key,
+            layer(ClientConfig.projector.layerStart, offset, bounds),
+            placeWords(side.getDirection(), offset, bounds));
+    }
+
+    private static String placeWords(ForgeDirection front, int[] world, int[] bounds) {
         if (front.offsetY != 0) return StatCollector.translateToLocal(LANG + "place.center");
         double x = world[0] - (bounds[0] + bounds[3]) / 2.0, z = world[2] - (bounds[2] + bounds[5]) / 2.0;
         double depth = x * front.offsetX + z * front.offsetZ, side = x * front.offsetZ - z * front.offsetX;

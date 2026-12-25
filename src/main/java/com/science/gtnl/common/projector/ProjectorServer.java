@@ -28,6 +28,7 @@ import com.science.gtnl.common.wireless.WirelessCardInventory;
 import com.science.gtnl.common.wireless.WirelessCardInventory.CardSlot;
 import com.science.gtnl.config.MachineConfig;
 
+import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerChangedDimensionEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
@@ -40,7 +41,10 @@ public class ProjectorServer {
     public static final int BUILD_COOLDOWN_TICKS = 40, READ_COOLDOWN_TICKS = 100, QUOTE_COOLDOWN_TICKS = 20,
         PLAN_COOLDOWN_TICKS = 4, HIDDEN_COOLDOWN_TICKS = 20;
     public static final long BUSY_TICK_NANOS = 45_000_000;
-    public static final int LEAST_SHARE = 5;
+    private static final long TICK_NANOS = 50_000_000L, SLOW_SLICE = 1_000_000L, RECOVERY = 2_000_000L;
+    private static final int SLOW_INTERVAL = 4;
+    private static long tickStart, load, overrun;
+    private static int slowTicks, turn;
     public static final Cooldown BUILDS = new Cooldown(BUILD_COOLDOWN_TICKS), READS = new Cooldown(READ_COOLDOWN_TICKS),
         QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), PLANS = new Cooldown(PLAN_COOLDOWN_TICKS),
         HIDDEN = new Cooldown(HIDDEN_COOLDOWN_TICKS);
@@ -86,26 +90,35 @@ public class ProjectorServer {
 
     public static class Budget {
 
-        private long remaining;
-        private int sharing;
+        private final long deadline, slice;
+        private final int sharing, selected;
+        private int index;
 
         public Budget(long nanos, int sharing) {
-            remaining = nanos;
+            deadline = System.nanoTime() + nanos;
+            slice = nanos;
             this.sharing = sharing;
+            // Small slices are more useful to one job at a time. Rotate even when a server never reaches 20 TPS.
+            selected = nanos > 0 && nanos <= sharing * SLOW_SLICE ? Math.floorMod(turn++, sharing) : -1;
         }
 
         public long share() {
-            return Math.max(0, remaining) / Math.max(1, sharing--);
-        }
-
-        public void spend(long nanos) {
-            remaining -= nanos;
+            int job = index++;
+            if (job >= sharing || selected >= 0 && job != selected) return 0;
+            // Earlier jobs still send heartbeats. Do not let them consume a later job's entire slow slice.
+            if (selected >= 0) return slice;
+            return Math.max(0, deadline - System.nanoTime()) / (sharing - job);
         }
     }
 
     private ProjectorServer() {}
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void beginTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) tickStart = System.nanoTime();
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void serverTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         BUILDS.prune();
@@ -117,20 +130,32 @@ public class ProjectorServer {
         int running = ProjectorPreparation.running() + ProjectorSession.running()
             + ProjectorReading.running()
             + ProjectorNeighbours.running()
-            + ProjectorLight.running();
+            + ProjectorLight.running()
+            + ProjectorQuote.running()
+            + ProjectorOrders.running();
         if (running > 0) {
             Budget budget = new Budget(tickNanos(), running);
-            // Mostly waits for other threads, so what it leaves of its share goes to the rest.
-            guarded(ProjectorLight::tick, budget);
-            guarded(ProjectorPreparation::tick, budget);
+            // Starting a session during preparation must not spend a second slot from the same budget.
             guarded(ProjectorSession::tick, budget);
+            guarded(ProjectorPreparation::tick, budget);
             guarded(ProjectorReading::tick, budget);
             guarded(ProjectorNeighbours::tick, budget);
+            guarded(ProjectorQuote::tick, budget);
+            guarded(ProjectorOrders::tick, budget);
+            // A session waiting for light leaves almost its entire slice for sampling and publishing.
+            guarded(ProjectorLight::tick, budget);
+        } else {
+            load = overrun = 0;
+            slowTicks = turn = 0;
         }
-        guarded(share -> ProjectorOrders.tick(), null);
         guarded(share -> ProjectorChunks.tick(), null);
         guarded(share -> ProjectorBuilder.openCurtains(), null);
         guarded(share -> ProjectorLight.send(), null);
+        // Repay a long callback from subsequent spare time. Keep it separate from sustained background load.
+        if (running > 0) {
+            long elapsed = System.nanoTime() - tickStart;
+            overrun = Math.max(0, Math.min(TICK_NANOS, overrun + elapsed - TICK_NANOS));
+        }
     }
 
     private static void guarded(Consumer<Budget> work, Budget budget) {
@@ -142,10 +167,19 @@ public class ProjectorServer {
     }
 
     private static long tickNanos() {
-        long most = MachineConfig.projector.placeBudgetMillis * 1_000_000L;
-        MinecraftServer server = MinecraftServer.getServer();
-        long left = BUSY_TICK_NANOS - server.tickTimeArray[server.getTickCounter() % server.tickTimeArray.length];
-        return Math.max(most / LEAST_SHARE, Math.min(most, left));
+        // FML END handlers run after the vanilla tick sample. Include the handlers before us in the load.
+        long elapsed = System.nanoTime() - tickStart;
+        load = Math.max(elapsed, load - RECOVERY);
+        if (load >= TICK_NANOS - SLOW_SLICE) {
+            load = TICK_NANOS;
+            if (++slowTicks < SLOW_INTERVAL) return 0;
+            slowTicks = 0;
+            return SLOW_SLICE;
+        }
+        slowTicks = 0;
+        long available = Math.max(SLOW_SLICE, BUSY_TICK_NANOS - load - overrun);
+        int limit = MachineConfig.projector.placeBudgetMillis;
+        return limit > 0 ? Math.min(available, limit * 1_000_000L) : available;
     }
 
     @SubscribeEvent
@@ -167,6 +201,8 @@ public class ProjectorServer {
             EntityPlayerMP player = playerOf(id);
             if (player != null) writePlans(player);
         }
+        load = overrun = 0;
+        slowTicks = turn = 0;
         LATE_PLANS.clear();
         ProjectorPreparation.clear();
         ProjectorSession.clear();
@@ -180,6 +216,7 @@ public class ProjectorServer {
         BUILDS.clear();
         READS.clear();
         QUOTES.clear();
+        ProjectorQuote.clear();
         PLANS.clear();
         HIDDEN.clear();
     }

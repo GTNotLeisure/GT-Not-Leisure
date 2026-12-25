@@ -78,7 +78,7 @@ public class ProjectorSimulationCommand extends CommandBase {
         }
         int id = parseInt(sender, args[0]);
         if (!ProjectorMachines.isSupported(id)) {
-            sender.addChatMessage(new ChatComponentText("machine " + id + " has no survival build"));
+            sender.addChatMessage(new ChatComponentText("machine " + id + " has no structure definition"));
             return;
         }
         String line = describe(simulate(id, tier));
@@ -116,8 +116,8 @@ public class ProjectorSimulationCommand extends CommandBase {
         plan.hatchTier = tier;
         return new Row(
             id,
-            ProjectorMachines.prototype(id)
-                .getLocalName(),
+            ProjectorMachines.stackOf(id)
+                .getDisplayName(),
             ProjectorSimulation.run(plan.settings()));
     }
 
@@ -186,8 +186,8 @@ public class ProjectorSimulationCommand extends CommandBase {
                 problems++;
                 writer.println(
                     id + "\t"
-                        + ProjectorMachines.prototype(id)
-                            .getLocalName()
+                        + ProjectorMachines.stackOf(id)
+                            .getDisplayName()
                         + "\t"
                         + String.join("\t", found));
             }
@@ -206,7 +206,7 @@ public class ProjectorSimulationCommand extends CommandBase {
     private static List<String> tierProblems(int id) {
         List<String> problems = new ArrayList<>();
         if (!ProjectorMachines.isSupported(id)) {
-            problems.add("machine " + id + " has no survival build");
+            problems.add("machine " + id + " has no structure definition");
             return problems;
         }
         ProjectorPlan plan = new ProjectorPlan();

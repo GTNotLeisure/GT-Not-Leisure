@@ -99,19 +99,23 @@ public class ProjectorSpotScreen extends ModularScreen {
                 .size(amperes - 2, HEADER));
         Runnable confirmAction = () -> confirm(panel);
         panel.child(
-            new IconRowList(untilEdited(working, () -> kindRows(hatches))).revealSelected()
+            new IconRowList(untilEdited(working, () -> kindRows(hatches))).reuseRows()
+                .revealSelected()
                 .pos(PAD, top)
                 .size(kinds, listHeight));
         panel.child(
-            new IconRowList(untilEdited(working, () -> modelRows(hatches, confirmAction))).revealSelected()
+            new IconRowList(untilEdited(working, () -> modelRows(hatches, confirmAction))).reuseRows()
+                .revealSelected()
                 .pos(PAD + kinds + GAP, top)
                 .size(models, listHeight));
         panel.child(
-            new IconRowList(untilEdited(working, () -> tierRows(hatches, confirmAction))).revealSelected()
+            new IconRowList(untilEdited(working, () -> tierRows(hatches, confirmAction))).reuseRows()
+                .revealSelected()
                 .pos(PAD + kinds + GAP + models + GAP, top)
                 .size(tiers, listHeight));
         panel.child(
-            new IconRowList(untilEdited(working, () -> amperesRows(hatches, confirmAction))).revealSelected()
+            new IconRowList(untilEdited(working, () -> amperesRows(hatches, confirmAction))).reuseRows()
+                .revealSelected()
                 .pos(PAD + kinds + GAP + models + GAP + tiers + GAP, top)
                 .size(amperes, listHeight));
         int bottom = top + listHeight + 4;
@@ -174,7 +178,8 @@ public class ProjectorSpotScreen extends ModularScreen {
         title(panel, inner, title, detail, CANCEL);
         int top = TOP + LINE + 4;
         panel.child(
-            new IconRowList(() -> rows).revealSelected()
+            new IconRowList(() -> rows).reuseRows()
+                .revealSelected()
                 .pos(PAD, top)
                 .size(inner, listHeight));
         panel.child(
@@ -223,7 +228,8 @@ public class ProjectorSpotScreen extends ModularScreen {
         title(panel, inner, title, detail, CANCEL);
         int top = TOP + LINE + 4;
         panel.child(
-            new IconRowList(() -> rows).revealSelected()
+            new IconRowList(() -> rows).reuseRows()
+                .revealSelected()
                 .pos(PAD, top)
                 .size(inner, listHeight));
         panel.child(

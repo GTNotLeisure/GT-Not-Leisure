@@ -23,16 +23,17 @@ import com.science.gtnl.ScienceNotLeisure;
 
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 
-// Forge copies its whole table for every chunk that is held or let go, so both go a few per tick.
+// Forge copies its whole table for each ticket change. Hold loaded chunks while the job has time left.
 public class ProjectorChunks {
 
     public static final int HOLDS_PER_TICK = 8, LOADS_PER_TICK = 4, LOAD_TICKS = 200;
     private static final Map<UUID, ProjectorChunks> HOLDING = new HashMap<>();
     private static final Deque<Ticket> RELEASING = new ArrayDeque<>();
+    private static Iterator<ChunkCoordIntPair> releasing;
 
     private final LongArrayList chunks = new LongArrayList();
     private final List<Ticket> tickets = new ArrayList<>();
-    private int cursor, loading, waited;
+    private int cursor, loading, waited, onLastTicket;
 
     public static void register() {
         ForgeChunkManager.setForcedChunkLoadingCallback(
@@ -48,17 +49,20 @@ public class ProjectorChunks {
     }
 
     // A chunk that was never generated is made on the spot, so one of those uses up the whole tick.
-    public boolean load(EntityPlayerMP owner) {
+    public boolean load(EntityPlayerMP owner, long deadline) {
         ProjectorChunks before = HOLDING.put(owner.getUniqueID(), this);
         if (before != null && before != this) RELEASING.addAll(before.tickets);
         WorldServer world = (WorldServer) owner.worldObj;
         ChunkProviderServer provider = world.theChunkProviderServer;
         int started = 0;
-        for (int held = 0; cursor < chunks.size() && held < HOLDS_PER_TICK && started < LOADS_PER_TICK; held++) {
+        while (cursor < chunks.size() && started < LOADS_PER_TICK && System.nanoTime() < deadline) {
             long packed = chunks.getLong(cursor++);
             int chunkX = (int) packed, chunkZ = (int) (packed >> 32);
             Ticket ticket = ticketIn(world);
-            if (ticket != null) ForgeChunkManager.forceChunk(ticket, new ChunkCoordIntPair(chunkX, chunkZ));
+            if (ticket != null) {
+                ForgeChunkManager.forceChunk(ticket, new ChunkCoordIntPair(chunkX, chunkZ));
+                onLastTicket++;
+            }
             if (provider.chunkExists(chunkX, chunkZ)) continue;
             loading++;
             boolean saved = provider.currentChunkLoader instanceof AnvilChunkLoader loader
@@ -70,12 +74,16 @@ public class ProjectorChunks {
     }
 
     private Ticket ticketIn(WorldServer world) {
-        for (Ticket ticket : tickets) {
-            if (ticket.getChunkList()
-                .size() < ticket.getChunkListDepth()) return ticket;
+        // Only this job adds chunks, and Forge's getChunkList makes a full copy.
+        if (!tickets.isEmpty()) {
+            Ticket last = tickets.get(tickets.size() - 1);
+            if (last.getChunkListDepth() <= 0 || onLastTicket < last.getChunkListDepth()) return last;
         }
         Ticket ticket = ForgeChunkManager.requestTicket(ScienceNotLeisure.instance, world, Type.NORMAL);
-        if (ticket != null) tickets.add(ticket);
+        if (ticket != null) {
+            tickets.add(ticket);
+            onLastTicket = 0;
+        }
         return ticket;
     }
 
@@ -89,14 +97,14 @@ public class ProjectorChunks {
         for (int left = HOLDS_PER_TICK; left > 0 && !RELEASING.isEmpty(); left--) {
             Ticket ticket = RELEASING.peek();
             boolean loaded = DimensionManager.getWorld(ticket.world.provider.dimensionId) == ticket.world;
-            Iterator<ChunkCoordIntPair> held = ticket.getChunkList()
-                .iterator();
-            if (loaded && held.hasNext()) {
-                ForgeChunkManager.unforceChunk(ticket, held.next());
+            if (loaded && releasing == null) releasing = ticket.getChunkList().iterator();
+            if (loaded && releasing.hasNext()) {
+                ForgeChunkManager.unforceChunk(ticket, releasing.next());
                 continue;
             }
             if (loaded) ForgeChunkManager.releaseTicket(ticket);
             RELEASING.poll();
+            releasing = null;
         }
     }
 
@@ -104,5 +112,6 @@ public class ProjectorChunks {
     public static void clear() {
         HOLDING.clear();
         RELEASING.clear();
+        releasing = null;
     }
 }

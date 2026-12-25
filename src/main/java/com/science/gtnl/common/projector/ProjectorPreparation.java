@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
@@ -25,6 +26,7 @@ import com.science.gtnl.common.projector.ProjectorBroadcast.Box;
 import com.science.gtnl.common.projector.ProjectorBroadcast.Viewpoint;
 import com.science.gtnl.common.projector.ProjectorServer.Budget;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.config.MachineConfig;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -34,6 +36,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorPreparation {
@@ -57,6 +60,8 @@ public class ProjectorPreparation {
         SIMULATING,
         LOADING,
         SCANNING,
+        SUPPLYING,
+        ORDERING,
         CAPTURING,
         COLLECTING,
         ARRANGING
@@ -81,18 +86,24 @@ public class ProjectorPreparation {
     private final Int2IntLinkedOpenHashMap wanted = new Int2IntLinkedOpenHashMap();
     private final Int2ObjectOpenHashMap<ItemStack> kinds = new Int2ObjectOpenHashMap<>();
     private final LongArrayList positions = new LongArrayList();
-    private final LongOpenHashSet accepted = new LongOpenHashSet(), hidden = new LongOpenHashSet();
+    private final Long2ObjectOpenHashMap<ProjectorLedger.Kind> accepted = new Long2ObjectOpenHashMap<>();
+    private final LongOpenHashSet hidden = new LongOpenHashSet();
     private LongOpenHashSet[] formed;
-    private LongOpenHashSet seen, spares;
+    private LongOpenHashSet spares;
     private Stage stage = Stage.WAITING;
     private ProjectorSimulation simulation;
     private CompletableFuture<ProjectorArrangement> arranging;
+    private List<ItemStack> requirements;
+    private ProjectorOrders.Request order;
+    private final Int2IntOpenHashMap available = new Int2IntOpenHashMap();
+    private final List<ItemStack> missing = new ArrayList<>();
+    private int admitted, lacking;
+    private Box area;
     private int cursor, checked, sorted, collected, recordedBuild, recordedCell, existing, occupied, unloaded, ticks,
         idle;
     private int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE,
         maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-    private boolean ended;
-    public boolean cutOff;
+    private boolean ended, unsafeFluid;
     // Blocks of the undone build that are not where it put them.
     public final Long2ObjectOpenHashMap<ProjectorLedger.Kind> gone = new Long2ObjectOpenHashMap<>();
 
@@ -112,7 +123,7 @@ public class ProjectorPreparation {
     }
 
     public static int running() {
-        return WAITING.isEmpty() ? 0 : 1;
+        return WAITING.size();
     }
 
     public static boolean cancel(UUID id) {
@@ -157,8 +168,6 @@ public class ProjectorPreparation {
 
     public static void tick(Budget budget) {
         if (WAITING.isEmpty()) return;
-        long began = System.nanoTime(), share = budget.share();
-        boolean working = false;
         Iterator<Map.Entry<UUID, ProjectorPreparation>> iterator = WAITING.entrySet()
             .iterator();
         while (iterator.hasNext()) {
@@ -171,9 +180,8 @@ public class ProjectorPreparation {
             }
             if (++preparation.ticks % HEARTBEAT_TICKS == 0)
                 HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "preparing"));
-            boolean arranging = preparation.stage == Stage.ARRANGING;
-            if (working && !arranging) continue;
-            working |= !arranging;
+            long share = budget.share();
+            if (share <= 0) continue;
             try {
                 preparation.advance(player, share);
             } catch (RuntimeException e) {
@@ -182,7 +190,6 @@ public class ProjectorPreparation {
             }
             if (preparation.ended) iterator.remove();
         }
-        budget.spend(System.nanoTime() - began);
     }
 
     private void end(EntityPlayerMP player, String reason, Object... args) {
@@ -191,9 +198,16 @@ public class ProjectorPreparation {
     }
 
     private void advance(EntityPlayerMP player, long nanos) {
-        Stage before = stage;
-        boolean progressed = step(player, System.nanoTime() + nanos);
-        if (progressed || stage != before) idle = 0;
+        long deadline = System.nanoTime() + nanos;
+        boolean progressed = false;
+        Stage before;
+        do {
+            before = stage;
+            progressed |= step(player, deadline);
+            // A whole machine check cannot yield. Give it a fresh slice, and never spin on pending work.
+        } while (!ended && stage != before && stage != Stage.CAPTURING && stage != Stage.ARRANGING
+            && System.nanoTime() < deadline);
+        if (progressed) idle = 0;
         else if (++idle > STALL_TICKS && !ended) end(player, "stalled");
     }
 
@@ -222,7 +236,7 @@ public class ProjectorPreparation {
                 return true;
             }
             case LOADING -> {
-                if (chunks.load(player)) stage = kind == Kind.UNDO ? Stage.COLLECTING : Stage.SCANNING;
+                if (chunks.load(player, deadline)) stage = kind == Kind.UNDO ? Stage.COLLECTING : Stage.SCANNING;
                 return true;
             }
             case SCANNING -> {
@@ -238,12 +252,20 @@ public class ProjectorPreparation {
                 if (cursor >= size) scanned(player);
                 return true;
             }
+            case SUPPLYING -> {
+                supply(player, deadline);
+                return true;
+            }
+            case ORDERING -> {
+                order(player, null, deadline);
+                return true;
+            }
             case CAPTURING -> {
                 capture(player.worldObj, deadline);
                 return true;
             }
             case COLLECTING -> {
-                if (kind == Kind.UNDO ? collectUndone(player, deadline) : collect(player.worldObj, deadline))
+                if (kind == Kind.UNDO ? collectUndone(player, deadline) : collect(player, deadline))
                     collected(player);
                 return true;
             }
@@ -269,8 +291,8 @@ public class ProjectorPreparation {
             end(player, "too_big");
             return;
         }
-        site = new ProjectorSite(structure, plan.facing, plan.x, plan.y, plan.z, offsets);
         if (kind == Kind.FULL_ORDER) {
+            site = new ProjectorSite(structure, plan.facing, plan.x, plan.y, plan.z, offsets);
             stage = Stage.SCANNING;
             return;
         }
@@ -287,6 +309,8 @@ public class ProjectorPreparation {
             end(player, "too_far", range);
             return;
         }
+        site = new ProjectorSite(structure, plan.facing, plan.x, plan.y, plan.z, offsets);
+        if (kind == Kind.DISMANTLE) accepted.ensureCapacity(structure.size * site.copies());
         chunks.add(startX, startZ, endX, endZ);
         stage = Stage.LOADING;
     }
@@ -294,9 +318,26 @@ public class ProjectorPreparation {
     private void scan(World world, int cell) {
         if (site.isShadowed(cell)) return;
         if (kind == Kind.DISMANTLE) {
-            if (!site.holdsStructure(world, cell)) return;
+            if (!site.isBlock(cell)) return;
+            int x = site.x(cell), y = site.y(cell), z = site.z(cell);
+            if (!world.blockExists(x, y, z)) return;
+            Block expected = site.structure.blocks[site.local(cell)];
+            Block block = world.getBlock(x, y, z);
+            int meta = world.getBlockMetadata(x, y, z);
+            if (!site.holdsStructure(world, cell, block, meta)) {
+                if (StructurePlaceLayers.of(expected) == StructurePlaceLayers.FLUID
+                    && StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID)
+                    unsafeFluid = true;
+                return;
+            }
+            long position = CoordinatePacker.pack(x, y, z);
+            ProjectorLedger.Kind observed = ProjectorLedger.Kind.fromBlock(world, block, meta, x, y, z);
+            if (observed == null) {
+                if (StructurePlaceLayers.of(expected) == StructurePlaceLayers.FLUID) unsafeFluid = true;
+                return;
+            }
             candidates.add(cell);
-            accepted.add(CoordinatePacker.pack(site.worldX[cell], site.worldY[cell], site.worldZ[cell]));
+            accepted.put(position, observed);
             return;
         }
         ItemStack stack = site.isBlock(cell) ? site.structure.items[site.local(cell)] : null;
@@ -307,7 +348,11 @@ public class ProjectorPreparation {
         }
         byte state = site.compute(world, cell);
         if (!placeable) {
-            if (state == ProjectorSite.WRONG) clears.add(cell);
+            if (state == ProjectorSite.WRONG && kind.builds()
+                && (!site.isBlock(cell) || site.structure.blocks[site.local(cell)] == Blocks.air)) {
+                site.rememberObstruction(world, cell);
+                clears.add(cell);
+            }
             return;
         }
         switch (state) {
@@ -321,6 +366,7 @@ public class ProjectorPreparation {
                 if (site.facesWrong(world, cell)) turns.add(cell);
                 else if (isHidden(cell)) existing++;
                 else {
+                    if (kind.builds()) site.rememberObstruction(world, cell);
                     candidate(cell, stack);
                     occupied++;
                 }
@@ -338,14 +384,14 @@ public class ProjectorPreparation {
     }
 
     private boolean isHidden(int cell) {
-        return hidden.contains(CoordinatePacker.pack(site.worldX[cell], site.worldY[cell], site.worldZ[cell]))
+        return hidden.contains(CoordinatePacker.pack(site.x(cell), site.y(cell), site.z(cell)))
             && site.mayBeHidden(cell);
     }
 
     private void candidate(int cell, ItemStack stack) {
         candidates.add(cell);
         count(stack);
-        include(site.worldX[cell], site.worldY[cell], site.worldZ[cell]);
+        include(site.x(cell), site.y(cell), site.z(cell));
     }
 
     private void include(int x, int y, int z) {
@@ -365,18 +411,35 @@ public class ProjectorPreparation {
     private void scanned(EntityPlayerMP player) {
         switch (kind) {
             case DISMANTLE -> {
+                if (unsafeFluid) {
+                    end(player, "dismantle_fluid");
+                    return;
+                }
                 formed = new LongOpenHashSet[site.copies()];
-                if (formed.length > 1) seen = new LongOpenHashSet(candidates.size());
+                positions.ensureCapacity(candidates.size());
+                record.ensureCapacity(candidates.size());
                 cursor = 0;
                 stage = Stage.CAPTURING;
             }
             case ORDER, FULL_ORDER -> {
-                ended = true;
-                List<ItemStack> needs = needs();
-                if (needs.isEmpty()) ProjectorServer.refuse(player, "nothing");
-                else ProjectorOrders.place(player, location, projector, plan, needs, false);
+                requirements = needs();
+                if (requirements.isEmpty()) end(player, "nothing");
+                else {
+                    order = new ProjectorOrders.Request(location, projector, plan, requirements, false);
+                    stage = Stage.ORDERING;
+                }
             }
-            default -> supply(player);
+            default -> {
+                area = candidates.isEmpty() ? null
+                    : new Box(minX, minY, minZ, maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1);
+                if (area != null && (candidates.size() > ProjectorBuilder.MAX_CELLS || !area.fits())) {
+                    end(player, "too_big");
+                    return;
+                }
+                requirements = needs();
+                cursor = 0;
+                stage = Stage.SUPPLYING;
+            }
         }
     }
 
@@ -387,32 +450,35 @@ public class ProjectorPreparation {
         return needs;
     }
 
-    private void supply(EntityPlayerMP player) {
-        Box area = candidates.isEmpty() ? null
-            : new Box(minX, minY, minZ, maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1);
-        if (area != null && (candidates.size() > ProjectorBuilder.MAX_CELLS || !area.fits())) {
-            end(player, "too_big");
-            return;
-        }
+    private void supply(EntityPlayerMP player, long deadline) {
         ProjectorSupply supply = ProjectorSupply.of(player, projector);
-        Int2IntOpenHashMap available = new Int2IntOpenHashMap();
-        List<ItemStack> needs = needs(), missing = new ArrayList<>();
-        int admitted = 0, lacking = 0;
-        for (ItemStack need : needs) {
+        while (cursor < requirements.size()) {
+            ItemStack need = requirements.get(cursor++);
             int count = Math.min(need.stackSize, supply.available(need, need.stackSize));
             available.put(Choice.idOf(need), count);
             admitted += count;
-            if (count == need.stackSize) continue;
-            lacking += need.stackSize - count;
-            missing.add(ProjectorBlocks.single(need, need.stackSize - count));
+            if (count < need.stackSize) {
+                lacking += need.stackSize - count;
+                missing.add(ProjectorBlocks.single(need, need.stackSize - count));
+            }
+            if (cursor < requirements.size() && System.nanoTime() >= deadline) return;
         }
         tell(player, admitted, lacking, missing);
-        // A build that an order started must not order again, or it could wait forever for what AE cannot make.
-        if (!missing.isEmpty() && kind == Kind.BUILD
-            && ProjectorOrders.place(player, location, projector, plan, needs, true)) {
-            ended = true;
-            return;
-        }
+        // An ordered build must not order again if the network cannot craft a material.
+        if (!missing.isEmpty() && kind == Kind.BUILD) {
+            order = new ProjectorOrders.Request(location, projector, plan, requirements, true);
+            stage = Stage.ORDERING;
+            if (System.nanoTime() < deadline) order(player, supply, deadline);
+        } else arrangeBuild(player);
+    }
+
+    private void order(EntityPlayerMP player, ProjectorSupply supply, long deadline) {
+        if (!order.advance(player, supply, deadline)) return;
+        if (!kind.builds() || order.accepted()) ended = true;
+        else arrangeBuild(player);
+    }
+
+    private void arrangeBuild(EntityPlayerMP player) {
         if (admitted == 0) {
             ended = true;
             if (clears.isEmpty() && turns.isEmpty())
@@ -451,12 +517,19 @@ public class ProjectorPreparation {
         if (cursor < formed.length) {
             LongOpenHashSet blocks = formedBlocks(world, cursor);
             formed[cursor++] = blocks;
-            if (blocks != null) positions.addAll(blocks);
+            if (blocks != null) {
+                // A formed machine can include extra pieces outside the selected plan.
+                for (LongIterator iterator = blocks.iterator(); iterator.hasNext();) {
+                    long position = iterator.nextLong();
+                    if (!accepted.containsKey(position)) accepted.put(position, kindAt(world, position));
+                    positions.add(position);
+                }
+            }
             return;
         }
         while (sorted < candidates.size()) {
             int cell = candidates.getInt(sorted++);
-            long position = CoordinatePacker.pack(site.worldX[cell], site.worldY[cell], site.worldZ[cell]);
+            long position = CoordinatePacker.pack(site.x(cell), site.y(cell), site.z(cell));
             LongOpenHashSet own = formed[cell / site.perCopy];
             if (own == null) positions.add(position);
             else if (!own.contains(position)) spare(position);
@@ -470,9 +543,9 @@ public class ProjectorPreparation {
         int x = site.originX + site.offsets[copy * 3], y = site.originY + site.offsets[copy * 3 + 1],
             z = site.originZ + site.offsets[copy * 3 + 2];
         // Without its controller the projection may be off by a block and cover the machine next to it.
-        if (!world.blockExists(x, y, z) || !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
-            || tile.getMetaTileID() != plan.machine) return new LongOpenHashSet();
-        ProjectorCapture.Result capture = ProjectorCapture.of(world, x, y, z, accepted);
+        if (!world.blockExists(x, y, z) || ProjectorMachines.controllerId(world.getTileEntity(x, y, z)) != plan.machine)
+            return new LongOpenHashSet();
+        ProjectorCapture.Result capture = ProjectorCapture.of(world, x, y, z, accepted.keySet(), site.structure.size);
         return capture.formed() ? capture.blocks() : null;
     }
 
@@ -501,40 +574,44 @@ public class ProjectorPreparation {
         return true;
     }
 
-    private boolean collect(World world, long deadline) {
-        while (collected < positions.size() && found.size() < ProjectorBuilder.MAX_CELLS) {
+    private boolean collect(EntityPlayerMP player, long deadline) {
+        while (collected < positions.size()) {
             long position = positions.getLong(collected++);
-            if (seen == null || seen.add(position)) take(world, position);
+            // Keep the identity seen when the block was accepted, even if collection takes several ticks.
+            ProjectorLedger.Kind observed = accepted.remove(position);
+            if (observed != null) {
+                if (found.size() >= ProjectorBuilder.MAX_CELLS) {
+                    end(player, "dismantle_too_big", ProjectorBuilder.MAX_CELLS);
+                    return false;
+                }
+                found.add(cellOf(player.worldObj, found.size(), position, observed, kinds));
+                record.add(position, observed);
+            }
             if (collected % COLLECT_BATCH == 0 && System.nanoTime() >= deadline) return false;
         }
-        cutOff = collected < positions.size();
         return true;
-    }
-
-    private void take(World world, long position) {
-        ProjectorLedger.Kind kind = kindAt(world, position);
-        if (kind == null) return;
-        found.add(cellOf(world, found.size(), position, kind));
-        record.add(position, kind);
     }
 
     // Null where there is nothing to take.
     public static ProjectorLedger.Kind kindAt(World world, long position) {
         int x = CoordinatePacker.unpackX(position), y = CoordinatePacker.unpackY(position),
             z = CoordinatePacker.unpackZ(position);
-        Block block = world.getBlock(x, y, z);
-        Item item = Item.getItemFromBlock(block);
-        if (item == null || block.isAir(world, x, y, z)) return null;
-        int damage = ProjectorStructure.damageOf(world, block, world.getBlockMetadata(x, y, z), x, y, z);
-        return ProjectorLedger.Kind.at(world, Item.getIdFromItem(item), damage, x, y, z);
+        return ProjectorLedger.Kind.fromBlock(world, world.getBlock(x, y, z), world.getBlockMetadata(x, y, z), x, y, z);
     }
 
-    public static Cell cellOf(World world, int index, long position, ProjectorLedger.Kind kind) {
+    public static Cell cellOf(World world, int index, long position, ProjectorLedger.Kind kind,
+        Int2ObjectOpenHashMap<ItemStack> stacks) {
         int x = CoordinatePacker.unpackX(position), y = CoordinatePacker.unpackY(position),
             z = CoordinatePacker.unpackZ(position);
-        byte front = world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile ? (byte) tile.getFrontFacing()
-            .ordinal() : -1;
-        return new Cell(index, x, y, z, new ItemStack(Item.getItemById(kind.item()), 1, kind.damage()), front);
+        byte front = kind.machine() >= 0 && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
+            ? (byte) tile.getFrontFacing().ordinal() : -1;
+        int key = kind.item() << 16 | kind.damage() & 0xFFFF;
+        ItemStack stack = stacks.get(key);
+        if (stack == null) {
+            stack = new ItemStack(Item.getItemById(kind.item()), 1, kind.damage());
+            stacks.put(key, stack);
+        }
+        return new Cell(index, x, y, z, stack, front);
     }
 
     private boolean findLastBuild(EntityPlayerMP player) {
@@ -544,6 +621,7 @@ public class ProjectorPreparation {
             ProjectorServer.refuse(player, "dismantle_nothing");
             return false;
         }
+        record.ensureCapacity(undone.size());
         for (int i = 0; i < undone.size(); i++) include(undone.x(i), undone.y(i), undone.z(i));
         int range = MachineConfig.projector.buildRange;
         if (range > 0
@@ -561,11 +639,18 @@ public class ProjectorPreparation {
             int i = collected++;
             switch (undone.state(world, i)) {
                 case SAME -> {
-                    found.add(cellOf(world, found.size(), undone.position(i), undone.kind(i)));
+                    found.add(cellOf(world, found.size(), undone.position(i), undone.kind(i), kinds));
                     record.addFrom(undone, i);
                 }
                 case UNLOADED -> leftover.addFrom(undone, i);
-                default -> gone.put(undone.position(i), undone.kind(i));
+                case CHANGED -> {
+                    if (StructurePlaceLayers.of(world.getBlock(undone.x(i), undone.y(i), undone.z(i)))
+                        == StructurePlaceLayers.FLUID) {
+                        end(player, "dismantle_fluid");
+                        return false;
+                    }
+                    gone.put(undone.position(i), undone.kind(i));
+                }
             }
             if (collected % COLLECT_BATCH == 0 && System.nanoTime() >= deadline) return false;
         }

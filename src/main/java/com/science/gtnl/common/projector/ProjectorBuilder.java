@@ -29,7 +29,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorBuilder extends ProjectorSession {
 
-    public static final int MAX_CELLS = StructureAnimationStartPacket.MAX_CELLS,
+    public static final int MAX_CELLS = ProjectorSimulation.MAX_BLOCKS,
         MAX_SIDE = StructureAnimationStartPacket.MAX_SIDE, MAX_VOLUME = 4_000_000, RELEASE_TICKS = 4,
         LEFT_CHUNKS_PER_TICK = 2, BUILT_TICKS = 5, LEDGER_TICKS = 200, DENIED_LIMIT = 256;
     public static final int PLACED = 0, EXISTING = 1, SHORT = 2, BLOCKED = 3, REFUSED = 4, FAILED = 5, OCCUPIED = 6,
@@ -130,6 +130,8 @@ public class ProjectorBuilder extends ProjectorSession {
         turns = preparation.turns.toIntArray();
         ledgerSite = ProjectorLedger.Site.of(owner, preparation.plan);
         record = cells.length == 0 ? new ProjectorLedger.Build() : ProjectorLedger.begin(ledgerSite);
+        record.ensureCapacity(cells.length);
+        changed.ensureCapacity(cells.length + clears.length);
         placer = new ProjectorPlacer(this, arrangement);
         curtain = show == null ? null : new Curtain(dimension, box, arrangement.positions);
     }
@@ -177,7 +179,7 @@ public class ProjectorBuilder extends ProjectorSession {
         if (offsets.length <= 3) return true;
         int[] all = ProjectorPlan.stackedBounds(single, offsets);
         long sizeX = all[3] - all[0] + 1, sizeY = all[4] - all[1] + 1, sizeZ = all[5] - all[2] + 1;
-        return (long) structure.size * (offsets.length / 3) <= MAX_CELLS && sizeX <= MAX_SIDE
+        return (long) structure.size * (offsets.length / 3) <= StructureAnimationStartPacket.MAX_CELLS && sizeX <= MAX_SIDE
             && sizeY <= MAX_SIDE
             && sizeZ <= MAX_SIDE
             && sizeX * sizeY * sizeZ <= MAX_VOLUME;
@@ -235,6 +237,7 @@ public class ProjectorBuilder extends ProjectorSession {
         if (!placedAll()) {
             placer.place(player, nanos);
             if (denied >= DENIED_LIMIT) return End.DENIED;
+            if (!hiding && placedAll()) ProjectorLight.settle(dimension, box);
         } else if (ProjectorLight.settle(dimension, box) && open) return End.DONE;
         if (hiding && (placedAll() || beat && next >= fluidStart)) ProjectorLight.settle(dimension, box);
         if (beat || sent != reportedSent) send(StructureAnimationStatePacket.PROGRESS, sent);

@@ -47,7 +47,7 @@ public class ProjectorHatchTab {
 
     private final ProjectorGui gui;
     private final ProjectorHatchPage hatches;
-    private final IconRowList hatchList = new IconRowList(this::shownRows);
+    private final IconRowList hatchList = new IconRowList(this::shownRows).reuseRows();
     private final AE2Button clear = new AE2Button(ProjectorHatchTab::clearLabel, this::clearHatches);
     private final ItemDrawable spotIcon = new ItemDrawable();
     private List<Row> rows = Collections.emptyList();

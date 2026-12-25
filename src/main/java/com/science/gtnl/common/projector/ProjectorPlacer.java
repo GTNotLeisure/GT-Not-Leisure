@@ -3,6 +3,7 @@ package com.science.gtnl.common.projector;
 import static com.science.gtnl.common.projector.ProjectorBuilder.*;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import net.minecraft.block.Block;
@@ -11,6 +12,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -21,24 +23,31 @@ import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.projector.ProjectorArrangement.Cell;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
+import com.science.gtnl.config.MachineConfig;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorPlacer {
 
-    private static final int BATCH_LIMIT = 8192, ASK_TICKS = 20;
+    private static final int INITIAL_CAPACITY = 1024, ASK_TICKS = 20;
 
     private final ProjectorBuilder job;
     private final ProjectorSite site;
+    private final ProjectorBlocks.Harvest harvest = new ProjectorBlocks.Harvest();
     private final int[] itemOf;
     private final Material[] materials;
-    private final BlockSnapshot[] pending;
-    private final Material[] costs;
-    private final Replacement[] replacements;
-    private final List<BlockSnapshot> captured = new ArrayList<>(1);
+    private final Material[] charged;
+    private BlockSnapshot[] pending;
+    private Material[] costs;
+    private int chargedKinds;
+    private Replacement[] replacements;
+    private final List<BlockSnapshot> captured = new ArrayList<>(1), removed = new ArrayList<>(1);
+    private final List<BlockSnapshot> cleared = new ArrayList<>();
+    private final List<ItemStack> refunds = new ArrayList<>();
     private final FluidFill fill;
     private int size;
     private EntityPlayerMP player;
@@ -58,8 +67,17 @@ public class ProjectorPlacer {
 
     private static class Replacement {
 
-        private final List<BlockSnapshot> removed = new ArrayList<>(1);
-        private final List<ItemStack> drops = new ArrayList<>(1);
+        private BlockSnapshot original;
+        private ItemStack drop;
+        private List<ItemStack> extra;
+
+        private void keep(ItemStack stack) {
+            if (drop == null) drop = stack;
+            else {
+                if (extra == null) extra = new ArrayList<>();
+                extra.add(stack);
+            }
+        }
     }
 
     public ProjectorPlacer(ProjectorBuilder job, ProjectorArrangement arrangement) {
@@ -69,9 +87,10 @@ public class ProjectorPlacer {
         materials = new Material[arrangement == null ? 0 : arrangement.items.length];
         for (int i = 0; i < materials.length; i++)
             materials[i] = new Material(arrangement.items[i], arrangement.needs[i]);
-        int capacity = Math.min(BATCH_LIMIT, job.cells.length);
+        int capacity = Math.min(INITIAL_CAPACITY, job.cells.length);
         pending = new BlockSnapshot[capacity];
         costs = new Material[capacity];
+        charged = new Material[materials.length];
         replacements = new Replacement[capacity];
         fill = job.fluidStart < job.cells.length ? new FluidFill() : null;
     }
@@ -81,21 +100,25 @@ public class ProjectorPlacer {
         if (nanos <= 0 || job.hiding() && job.next >= job.fluidStart
             && job.turnsDone >= job.turns.length
             && job.clearsDone >= job.clears.length) return;
-        long deadline = System.nanoTime() + nanos, writeDeadline = deadline - nanos / 3;
+        long deadline = System.nanoTime() + nanos;
         this.player = player;
         world = player.worldObj;
-        boolean updates = ProjectorMachineUpdates.pause();
+        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        RunnableMachineUpdate.setCurrentThreadEnabled(false);
         ProjectorLight.hold(world, false);
         try {
-            while (!job.placedAll() && System.nanoTime() < (size == 0 ? deadline : writeDeadline)) {
-                if (!step(deadline)) break;
+            int limit = MachineConfig.projector.placeBatchLimit;
+            for (int processed = 0; (limit <= 0 || processed < limit) && !job.placedAll(); processed++) {
+                if (System.nanoTime() >= deadline - job.reserve(size + cleared.size(), nanos) || !step(deadline)) break;
             }
         } finally {
             try {
+                publishClears();
                 flush();
+                returnDrops();
             } finally {
                 ProjectorLight.release();
-                ProjectorMachineUpdates.resume(updates);
+                RunnableMachineUpdate.setCurrentThreadEnabled(updates);
                 this.player = null;
                 world = null;
                 supply = null;
@@ -110,6 +133,7 @@ public class ProjectorPlacer {
             return true;
         }
         if (job.clearsDone < job.clears.length) return clear(job.clears[job.clearsDone++]);
+        if (!cleared.isEmpty()) publishClears();
         boolean first = job.next < job.fluidStart;
         int index;
         if (first) {
@@ -136,7 +160,6 @@ public class ProjectorPlacer {
         }
         if (fluid && outcome != PLACED && outcome != EXISTING) fill.block(job.cells[index]);
         settle(index, outcome);
-        if (size > 0 && size == pending.length) flush();
         return job.denied < DENIED_LIMIT;
     }
 
@@ -153,18 +176,19 @@ public class ProjectorPlacer {
     }
 
     private void turn(int cell) {
-        int x = site.worldX[cell], y = site.worldY[cell], z = site.worldZ[cell];
+        int x = site.x(cell), y = site.y(cell), z = site.z(cell);
         if (!world.blockExists(x, y, z) || !site.facesWrong(world, cell)) return;
         if (!ProjectorBlocks.mayChange(player, x, y, z)) job.turnsDenied++;
         else if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
             ProjectorBlocks.face(tile, site.facing);
+        else if (!ProjectorContainers.face(world.getTileEntity(x, y, z), site.facing, player)) job.turnsDenied++;
     }
 
     private boolean clear(int cell) {
-        int x = site.worldX[cell], y = site.worldY[cell], z = site.worldZ[cell], outcome;
+        int x = site.x(cell), y = site.y(cell), z = site.z(cell), outcome;
         try {
-            outcome = site.compute(world, cell) == ProjectorSite.WRONG ? ProjectorBlocks.clear(player, x, y, z)
-                : EXISTING;
+            outcome = site.compute(world, cell) == ProjectorSite.WRONG && site.canClear(world, cell)
+                ? harvest.clear(player, x, y, z, this::refund, cleared) : EXISTING;
         } catch (RuntimeException e) {
             ScienceNotLeisure.LOG.warn("Projector build {} could not clear {} {} {}", job.id, x, y, z, e);
             return true;
@@ -175,6 +199,14 @@ public class ProjectorPlacer {
             job.denied = 0;
         } else if (outcome == BLOCKED || outcome == REFUSED) job.denied++;
         return job.denied < DENIED_LIMIT;
+    }
+
+    private void publishClears() {
+        if (cleared.isEmpty()) return;
+        long began = System.nanoTime();
+        for (BlockSnapshot snapshot : cleared) ProjectorBlocks.publish(world, snapshot);
+        job.published(cleared.size(), began);
+        cleared.clear();
     }
 
     private int placeSafely(int index) {
@@ -236,6 +268,7 @@ public class ProjectorPlacer {
         if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), stack))
             return BLOCKED;
         if (!world.isAirBlock(x, y, z) && ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))) return OCCUPIED;
+        if (state == ProjectorSite.WRONG && !site.canClear(world, cell.cell())) return OCCUPIED;
         Replacement replacement = state == ProjectorSite.WRONG ? new Replacement() : null;
         // Multi-block events expose their list to other mods, so only a single block uses the shared one.
         List<BlockSnapshot> snapshots = captured;
@@ -243,11 +276,11 @@ public class ProjectorPlacer {
         boolean keep = false;
         try {
             if (replacement != null) {
-                int cleared = ProjectorBlocks
-                    .breakAsPlayer(player, x, y, z, true, null, replacement.drops::add, replacement.removed);
+                removed.clear();
+                int cleared = harvest.replace(player, x, y, z, replacement::keep, removed);
                 if (cleared != CLEARED) return cleared;
                 // Broken ice leaves water behind, which the new block replaces.
-                if (replacement.removed.isEmpty() || !world.getBlock(x, y, z)
+                if (removed.isEmpty() || !world.getBlock(x, y, z)
                     .isReplaceable(world, x, y, z)) return FAILED;
             }
             if (!world.canPlaceEntityOnSide(block, x, y, z, false, ForgeDirection.UP.ordinal(), null, stack))
@@ -255,14 +288,24 @@ public class ProjectorPlacer {
             boolean placed = fluid ? setFluid(block, meta, cell) : setBlock(item, stack, meta, cell);
             if (!placed || world.getBlock(x, y, z) != block) return FAILED;
             if (snapshots.size() > 1) snapshots = new ArrayList<>(snapshots);
-            if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) {
-                if (tile.getMetaTileID() != stack.getItemDamage()) return FAILED;
+            TileEntity placedTile = world.getTileEntity(x, y, z);
+            int machine = site.structure.machines[site.local(cell.cell())];
+            if (machine > 0) {
+                if (!(placedTile instanceof IGregTechTileEntity tile) || tile.getMetaTileID() != machine) return FAILED;
                 orient(cell, tile);
+            } else if (site.structure.settings.machine() >= ProjectorContainers.FIRST_ID && site.isController(x, y, z)
+                && !ProjectorContainers.dormant(site.structure.settings.machine(), block)) {
+                if (ProjectorMachines.controllerId(placedTile) != site.structure.settings.machine()) return FAILED;
+                if (!ProjectorContainers.face(placedTile, site.facing, player)) return REFUSED;
             }
+            int placedMeta = world.getBlockMetadata(x, y, z);
             if (!allowed(snapshots)) return REFUSED;
-            if (world.getBlock(x, y, z) != block) return FAILED;
+            if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != placedMeta
+                || placedTile != null && world.getTileEntity(x, y, z) != placedTile
+                || placedTile instanceof IGregTechTileEntity tile && tile.getMetaTileID() != machine) return FAILED;
             if (fluid && !fill.contained(cell, false)) return OBSTRUCTED;
             if (grouped && isPlain(snapshots, replacement, x, y, z)) {
+                if (replacement != null) replacement.original = removed.get(0);
                 add(snapshots.get(0), material, replacement);
                 keep = true;
                 return PLACED;
@@ -273,8 +316,8 @@ public class ProjectorPlacer {
             record(cell.stack(), x, y, z);
             if (replacement != null) {
                 hand(replacement);
-                for (BlockSnapshot removed : replacement.removed) {
-                    if (removed.x != x || removed.y != y || removed.z != z) ProjectorBlocks.publish(world, removed);
+                for (BlockSnapshot old : removed) {
+                    if (old.x != x || old.y != y || old.z != z) ProjectorBlocks.publish(world, old);
                 }
             }
             for (BlockSnapshot snapshot : snapshots) ProjectorBlocks.publish(world, snapshot);
@@ -282,7 +325,7 @@ public class ProjectorPlacer {
         } finally {
             if (!keep) {
                 ProjectorBlocks.restore(world, snapshots);
-                if (replacement != null) ProjectorBlocks.restore(world, replacement.removed);
+                if (replacement != null) ProjectorBlocks.restore(world, removed);
             }
         }
     }
@@ -331,7 +374,7 @@ public class ProjectorPlacer {
     }
 
     private boolean isPlain(List<BlockSnapshot> snapshots, Replacement replacement, int x, int y, int z) {
-        if (snapshots.size() != 1 || replacement != null && replacement.removed.size() != 1
+        if (snapshots.size() != 1 || replacement != null && removed.size() != 1
             || world.getTileEntity(x, y, z) != null) return false;
         BlockSnapshot snapshot = snapshots.get(0);
         return snapshot.x == x && snapshot.y == y && snapshot.z == z;
@@ -343,17 +386,25 @@ public class ProjectorPlacer {
     }
 
     private void add(BlockSnapshot snapshot, Material material, Replacement replacement) {
+        if (size == pending.length) {
+            int capacity = Math.min(job.cells.length, size * 2);
+            pending = Arrays.copyOf(pending, capacity);
+            costs = Arrays.copyOf(costs, capacity);
+            replacements = Arrays.copyOf(replacements, capacity);
+        }
         replacements[size] = replacement;
         pending[size] = snapshot;
         costs[size++] = material;
-        material.count++;
+        if (material.count++ == 0) charged[chargedKinds++] = material;
     }
 
     private void flush() {
         if (size == 0) return;
+        long began = System.nanoTime();
         int end = size;
         size = 0;
-        for (Material material : materials) if (material.count > 0) pay(material);
+        for (int i = 0; i < chargedKinds; i++) pay(charged[i]);
+        chargedKinds = 0;
         List<BlockSnapshot> unpaid = null;
         for (int i = 0; i < end; i++) {
             if (costs[i].paid > 0) {
@@ -365,7 +416,7 @@ public class ProjectorPlacer {
             job.outcomes[PLACED]--;
             job.outcomes[SHORT]++;
             job.skipped.add(job.box.index(snapshot.x, snapshot.y, snapshot.z));
-            if (replacements[i] != null) unpaid.addAll(replacements[i].removed);
+            if (replacements[i] != null) unpaid.add(replacements[i].original);
             unpaid.add(snapshot);
             pending[i] = null;
         }
@@ -382,8 +433,9 @@ public class ProjectorPlacer {
             replacements[i] = null;
             if (snapshot == null) continue;
             if (replacement != null) hand(replacement);
-            ProjectorBlocks.publish(world, replacement == null ? snapshot : replacement.removed.get(0));
+            ProjectorBlocks.publish(world, replacement == null ? snapshot : replacement.original);
         }
+        job.published(end, began);
     }
 
     // A wireless terminal can afford a smaller request even when it refuses a full stack.
@@ -427,22 +479,31 @@ public class ProjectorPlacer {
 
     private void hand(Replacement replacement) {
         job.cleared++;
-        for (ItemStack drop : replacement.drops) ProjectorBlocks.give(player, drop);
+        if (replacement.drop != null) refund(replacement.drop);
+        if (replacement.extra != null) for (ItemStack stack : replacement.extra) refund(stack);
     }
 
-    // Every source needs a floor and walls, and one that lacks them keeps its whole pool dry. Open tops are fine.
+    private void refund(ItemStack drop) {
+        ProjectorBlocks.merge(refunds, drop);
+        if (refunds.size() >= 16) returnDrops();
+    }
+
+    private void returnDrops() {
+        for (ItemStack stack : refunds) {
+            int limit = stack.getMaxStackSize();
+            while (stack.stackSize > limit) ProjectorBlocks.give(player, stack.splitStack(limit));
+            ProjectorBlocks.give(player, stack);
+        }
+        refunds.clear();
+    }
+
+    // A missing wall or support keeps the entire connected pool dry.
     private class FluidFill {
 
         private final Long2ObjectOpenHashMap<Block> sources = new Long2ObjectOpenHashMap<>();
         private final LongOpenHashSet blocked = new LongOpenHashSet();
-        private int checked = job.fluidStart;
-
-        private FluidFill() {
-            for (int i = checked; i < job.cells.length; i++) {
-                Cell cell = job.cells[i];
-                sources.put(CoordinatePacker.pack(cell.x(), cell.y(), cell.z()), source(cell));
-            }
-        }
+        private final LongArrayList open = new LongArrayList();
+        private int indexed = job.fluidStart, checked = job.fluidStart;
 
         private Block source(Cell cell) {
             return ProjectorBlocks.source(
@@ -451,26 +512,35 @@ public class ProjectorPlacer {
         }
 
         private boolean ready(long deadline) {
-            while (checked < job.cells.length) {
+            while (indexed < job.cells.length) {
+                Cell cell = job.cells[indexed++];
+                sources.put(CoordinatePacker.pack(cell.x(), cell.y(), cell.z()), source(cell));
+                if (indexed % 256 == 0 && System.nanoTime() >= deadline) return false;
+            }
+            while (!open.isEmpty() || checked < job.cells.length) {
                 if (System.nanoTime() >= deadline) return false;
-                Cell cell = job.cells[checked++];
-                if (!contained(cell, true)) block(cell);
+                if (!open.isEmpty()) spread();
+                else {
+                    Cell cell = job.cells[checked++];
+                    if (!blocked.contains(CoordinatePacker.pack(cell.x(), cell.y(), cell.z())) && !contained(cell, true))
+                        block(cell);
+                }
             }
             return true;
         }
 
         private void block(Cell cell) {
-            LongArrayList open = new LongArrayList();
             long start = CoordinatePacker.pack(cell.x(), cell.y(), cell.z());
             if (blocked.add(start)) open.add(start);
-            while (!open.isEmpty()) {
-                long position = open.removeLong(open.size() - 1);
-                int x = CoordinatePacker.unpackX(position), y = CoordinatePacker.unpackY(position),
-                    z = CoordinatePacker.unpackZ(position);
-                for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
-                    long next = CoordinatePacker.pack(x + side.offsetX, y + side.offsetY, z + side.offsetZ);
-                    if (sources.containsKey(next) && blocked.add(next)) open.add(next);
-                }
+        }
+
+        private void spread() {
+            long position = open.removeLong(open.size() - 1);
+            int x = CoordinatePacker.unpackX(position), y = CoordinatePacker.unpackY(position),
+                z = CoordinatePacker.unpackZ(position);
+            for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+                long next = CoordinatePacker.pack(x + side.offsetX, y + side.offsetY, z + side.offsetZ);
+                if (sources.containsKey(next) && blocked.add(next)) open.add(next);
             }
         }
 
@@ -480,6 +550,10 @@ public class ProjectorPlacer {
 
         private boolean contained(Cell cell, boolean planning) {
             Block source = source(cell);
+            ForgeDirection flow = StructurePlaceLayers.rises(source) ? ForgeDirection.UP : ForgeDirection.DOWN;
+            Block current = world.getBlock(cell.x(), cell.y(), cell.z());
+            if (StructurePlaceLayers.of(current) == StructurePlaceLayers.FLUID && ProjectorBlocks.source(current) != source)
+                return false;
             for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
                 int x = cell.x() + side.offsetX, y = cell.y() + side.offsetY, z = cell.z() + side.offsetZ;
                 if (!world.blockExists(x, y, z)) return false;
@@ -490,7 +564,7 @@ public class ProjectorPlacer {
                     if (ProjectorBlocks.source(neighbour) != source) return false;
                     if (world.getBlockMetadata(x, y, z) == 0) continue;
                 }
-                if (side == ForgeDirection.UP || planned != null && (planning || side != ForgeDirection.DOWN)) continue;
+                if (side == flow.getOpposite() || planned != null && (planning || side != flow)) continue;
                 if (!neighbour.getMaterial()
                     .blocksMovement() || neighbour.isReplaceable(world, x, y, z)) return false;
             }

@@ -15,6 +15,7 @@ import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IChatComponent;
@@ -22,7 +23,6 @@ import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
-import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.utils.HotbarMessages;
 import com.science.gtnl.ScienceNotLeisure;
@@ -105,9 +105,10 @@ public class ProjectorReading {
             ProjectorServer.refuse(player, "too_far", range);
             return;
         }
-        if (!world.blockExists(x, y, z) || !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
-            || !ProjectorMachines.isSupported(tile.getMetaTileID())) return;
-        if (!(tile.getMetaTileEntity() instanceof IAlignment alignment)) return;
+        if (!world.blockExists(x, y, z)) return;
+        TileEntity controller = world.getTileEntity(x, y, z);
+        int id = ProjectorMachines.controllerId(controller);
+        if (id == 0) return;
         Reading reading = new Reading(
             player.getUniqueID(),
             location,
@@ -115,8 +116,8 @@ public class ProjectorReading {
             x,
             y,
             z,
-            tile.getMetaTileID(),
-            alignment.getExtendedFacing(),
+            id,
+            ProjectorMachines.controllerFacing(controller),
             ProjectorPlan.read(stack));
         READINGS.put(reading.owner, reading);
         HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "reading"));
@@ -133,18 +134,17 @@ public class ProjectorReading {
                 iterator.remove();
                 continue;
             }
-            long share = budget.share(), began = System.nanoTime();
+            long share = budget.share();
+            if (share <= 0) continue;
             boolean done = false;
             try {
                 if (++reading.ticks % HEARTBEAT_TICKS == 0)
                     HotbarMessages.send(owner, new ChatComponentTranslation(ProjectorServer.LANG + "reading"));
-                done = advance(owner, reading, began + share);
+                done = advance(owner, reading, System.nanoTime() + share);
             } catch (RuntimeException e) {
                 done = true;
                 ScienceNotLeisure.LOG.warn("Projector reading for {} failed", owner.getCommandSenderName(), e);
                 ProjectorServer.refuse(owner, "read_failed");
-            } finally {
-                budget.spend(System.nanoTime() - began);
             }
             if (done) iterator.remove();
         }
@@ -230,7 +230,7 @@ public class ProjectorReading {
     private static void readKind(World world, Reading reading, ProjectorSite site, int cell) {
         Choice choice = site.structure.choiceAt(cell);
         if (choice == null || choice.channel() == null) return;
-        int wx = site.worldX[cell], wy = site.worldY[cell], wz = site.worldZ[cell];
+        int wx = site.x(cell), wy = site.y(cell), wz = site.z(cell);
         if (!world.blockExists(wx, wy, wz)) return;
         Block block = world.getBlock(wx, wy, wz);
         Item item = Item.getItemFromBlock(block);
@@ -264,7 +264,7 @@ public class ProjectorReading {
         byte state = site.compute(world, cell);
         if (state == ProjectorSite.MISSING || state == ProjectorSite.WRONG) reading.bad++;
         else if (state == ProjectorSite.CORRECT
-            && reading.blocks.contains(CoordinatePacker.pack(site.worldX[cell], site.worldY[cell], site.worldZ[cell])))
+            && reading.blocks.contains(CoordinatePacker.pack(site.x(cell), site.y(cell), site.z(cell))))
             reading.coverage++;
     }
 
@@ -318,7 +318,7 @@ public class ProjectorReading {
     private static void readHatch(World world, Reading reading, ProjectorSite site, int cell) {
         ProjectorStructure.HatchSlot slot = site.structure.slotAt(cell);
         if (slot == null) return;
-        int wx = site.worldX[cell], wy = site.worldY[cell], wz = site.worldZ[cell];
+        int wx = site.x(cell), wy = site.y(cell), wz = site.z(cell);
         if (!world.blockExists(wx, wy, wz) || !(world.getTileEntity(wx, wy, wz) instanceof IGregTechTileEntity tile))
             return;
         int id = tile.getMetaTileID();
@@ -349,11 +349,10 @@ public class ProjectorReading {
     }
 
     private static boolean stillStands(World world, Reading reading) {
-        return world.blockExists(reading.x, reading.y, reading.z)
-            && world.getTileEntity(reading.x, reading.y, reading.z) instanceof IGregTechTileEntity tile
-            && tile.getMetaTileID() == reading.machine
-            && tile.getMetaTileEntity() instanceof IAlignment alignment
-            && alignment.getExtendedFacing() == reading.facing;
+        if (!world.blockExists(reading.x, reading.y, reading.z)) return false;
+        TileEntity tile = world.getTileEntity(reading.x, reading.y, reading.z);
+        return ProjectorMachines.controllerId(tile) == reading.machine
+            && ProjectorMachines.controllerFacing(tile) == reading.facing;
     }
 
     private static IChatComponent describe(TreeMap<String, Integer> channels) {

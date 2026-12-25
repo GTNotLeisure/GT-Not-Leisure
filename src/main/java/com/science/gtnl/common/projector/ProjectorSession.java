@@ -40,6 +40,20 @@ public abstract class ProjectorSession {
     public int ticks;
     private final Set<UUID> arriving = new HashSet<>();
 
+    private long publishNanos;
+
+    // Reserve the observed cost of settling this batch without carrying unpublished changes across ticks.
+    protected long reserve(int count, long budget) {
+        if (count == 0) return 0;
+        return publishNanos == 0 ? budget / 3 : Math.min(budget * 3 / 4, publishNanos * count);
+    }
+
+    protected void published(int count, long start) {
+        if (count == 0) return;
+        long cost = (System.nanoTime() - start) / count;
+        publishNanos = publishNanos == 0 ? cost : (publishNanos * 3 + cost) / 4;
+    }
+
     protected ProjectorSession(EntityPlayerMP player, ItemStack projector, Box box, Show show) {
         id = ++nextId;
         dimension = player.dimension;
@@ -86,7 +100,7 @@ public abstract class ProjectorSession {
             EntityPlayerMP player = ProjectorServer.playerOf(session.owner);
             End end = End.LEFT;
             if (ProjectorServer.present(player, session.dimension)) {
-                long share = budget.share(), began = System.nanoTime();
+                long share = budget.share();
                 try {
                     if (session.ticks++ % HEARTBEAT_TICKS == 0) session.tellLight();
                     end = session.work(player, share);
@@ -94,7 +108,6 @@ public abstract class ProjectorSession {
                     ScienceNotLeisure.LOG.warn("Projector job {} stopped", session.id, e);
                     end = End.ERROR;
                 }
-                budget.spend(System.nanoTime() - began);
             }
             if (end == null) continue;
             iterator.remove();

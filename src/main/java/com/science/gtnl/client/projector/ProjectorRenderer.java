@@ -2,12 +2,9 @@ package com.science.gtnl.client.projector;
 
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Predicate;
 
-import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.TextureMap;
@@ -23,6 +20,7 @@ import org.lwjgl.opengl.GL14;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.client.fx.world.FxBlockMesh;
+import com.gtnllib.client.fx.world.FxBlockMesh.Section;
 import com.gtnllib.client.fx.world.FxCamera;
 import com.gtnllib.client.fx.world.FxVoxelOutline;
 import com.science.gtnl.client.structureanimation.StructureAnimations;
@@ -49,15 +47,12 @@ public class ProjectorRenderer {
     private static final double PULSE_MILLIS = 160;
     private static final float GHOST_ALPHA = 0.45f, GHOST_OFFSET = 2f;
     private static final long COMPILE_NANOS = 4_000_000L;
-    private static final int GHOST_BLOCKS = 200_000;
     private static final List<FxBlockMesh> GHOSTS = new ArrayList<>();
-    private static final List<List<FxBlockMesh.Section>> VISIBLE = new ArrayList<>();
+    private static final List<CopyView> VIEWS = new ArrayList<>();
     private static final FloatBuffer MATRIX = BufferUtils.createFloatBuffer(16);
     private static final int[] ERROR_CELL = new int[3], ERROR_OFFSET = new int[3];
     private static ProjectorStructure projected;
     private static ExtendedFacing orientation;
-    private static boolean translucent;
-    private static final Map<FxBlockMesh.Section, Boolean> TRANSLUCENT = new IdentityHashMap<>();
     private static int[] bounds = new int[6], rotation;
     private static int outlineList, outlineAccent;
     private static boolean outlineController;
@@ -70,7 +65,7 @@ public class ProjectorRenderer {
     public static void release() {
         for (FxBlockMesh mesh : GHOSTS) mesh.release();
         GHOSTS.clear();
-        VISIBLE.clear();
+        VIEWS.clear();
         releaseOutline();
         if (wrongList != 0) GL11.glDeleteLists(wrongList, 1);
         if (focusList != 0) GL11.glDeleteLists(focusList, 1);
@@ -78,7 +73,6 @@ public class ProjectorRenderer {
         checkRevision = wrongRevision = -1;
         focused = null;
         focusedSite = null;
-        TRANSLUCENT.clear();
         projected = null;
         orientation = null;
     }
@@ -87,6 +81,7 @@ public class ProjectorRenderer {
     public static void texturesReloaded(TextureStitchEvent.Post event) {
         if (event.map.getTextureType() != 0) return;
         release();
+        ProjectorHud.resetFloating();
         ProjectorMesh.releaseAll();
     }
 
@@ -104,7 +99,6 @@ public class ProjectorRenderer {
         ProjectorCheck check = ProjectorClient.CHECK;
         int x = ProjectorClient.x, y = ProjectorClient.y, z = ProjectorClient.z;
         if (projected != structure || orientation != ProjectorClient.facing) {
-            if (projected != structure) translucent = hasTranslucentBlocks(structure);
             releaseOutline();
             projected = structure;
             orientation = ProjectorClient.facing;
@@ -218,61 +212,45 @@ public class ProjectorRenderer {
         }
     }
 
-    private static boolean hasTranslucentBlocks(ProjectorStructure structure) {
-        if (structure == null) return false;
-        for (Block block : structure.blocks) {
-            if (block != null && block.canRenderInPass(1)) return true;
-        }
-        return false;
-    }
-
     private static void drawGhosts(ProjectorStructure structure, boolean difference, ProjectorCheck check,
         int[] offsets) {
         int copies = offsets.length / 3;
-        int meshes = difference ? Math.min(copies, Math.max(1, GHOST_BLOCKS / structure.size)) : 1;
-        if (GHOSTS.size() != meshes) {
-            checkRevision = -1;
-            TRANSLUCENT.clear();
-        }
+        int meshes = difference ? copies : 1;
+        if (GHOSTS.size() != meshes) checkRevision = -1;
         while (GHOSTS.size() < meshes) GHOSTS.add(new ProjectorMesh());
         while (GHOSTS.size() > meshes) GHOSTS.remove(GHOSTS.size() - 1)
             .release();
         FxBlockMesh whole = ProjectorMesh.of(structure);
         for (FxBlockMesh mesh : GHOSTS) {
-            if (mesh.slice(whole)) {
-                checkRevision = -1;
-                TRANSLUCENT.clear();
-            }
+            if (mesh.slice(whole)) checkRevision = -1;
         }
         boolean current = check.structure == structure && check.copies() == copies;
         if (!difference || !current) {
             for (FxBlockMesh mesh : GHOSTS) mesh.show(null);
             checkRevision = -1;
         } else if (check.projectionRevision() != checkRevision) {
-            checkRevision = check.projectionRevision();
             for (int copy = 0; copy < meshes; copy++) {
-                GHOSTS.get(copy)
+                if (check.maskChanged(copy, checkRevision)) GHOSTS.get(copy)
                     .hide(check.excludedFromProjection(copy));
             }
+            checkRevision = check.projectionRevision();
         }
         long deadline = System.nanoTime() + COMPILE_NANOS;
-        int visibleCopies = difference ? meshes : copies;
-        List<Predicate<FxBlockMesh.Section>> views = new ArrayList<>(visibleCopies);
-        for (int copy = 0; copy < visibleCopies; copy++)
-            views.add(sectionsInView(structure, offsets[copy * 3], offsets[copy * 3 + 1], offsets[copy * 3 + 2]));
-        for (int mesh = 0; mesh < GHOSTS.size(); mesh++) {
-            Predicate<FxBlockMesh.Section> ready = difference || copies == 1 ? views.get(mesh) : section -> {
-                for (int i = 0; i < views.size(); i++) if (views.get(i)
-                    .test(section)) return true;
-                return false;
-            };
-            GHOSTS.get(mesh)
+        while (VIEWS.size() < copies) VIEWS.add(new CopyView());
+        while (VIEWS.size() > copies) VIEWS.remove(VIEWS.size() - 1);
+        for (int copy = 0; copy < copies; copy++) VIEWS.get(copy).prepare(offsets, copy * 3);
+        for (int i = 0; i < meshes; i++) {
+            Predicate<Section> ready = difference || copies == 1 ? VIEWS.get(i) : ProjectorRenderer::inAnyView;
+            GHOSTS.get(i)
                 .compile(Math.max(0, deadline - System.nanoTime()), ready);
         }
-        // The first pass fills VISIBLE; the later ones must draw the same sections, or their depth does not match.
-        while (VISIBLE.size() < visibleCopies) VISIBLE.add(new ArrayList<>());
-        for (int i = 0; i < VISIBLE.size(); i++) VISIBLE.get(i)
-            .clear();
+        // Depth and colour must use the exact same sections. Test visibility once for all passes.
+        boolean translucent = false;
+        for (int copy = 0; copy < copies; copy++) {
+            CopyView view = VIEWS.get(copy);
+            translucent |= GHOSTS.get(difference ? copy : 0)
+                .collectVisible(view.visible, view);
+        }
         Minecraft.getMinecraft()
             .getTextureManager()
             .bindTexture(TextureMap.locationBlocksTexture);
@@ -292,17 +270,17 @@ public class ProjectorRenderer {
         GL11.glPolygonOffset(GHOST_OFFSET, GHOST_OFFSET);
         GL11.glColorMask(false, false, false, false);
         GL11.glDepthMask(true);
-        drawCopies(structure, difference, offsets, views, false);
+        drawCopies(structure, difference, offsets, false);
         GL11.glColorMask(true, true, true, true);
         GL11.glDepthMask(false);
         GL11.glEnable(GL11.GL_BLEND);
         GL14.glBlendColor(1f, 1f, 1f, GHOST_ALPHA);
         GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
-        drawCopies(structure, difference, offsets, null, false);
+        drawCopies(structure, difference, offsets, false);
         if (translucent) {
             GL11.glAlphaFunc(GL11.GL_LESS, 1f);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            drawCopies(structure, difference, offsets, null, true);
+            drawCopies(structure, difference, offsets, true);
         }
         GL11.glAlphaFunc(GL11.GL_GREATER, 0.1f);
         GL11.glDepthMask(true);
@@ -311,56 +289,54 @@ public class ProjectorRenderer {
         GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
     }
 
-    private static boolean needsAlpha(FxBlockMesh.Section section) {
-        Boolean cached = TRANSLUCENT.get(section);
-        if (cached != null) return cached;
-        for (int i = 0; i < section.cells.size(); i++) {
-            Block block = projected.blocks[section.cells.getInt(i)];
-            if (block != null && block.canRenderInPass(1)) {
-                TRANSLUCENT.put(section, true);
-                return true;
-            }
-        }
-        TRANSLUCENT.put(section, false);
-        return false;
-    }
-
-    private static void drawCopies(ProjectorStructure structure, boolean difference, int[] offsets,
-        List<Predicate<FxBlockMesh.Section>> views, boolean alpha) {
-        int copies = difference ? GHOSTS.size() : offsets.length / 3;
-        for (int copy = 0; copy < copies; copy++) {
-            List<FxBlockMesh.Section> visible = VISIBLE.get(copy);
-            if (views == null && visible.isEmpty()) continue;
+    private static void drawCopies(ProjectorStructure structure, boolean difference, int[] offsets, boolean alpha) {
+        Predicate<Section> include = alpha ? Section::hasTranslucentBlocks : section -> true;
+        for (int copy = 0; copy < VIEWS.size(); copy++) {
+            List<Section> visible = VIEWS.get(copy).visible;
+            if (visible.isEmpty()) continue;
             int offset = copy * 3;
             GL11.glPushMatrix();
             GL11.glTranslated(offsets[offset] + 0.5, offsets[offset + 1] + 0.5, offsets[offset + 2] + 0.5);
             GL11.glMultMatrix(MATRIX);
             GL11.glTranslatef(-structure.originX - 0.5f, -structure.originY - 0.5f, -structure.originZ - 0.5f);
-            FxBlockMesh mesh = GHOSTS.get(difference ? copy : 0);
-            if (views != null) {
-                Predicate<FxBlockMesh.Section> test = views.get(copy);
-                mesh.draw(section -> test.test(section) && visible.add(section));
-            } else mesh.draw(visible, section -> !alpha || needsAlpha(section));
+            GHOSTS.get(difference ? copy : 0)
+                .draw(visible, include);
             GL11.glPopMatrix();
         }
     }
 
-    private static Predicate<FxBlockMesh.Section> sectionsInView(ProjectorStructure structure, int dx, int dy, int dz) {
-        int[] m = rotation;
-        double baseX = ProjectorClient.x + dx + 0.5, baseY = ProjectorClient.y + dy + 0.5,
-            baseZ = ProjectorClient.z + dz + 0.5;
-        Minecraft mc = Minecraft.getMinecraft();
-        Entity camera = mc.renderViewEntity;
-        double reach = mc.gameSettings.renderDistanceChunks * 16 + SECTION_RADIUS;
-        return section -> {
-            double sx = section.x + SECTION_CENTER - structure.originX - 0.5,
-                sy = section.y + SECTION_CENTER - structure.originY - 0.5,
-                sz = section.z + SECTION_CENTER - structure.originZ - 0.5;
+    private static boolean inAnyView(Section section) {
+        for (int i = 0; i < VIEWS.size(); i++) if (VIEWS.get(i).test(section)) return true;
+        return false;
+    }
+
+    private static class CopyView implements Predicate<Section> {
+
+        private final List<Section> visible = new ArrayList<>();
+        private double baseX, baseY, baseZ, reachSquared;
+        private Entity camera;
+
+        private void prepare(int[] offsets, int offset) {
+            baseX = ProjectorClient.x + offsets[offset] + 0.5;
+            baseY = ProjectorClient.y + offsets[offset + 1] + 0.5;
+            baseZ = ProjectorClient.z + offsets[offset + 2] + 0.5;
+            Minecraft mc = Minecraft.getMinecraft();
+            camera = mc.renderViewEntity;
+            double reach = mc.gameSettings.renderDistanceChunks * 16 + SECTION_RADIUS;
+            reachSquared = reach * reach;
+        }
+
+        @Override
+        public boolean test(Section section) {
+            int[] m = rotation;
+            double sx = section.x + SECTION_CENTER - projected.originX - 0.5,
+                sy = section.y + SECTION_CENTER - projected.originY - 0.5,
+                sz = section.z + SECTION_CENTER - projected.originZ - 0.5;
             double wx = baseX + m[0] * sx + m[3] * sy + m[6] * sz, wy = baseY + m[1] * sx + m[4] * sy + m[7] * sz,
                 wz = baseZ + m[2] * sx + m[5] * sy + m[8] * sz;
-            if (camera != null && camera.getDistanceSq(wx, wy, wz) > reach * reach) return false;
+            if (camera.getDistanceSq(wx, wy, wz) > reachSquared) return false;
             return FxCamera.inView(wx, wy, wz, SECTION_RADIUS);
-        };
+        }
     }
 
     public static void fillMatrix(FloatBuffer buffer, int[] rotation) {
@@ -429,9 +405,9 @@ public class ProjectorRenderer {
                 && cells.size() < MAX_WRONG_BOXES; cell = check.nextWrongCell(cell + 1)) {
                 cells.add(
                     FxVoxelOutline.pack(
-                        check.worldX[cell] - check.originX,
-                        check.worldY[cell] - check.originY,
-                        check.worldZ[cell] - check.originZ));
+                        check.site.x(cell) - check.originX,
+                        check.site.y(cell) - check.originY,
+                        check.site.z(cell) - check.originZ));
             }
             float[] lines = FxVoxelOutline.mergedLines(cells);
             GL11.glNewList(wrongList, GL11.GL_COMPILE);
@@ -473,14 +449,14 @@ public class ProjectorRenderer {
         try {
             tessellator.startDrawing(GL11.GL_LINES);
             int drawn = 0;
-            for (int first = 0; first < check.worldX.length && drawn < MAX_FOCUS_BOXES; first += check.site.perCopy) {
+            for (int first = 0; first < check.site.total() && drawn < MAX_FOCUS_BOXES; first += check.site.perCopy) {
                 for (int i = 0; i < cells.length && drawn < MAX_FOCUS_BOXES; i++) {
                     int cell = first + cells[i];
-                    if (cells[i] >= check.site.perCopy || cell >= check.worldX.length) continue;
+                    if (cells[i] >= check.site.perCopy || cell >= check.site.total()) continue;
                     drawn++;
-                    double minX = check.worldX[cell] - check.originX - INSET,
-                        minY = check.worldY[cell] - check.originY - INSET,
-                        minZ = check.worldZ[cell] - check.originZ - INSET;
+                    double minX = check.site.x(cell) - check.originX - INSET,
+                        minY = check.site.y(cell) - check.originY - INSET,
+                        minZ = check.site.z(cell) - check.originZ - INSET;
                     FxVoxelOutline.box(
                         tessellator,
                         minX,

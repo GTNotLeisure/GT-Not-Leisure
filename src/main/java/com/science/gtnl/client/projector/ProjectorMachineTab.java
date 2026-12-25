@@ -51,7 +51,8 @@ public class ProjectorMachineTab {
 
     private final ProjectorGui gui;
     private final GhostItemSlot machineSlot = new GhostItemSlot();
-    private final IconRowList machineList = new IconRowList(this::machineRows).scrollLabels(true);
+    private final IconRowList machineList = new IconRowList(this::machineRows).reuseRows()
+        .scrollLabels(true);
     private Int2IntLinkedOpenHashMap carried = new Int2IntLinkedOpenHashMap();
     private String search = "";
     private int version, rowsAbove;

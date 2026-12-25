@@ -24,6 +24,8 @@ public abstract class MixinStructureUtility {
         if (!(world instanceof ProjectorSimulationWorld simulated) || !simulated.walk.isWalking()) return;
         if ("survivalBuild".equals(type))
             cir.setReturnValue(simulated.walk.iterate(elements, facing, x, y, z, a, b, c, walker));
+        else if ("placeBlock".equals(type))
+            cir.setReturnValue(simulated.walk.iterate(elements, facing, x, y, z, a, b, c, simulated.walk.trackPlacement(walker)));
         // Machines check themselves after every round, which takes long for the ones nobody can build.
         else if (simulated.placed > ProjectorSimulation.MAX_BLOCKS) cir.setReturnValue(false);
     }

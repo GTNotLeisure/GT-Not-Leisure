@@ -62,7 +62,7 @@ public class StructureRevealShape {
         int[] order = StructurePlaceLayers.byLayer(
             placedByPiece ? StructureRevealGroups.order(cellGroups, groups) : StructurePlaceLayers.identity(count),
             cellLayers);
-        if (!byPiece) StructurePlaceLayers.fluidsUpwards(order, cellLayers, cy);
+        if (!byPiece) StructurePlaceLayers.orderFluids(order, cellLayers, cy);
         first = new int[groups];
         last = new int[groups];
         Arrays.fill(first, Integer.MAX_VALUE);

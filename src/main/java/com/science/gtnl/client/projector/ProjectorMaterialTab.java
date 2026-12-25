@@ -3,14 +3,12 @@ package com.science.gtnl.client.projector;
 import java.util.ArrayList;
 import java.util.List;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
-import net.minecraft.world.World;
 
 import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.widget.Widget;
@@ -23,6 +21,7 @@ import com.science.gtnl.common.packet.ProjectorQuotePacket;
 import com.science.gtnl.common.projector.ProjectorNetwork;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorQuote;
+import com.science.gtnl.common.projector.ProjectorServer;
 import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
@@ -37,12 +36,19 @@ import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 public class ProjectorMaterialTab {
 
     private static final String LANG = ProjectorGui.LANG;
-    private static final int QUOTE_TICKS = 40;
+    private static final int QUOTE_TICKS = 40, EXPIRES = 100;
+    private static int sequence;
 
     private final ProjectorGui gui;
-    private final Int2IntOpenHashMap siteNeeded = new Int2IntOpenHashMap();
+    private final Int2IntOpenHashMap quote = new Int2IntOpenHashMap();
+    private ProjectorStructure quotedStructure;
+    private ProjectorSite quotedSite;
+    private int quotedCopies, request, nextPage, nextRequest, expires, lastRequest = -QUOTE_TICKS;
+    private List<Row> cachedRows;
+    private int rowFocus;
+    private boolean rowFilter;
     private Int2IntOpenHashMap have = new Int2IntOpenHashMap();
-    private int siteRevision = -1, sitePlaced, siteMissing, siteBlocked;
+    private int siteRevision = -1;
     private boolean missingOnly, carriesTerminal;
     public int focusKind = -1;
 
@@ -61,36 +67,81 @@ public class ProjectorMaterialTab {
             .childPadding(4)
             .child(craftButton)
             .child(
-                new IconRowList(this::rows).scrollLabels(true)
+                new IconRowList(this::rows).reuseRows()
+                    .scrollLabels(true)
                     .widthRel(1f)
                     .expanded());
     }
 
     public void refreshInventory(EntityPlayer player) {
-        have = ProjectorClient.inventory(player);
+        Int2IntOpenHashMap inventory = ProjectorClient.inventory(player);
+        if (!have.equals(inventory)) {
+            have = inventory;
+            cachedRows = null;
+        }
         carriesTerminal = WirelessCardInventory.carried(player)
             .stream()
             .anyMatch(ProjectorNetwork::isTerminal);
     }
 
     public void tick(int ticks) {
-        if (ticks % QUOTE_TICKS == 1) requestQuote();
-    }
-
-    private void requestQuote() {
         ProjectorStructure structure = gui.structure();
-        if (structure == null || structure.materials.isEmpty()) return;
-        boolean onSite = countSite(structure);
-        int size = Math.min(structure.materials.size(), ProjectorQuote.MAX_KINDS);
+        updateContext(structure);
+        if (ticks >= expires && !quote.isEmpty()) {
+            quote.clear();
+            cachedRows = null;
+        }
+        if (structure == null || structure.materials.isEmpty() || ticks < nextRequest
+            || ticks - lastRequest < ProjectorServer.QUOTE_COOLDOWN_TICKS) return;
+        lastRequest = ticks;
+        nextRequest = ticks + QUOTE_TICKS;
+        if (request == 0) request = ++sequence;
+        int size = Math.min(structure.materials.size() - nextPage, ProjectorQuote.MAX_KINDS);
         int[] items = new int[size], damages = new int[size], counts = new int[size];
         for (int i = 0; i < size; i++) {
-            Material material = structure.materials.get(i);
+            Material material = structure.materials.get(nextPage + i);
             ItemStack stack = material.stack();
             items[i] = Item.getIdFromItem(stack.getItem());
             damages[i] = stack.getItemDamage();
-            counts[i] = (int) Math.min(Integer.MAX_VALUE, needed(material, onSite));
+            counts[i] = (int) Math.min(Integer.MAX_VALUE, (long) material.count() * quotedCopies);
         }
-        ScienceNotLeisure.network.sendToServer(new ProjectorQuotePacket(gui.location(), items, damages, counts));
+        ScienceNotLeisure.network
+            .sendToServer(new ProjectorQuotePacket(request, gui.location(), items, damages, counts));
+    }
+
+    public void quoted(int id, int[] kinds, int[] available) {
+        updateContext(gui.structure());
+        if (request == 0 || id != request || quotedStructure == null) return;
+        request = 0;
+        for (int i = 0; i < kinds.length; i++) {
+            if (kinds[i] < 0) continue;
+            if (quote.getOrDefault(kinds[i], -1) != available[i]) cachedRows = null;
+            quote.put(kinds[i], available[i]);
+        }
+        nextPage += kinds.length;
+        if (nextPage >= quotedStructure.materials.size()) nextPage = 0;
+        else nextRequest = lastRequest + ProjectorServer.QUOTE_COOLDOWN_TICKS;
+        expires = lastRequest + EXPIRES + nextPage / ProjectorQuote.MAX_KINDS * QUOTE_TICKS;
+    }
+
+    private boolean updateContext(ProjectorStructure structure) {
+        ProjectorCheck check = ProjectorClient.CHECK;
+        ProjectorSite site = check.scanned && check.structure == structure && check.covers(gui.working)
+            ? check.site : null;
+        int copies = gui.working.copies();
+        if (quotedStructure != structure || quotedSite != site || quotedCopies != copies) {
+            quotedStructure = structure;
+            quotedSite = site;
+            quotedCopies = copies;
+            quote.clear();
+            request = nextPage = nextRequest = 0;
+            cachedRows = null;
+        }
+        if (site != null && siteRevision != check.revision) {
+            siteRevision = check.revision;
+            cachedRows = null;
+        }
+        return site != null;
     }
 
     private boolean hasNetwork() {
@@ -111,7 +162,7 @@ public class ProjectorMaterialTab {
     }
 
     private boolean hasMissing(ProjectorStructure structure) {
-        boolean onSite = countSite(structure);
+        boolean onSite = updateContext(structure);
         for (Material material : structure.materials) {
             long needed = needed(material, onSite);
             if (needed > available(Choice.idOf(material.stack()))) return true;
@@ -164,28 +215,32 @@ public class ProjectorMaterialTab {
     }
 
     private long needed(Material material, boolean onSite) {
-        return onSite ? siteNeeded.get(Choice.idOf(material.stack())) : (long) material.count() * gui.working.copies();
+        return onSite ? ProjectorClient.CHECK.materials.needed(Choice.idOf(material.stack()))
+            : (long) material.count() * gui.working.copies();
     }
 
     private long available(int kind) {
-        int quoted = ProjectorClient.quoted(kind);
-        return quoted >= 0 ? quoted : have.get(kind);
+        return quote.getOrDefault(kind, have.get(kind));
     }
 
     private List<Row> rows() {
-        List<Row> rows = new ArrayList<>();
         ProjectorStructure structure = gui.structure();
-        if (structure == null) return rows;
-        boolean onSite = countSite(structure);
+        boolean onSite = updateContext(structure);
+        if (structure == null) return List.of();
+        if (cachedRows != null && rowFocus == focusKind && rowFilter == missingOnly) return cachedRows;
+        rowFocus = focusKind;
+        rowFilter = missingOnly;
+        ProjectorCheck.Materials counts = ProjectorClient.CHECK.materials;
+        List<Row> rows = new ArrayList<>(structure.materials.size() + 2);
         rows.add(
             Row.header(
                 onSite
                     ? StatCollector.translateToLocalFormatted(
                         LANG + "materials_site",
                         structure.materials.size(),
-                        sitePlaced,
-                        sitePlaced + siteMissing + siteBlocked,
-                        siteBlocked)
+                        counts.placed,
+                        counts.placed + counts.missing + counts.blocked,
+                        counts.blocked)
                     : StatCollector.translateToLocalFormatted(
                         LANG + "materials_total",
                         structure.materials.size(),
@@ -210,31 +265,7 @@ public class ProjectorMaterialTab {
                     () -> gui.focusMaterial(kind))
                     .withDetailColor(owned >= needed ? IconRowList.GOOD : IconRowList.BAD));
         }
+        cachedRows = rows;
         return rows;
-    }
-
-    private boolean countSite(ProjectorStructure structure) {
-        ProjectorCheck check = ProjectorClient.CHECK;
-        if (!check.scanned || check.structure != structure || !check.covers(gui.working)) return false;
-        if (check.revision == siteRevision) return true;
-        siteRevision = check.revision;
-        siteNeeded.clear();
-        sitePlaced = siteMissing = siteBlocked = 0;
-        World world = Minecraft.getMinecraft().theWorld;
-        for (int index = 0; index < check.status.length; index++) {
-            if (!check.site.isBlock(index) || check.site.isShadowed(index)) continue;
-            ItemStack item = structure.items[check.site.local(index)];
-            if (item == null) continue;
-            int status = check.status[index];
-            if (status == ProjectorSite.CORRECT
-                || status == ProjectorSite.WRONG && check.site.facesWrong(world, index)) {
-                sitePlaced++;
-                continue;
-            }
-            if (status == ProjectorSite.WRONG) siteBlocked++;
-            else siteMissing++;
-            siteNeeded.addTo(Choice.idOf(item), 1);
-        }
-        return true;
     }
 }

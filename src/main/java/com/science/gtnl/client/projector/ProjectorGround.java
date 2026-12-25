@@ -1,5 +1,7 @@
 package com.science.gtnl.client.projector;
 
+import java.util.Arrays;
+
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
@@ -29,6 +31,8 @@ public class ProjectorGround {
     public boolean unloaded;
     private final Long2IntOpenHashMap heights = new Long2IntOpenHashMap();
     private World world;
+    private final int[] columns = new int[ProjectorPlan.MAX_Y + 2];
+    private int unknown;
     private int floor = NONE, level, roof = OPEN_SKY;
     private boolean surveyed, grounded;
     private int fromX, fromZ, toX, toZ;
@@ -44,14 +48,14 @@ public class ProjectorGround {
     }
 
     public void invalidate(int x, int z) {
-        if (heights.remove(ChunkCoordIntPair.chunkXZ2Int(x, z)) != UNLOADED) surveyed = false;
+        heights.remove(ChunkCoordIntPair.chunkXZ2Int(x, z));
+        if (x >= fromX && x <= toX && z >= fromZ && z <= toZ) surveyed = false;
     }
 
     public void invalidateChunk(int chunkX, int chunkZ) {
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) invalidate(chunkX << 4 | dx, chunkZ << 4 | dz);
         }
-        surveyed = false;
     }
 
     public void survey(World current, EntityPlayer player, int minX, int minZ, int maxX, int maxZ, int fallback) {
@@ -61,27 +65,47 @@ public class ProjectorGround {
     }
 
     private void measure(int minX, int minZ, int maxX, int maxZ) {
-        if (heights.size() > Math.max(MAX_COLUMNS, 2 * (maxX - minX + 1) * (maxZ - minZ + 1))) heights.clear();
+        if (heights.size() > Math.max(MAX_COLUMNS, 2 * (maxX - minX + 1) * (maxZ - minZ + 1))) {
+            heights.clear();
+            surveyed = false;
+        }
+        int left = Math.max(fromX, minX), right = Math.min(toX, maxX);
+        int near = Math.max(fromZ, minZ), far = Math.min(toZ, maxZ);
+        if (!surveyed || left > right || near > far) {
+            Arrays.fill(columns, 0);
+            unknown = 0;
+            count(minX, minZ, maxX, maxZ, 1);
+        } else {
+            // Moving the footprint by one block only changes its leading and trailing strips.
+            count(fromX, fromZ, left - 1, toZ, -1);
+            count(right + 1, fromZ, toX, toZ, -1);
+            count(left, fromZ, right, near - 1, -1);
+            count(left, far + 1, right, toZ, -1);
+            count(minX, minZ, left - 1, maxZ, 1);
+            count(right + 1, minZ, maxX, maxZ, 1);
+            count(left, minZ, right, near - 1, 1);
+            count(left, far + 1, right, maxZ, 1);
+        }
         fromX = minX;
         fromZ = minZ;
         toX = maxX;
         toZ = maxZ;
         surveyed = true;
-        unloaded = false;
-        highest = Integer.MIN_VALUE;
-        lowest = Integer.MAX_VALUE;
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                int height = height(x, z);
-                if (height == UNLOADED) {
-                    unloaded = true;
-                } else if (height != WALL) {
-                    highest = Math.max(highest, height);
-                    lowest = Math.min(lowest, height);
-                }
-            }
-        }
+        unloaded = unknown != 0;
+        highest = ProjectorPlan.MAX_Y;
+        lowest = NONE;
+        while (highest > NONE && columns[highest + 1] == 0) highest--;
+        while (lowest < highest && columns[lowest + 1] == 0) lowest++;
         grounded = highest > NONE;
+    }
+
+    private void count(int minX, int minZ, int maxX, int maxZ, int delta) {
+        if (minZ > maxZ) return;
+        for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
+            int value = delta > 0 ? height(x, z) : heights.get(ChunkCoordIntPair.chunkXZ2Int(x, z));
+            if (value == UNLOADED) unknown += delta;
+            else if (value != WALL) columns[value + 1] += delta;
+        }
     }
 
     private void findStorey(World current, EntityPlayer player) {

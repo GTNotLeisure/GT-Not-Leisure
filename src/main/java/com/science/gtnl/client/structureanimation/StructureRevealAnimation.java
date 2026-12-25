@@ -21,7 +21,6 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 // Every dismantle uses this. Modelled on the construction effect of PrototypeEngineering (Circulate233, LGPL-3.0).
 @SideOnly(Side.CLIENT)
@@ -32,18 +31,15 @@ public class StructureRevealAnimation extends StructureAnimationTask {
 
     public final float blinkFrom, blinkFade, solidAt;
     public final CompletableFuture<StructureRevealShape> shape;
-    public final FloatArrayList progressTimes = new FloatArrayList();
-    public final IntArrayList progressValues = new IntArrayList();
     public float endAt = -1, whiteAt = -1, clearedAt = -1;
     public int compiled;
     public int[] shellLists = new int[0], pieceOutlineLists = new int[0];
     public int outlineList;
     public boolean faded;
     private float outlineLeft = 1;
-    private float[] groupProcessed, covers;
+    private float[] groupProcessed, groupStarted, covers;
     private boolean[] chosen;
-    private int[] groupCursor, turnOf, groupOfTurn;
-    private int controllerGroup = -1, turns;
+    private int controllerGroup = -1, lastProgress = -1;
 
     public StructureRevealAnimation(Start start, ByteBuf extra) {
         this(start, 0, extra.readFloat(), extra.readFloat());
@@ -96,14 +92,8 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     @Override
     public void state(int state, int processed) {
         super.state(state, processed);
-        float now = seconds();
-        boolean done = state == StructureAnimationStatePacket.DONE;
-        int reports = reversed ? StructureAnimationStatePacket.BUILT : StructureAnimationStatePacket.PROGRESS;
-        if (done || state == reports) {
-            progressTimes.add(now);
-            progressValues.add(done ? Integer.MAX_VALUE : processed);
-        }
-        if (state == StructureAnimationStatePacket.DONE || state == StructureAnimationStatePacket.ABORTED) endAt = now;
+        if (state == StructureAnimationStatePacket.DONE || state == StructureAnimationStatePacket.ABORTED)
+            endAt = seconds();
     }
 
     // aborted and timedOut() are left out on purpose: such a build fades out instead of vanishing.
@@ -128,7 +118,7 @@ public class StructureRevealAnimation extends StructureAnimationTask {
 
     public float cover(StructureRevealShape built, int group, float t) {
         if (reversed) return dismantleCover(built, group, t);
-        float fadeStart = solid() + HOLD, processed = processedAt(built, group);
+        float fadeStart = solid() + HOLD, processed = groupProcessed[group];
         float slot = built.fadeTotal / built.groups, cover = 1;
         if (processed >= 0) {
             float begin = Math.max(fadeStart, processed + MESH_DELAY);
@@ -139,9 +129,7 @@ public class StructureRevealAnimation extends StructureAnimationTask {
     }
 
     private float dismantleCover(StructureRevealShape built, int group, float t) {
-        int turn = dismantleTurn(built, group);
-        float from = turn == 0 ? whiteAt : processedAt(built, groupOfTurn[turn - 1]);
-        float processed = processedAt(built, group);
+        float from = groupStarted[group], processed = groupProcessed[group];
         if (from < 0 || processed >= 0 && processed <= whiteAt) return 0;
         float cover = MathUtils.clampUnit((t - from) / PIECE_WHITE);
         if (processed >= 0) cover *= 1 - MathUtils.clampUnit((t - processed - CLEAR_DELAY) / PIECE_FADE);
@@ -152,38 +140,30 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         return 1 - MathUtils.clampUnit((t - endAt) / ABORT_FADE);
     }
 
-    // Must match the order in which the server takes the pieces: from the last one down, skipping empty ones.
-    private int dismantleTurn(StructureRevealShape built, int group) {
-        if (turnOf == null) {
-            turnOf = new int[built.groups];
-            groupOfTurn = new int[built.groups];
-            for (int g = built.groups - 1; g >= 0; g--) {
-                turnOf[g] = turns;
-                if (built.last[g] >= 0) groupOfTurn[turns++] = g;
+    // Only completed groups fade. A slow or paused server can stay on the same piece indefinitely.
+    private void updateProgress(StructureRevealShape shape, float t) {
+        int count = reversed ? built : processed;
+        if (lastProgress == count || aborted) return;
+        lastProgress = count;
+        if (!reversed) {
+            for (int g = 0; g < shape.groups; g++) {
+                if (groupProcessed[g] >= 0 || count <= shape.last[g] || g == controllerGroup && doneTick < 0) continue;
+                groupProcessed[g] = t;
             }
+            return;
         }
-        return turnOf[group];
-    }
-
-    // The server places the controller last whatever the order, so the piece holding it waits for DONE.
-    private float processedAt(StructureRevealShape built, int group) {
-        if (groupProcessed == null) {
-            groupProcessed = new float[built.groups];
-            Arrays.fill(groupProcessed, -1);
-            groupCursor = new int[built.groups];
-            controllerGroup = built.groupAt(
-                start.controllerX() - start.originX(),
-                start.controllerY() - start.originY(),
-                start.controllerZ() - start.originZ());
+        boolean next = true;
+        float stagger = 0;
+        for (int g = shape.groups - 1; g >= 0; g--) {
+            if (shape.last[g] < 0) continue;
+            boolean touched = count > shape.cells - 1 - shape.last[g];
+            if (groupStarted[g] < 0 && (next || touched)) groupStarted[g] = t;
+            next = count >= shape.cells - shape.first[g];
+            if (!next || groupProcessed[g] >= 0) continue;
+            // Keep a short visual sequence even if one server tick passed several boundaries.
+            groupProcessed[g] = t <= whiteAt ? whiteAt : t + stagger;
+            stagger += PIECE_WHITE / shape.groups;
         }
-        if (groupProcessed[group] >= 0) return groupProcessed[group];
-        if (group == controllerGroup && doneTick < 0 && !reversed) return -1;
-        int last = reversed ? built.cells - 1 - built.first[group] : built.last[group];
-        for (int i = groupCursor[group]; i < progressValues.size(); i++) {
-            if (progressValues.getInt(i) > last) return groupProcessed[group] = progressTimes.getFloat(i);
-        }
-        groupCursor[group] = progressValues.size();
-        return -1;
     }
 
     @Override
@@ -208,7 +188,8 @@ public class StructureRevealAnimation extends StructureAnimationTask {
         StructureRevealShape built = ready();
         if (built == null) return;
         float t = (float) (age / TICKS_PER_SECOND);
-        if (reversed && whiteAt < 0) whiteAt = seconds();
+        if (reversed && whiteAt < 0) whiteAt = t;
+        updateProgress(built, t);
         if (reversed || aborted || t >= solid()) faded = fade(built, t);
     }
 
@@ -307,7 +288,7 @@ public class StructureRevealAnimation extends StructureAnimationTask {
             }
         }
         if (!reversed || aborted || outlineLeft <= 0) return;
-        for (int g = 0; g < built.groups; g++) chosen[g] = processedAt(built, g) >= 0;
+        for (int g = 0; g < built.groups; g++) chosen[g] = groupProcessed[g] >= 0;
         GL11.glPolygonOffset(1, 1);
         depthOnly(shellLists, chosen);
         GL11.glLineWidth(2f);
@@ -332,6 +313,15 @@ public class StructureRevealAnimation extends StructureAnimationTask {
 
     private void compileList(StructureRevealShape built) {
         if (shellLists.length == 0) {
+            groupProcessed = new float[built.groups];
+            Arrays.fill(groupProcessed, -1);
+            if (reversed) {
+                groupStarted = new float[built.groups];
+                Arrays.fill(groupStarted, -1);
+            } else controllerGroup = built.groupAt(
+                start.controllerX() - start.originX(),
+                start.controllerY() - start.originY(),
+                start.controllerZ() - start.originZ());
             covers = new float[built.groups];
             chosen = new boolean[built.groups];
             shellLists = new int[built.groups];

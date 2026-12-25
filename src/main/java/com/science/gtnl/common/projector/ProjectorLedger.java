@@ -1,12 +1,12 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import net.minecraft.block.Block;
 import net.minecraft.item.Item;
@@ -17,6 +17,7 @@ import net.minecraft.world.WorldSavedData;
 import net.minecraftforge.common.util.Constants;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import cpw.mods.fml.common.network.ByteBufUtils;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -24,6 +25,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrays;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 public class ProjectorLedger extends WorldSavedData {
@@ -31,7 +33,7 @@ public class ProjectorLedger extends WorldSavedData {
     public static final String NAME = "gtnl_projector_ledger";
     public static final int MAX_SITES = 16, MAX_BUILDS = 16, MAX_CELLS = 400_000, MAX_TOTAL_CELLS = 1_000_000;
     public static final long KEEP_MILLIS = 14L * 24 * 60 * 60 * 1000;
-    private static final int CODE_BITS = 16, VAR_INT_BYTES = 5;
+    private static final int CODE_BITS = 16, VAR_INT_BYTES = 5, ASYNC_CELLS = 8192;
 
     public enum State {
         SAME,
@@ -45,6 +47,14 @@ public class ProjectorLedger extends WorldSavedData {
             Block block = world.getBlock(x, y, z);
             int meta = world.getBlockMetadata(x, y, z);
             return new Kind(item, damage, Block.getIdFromBlock(block), meta, machineAt(world, block, meta, x, y, z));
+        }
+
+        public static Kind fromBlock(World world, Block block, int meta, int x, int y, int z) {
+            Item item = Item.getItemFromBlock(ProjectorBlocks.source(block));
+            if (item == null || block.isAir(world, x, y, z)) return null;
+            int damage = ProjectorStructure.damageOf(world, block, meta, x, y, z);
+            return new Kind(Item.getIdFromItem(item), damage, Block.getIdFromBlock(block), meta,
+                machineAt(world, block, meta, x, y, z));
         }
 
         private static int machineAt(World world, Block block, int meta, int x, int y, int z) {
@@ -61,10 +71,16 @@ public class ProjectorLedger extends WorldSavedData {
         private final List<Kind> kinds = new ArrayList<>();
         private final Object2IntOpenHashMap<Kind> codeOf = new Object2IntOpenHashMap<>();
         private byte[] packed;
+        private CompletableFuture<byte[]> packing;
         public long time = System.currentTimeMillis();
 
         public Build() {
             codeOf.defaultReturnValue(-1);
+        }
+
+        public void ensureCapacity(int size) {
+            positions.ensureCapacity(size);
+            codes.ensureCapacity(size);
         }
 
         public int size() {
@@ -91,16 +107,21 @@ public class ProjectorLedger extends WorldSavedData {
             return kinds.get(codes.getInt(i));
         }
 
-        public void add(long position, Kind kind) {
+        private int codeFor(Kind kind) {
             int code = codeOf.getInt(kind);
             if (code < 0) {
                 code = kinds.size();
                 kinds.add(kind);
                 codeOf.put(kind, code);
             }
+            return code;
+        }
+
+        public void add(long position, Kind kind) {
             positions.add(position);
-            codes.add(code);
+            codes.add(codeFor(kind));
             packed = null;
+            packing = null;
         }
 
         public void addFrom(Build other, int i) {
@@ -117,12 +138,31 @@ public class ProjectorLedger extends WorldSavedData {
             Kind kind = kind(i);
             Block block = world.getBlock(x, y, z);
             int meta = world.getBlockMetadata(x, y, z);
-            return Block.getIdFromBlock(block) == kind.block() && meta == kind.meta()
-                && Kind.machineAt(world, block, meta, x, y, z) == kind.machine() ? State.SAME : State.CHANGED;
+            if (Block.getIdFromBlock(block) == kind.block() && meta == kind.meta()
+                && Kind.machineAt(world, block, meta, x, y, z) == kind.machine()) return State.SAME;
+            // A source can start flowing between the survey and the removal.
+            if (kind.machine() < 0 && !block.hasTileEntity(meta)
+                && StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID
+                && ProjectorBlocks.source(block) == ProjectorBlocks.source(Block.getBlockById(kind.block())))
+                return State.SAME;
+            return State.CHANGED;
+        }
+
+        private void prepareSave() {
+            int count = size();
+            if (count < ASYNC_CELLS || packed != null || packing != null) return;
+            // These arrays are append-only. A later addition invalidates the future, never its captured prefix.
+            long[] cells = positions.elements();
+            int[] palette = codes.elements();
+            packing = CompletableFuture.supplyAsync(() -> pack(cells, palette, count));
         }
 
         public NBTTagCompound write() {
-            if (packed == null) packed = pack();
+            if (packing != null) {
+                packed = packing.getNow(null);
+                packing = null;
+            }
+            if (packed == null) packed = pack(positions.elements(), codes.elements(), size());
             int[] palette = new int[kinds.size() * 5];
             for (int i = 0; i < kinds.size(); i++) {
                 Kind kind = kinds.get(i);
@@ -139,23 +179,26 @@ public class ProjectorLedger extends WorldSavedData {
             return tag;
         }
 
-        // The world saves on the server thread; sorted steps between cells need next to no time to compress.
-        private byte[] pack() {
+        // Encode sorted deltas using only the captured coordinates and palette indices.
+        private static byte[] pack(long[] cells, int[] codes, int count) {
             int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE,
                 maxZ = Integer.MIN_VALUE;
-            for (int i = 0; i < size(); i++) {
-                minX = Math.min(minX, x(i));
-                minY = Math.min(minY, y(i));
-                minZ = Math.min(minZ, z(i));
-                maxX = Math.max(maxX, x(i));
-                maxZ = Math.max(maxZ, z(i));
+            for (int i = 0; i < count; i++) {
+                int x = CoordinatePacker.unpackX(cells[i]), z = CoordinatePacker.unpackZ(cells[i]);
+                minX = Math.min(minX, x);
+                minY = Math.min(minY, CoordinatePacker.unpackY(cells[i]));
+                minZ = Math.min(minZ, z);
+                maxX = Math.max(maxX, x);
+                maxZ = Math.max(maxZ, z);
             }
             int sizeX = maxX - minX + 1, sizeZ = maxZ - minZ + 1;
-            long[] keys = new long[size()];
-            for (int i = 0; i < keys.length; i++)
-                keys[i] = (((long) (y(i) - minY) * sizeZ + z(i) - minZ) * sizeX + x(i) - minX) << CODE_BITS
-                    | codes.getInt(i);
-            Arrays.sort(keys);
+            long[] keys = new long[count];
+            for (int i = 0; i < count; i++) {
+                int x = CoordinatePacker.unpackX(cells[i]), y = CoordinatePacker.unpackY(cells[i]),
+                    z = CoordinatePacker.unpackZ(cells[i]);
+                keys[i] = (((long) (y - minY) * sizeZ + z - minZ) * sizeX + x - minX) << CODE_BITS | codes[i];
+            }
+            LongArrays.radixSort(keys);
             ByteBuf buffer = Unpooled.buffer(keys.length * 2 + 32);
             buffer.writeInt(keys.length);
             buffer.writeInt(minX);
@@ -179,25 +222,31 @@ public class ProjectorLedger extends WorldSavedData {
             Build build = new Build();
             build.time = tag.getLong("Time");
             int[] palette = tag.getIntArray("Kinds");
-            Kind[] kinds = new Kind[palette.length / 5];
-            for (int i = 0; i < kinds.length; i++) kinds[i] = new Kind(
-                palette[i * 5],
-                palette[i * 5 + 1],
-                palette[i * 5 + 2],
-                palette[i * 5 + 3],
-                palette[i * 5 + 4]);
-            ByteBuf buffer = Unpooled.wrappedBuffer(tag.getByteArray("Cells"));
+            // Resolve registry entries once per kind, keeping the on-disk order even after sorting the cells.
+            int[] codes = new int[palette.length / 5];
+            boolean unchanged = true;
+            for (int i = 0; i < codes.length; i++) {
+                int p = i * 5;
+                codes[i] = Item.getItemById(palette[p]) == null ? -1
+                    : build.codeFor(new Kind(palette[p], palette[p + 1], palette[p + 2], palette[p + 3], palette[p + 4]));
+                if (codes[i] != i) unchanged = false;
+            }
+            byte[] data = tag.getByteArray("Cells");
+            ByteBuf buffer = Unpooled.wrappedBuffer(data);
             if (buffer.readableBytes() < 24) return build;
             int count = buffer.readInt(), minX = buffer.readInt(), minY = buffer.readInt(), minZ = buffer.readInt(),
                 sizeX = Math.max(1, buffer.readInt()), sizeZ = Math.max(1, buffer.readInt());
+            build.ensureCapacity(Math.min(count, buffer.readableBytes() / 2));
             long index = 0;
             for (int i = 0; i < count && buffer.isReadable(); i++) {
                 index += ByteBufUtils.readVarInt(buffer, VAR_INT_BYTES);
                 int code = ByteBufUtils.readVarInt(buffer, VAR_INT_BYTES);
-                if (code >= kinds.length || Item.getItemById(kinds[code].item()) == null) continue;
+                if (code < 0 || code >= codes.length || codes[code] < 0) continue;
                 int x = (int) (index % sizeX), z = (int) (index / sizeX % sizeZ), y = (int) (index / sizeX / sizeZ);
-                build.add(CoordinatePacker.pack(minX + x, minY + y, minZ + z), kinds[code]);
+                build.positions.add(CoordinatePacker.pack(minX + x, minY + y, minZ + z));
+                build.codes.add(codes[code]);
             }
+            if (unchanged && build.size() == count) build.packed = data;
             return build;
         }
     }
@@ -237,6 +286,7 @@ public class ProjectorLedger extends WorldSavedData {
     // For a dismantle that took the controller, which showed what belongs to the machine, but not all of the rest.
     public void keep(Site site, Build rest) {
         if (rest.size() == 0 || builds.containsKey(site)) return;
+        rest.prepareSave();
         builds.put(site, new ArrayList<>(List.of(rest)));
         trim(site);
         markDirty();
@@ -250,6 +300,7 @@ public class ProjectorLedger extends WorldSavedData {
             list.remove(build);
             if (list.isEmpty()) ledger.builds.remove(site);
         }
+        if (list != null) build.prepareSave();
         ledger.trim(site);
         ledger.markDirty();
     }
@@ -276,8 +327,10 @@ public class ProjectorLedger extends WorldSavedData {
     public void replaceLast(Site site, Build rest) {
         List<Build> list = builds.get(site);
         if (list == null || list.isEmpty()) return;
-        if (rest.size() > 0) list.set(list.size() - 1, rest);
-        else list.remove(list.size() - 1);
+        if (rest.size() > 0) {
+            rest.prepareSave();
+            list.set(list.size() - 1, rest);
+        } else list.remove(list.size() - 1);
         if (list.isEmpty()) builds.remove(site);
         markDirty();
     }

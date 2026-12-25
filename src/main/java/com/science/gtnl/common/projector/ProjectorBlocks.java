@@ -2,6 +2,7 @@ package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import net.minecraft.block.Block;
@@ -11,13 +12,16 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.BlockSnapshot;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.BlockEvent;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.mojang.authlib.GameProfile;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
@@ -28,12 +32,47 @@ public class ProjectorBlocks {
 
     private ProjectorBlocks() {}
 
-    public static int clear(EntityPlayerMP player, int x, int y, int z) {
-        int outcome = breakAsPlayer(player, x, y, z, true, null, drop -> give(player, drop));
-        // Broken ice leaves water behind.
-        return outcome == ProjectorBuilder.CLEARED && !player.worldObj.isAirBlock(x, y, z)
-            ? breakAsPlayer(player, x, y, z, true, null, drop -> give(player, drop))
-            : outcome;
+    public static class Harvest {
+
+        private static final GameProfile PROFILE = new GameProfile(
+            UUID.fromString("205b0bfc-3b37-4e16-bc37-46adbf4b06e9"),
+            "[GTNL Projector]");
+        private FakePlayer collector;
+
+        public int clear(EntityPlayerMP player, int x, int y, int z, Consumer<ItemStack> sink,
+            List<BlockSnapshot> deferred) {
+            World world = player.worldObj;
+            boolean ice = world.getBlock(x, y, z) == Blocks.ice;
+            int outcome = replace(player, x, y, z, sink, deferred);
+            // Only remove water left by broken ice. A callback may have installed a different block.
+            return outcome == ProjectorBuilder.CLEARED && ice && source(world.getBlock(x, y, z)) == Blocks.water
+                ? replace(player, x, y, z, sink, deferred) : outcome;
+        }
+
+        public int replace(EntityPlayerMP player, int x, int y, int z, Consumer<ItemStack> sink,
+            List<BlockSnapshot> deferred) {
+            // Only the drop callback is automated. Permission checks and break events still use the owner.
+            if (collector == null) collector = new FakePlayer((WorldServer) player.worldObj, PROFILE);
+            collector.setPosition(x + 0.5, y + 0.5, z + 0.5);
+            try {
+                return breakAsPlayer(player, collector, x, y, z, true, null, sink, deferred);
+            } finally {
+                // Some harvest handlers insert directly into the harvester's inventory.
+                for (int i = 0; i < collector.inventory.getSizeInventory(); i++) {
+                    ItemStack drop = collector.inventory.getStackInSlotOnClosing(i);
+                    if (drop != null) sink.accept(drop);
+                }
+            }
+        }
+    }
+
+    public static void merge(List<ItemStack> held, ItemStack drop) {
+        for (ItemStack stack : held) {
+            if (!stack.isItemEqual(drop) || !ItemStack.areItemStackTagsEqual(stack, drop)) continue;
+            stack.stackSize += drop.stackSize;
+            return;
+        }
+        held.add(drop);
     }
 
     public static void give(EntityPlayerMP player, ItemStack drop) {
@@ -41,13 +80,13 @@ public class ProjectorBlocks {
         if (drop.stackSize > 0) player.dropPlayerItemWithRandomChoice(drop, false);
     }
 
-    public static int breakAsPlayer(EntityPlayerMP player, int x, int y, int z, boolean protect, ItemStack placedFrom,
-        Consumer<ItemStack> sink) {
-        return breakAsPlayer(player, x, y, z, protect, placedFrom, sink, null);
+    public static int dismantle(EntityPlayerMP player, int x, int y, int z, ItemStack placedFrom,
+        Consumer<ItemStack> sink, List<BlockSnapshot> deferred) {
+        return breakAsPlayer(player, player, x, y, z, false, placedFrom, sink, deferred);
     }
 
-    public static int breakAsPlayer(EntityPlayerMP player, int x, int y, int z, boolean protect, ItemStack placedFrom,
-        Consumer<ItemStack> sink, List<BlockSnapshot> deferred) {
+    private static int breakAsPlayer(EntityPlayerMP player, EntityPlayerMP collector, int x, int y, int z,
+        boolean protect, ItemStack placedFrom, Consumer<ItemStack> sink, List<BlockSnapshot> deferred) {
         World world = player.worldObj;
         if (!world.blockExists(x, y, z)) return ProjectorBuilder.UNLOADED;
         if (world.captureBlockSnapshots || world.restoringBlockSnapshots) return ProjectorBuilder.FAILED;
@@ -68,7 +107,7 @@ public class ProjectorBlocks {
             // Flag 2 does not tell the neighbours, so the fluid next to this one does not flow into its place.
             if (StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID)
                 return world.setBlock(x, y, z, Blocks.air, 0, 2) ? ProjectorBuilder.CLEARED : ProjectorBuilder.FAILED;
-            return harvest(player, x, y, z, block, meta, placedFrom, sink);
+            return harvest(player, collector, x, y, z, block, meta, placedFrom, sink);
         } finally {
             if (capture) finishCapture(world, first, deferred);
         }
@@ -76,9 +115,11 @@ public class ProjectorBlocks {
 
     public static boolean mayChange(EntityPlayerMP player, int x, int y, int z) {
         World world = player.worldObj;
-        return world.blockExists(x, y, z)
-            && denial(player, world.getBlock(x, y, z), world.getTileEntity(x, y, z), x, y, z)
-                == ProjectorBuilder.CLEARED;
+        if (!world.blockExists(x, y, z)) return false;
+        Block block = world.getBlock(x, y, z);
+        TileEntity tile = world.getTileEntity(x, y, z);
+        return denial(player, block, tile, x, y, z) == ProjectorBuilder.CLEARED && world.getBlock(x, y, z) == block
+            && world.getTileEntity(x, y, z) == tile;
     }
 
     private static int denial(EntityPlayerMP player, Block block, TileEntity tile, int x, int y, int z) {
@@ -98,35 +139,47 @@ public class ProjectorBlocks {
     }
 
     // Same order as a player mining the block; many blocks drop their contents in only one of these calls.
-    private static int harvest(EntityPlayerMP player, int x, int y, int z, Block block, int meta, ItemStack placedFrom,
-        Consumer<ItemStack> sink) {
+    private static int harvest(EntityPlayerMP player, EntityPlayerMP collector, int x, int y, int z, Block block,
+        int meta, ItemStack placedFrom, Consumer<ItemStack> sink) {
         World world = player.worldObj;
         boolean refund = placedFrom != null && !block.hasTileEntity(meta),
             harvest = !refund && !player.capabilities.isCreativeMode;
         int before = world.loadedEntityList.size();
+        List<ItemStack> drops = null;
         block.onBlockHarvested(world, x, y, z, meta, player);
-        if (!block.removedByPlayer(world, player, x, y, z, harvest)) return ProjectorBuilder.FAILED;
-        block.onBlockDestroyedByPlayer(world, x, y, z, meta);
-        if (harvest) {
+        boolean removed = block.removedByPlayer(world, player, x, y, z, harvest);
+        // Railcraft handles the drop during removal and returns false to suppress a second harvest.
+        if (removed) block.onBlockDestroyedByPlayer(world, x, y, z, meta);
+        else if (!world.isAirBlock(x, y, z)) return ProjectorBuilder.FAILED;
+        if (removed && harvest) {
             // Keeps harvestBlock from exhausting the player, who would starve after thousands of blocks.
-            boolean exempt = player.capabilities.disableDamage;
-            player.capabilities.disableDamage = true;
+            boolean exempt = collector.capabilities.disableDamage;
+            // Forge collects ordinary drops before they allocate and spawn one entity per block.
+            boolean collect = !block.hasTileEntity(meta);
+            if (collect) block.captureDrops(true);
+            collector.capabilities.disableDamage = true;
             try {
-                block.harvestBlock(world, player, x, y, z, meta);
+                block.harvestBlock(world, collector, x, y, z, meta);
             } finally {
-                player.capabilities.disableDamage = exempt;
+                collector.capabilities.disableDamage = exempt;
+                if (collect) drops = block.captureDrops(false);
             }
         }
         // Count the new entities before the sink runs, as it may drop items at the player's feet too.
         int after = world.loadedEntityList.size();
         List<EntityItem> spilled = after > before ? spilled(world, before, after) : null;
-        if (refund && !player.capabilities.isCreativeMode) sink.accept(placedFrom.copy());
-        if (spilled == null) return ProjectorBuilder.CLEARED;
-        for (EntityItem item : spilled) {
+        if (drops != null) {
+            for (ItemStack drop : drops) sink.accept(drop);
+            drops.clear();
+        }
+        if (spilled != null) for (EntityItem item : spilled) {
             ItemStack stack = item.getEntityItem();
             item.setDead();
-            if (stack != null && stack.stackSize > 0) sink.accept(stack.copy());
+            if (stack == null || stack.stackSize <= 0) continue;
+            if (refund && stack.isItemEqual(placedFrom)) refund = false;
+            sink.accept(stack.copy());
         }
+        if (refund && !player.capabilities.isCreativeMode) sink.accept(placedFrom.copy());
         return ProjectorBuilder.CLEARED;
     }
 

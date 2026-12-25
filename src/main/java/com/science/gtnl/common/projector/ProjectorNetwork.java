@@ -70,8 +70,7 @@ public class ProjectorNetwork {
         if (grid == null || !node.isActive()) return Connection.failed(OFFLINE);
         IEnergyGrid energy = grid.getCache(IEnergyGrid.class);
         if (!energy.isNetworkPowered()) return Connection.failed(NO_POWER);
-        if (!permitted(player, grid, permissions)) return Connection.failed(NO_PERMISSION);
-        return Connection.of(new Link(grid, new PlayerSource(player, host), energy, key));
+        return connect(player, host, grid, energy, key, permissions);
     }
 
     private static Connection carried(EntityPlayerMP player, SecurityPermissions[] permissions) {
@@ -119,9 +118,7 @@ public class ProjectorNetwork {
         if (!handler.hasPower(player, MIN_POWER, terminal)) return Connection.failed(NO_POWER);
         IGridNode node = host.getActionableNode();
         if (node == null || !node.isActive()) return Connection.failed(OFFLINE);
-        if (!permitted(player, grid, permissions)) return Connection.failed(NO_PERMISSION);
-        return Connection.of(
-            new Link(grid, new PlayerSource(player, host), host, Long.parseLong(handler.getEncryptionKey(terminal))));
+        return connect(player, host, grid, host, Long.parseLong(handler.getEncryptionKey(terminal)), permissions);
     }
 
     public static boolean isTerminal(ItemStack stack) {
@@ -131,12 +128,14 @@ public class ProjectorNetwork {
             .isWirelessTerminal(stack);
     }
 
-    private static boolean permitted(EntityPlayerMP player, IGrid grid, SecurityPermissions[] permissions) {
+    private static Connection connect(EntityPlayerMP player, IActionHost host, IGrid grid, IEnergySource power,
+        long key, SecurityPermissions[] permissions) {
         ISecurityGrid security = grid.getCache(ISecurityGrid.class);
+        if (!security.isAvailable()) return Connection.failed(OFFLINE);
         for (SecurityPermissions permission : permissions) {
-            if (!security.hasPermission(player, permission)) return false;
+            if (!security.hasPermission(player, permission)) return Connection.failed(NO_PERMISSION);
         }
-        return true;
+        return Connection.of(new Link(grid, new PlayerSource(player, host), power, key));
     }
 
     public static long stored(IGrid grid, BaseActionSource source, ItemStack stack) {

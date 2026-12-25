@@ -41,7 +41,7 @@ public class ProjectorArrangement {
     public int fluidStart;
     public LongOpenHashSet positions;
     public ProjectorLedger.Build record;
-    public int[] pieceEnds = new int[0];
+    public int[] machines = new int[0];
 
     private ProjectorArrangement(Cell[] cells, Box box, Show show) {
         this.cells = cells;
@@ -53,15 +53,19 @@ public class ProjectorArrangement {
     public static ProjectorArrangement ofBuild(ProjectorSite site, IntArrayList candidates, Box area,
         Int2IntOpenHashMap available, StructureAnimationStyle style, Viewpoint viewpoint) {
         ItemStack[] items = site.structure.items;
-        List<Cell> sorted = new ArrayList<>(candidates.size());
-        for (int cell : sorted(site, candidates, area)) {
+        int admitted = available.values().intStream().sum();
+        boolean complete = admitted == candidates.size();
+        // A complete, unanimated job only needs the final chunk order.
+        int[] priority = complete && style == StructureAnimationStyle.NONE ? null : sorted(site, candidates, area);
+        List<Cell> sorted = new ArrayList<>(admitted);
+        for (int i = 0; i < candidates.size(); i++) {
+            int cell = priority == null ? candidates.getInt(i) : priority[i];
             ItemStack stack = items[site.local(cell)];
-            if (available.addTo(Choice.idOf(stack), -1) <= 0) continue;
+            if (!complete && available.addTo(Choice.idOf(stack), -1) <= 0) continue;
             sorted.add(
-                new Cell(cell, site.worldX[cell], site.worldY[cell], site.worldZ[cell], stack, site.frontOf(cell)));
+                new Cell(cell, site.x(cell), site.y(cell), site.z(cell), stack, site.frontOf(cell)));
         }
-        int[][] coordinates = ProjectorBroadcast.coordinates(sorted);
-        Box box = Box.of(coordinates[0], coordinates[1], coordinates[2]);
+        Box box = complete ? area : Box.of(sorted);
         Show show = style == StructureAnimationStyle.NONE || sorted.isEmpty() ? null
             : Show.of(
                 style,
@@ -77,7 +81,11 @@ public class ProjectorArrangement {
             : show.order != null ? show.order : StructurePlaceLayers.identity(sorted.size());
         byte[] layers = layers(sorted);
         order = StructurePlaceLayers.byLayer(order, layers);
-        StructurePlaceLayers.fluidsUpwards(order, layers, coordinates[1]);
+        if (order.length > 0 && layers[order[order.length - 1]] >= StructurePlaceLayers.FLUID) {
+            int[] heights = show == null ? new int[order.length] : show.site.ys();
+            if (show == null) for (int i = 0; i < heights.length; i++) heights[i] = sorted.get(i).y();
+            StructurePlaceLayers.orderFluids(order, layers, heights);
+        }
         Cell[] cells = new Cell[order.length];
         for (int i = 0; i < order.length; i++) cells[i] = sorted.get(order[i]);
         ProjectorArrangement result = new ProjectorArrangement(cells, box, show);
@@ -114,8 +122,7 @@ public class ProjectorArrangement {
 
     public static ProjectorArrangement ofDismantle(List<Cell> found, ProjectorLedger.Build record, ProjectorPlan plan,
         Viewpoint viewpoint) {
-        int[][] coordinates = ProjectorBroadcast.coordinates(found);
-        Box box = Box.of(coordinates[0], coordinates[1], coordinates[2]);
+        Box box = Box.of(found);
         Show show = plan.buildStyle == StructureAnimationStyle.NONE || !box.fits() ? null
             : Show.of(
                 StructureAnimationStyle.REVEAL,
@@ -127,7 +134,7 @@ public class ProjectorArrangement {
                 plan.z,
                 plan.facing.getIndex(),
                 true);
-        int[] order, pieceEnds = new int[0];
+        int[] order;
         if (show == null) order = StructurePlaceLayers.byLayer(byChunk(found, box), layers(found));
         else {
             // The same y, z, x order as on the client, which must arrive at the same pieces.
@@ -137,33 +144,20 @@ public class ProjectorArrangement {
             int groups = StructureRevealGroups.dismantleGroups(box.sizeY());
             byte[] groupOf = StructureRevealGroups.assign(site(laidOut, box), groups);
             order = StructurePlaceLayers.byLayer(StructureRevealGroups.order(groupOf, groups), layers(laidOut));
-            pieceEnds = pieceEnds(order, groupOf, groups);
             for (int k = 0; k < order.length; k++) order[k] = layout[order[k]];
         }
         Cell[] cells = new Cell[order.length];
-        ProjectorLedger.Build sorted = new ProjectorLedger.Build();
+        IntArrayList machines = new IntArrayList();
+        // Each cell retains its index in the survey. Only the removal order changes.
         for (int k = 0; k < order.length; k++) {
             int index = order[order.length - 1 - k];
             cells[k] = found.get(index);
-            sorted.addFrom(record, index);
+            if (record.kind(index).machine() >= 0) machines.add(k);
         }
         ProjectorArrangement result = new ProjectorArrangement(cells, box, show);
-        result.record = sorted;
-        result.pieceEnds = pieceEnds;
+        result.record = record;
+        result.machines = machines.toIntArray();
         return result;
-    }
-
-    private static int[] pieceEnds(int[] order, byte[] groupOf, int groups) {
-        int[] first = new int[groups];
-        Arrays.fill(first, -1);
-        for (int k = 0; k < order.length; k++) if (first[groupOf[order[k]]] < 0) first[groupOf[order[k]]] = k;
-        IntArrayList ends = new IntArrayList(groups);
-        for (int group = groups - 1, end = 0; group >= 0; group--) {
-            if (first[group] < 0) continue;
-            end = Math.max(end, order.length - first[group]);
-            ends.add(end);
-        }
-        return ends.toIntArray();
     }
 
     private static StructureAnimationStyle.Site site(List<Cell> cells, Box box) {
@@ -191,8 +185,9 @@ public class ProjectorArrangement {
 
     private static byte[] layers(List<Cell> cells) {
         byte[] layers = new byte[cells.size()];
-        for (int i = 0; i < layers.length; i++) layers[i] = cells.get(i)
-            .layer();
+        for (int i = 0; i < layers.length; i++) {
+            layers[i] = StructurePlaceLayers.placementLayer(cells.get(i).stack().getItem());
+        }
         return layers;
     }
 
@@ -200,7 +195,7 @@ public class ProjectorArrangement {
         long[] keys = new long[cells.size()];
         for (int i = 0; i < keys.length; i++) {
             int cell = cells.getInt(i);
-            keys[i] = (long) box.index(site.worldX[cell], site.worldY[cell], site.worldZ[cell]) << 32 | cell;
+            keys[i] = (long) box.index(site.x(cell), site.y(cell), site.z(cell)) << 32 | cell;
         }
         return indices(keys);
     }

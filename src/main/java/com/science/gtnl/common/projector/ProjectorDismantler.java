@@ -19,16 +19,18 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.packet.StructureAnimationStatePacket;
 import com.science.gtnl.common.projector.ProjectorArrangement.Cell;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
+import com.science.gtnl.config.MachineConfig;
 
 import appeng.api.config.SecurityPermissions;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
+import gregtech.api.threads.RunnableMachineUpdate;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorDismantler extends ProjectorSession {
 
-    public static final int READY_TIMEOUT = 200, PIECE_GAP_TICKS = 8, BATCH_LIMIT = 8192, DELIVER_ITEMS = 1024,
+    public static final int READY_TIMEOUT = 200, DELIVER_ITEMS = 1024,
         DELIVER_KINDS = 8, RETRY_TICKS = 10, REPORT_TICKS = 5, DENIED_LIMIT = 256, LIGHT_TICKS = 40;
     public static final int REMOVED = 0, CHANGED = 1, DENIED = 2, OUTCOMES = 3;
 
@@ -36,19 +38,20 @@ public class ProjectorDismantler extends ProjectorSession {
     public final int[] outcomes = new int[OUTCOMES];
     public int next;
     private final ProjectorLedger.Site ledgerSite;
-    private final boolean undo, cutOff;
+    private final boolean undo;
     private final ProjectorLedger.Build record, leftover;
-    private final int[] pieceEnds;
+    private final int[] machineCells;
     private final List<MTEMultiBlockBase> machines = new ArrayList<>();
     private final List<TileEntity> frozen = new ArrayList<>();
     private final List<ItemStack> held = new ArrayList<>();
-    private final LongOpenHashSet removed = new LongOpenHashSet();
+    private final Int2ObjectOpenHashMap<ItemStack> returnedStacks = new Int2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<ProjectorLedger.Kind> removed = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ProjectorLedger.Kind> gone;
     // What the machines put back, such as rings they had turned into an animation; nobody was told of these yet.
-    private final List<BlockSnapshot> returned = new ArrayList<>();
+    private final List<BlockSnapshot> returned = new ArrayList<>(), notifications = new ArrayList<>();
     private final ProjectorLedger.Build returnedRecord = new ProjectorLedger.Build();
     private ProjectorNetwork.Link network;
-    private int nextReturned, recalled, heldItems, networkTick = -1, retryTick, denied, piece, pause, reported = -1,
+    private int nextReturned, recalled, heldItems, networkTick = -1, retryTick, denied, reported = -1,
         toNetwork, toPlayer;
     private boolean ready, paused, keepsShell;
 
@@ -56,11 +59,11 @@ public class ProjectorDismantler extends ProjectorSession {
         ProjectorArrangement arrangement) {
         super(player, preparation.projector, arrangement.box, arrangement.show);
         cells = arrangement.cells;
+        removed.ensureCapacity(cells.length);
         record = arrangement.record;
-        pieceEnds = arrangement.pieceEnds;
         leftover = preparation.leftover;
         undo = preparation.kind == ProjectorPreparation.Kind.UNDO;
-        cutOff = preparation.cutOff;
+        machineCells = arrangement.machines;
         gone = preparation.gone;
         ledgerSite = ProjectorLedger.Site.of(owner, preparation.plan);
     }
@@ -84,17 +87,18 @@ public class ProjectorDismantler extends ProjectorSession {
     // The machine must neither run on half its blocks nor form again meanwhile. GT does not save this countdown.
     private void hold(EntityPlayerMP player) {
         World world = player.worldObj;
-        for (int i = 0; i < cells.length; i++) {
-            if (record.kind(i)
-                .machine() >= 0) hold(player, world, cells[i].x(), cells[i].y(), cells[i].z());
+        for (int i : machineCells) {
+            Cell cell = cells[i];
+            hold(player, world, cell.x(), cell.y(), cell.z(), record.kind(cell.cell()).machine());
         }
         // The controller may be older than the build that is undone.
-        if (undo) hold(player, world, ledgerSite.x(), ledgerSite.y(), ledgerSite.z());
+        if (undo) hold(player, world, ledgerSite.x(), ledgerSite.y(), ledgerSite.z(), ledgerSite.machine());
     }
 
     // A ticking controller may fill its water in again while the walls come down.
-    private void hold(EntityPlayerMP player, World world, int x, int y, int z) {
+    private void hold(EntityPlayerMP player, World world, int x, int y, int z, int expected) {
         if (!world.blockExists(x, y, z) || !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity base)
+            || base.getMetaTileID() != expected
             || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)
             || machines.contains(machine)
             || !ProjectorBlocks.mayChange(player, x, y, z)) return;
@@ -125,10 +129,10 @@ public class ProjectorDismantler extends ProjectorSession {
         if (show != null && !ready && ticks < READY_TIMEOUT) return null;
         if (nanos > 0) remove(player, nanos);
         if (ticks % LIGHT_TICKS == 0) ProjectorLight.settle(dimension, box);
-        report(player);
+        if (!keepsShell) report(player);
         if (denied >= DENIED_LIMIT) return End.DENIED;
         return next < cells.length || recalled < machines.size()
-            || nextReturned < returned.size()
+            || !keepsShell && nextReturned < returned.size()
             || !held.isEmpty()
             || !ProjectorLight.settle(dimension, box) ? null : End.DONE;
     }
@@ -153,28 +157,21 @@ public class ProjectorDismantler extends ProjectorSession {
         else send(StructureAnimationStatePacket.BUILT, next);
     }
 
-    private int allowed() {
-        if (show == null || pieceEnds.length == 0) return cells.length;
-        if (next >= pieceEnds[piece] && piece < pieceEnds.length - 1 && ++pause >= PIECE_GAP_TICKS) {
-            pause = 0;
-            piece++;
-        }
-        return pieceEnds[piece];
-    }
-
     // GT walks every connected machine block after each removed casing, so that waits until the job ends.
     private void remove(EntityPlayerMP player, long nanos) {
+        long deadline = System.nanoTime() + nanos;
         if (paused && (ticks < retryTick || !deliver(player))) return;
-        long deadline = System.nanoTime() + nanos - nanos / 3;
         World world = player.worldObj;
-        List<BlockSnapshot> changes = new ArrayList<>();
-        boolean updates = ProjectorMachineUpdates.pause();
+        List<BlockSnapshot> changes = notifications;
+        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        RunnableMachineUpdate.setCurrentThreadEnabled(false);
         ProjectorLight.hold(world, true);
         try {
-            int allowed = allowed();
-            for (int taken = 0; taken < BATCH_LIMIT && denied < DENIED_LIMIT && System.nanoTime() < deadline; taken++) {
-                if (nextReturned < returned.size()) takeReturned(player, returned.get(nextReturned++), changes);
-                else if (next < allowed) takeSafely(player, cells[next], record, next++, changes);
+            int limit = MachineConfig.projector.dismantleBatchLimit;
+            for (int taken = 0; !keepsShell && (limit <= 0 || taken < limit) && denied < DENIED_LIMIT; taken++) {
+                if (System.nanoTime() >= deadline - reserve(changes.size(), nanos)) break;
+                if (nextReturned < returned.size()) takeReturned(player, nextReturned++, changes);
+                else if (next < cells.length) takeSafely(player, cells[next++], record, changes);
                 else if (next == cells.length && recalled < machines.size())
                     recall(world, machines.get(recalled++), changes);
                 else break;
@@ -183,23 +180,25 @@ public class ProjectorDismantler extends ProjectorSession {
             deliver(player);
         } finally {
             try {
+                long began = System.nanoTime();
                 for (BlockSnapshot snapshot : changes) ProjectorBlocks.publish(world, snapshot);
+                published(changes.size(), began);
             } finally {
+                changes.clear();
                 ProjectorLight.release();
-                ProjectorMachineUpdates.resume(updates);
+                RunnableMachineUpdate.setCurrentThreadEnabled(updates);
             }
         }
     }
 
-    private void takeReturned(EntityPlayerMP player, BlockSnapshot snapshot, List<BlockSnapshot> changes) {
-        World world = player.worldObj;
-        long position = CoordinatePacker.pack(snapshot.x, snapshot.y, snapshot.z);
-        changes.add(snapshot);
-        ProjectorLedger.Kind kind = ProjectorPreparation.kindAt(world, position);
-        if (kind == null || gone.remove(position) == null && undo) return;
-        int i = returnedRecord.size();
-        returnedRecord.add(position, kind);
-        takeSafely(player, ProjectorPreparation.cellOf(world, i, position, kind), returnedRecord, i, changes);
+    private void takeReturned(EntityPlayerMP player, int index, List<BlockSnapshot> changes) {
+        long position = returnedRecord.position(index);
+        changes.add(returned.get(index));
+        ProjectorLedger.Kind expected = gone.remove(position);
+        if (undo && !returnedRecord.kind(index).equals(expected)) return;
+        Cell cell = ProjectorPreparation
+            .cellOf(player.worldObj, index, position, returnedRecord.kind(index), returnedStacks);
+        takeSafely(player, cell, returnedRecord, changes);
     }
 
     // A controller that stays puts its blocks back only once its own check has failed.
@@ -222,14 +221,24 @@ public class ProjectorDismantler extends ProjectorSession {
     private void sort(World world, List<BlockSnapshot> placed, List<BlockSnapshot> changes) {
         for (BlockSnapshot snapshot : placed) {
             int x = snapshot.x, y = snapshot.y, z = snapshot.z;
-            // A second copy of a block that was taken before.
-            if (removed.contains(CoordinatePacker.pack(x, y, z))) world.setBlock(x, y, z, Blocks.air, 0, 2);
-            (world.isAirBlock(x, y, z) ? changes : returned).add(snapshot);
+            long position = CoordinatePacker.pack(x, y, z);
+            ProjectorLedger.Kind kind = ProjectorPreparation.kindAt(world, position);
+            ProjectorLedger.Kind taken = removed.get(position);
+            if (taken != null) {
+                // A controller can restore a second copy of a casing that was already returned to the player.
+                if (taken.equals(kind) && snapshot.getReplacedBlock() == Blocks.air
+                    && !world.getBlock(x, y, z).hasTileEntity(kind.meta())) world.setBlock(x, y, z, Blocks.air, 0, 2);
+                changes.add(snapshot);
+            } else if (kind == null) changes.add(snapshot);
+            else {
+                returnedRecord.add(position, kind);
+                returned.add(snapshot);
+            }
         }
     }
 
-    private void takeSafely(EntityPlayerMP player, Cell cell, ProjectorLedger.Build from, int i,
-        List<BlockSnapshot> changes) {
+    private void takeSafely(EntityPlayerMP player, Cell cell, ProjectorLedger.Build from, List<BlockSnapshot> changes) {
+        int i = cell.cell();
         int outcome;
         try {
             outcome = take(player, cell, from, i, changes);
@@ -242,7 +251,10 @@ public class ProjectorDismantler extends ProjectorSession {
         if (outcome != DENIED) return;
         leftover.addFrom(from, i);
         // The rest of the structure keeps a fluid that stays from flowing out.
-        if (!cell.isFluid()) return;
+        if (!cell.isFluid() && (!player.worldObj.blockExists(cell.x(), cell.y(), cell.z())
+            || StructurePlaceLayers.of(player.worldObj.getBlock(cell.x(), cell.y(), cell.z()))
+                != StructurePlaceLayers.FLUID))
+            return;
         keepsShell = true;
         recalled = machines.size();
         outcomes[DENIED] += cells.length - next;
@@ -254,22 +266,23 @@ public class ProjectorDismantler extends ProjectorSession {
         int x = cell.x(), y = cell.y(), z = cell.z();
         ProjectorLedger.State state = from.state(world, i);
         if (state == ProjectorLedger.State.UNLOADED) return DENIED;
-        // A fluid that began to flow is still the one the structure held.
-        if (state == ProjectorLedger.State.CHANGED
-            && !(cell.isFluid() && StructurePlaceLayers.of(world.getBlock(x, y, z)) == StructurePlaceLayers.FLUID))
+        if (state == ProjectorLedger.State.CHANGED) {
+            if (StructurePlaceLayers.of(world.getBlock(x, y, z)) == StructurePlaceLayers.FLUID)
+                return DENIED;
             return changed(from, i);
+        }
         List<BlockSnapshot> placed = from.kind(i)
             .machine() < 0 ? changes : new ArrayList<>();
         int result;
         try {
-            result = ProjectorBlocks.breakAsPlayer(player, x, y, z, false, cell.stack(), this::keep, placed);
+            result = ProjectorBlocks.dismantle(player, x, y, z, cell.stack(), this::keep, placed);
         } finally {
             if (placed != changes) sort(world, placed, changes);
         }
         // Such as the block that draws the animation, which only its machine can remove.
-        if (result == ProjectorBuilder.OCCUPIED) return changed(from, i);
+        if (result == ProjectorBuilder.OCCUPIED) return cell.isFluid() ? DENIED : changed(from, i);
         if (result == ProjectorBuilder.CLEARED) {
-            removed.add(CoordinatePacker.pack(x, y, z));
+            removed.put(from.position(i), from.kind(i));
             denied = 0;
             return REMOVED;
         }
@@ -278,39 +291,35 @@ public class ProjectorDismantler extends ProjectorSession {
     }
 
     private int changed(ProjectorLedger.Build from, int i) {
-        if (!removed.contains(from.position(i))) gone.put(from.position(i), from.kind(i));
+        if (!removed.containsKey(from.position(i))) gone.put(from.position(i), from.kind(i));
         return CHANGED;
     }
 
     private void keepRest() {
-        while (next < cells.length) leftover.addFrom(record, next++);
+        while (next < cells.length) leftover.addFrom(record, cells[next++].cell());
     }
 
     private void keepReturned() {
         World world = DimensionManager.getWorld(dimension);
-        boolean updates = ProjectorMachineUpdates.pause();
+        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        RunnableMachineUpdate.setCurrentThreadEnabled(false);
         try {
             while (world != null && nextReturned < returned.size()) {
-                BlockSnapshot snapshot = returned.get(nextReturned++);
-                long position = CoordinatePacker.pack(snapshot.x, snapshot.y, snapshot.z);
-                ProjectorLedger.Kind kind = ProjectorPreparation.kindAt(world, position);
-                if (kind != null && (gone.remove(position) != null || !undo)) leftover.add(position, kind);
+                int index = nextReturned++;
+                BlockSnapshot snapshot = returned.get(index);
+                if (returnedRecord.kind(index).equals(gone.remove(returnedRecord.position(index))) || !undo)
+                    leftover.addFrom(returnedRecord, index);
                 ProjectorBlocks.publish(world, snapshot);
             }
         } finally {
-            ProjectorMachineUpdates.resume(updates);
+            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
         }
     }
 
     // Drops of one kind share a stack of any size, so the network is asked once for all of them.
     private void keep(ItemStack drop) {
         heldItems += drop.stackSize;
-        for (ItemStack stack : held) {
-            if (!stack.isItemEqual(drop) || !ItemStack.areItemStackTagsEqual(stack, drop)) continue;
-            stack.stackSize += drop.stackSize;
-            return;
-        }
-        held.add(drop);
+        ProjectorBlocks.merge(held, drop);
     }
 
     private boolean deliver(EntityPlayerMP player) {
@@ -362,10 +371,10 @@ public class ProjectorDismantler extends ProjectorSession {
     protected void finish(EntityPlayerMP player, End end) {
         boolean controllerTaken = unfreeze();
         for (MTEMultiBlockBase machine : machines) machine.setStructureUpdateTime(1);
-        send(
-            end == End.DONE ? StructureAnimationStatePacket.DONE : StructureAnimationStatePacket.ABORTED,
-            end == End.DONE ? cells.length : 0);
-        ProjectorNeighbours.tell(dimension, removed);
+        boolean completed = end == End.DONE && !keepsShell;
+        send(completed ? StructureAnimationStatePacket.DONE : StructureAnimationStatePacket.ABORTED,
+            completed ? cells.length : 0);
+        ProjectorNeighbours.tell(dimension, removed.keySet());
         network = null;
         handBack(player);
         keepRest();
@@ -375,7 +384,7 @@ public class ProjectorDismantler extends ProjectorSession {
         ProjectorLedger ledger = ProjectorLedger.get();
         if (ledger != null) {
             if (undo) ledger.replaceLast(ledgerSite, leftover);
-            else if (end == End.DONE && outcomes[DENIED] == 0 && !cutOff) ledger.forget(ledgerSite);
+            else if (end == End.DONE && outcomes[DENIED] == 0) ledger.forget(ledgerSite);
             else if (controllerTaken) ledger.keep(ledgerSite, leftover);
         }
         if (player != null) tell(player, end);
@@ -410,7 +419,6 @@ public class ProjectorDismantler extends ProjectorSession {
                     toNetwork,
                     toPlayer));
         if (keepsShell) ProjectorServer.refuse(player, "dismantle_fluid");
-        if (cutOff) ProjectorServer.refuse(player, "dismantle_cut_off", ProjectorBuilder.MAX_CELLS);
         switch (end) {
             case CANCELLED -> ProjectorServer.refuse(player, "dismantle_cancelled");
             case LEFT -> ProjectorServer.refuse(player, "dismantle_left");

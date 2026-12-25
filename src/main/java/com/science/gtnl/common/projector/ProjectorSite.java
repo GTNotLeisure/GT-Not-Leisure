@@ -5,18 +5,20 @@ import java.util.Arrays;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.util.ForgeDirection;
 
-import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorSite {
@@ -28,9 +30,29 @@ public class ProjectorSite {
     public final int originX, originY, originZ;
     public final int[] offsets;
     public final int perCopy;
-    public final int[] worldX, worldY, worldZ;
-    private final boolean[] shadowed;
+    private final Axis axisX, axisY, axisZ;
+    private final int[] relativeOffsets;
+    private final boolean overlap;
+    private final byte[] fronts;
     private final LongOpenHashSet controllers;
+    private Int2IntOpenHashMap obstructions;
+
+    // ExtendedFacing only permutes and reverses the three StructureLib axes.
+    private record Axis(int[] values, int component, int sign) {
+
+        private static Axis of(ProjectorStructure structure, int axis) {
+            int component = Math.abs(axis);
+            int[] values = component == 1 ? structure.a : component == 2 ? structure.b : structure.c;
+            return new Axis(values, component, Integer.signum(axis));
+        }
+
+        private int at(int local, long[] empty) {
+            if (local < values.length) return sign * values[local];
+            long packed = empty[local - values.length];
+            return sign * (component == 1 ? ProjectorPlan.unpackA(packed)
+                : component == 2 ? ProjectorPlan.unpackB(packed) : ProjectorPlan.unpackC(packed));
+        }
+    }
 
     public ProjectorSite(ProjectorStructure structure, ExtendedFacing facing, int x, int y, int z, int[] offsets) {
         this.structure = structure;
@@ -40,58 +62,71 @@ public class ProjectorSite {
         originY = y;
         originZ = z;
         perCopy = structure.size + structure.emptyCells.length;
-        int total = perCopy * copies();
-        worldX = new int[total];
-        worldY = new int[total];
-        worldZ = new int[total];
-        int[] relative = new int[3], offset = new int[3];
-        for (int cell = 0; cell < perCopy; cell++) {
-            if (cell < structure.size) {
-                relative[0] = structure.a[cell];
-                relative[1] = structure.b[cell];
-                relative[2] = structure.c[cell];
-            } else {
-                long packed = structure.emptyCells[cell - structure.size];
-                relative[0] = ProjectorPlan.unpackA(packed);
-                relative[1] = ProjectorPlan.unpackB(packed);
-                relative[2] = ProjectorPlan.unpackC(packed);
-            }
-            facing.getWorldOffset(relative, offset);
-            for (int copy = 0; copy < copies(); copy++) {
-                int index = copy * perCopy + cell;
-                worldX[index] = x + offsets[copy * 3] + offset[0];
-                worldY[index] = y + offsets[copy * 3 + 1] + offset[1];
-                worldZ[index] = z + offsets[copy * 3 + 2] + offset[2];
-            }
-        }
-        shadowed = copies() > 1 ? findShadowed() : null;
+        int[] axes = new int[3];
+        facing.getWorldOffset(new int[] { 1, 2, 3 }, axes);
+        axisX = Axis.of(structure, axes[0]);
+        axisY = Axis.of(structure, axes[1]);
+        axisZ = Axis.of(structure, axes[2]);
+        fronts = new byte[ForgeDirection.VALID_DIRECTIONS.length];
+        for (ForgeDirection front : ForgeDirection.VALID_DIRECTIONS)
+            fronts[front.ordinal()] = rotate(front);
         controllers = copies() > 1 ? new LongOpenHashSet(copies()) : null;
+        relativeOffsets = copies() > 1 ? new int[offsets.length] : null;
+        boolean intersects = false;
         if (controllers != null) {
-            for (int i = 0; i < offsets.length; i += 3)
-                controllers.add(ProjectorPlan.pack(offsets[i], offsets[i + 1], offsets[i + 2]));
+            int[] xyz = new int[3], abc = new int[3];
+            for (int i = 0; i < offsets.length; i += 3) {
+                System.arraycopy(offsets, i, xyz, 0, 3);
+                controllers.add(ProjectorPlan.pack(xyz[0], xyz[1], xyz[2]));
+                facing.getOffsetABC(xyz, abc);
+                System.arraycopy(abc, 0, relativeOffsets, i, 3);
+                for (int j = 0; j < i && !intersects; j += 3) {
+                    intersects = Math.abs(abc[0] - relativeOffsets[j]) <= structure.maxA - structure.minA
+                        && Math.abs(abc[1] - relativeOffsets[j + 1]) <= structure.maxB - structure.minB
+                        && Math.abs(abc[2] - relativeOffsets[j + 2]) <= structure.maxC - structure.minC;
+                }
+            }
         }
+        overlap = intersects;
     }
 
-    private boolean[] findShadowed() {
-        boolean[] lost = new boolean[total()];
-        LongOpenHashSet blocks = new LongOpenHashSet(structure.size * copies());
-        for (int index = 0; index < total(); index++) {
-            if (isBlock(index) && !blocks.add(CoordinatePacker.pack(worldX[index], worldY[index], worldZ[index])))
-                lost[index] = true;
-        }
-        for (int index = 0; index < total(); index++) {
-            if (!isBlock(index) && blocks.contains(CoordinatePacker.pack(worldX[index], worldY[index], worldZ[index])))
-                lost[index] = true;
-        }
-        return lost;
+    public int x(int index) {
+        if (index < perCopy) return originX + offsets[0] + axisX.at(index, structure.emptyCells);
+        return originX + offsets[index / perCopy * 3] + axisX.at(index % perCopy, structure.emptyCells);
+    }
+
+    public int y(int index) {
+        if (index < perCopy) return originY + offsets[1] + axisY.at(index, structure.emptyCells);
+        return originY + offsets[index / perCopy * 3 + 1] + axisY.at(index % perCopy, structure.emptyCells);
+    }
+
+    public int z(int index) {
+        if (index < perCopy) return originZ + offsets[2] + axisZ.at(index, structure.emptyCells);
+        return originZ + offsets[index / perCopy * 3 + 2] + axisZ.at(index % perCopy, structure.emptyCells);
     }
 
     public boolean isShadowed(int index) {
-        return shadowed != null && shadowed[index];
+        if (relativeOffsets == null) return false;
+        int cell = local(index), own = index / perCopy * 3;
+        boolean block = cell < structure.size;
+        if (block && (!overlap || own == 0)) return false;
+        // An explicit air cell can extend past the occupied bounds. Any copy's block wins over it.
+        long point = block ? structure.positionOf(cell) : structure.emptyCells[cell - structure.size];
+        int a = ProjectorPlan.unpackA(point) + relativeOffsets[own],
+            b = ProjectorPlan.unpackB(point) + relativeOffsets[own + 1],
+            c = ProjectorPlan.unpackC(point) + relativeOffsets[own + 2];
+        int end = block ? own : relativeOffsets.length;
+        for (int i = 0; i < end; i += 3) {
+            if (i == own) continue;
+            int da = a - relativeOffsets[i], db = b - relativeOffsets[i + 1], dc = c - relativeOffsets[i + 2];
+            if (da >= structure.minA && da <= structure.maxA && db >= structure.minB && db <= structure.maxB
+                && dc >= structure.minC && dc <= structure.maxC && structure.indexOf(da, db, dc) >= 0) return true;
+        }
+        return false;
     }
 
     public int total() {
-        return worldX.length;
+        return perCopy * copies();
     }
 
     public int copies() {
@@ -99,7 +134,7 @@ public class ProjectorSite {
     }
 
     public int local(int cell) {
-        return cell % perCopy;
+        return cell < perCopy ? cell : cell % perCopy;
     }
 
     public boolean isBlock(int cell) {
@@ -107,13 +142,13 @@ public class ProjectorSite {
     }
 
     public boolean isController(int x, int y, int z) {
-        if (controllers == null) return x == originX && y == originY && z == originZ;
+        if (controllers == null) return x == originX + offsets[0] && y == originY + offsets[1] && z == originZ + offsets[2];
         return controllers.contains(ProjectorPlan.pack(x - originX, y - originY, z - originZ));
     }
 
     // Must not load chunks from disk just for this check, so missing ones count as unloaded.
     public byte compute(World world, int index) {
-        int x = worldX[index], y = worldY[index], z = worldZ[index], cell = local(index);
+        int x = x(index), y = y(index), z = z(index), cell = local(index);
         if (isShadowed(index)) return CORRECT;
         if (y < 0 || y > 255
             || !world.getChunkProvider()
@@ -135,9 +170,31 @@ public class ProjectorSite {
         return block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z) ? MISSING : WRONG;
     }
 
+    // A placement may wait for a long animation. It must not break a later occupant of this cell.
+    public void rememberObstruction(World world, int index) {
+        if (obstructions == null) obstructions = new Int2IntOpenHashMap();
+        obstructions.put(index, blockState(world, index));
+    }
+
+    public boolean canClear(World world, int index) {
+        return obstructions != null && obstructions.get(index) == blockState(world, index);
+    }
+
+    private int blockState(World world, int index) {
+        int x = x(index), y = y(index), z = z(index);
+        return Block.getIdFromBlock(world.getBlock(x, y, z)) << 16 | world.getBlockMetadata(x, y, z) & 0xFFFF;
+    }
+
     public boolean facesWrong(World world, int index) {
-        int x = worldX[index], y = worldY[index], z = worldZ[index];
-        if (!isController(x, y, z) || !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)) return false;
+        int x = x(index), y = y(index), z = z(index);
+        if (!isController(x, y, z)) return false;
+        TileEntity controller = world.getTileEntity(x, y, z);
+        if (!(controller instanceof IGregTechTileEntity tile)) {
+            return structure.settings.machine() >= ProjectorContainers.FIRST_ID
+                && ProjectorContainers.directional(controller)
+                && ProjectorMachines.controllerId(controller) == structure.settings.machine()
+                && !sameTurn(ProjectorContainers.facing(controller), facing);
+        }
         if (tile.getMetaTileID() != structure.machines[local(index)]) return false;
         if (tile.getFrontFacing() != facing.getDirection()) return true;
         return tile.getMetaTileEntity() instanceof IAlignment alignment
@@ -156,15 +213,19 @@ public class ProjectorSite {
     // Only takes blocks the structure accepts here, so a misplaced projection never removes the terrain.
     public boolean holdsStructure(World world, int index) {
         if (isShadowed(index) || !isBlock(index)) return false;
-        int x = worldX[index], y = worldY[index], z = worldZ[index], cell = local(index);
+        int x = x(index), y = y(index), z = z(index);
         if (y < 0 || y > 255 || !world.blockExists(x, y, z)) return false;
-        Block block = world.getBlock(x, y, z);
+        return holdsStructure(world, index, world.getBlock(x, y, z), world.getBlockMetadata(x, y, z));
+    }
+
+    public boolean holdsStructure(World world, int index, Block block, int meta) {
+        int x = x(index), y = y(index), z = z(index), cell = local(index);
         if (block.isAir(world, x, y, z)) return false;
         if (structure.blocks[cell] == Blocks.air) {
             if (structure.choiceAt(cell) == null && structure.slotAt(cell) == null) return false;
             if (block.isReplaceable(world, x, y, z)) return false;
         }
-        return matches(world, cell, block, world.getBlockMetadata(x, y, z), x, y, z, true);
+        return matches(world, cell, block, meta, x, y, z, true);
     }
 
     private boolean matches(World world, int cell, Block block, int meta, int x, int y, int z) {
@@ -174,9 +235,17 @@ public class ProjectorSite {
     private boolean matches(World world, int cell, Block block, int meta, int x, int y, int z, boolean anyTier) {
         int expected = structure.machines[cell];
         Block source = ProjectorBlocks.source(structure.blocks[cell]);
-        if (source == Blocks.water || source == Blocks.lava) return block == source && meta == 0;
+        if (StructurePlaceLayers.of(source) == StructurePlaceLayers.FLUID) {
+            // Only the controller may release converted fluids during dismantling.
+            if (anyTier) return !block.hasTileEntity(meta) && ProjectorBlocks.source(block) == source;
+            if (block != source) return structure.world.convertedFluid(
+                structure.xs[cell], structure.ys[cell], structure.zs[cell], block, meta);
+            if (source == Blocks.water || source == Blocks.lava) return meta == 0;
+        }
         if (expected <= 0 && block == structure.blocks[cell]
             && (meta == structure.metas[cell] || structure.metas[cell] == ProjectorStructure.ANY_META)) return true;
+        if (structure.settings.machine() >= ProjectorContainers.FIRST_ID
+            && ProjectorContainers.accepts(structure.settings.machine(), source, block, anyTier)) return true;
         Choice choice = structure.choiceAt(cell);
         if (expected <= 0 && choice != null
             && (anyTier || choice.channel() == null)
@@ -184,7 +253,7 @@ public class ProjectorSite {
             return true;
         if (!(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)) return false;
         int actual = tile.getMetaTileID();
-        if (actual == expected) return true;
+        if (expected > 0 && actual == expected) return true;
         HatchSlot slot = structure.slotAt(cell);
         return slot != null && slot.accepts(actual);
     }
@@ -198,8 +267,11 @@ public class ProjectorSite {
 
     public byte frontOf(int index) {
         int simulated = structure.frontOf(local(index));
-        if (simulated < 0) return -1;
-        ForgeDirection front = ForgeDirection.getOrientation(simulated);
+        return simulated < 0 || simulated >= fronts.length ? -1 : fronts[simulated];
+    }
+
+    private byte rotate(ForgeDirection front) {
+        if (structure.canonical == facing) return (byte) front.ordinal();
         int[] relative = new int[3], world = new int[3];
         structure.canonical.getOffsetABC(new int[] { front.offsetX, front.offsetY, front.offsetZ }, relative);
         facing.getWorldOffset(relative, world);

@@ -32,6 +32,8 @@ import net.minecraft.world.storage.IPlayerFileData;
 import net.minecraft.world.storage.ISaveHandler;
 import net.minecraft.world.storage.WorldInfo;
 
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
+
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -53,6 +55,7 @@ public class ProjectorSimulationWorld extends World {
     private LongOpenHashSet touched;
     private Chunk last;
     private Long2ObjectLinkedOpenHashMap<Kept> kept;
+    private Long2ObjectOpenHashMap<Kept> convertedFluids;
 
     private record Kept(Block block, int meta) {}
 
@@ -113,6 +116,7 @@ public class ProjectorSimulationWorld extends World {
      * it is complete, and those are not what has to be built. What a check adds to empty places, such as water, stays.
      */
     public void keepingBlocks(Runnable check) {
+        convertedFluids = null;
         Long2ObjectLinkedOpenHashMap<Kept> changes = kept = new Long2ObjectLinkedOpenHashMap<>();
         try {
             check.run();
@@ -125,14 +129,25 @@ public class ProjectorSimulationWorld extends World {
     private void restore(Long2ObjectLinkedOpenHashMap<Kept> changes) {
         for (Long2ObjectMap.Entry<Kept> change : changes.long2ObjectEntrySet()) {
             long position = change.getLongKey();
-            setBlock(
-                ProjectorPlan.unpackA(position),
-                ProjectorPlan.unpackB(position),
-                ProjectorPlan.unpackC(position),
-                change.getValue().block,
-                change.getValue().meta,
-                2);
+            int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
+                z = ProjectorPlan.unpackC(position);
+            Kept original = change.getValue();
+            if (StructurePlaceLayers.of(original.block) == StructurePlaceLayers.FLUID) {
+                Block replacement = getBlock(x, y, z);
+                if (replacement != Blocks.air && StructurePlaceLayers.of(replacement) != StructurePlaceLayers.FLUID) {
+                    if (convertedFluids == null) convertedFluids = new Long2ObjectOpenHashMap<>();
+                    convertedFluids.put(position, new Kept(replacement, getBlockMetadata(x, y, z)));
+                }
+            }
+            setBlock(x, y, z, original.block, original.meta, 2);
         }
+    }
+
+    // A machine can turn water into another block, such as a portal, during its structure check.
+    public boolean convertedFluid(int x, int y, int z, Block block, int meta) {
+        if (convertedFluids == null) return false;
+        Kept result = convertedFluids.get(ProjectorPlan.pack(x, y, z));
+        return result != null && result.block == block && result.meta == meta;
     }
 
     public List<Chunk> chunks() {
@@ -268,6 +283,8 @@ public class ProjectorSimulationWorld extends World {
     public static class ChunkStore implements IChunkProvider {
 
         private final World world;
+        // StructureLib often crosses a chunk edge and immediately comes back to the previous chunk.
+        private final Chunk[] recent = new Chunk[256];
         private final Long2ObjectOpenHashMap<Chunk> loaded = new Long2ObjectOpenHashMap<>();
 
         public ChunkStore(World world) {
@@ -281,14 +298,18 @@ public class ProjectorSimulationWorld extends World {
 
         @Override
         public Chunk provideChunk(int x, int z) {
+            int index = (x & 15) << 4 | z & 15;
+            Chunk chunk = recent[index];
+            if (chunk != null && chunk.xPosition == x && chunk.zPosition == z) return chunk;
             long key = ChunkCoordIntPair.chunkXZ2Int(x, z);
-            Chunk chunk = loaded.get(key);
+            chunk = loaded.get(key);
             if (chunk == null) {
                 chunk = new Chunk(world, x, z);
                 // Chunk.removeTileEntity does nothing on unloaded chunks, so replaced machines would keep theirs.
                 chunk.isChunkLoaded = true;
                 loaded.put(key, chunk);
             }
+            recent[index] = chunk;
             return chunk;
         }
 

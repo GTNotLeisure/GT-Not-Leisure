@@ -45,8 +45,8 @@ public class ProjectorLight {
 
         private final int x, z;
         // One bit for each chunk.
-        private long dirty;
-        private boolean held, wanted, solving, awaited;
+        private long dirty, captured;
+        private boolean held, wanted, awaited, retried;
         private int repeats;
         private ProjectorLightRegion region;
         private CompletableFuture<Void> work;
@@ -68,17 +68,22 @@ public class ProjectorLight {
             }
             int baseX = x << TILE_BITS, baseZ = z << TILE_BITS;
             region = new ProjectorLightRegion(world, baseX + minX, baseZ + minZ, baseX + maxX, baseZ + maxZ);
-            work = CompletableFuture.runAsync(region::read);
+            captured = dirty;
             awaited = held;
             dirty = 0;
-            held = wanted = solving = false;
+            held = wanted = false;
             working++;
+        }
+
+        private void mark(int chunkX, int chunkZ) {
+            dirty |= bit(chunkX, chunkZ);
+            if (region != null) region.invalidate(chunkX, chunkZ);
         }
 
         private void markAround(int chunkX, int chunkZ) {
             for (int chunk = 0; chunk < 9; chunk++) {
                 int aroundX = chunkX - 1 + chunk % 3, aroundZ = chunkZ - 1 + chunk / 3;
-                if (aroundX >> TILE_BITS == x && aroundZ >> TILE_BITS == z) dirty |= bit(aroundX, aroundZ);
+                if (aroundX >> TILE_BITS == x && aroundZ >> TILE_BITS == z) mark(aroundX, aroundZ);
             }
         }
 
@@ -136,7 +141,7 @@ public class ProjectorLight {
             int tileX = x >> TILE_BITS, tileZ = z >> TILE_BITS;
             Tile tile = tiles
                 .computeIfAbsent(ChunkCoordIntPair.chunkXZ2Int(tileX, tileZ), key -> new Tile(tileX, tileZ));
-            tile.dirty |= bit(x, z);
+            tile.mark(x, z);
             tile.held = true;
         }
     }
@@ -148,13 +153,11 @@ public class ProjectorLight {
     // The game lights this change itself, but a result that was begun before it does not know of it.
     private void changedLate(EnumSkyBlock type, int x, int y, int z) {
         for (Tile tile : tiles.values()) {
-            if (tile.work == null || (x >> 4) + 1 < tile.x << TILE_BITS
-                || (x >> 4) - 1 > (tile.x << TILE_BITS | IN_TILE)
-                || (z >> 4) + 1 < tile.z << TILE_BITS
-                || (z >> 4) - 1 > (tile.z << TILE_BITS | IN_TILE)) continue;
+            if (tile.region == null || !tile.region.contains(x, y, z)) continue;
             if (tile.late.size() >= MOST_LATE) {
                 tile.markAround(x >> 4, z >> 4);
                 tile.wanted = true;
+                tile.held |= tile.awaited;
                 continue;
             }
             tile.late.add(CoordinatePacker.pack(x, y, z));
@@ -167,12 +170,15 @@ public class ProjectorLight {
         if (y < 0 || y > 255) return;
         Chunk chunk = world.getChunkFromBlockCoords(x, z);
         if (chunk.getBlockStorageArray()[y >> 4] == null || chunk.func_150808_b(x & 15, y, z & 15) >= FULL) return;
-        int best = 0;
+        int current = chunk.getSavedLightValue(type, x & 15, y, z & 15);
+        if (current == FULL) return;
+        int best = current;
         if (type == EnumSkyBlock.Sky && chunk.canBlockSeeTheSky(x & 15, y, z & 15)) best = FULL;
-        else for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) best = Math
-            .max(best, world.getSavedLightValue(type, x + side.offsetX, y + side.offsetY, z + side.offsetZ) - 1);
-        if (best > chunk.getSavedLightValue(type, x & 15, y, z & 15))
-            chunk.setLightValue(type, x & 15, y, z & 15, best);
+        else for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+            if (best == FULL - 1) break;
+            best = Math.max(best, world.getSavedLightValue(type, x + side.offsetX, y + side.offsetY, z + side.offsetZ) - 1);
+        }
+        if (best > current) chunk.setLightValue(type, x & 15, y, z & 15, best);
     }
 
     /** Has the light in and around the box, or everywhere without one, worked out; true once nothing is left to do. */
@@ -197,9 +203,7 @@ public class ProjectorLight {
 
     public static void tick(Budget budget) {
         if (WORLDS.isEmpty()) return;
-        long began = System.nanoTime();
-        advanceWorlds(began + (running() > 0 ? budget.share() : 0));
-        budget.spend(System.nanoTime() - began);
+        advanceWorlds(System.nanoTime() + (running() > 0 ? budget.share() : 0));
     }
 
     private static void advanceWorlds(long deadline) {
@@ -210,7 +214,7 @@ public class ProjectorLight {
             World world = DimensionManager.getWorld(entry.getKey());
             ProjectorLight light = entry.getValue();
             if (world == null) {
-                for (Tile tile : light.tiles.values()) if (tile.work != null) tile.stop();
+                for (Tile tile : light.tiles.values()) if (tile.region != null) tile.stop();
                 worlds.remove();
                 continue;
             }
@@ -224,44 +228,75 @@ public class ProjectorLight {
             .iterator();
         while (iterator.hasNext()) {
             Tile tile = iterator.next();
-            if (tile.work != null && tile.work.isDone() && System.nanoTime() < deadline) try {
+            if (System.nanoTime() >= deadline) break;
+            if (tile.region == null && tile.wanted && working < MOST_WORKING) tile.start(world);
+            if (tile.region != null && (tile.work == null || tile.work.isDone())) try {
                 advance(world, tile, deadline);
             } catch (RuntimeException e) {
                 ScienceNotLeisure.LOG.warn("Could not light the chunks around {} {}", tile.x, tile.z, e);
+                if (!tile.retried) {
+                    tile.dirty |= tile.captured;
+                    tile.held |= tile.awaited;
+                    tile.wanted = tile.retried = true;
+                }
                 tile.stop();
             }
-            if (tile.work == null && tile.wanted && working < MOST_WORKING) tile.start(world);
-            if (tile.work == null && tile.dirty == 0) iterator.remove();
+            if (tile.region == null && tile.dirty == 0) iterator.remove();
         }
     }
 
     private void advance(World world, Tile tile, long deadline) {
-        tile.work.join();
-        if (!tile.solving) {
-            if (!tile.region.askWorld(deadline)) return;
-            tile.solving = true;
-            tile.work = CompletableFuture.runAsync(tile.region::solve);
+        if (tile.work == null) {
+            if (tile.region.capture(deadline)) tile.work = CompletableFuture.runAsync(tile.region::solve);
             return;
         }
+        tile.work.join();
+        checkChanges(tile);
         tile.region
             .apply((x, z, sections) -> unsent.merge(ChunkCoordIntPair.chunkXZ2Int(x, z), sections, (a, b) -> a | b));
         replay(world, tile);
+        tile.retried = false;
         tile.stop();
+    }
+
+    // Random light checks and the two sky/block requests for a single change are common during construction.
+    private void checkChanges(Tile tile) {
+        int kept = 0;
+        boolean changed = false;
+        for (int i = 0; i < tile.late.size(); i += 2) {
+            long position = tile.late.getLong(i);
+            if (i == 0 || tile.late.getLong(i - 2) != position) {
+                int x = CoordinatePacker.unpackX(position), z = CoordinatePacker.unpackZ(position);
+                changed = tile.region.changed(x, CoordinatePacker.unpackY(position), z);
+                if (changed && tile.repeats < MOST_REPEATS) tile.markAround(x >> 4, z >> 4);
+            }
+            if (!changed) continue;
+            tile.late.set(kept++, position);
+            tile.late.set(kept++, tile.late.getLong(i + 1));
+        }
+        tile.late.size(kept);
+        if (kept == 0 || tile.repeats >= MOST_REPEATS) {
+            tile.repeats = 0;
+            return;
+        }
+        tile.repeats++;
+        tile.wanted = true;
+        tile.held |= tile.awaited;
     }
 
     // A lamp that keeps blinking nearby would have the same chunks worked out again for ever.
     private void replay(World world, Tile tile) {
-        boolean again = !tile.late.isEmpty() && ++tile.repeats <= MOST_REPEATS;
-        if (!again) tile.repeats = 0;
+        if (tile.late.isEmpty()) return;
         replaying = true;
-        for (int i = 0; i < tile.late.size(); i += 2) {
-            long position = tile.late.getLong(i);
-            int x = CoordinatePacker.unpackX(position), z = CoordinatePacker.unpackZ(position);
-            world.updateLightByType(TYPES[(int) tile.late.getLong(i + 1)], x, CoordinatePacker.unpackY(position), z);
-            if (again) tile.markAround(x >> 4, z >> 4);
+        try {
+            for (int i = 0; i < tile.late.size(); i += 2) {
+                long position = tile.late.getLong(i);
+                int x = CoordinatePacker.unpackX(position), z = CoordinatePacker.unpackZ(position);
+                world.updateLightByType(TYPES[(int) tile.late.getLong(i + 1)], x, CoordinatePacker.unpackY(position), z);
+            }
+        } finally {
+            replaying = false;
         }
-        replaying = false;
-        tile.wanted |= again;
     }
 
     // The clients never learn of changed light by themselves.

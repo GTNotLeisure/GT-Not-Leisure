@@ -218,11 +218,23 @@ public class MachineConfig {
     @Comment("Multiblock projector")
     public static class Projector {
 
-        @Comment("Projector auto-build: milliseconds of each server tick spent placing blocks, shared by all builds in progress")
+        @Comment("Shared projector time limit per server tick in milliseconds. Non-positive values use the available tick time.")
         @LangKey("gtnl.gui.config.machine.projector_place_budget")
-        @DefaultInt(10)
-        @RangeInt(min = 1, max = 40)
-        public int placeBudgetMillis = 10;
+        @DefaultInt(-1)
+        @RangeInt(min = -1, max = 40)
+        public int placeBudgetMillis = -1;
+
+        @Comment("Maximum cells per build or replacement per tick. Non-positive values use the shared time budget only.")
+        @LangKey("gtnl.gui.config.machine.projector_place_limit")
+        @DefaultInt(-1)
+        @RangeInt(min = -1)
+        public int placeBatchLimit = -1;
+
+        @Comment("Maximum cells per dismantle or undo per tick. Non-positive values use the shared time budget only.")
+        @LangKey("gtnl.gui.config.machine.projector_dismantle_limit")
+        @DefaultInt(-1)
+        @RangeInt(min = -1)
+        public int dismantleBatchLimit = -1;
 
         @Comment("Projector auto-build: whether players may build structures with the projector on this server")
         @LangKey("gtnl.gui.config.machine.projector_build_enabled")

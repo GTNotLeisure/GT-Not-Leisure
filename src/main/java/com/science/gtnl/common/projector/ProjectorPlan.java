@@ -101,12 +101,14 @@ public class ProjectorPlan {
 
     // Machine ids can change between versions; the saved class name finds the machine again.
     public static String machineClass(int id) {
+        if (id >= ProjectorContainers.FIRST_ID) return ProjectorContainers.className(id);
         if (id <= 0 || id >= GregTechAPI.METATILEENTITIES.length || GregTechAPI.METATILEENTITIES[id] == null) return "";
         return GregTechAPI.METATILEENTITIES[id].getClass()
             .getName();
     }
 
     private static int remap(int id, String wanted) {
+        if (id >= ProjectorContainers.FIRST_ID && !wanted.isEmpty()) return ProjectorContainers.idOf(wanted);
         return wanted.isEmpty() || wanted.equals(machineClass(id)) ? id : machinesByClass().getOrDefault(wanted, 0);
     }
 

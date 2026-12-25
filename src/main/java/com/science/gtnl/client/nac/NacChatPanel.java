@@ -273,7 +273,7 @@ public class NacChatPanel extends ModularPanel {
                             () -> (input.selected(command) ? "› " : "  ") + command
                                 + "  "
                                 + tr("cmd." + command.substring(1)))
-                            .textAlign(Alignment.CenterLeft))
+                            .alignment(Alignment.CenterLeft))
                     .setEnabledIf(w -> input.matches.contains(command))
                     .onMousePressed(b -> {
                         input.execute(command);

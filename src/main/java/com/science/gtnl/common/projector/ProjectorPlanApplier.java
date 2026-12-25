@@ -21,6 +21,8 @@ import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntLists;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -163,7 +165,7 @@ public class ProjectorPlanApplier {
         }
         if (!simulation.pass(cells.size(), this::read, deadline)) return null;
         List<Material> materials = new ArrayList<>();
-        for (Tally tally : totals.values()) materials.add(new Material(tally.stack, tally.count));
+        for (Tally tally : totals.values()) materials.add(new Material(tally.stack, IntLists.unmodifiable(tally.cells)));
         materials.sort((first, second) -> Integer.compare(second.count(), first.count()));
         structure.materials = materials;
         return structure;
@@ -270,6 +272,13 @@ public class ProjectorPlanApplier {
         int x = ProjectorPlan.unpackA(cell), y = ProjectorPlan.unpackB(cell), z = ProjectorPlan.unpackC(cell);
         simulation.relative(x, y, z, relative);
         Block block = world.getBlock(x, y, z);
+        if (simulation.settings.machine() >= ProjectorContainers.FIRST_ID) {
+            Block material = ProjectorContainers.survivalBlock(simulation.settings.machine(), block);
+            if (material != block) {
+                world.setBlock(x, y, z, material, 0, 2);
+                block = material;
+            }
+        }
         int meta = world.getBlockMetadata(x, y, z), id = 0, front = -1;
         if (block.hasTileEntity(meta) && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) {
             id = tile.getMetaTileID();
@@ -289,7 +298,7 @@ public class ProjectorPlanApplier {
             if (id == 0) tallies.get(block)
                 .put(item.getItemDamage(), tally);
         }
-        if (tally != null) tally.count++;
+        if (tally != null) tally.cells.add(index);
         boolean known = kind == null || kind.anyMeta != null;
         int shownMeta = id == 0 && kind != null && block != Blocks.air && acceptsAnyMeta(kind, x, y, z)
             ? ProjectorStructure.ANY_META
@@ -335,7 +344,7 @@ public class ProjectorPlanApplier {
     private static class Tally {
 
         private final ItemStack stack;
-        private int count;
+        private final IntArrayList cells = new IntArrayList();
 
         private Tally(ItemStack stack) {
             this.stack = stack;

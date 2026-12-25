@@ -110,6 +110,7 @@ public abstract class StructureMeshTask extends StructureAnimationTask {
             }
         // Must match the server's order, which puts falling blocks and fluids after everything else.
         int[] order = StructurePlaceLayers.byLayer(StructurePlaceLayers.identity(count), cellLayers);
+        StructurePlaceLayers.orderFluids(order, cellLayers, wy);
         for (int k = 0; k < order.length; k++) sectionLast.put(sectionOf(order[k]), k);
     }
 

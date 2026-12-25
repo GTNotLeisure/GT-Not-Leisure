@@ -17,13 +17,15 @@ import cpw.mods.fml.relauncher.SideOnly;
 @SideOnly(Side.CLIENT)
 public class ProjectorStructures {
 
-    private static final long TICK_NANOS = 8_000_000L, FRAME_NANOS = 12_000_000L;
-    private static final int QUEUED = 3, UNWANTED_TICKS = 10, MANY_BLOCKS = 20_000;
+    private static final long TICK_NANOS = 8_000_000L, FRAME_NANOS = 12_000_000L, MIN_NANOS = 1_000_000L;
+    private static final int QUEUED = 3, UNWANTED_TICKS = 3, MANY_BLOCKS = 20_000;
     private static final Map<ProjectorPlan.Settings, ProjectorStructure> CACHE = new ProjectorSimulation.Results();
-    private static final Deque<ProjectorPlan.Settings> QUEUE = new ArrayDeque<>();
+    private record Request(ProjectorPlan.Settings settings, int tick) {}
+
+    private static final Deque<Request> QUEUE = new ArrayDeque<>();
     private static ProjectorSimulation running;
     private static CompletableFuture<FxBlockCells> runningCells;
-    private static int unwantedTicks;
+    private static int ticks, unwantedTicks;
     private static ProjectorPlan.Settings lastAsked;
     private static ProjectorStructure lastFound;
     private static boolean askedThisTick, steppedInFrame;
@@ -57,31 +59,35 @@ public class ProjectorStructures {
             unwantedTicks = 0;
             return;
         }
-        if (QUEUE.contains(settings)) return;
-        QUEUE.addLast(settings);
+        Request last = QUEUE.peekLast();
+        if (last != null && last.tick == ticks && last.settings == settings) return;
+        QUEUE.removeIf(request -> request.settings.equals(settings));
+        QUEUE.addLast(new Request(settings, ticks));
         while (QUEUE.size() > QUEUED) QUEUE.removeFirst();
     }
 
     public static void tick() {
         askedThisTick = false;
-        if (running != null && ++unwantedTicks > UNWANTED_TICKS && !QUEUE.isEmpty()) stop();
+        ticks++;
+        while (!QUEUE.isEmpty() && ticks - QUEUE.getFirst().tick > UNWANTED_TICKS) QUEUE.removeFirst();
+        if (running != null && ++unwantedTicks > UNWANTED_TICKS) stop();
         if (!steppedInFrame) step(TICK_NANOS);
         steppedInFrame = false;
     }
 
-    // For a screen that waits for its structure: it leaves a frame more time than the game does.
-    public static void stepFrame() {
+    // Mesh compilation and structure simulation share a frame, including when a previous preview is still visible.
+    public static void stepFrame(long frameStart) {
         steppedInFrame = true;
-        step(FRAME_NANOS);
+        step(Math.max(MIN_NANOS, FRAME_NANOS - (System.nanoTime() - frameStart)));
     }
 
     private static void step(long budgetNanos) {
         if (running == null) {
             unwantedTicks = 0;
-            ProjectorPlan.Settings next = QUEUE.pollLast();
+            Request next = QUEUE.pollLast();
             if (next == null) return;
             running = new ProjectorSimulation(
-                next,
+                next.settings,
                 ProjectorSimulation.ROUND_BUDGET,
                 ProjectorSimulation.PREVIEW_BLOCKS);
         }
@@ -110,6 +116,7 @@ public class ProjectorStructures {
     }
 
     private static void stop() {
+        if (runningCells != null && !runningCells.isDone()) runningCells.cancel(false);
         running = null;
         runningCells = null;
     }

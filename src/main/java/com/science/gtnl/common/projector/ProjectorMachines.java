@@ -8,9 +8,10 @@ import java.util.function.Predicate;
 
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
-import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
+import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Rotation;
@@ -24,6 +25,7 @@ import goodgenerator.blocks.tileEntity.AntimatterOutputHatch;
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
+import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.interfaces.tileentity.RecipeMapWorkable;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEHatchDataAccess;
@@ -98,6 +100,7 @@ public class ProjectorMachines {
     private static final HatchElement[] SERIES_KINDS = { HatchElement.InputBus, HatchElement.OutputBus,
         HatchElement.InputHatch, HatchElement.OutputHatch };
     private static final String OWN_PACKAGE = "com.science.gtnl.";
+    private static final Int2ObjectOpenHashMap<int[]> PROBES = new Int2ObjectOpenHashMap<>();
     private static int[] supported, hatches;
     private static byte[] kinds;
     private static Int2ObjectOpenHashMap<String> series;
@@ -190,7 +193,8 @@ public class ProjectorMachines {
     }
 
     public static boolean isSupported(int id) {
-        return prototype(id) instanceof ISurvivalConstructable;
+        if (id >= ProjectorContainers.FIRST_ID) return !ProjectorContainers.className(id).isEmpty();
+        return prototype(id) instanceof IConstructable;
     }
 
     public static boolean isRetired(int id) {
@@ -210,6 +214,7 @@ public class ProjectorMachines {
             for (int id = 1; id < GregTechAPI.METATILEENTITIES.length; id++) {
                 if (isSupported(id)) ids.add(id);
             }
+            ProjectorContainers.appendTo(ids);
             supported = ids.toIntArray();
         }
         return supported;
@@ -282,17 +287,21 @@ public class ProjectorMachines {
         return kinds;
     }
 
-    public static int[] probeHatches(int preferredTier) {
-        int[] probes = new int[PROBE_TYPES.length];
+    public static synchronized int[] probeHatches(int preferredTier) {
+        int[] cached = PROBES.get(preferredTier);
+        if (cached != null) return cached;
+        IntArrayList probes = new IntArrayList(PROBE_TYPES.length);
         for (int type = 0; type < PROBE_TYPES.length; type++) {
             int best = 0;
             for (int id : hatches()) {
                 if (!PROBE_TYPES[type].isInstance(prototype(id))) continue;
                 if (best == 0 || compareHatches(id, best, preferredTier) < 0) best = id;
             }
-            probes[type] = best;
+            if (best != 0) probes.add(best);
         }
-        return probes;
+        int[] ids = probes.toIntArray();
+        PROBES.put(preferredTier, ids);
+        return ids;
     }
 
     // Kind before tier, so a spot shared by several kinds gets the same kind at every tier.
@@ -335,6 +344,7 @@ public class ProjectorMachines {
     }
 
     public static ItemStack stackOf(int id) {
+        if (id >= ProjectorContainers.FIRST_ID) return ProjectorContainers.stackOf(id);
         return prototype(id) == null ? null : new ItemStack(GregTechAPI.sBlockMachines, 1, id);
     }
 
@@ -345,10 +355,28 @@ public class ProjectorMachines {
 
     public static int supportedIdOf(ItemStack stack) {
         int id = idOf(stack);
+        if (id == 0) return stack == null ? 0 : ProjectorContainers.idOf(stack);
         return isSupported(id) ? id : 0;
     }
 
+    public static int controllerId(TileEntity tile) {
+        if (tile == null) return 0;
+        if (tile instanceof IGregTechTileEntity base) return isSupported(base.getMetaTileID()) ? base.getMetaTileID() : 0;
+        return ProjectorContainers.idOf(tile.getClass().getCanonicalName());
+    }
+
+    public static ExtendedFacing controllerFacing(TileEntity tile) {
+        if (tile instanceof IGregTechTileEntity base) {
+            if (base.getMetaTileEntity() instanceof IAlignment alignment) return alignment.getExtendedFacing();
+            Predicate<ExtendedFacing> valid = validFacings(base.getMetaTileID());
+            return ProjectorOrientation.withFront(ProjectorOrientation.canonical(valid), base.getFrontFacing(), valid);
+        }
+        return ProjectorContainers.facing(tile);
+    }
+
     public static Predicate<ExtendedFacing> validFacings(int id) {
+        if (id >= ProjectorContainers.FIRST_ID) return facing -> facing.getDirection().offsetY == 0
+            && facing.getRotation() == Rotation.NORMAL && facing.getFlip() == Flip.NONE;
         IMetaTileEntity prototype = prototype(id);
         if (prototype instanceof IAlignment alignment) return alignment::isNewExtendedFacingValid;
         return facing -> facing.getRotation() == Rotation.NORMAL && facing.getFlip() == Flip.NONE

@@ -24,6 +24,7 @@ import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 
 @EventBusSubscriber
 public class ProjectorCapture {
@@ -33,29 +34,34 @@ public class ProjectorCapture {
     public record Result(LongOpenHashSet blocks, boolean formed) {}
 
     private final World world;
+    private final LongSet known;
+    private final LongOpenHashSet confirmed;
     private final LongArrayList positions = new LongArrayList();
     private final List<IStructureElement<Object>> elements = new ArrayList<>();
 
-    private ProjectorCapture(World world) {
+    private ProjectorCapture(World world, LongSet known, int expected) {
         this.world = world;
+        this.known = known;
+        confirmed = new LongOpenHashSet(expected);
     }
 
     // Testing elements again is slow, so known positions are trusted; pass only ones already checked.
     public static Result of(World world, int x, int y, int z, LongSet known) {
-        LongOpenHashSet blocks = new LongOpenHashSet();
+        return of(world, x, y, z, known, known.size());
+    }
+
+    public static Result of(World world, int x, int y, int z, LongSet known, int expected) {
         MTEMultiBlockBase machine = machineAt(world, x, y, z);
-        if (machine == null) return new Result(blocks, false);
-        ProjectorCapture capture = check(world, machine);
+        if (machine == null) return new Result(new LongOpenHashSet(), false);
+        ProjectorCapture capture = new ProjectorCapture(world, known, Math.min(known.size(), expected));
+        capture.check(machine);
+        LongOpenHashSet blocks = capture.confirmed;
+        blocks.ensureCapacity(blocks.size() + capture.positions.size() + 1);
         blocks.add(CoordinatePacker.pack(x, y, z));
-        blocks.ensureCapacity(capture.positions.size() + 1);
         boolean checkedAgain = false;
         for (int i = 0; i < capture.positions.size(); i++) {
             long position = capture.positions.getLong(i);
             if (blocks.contains(position)) continue;
-            if (known.contains(position)) {
-                blocks.add(position);
-                continue;
-            }
             int px = CoordinatePacker.unpackX(position), py = CoordinatePacker.unpackY(position),
                 pz = CoordinatePacker.unpackZ(position);
             if (py < 0 || py > 255 || !world.blockExists(px, py, pz)) continue;
@@ -93,7 +99,8 @@ public class ProjectorCapture {
         LongOpenHashSet hidden = new LongOpenHashSet();
         MTEMultiBlockBase machine = machineAt(world, x, y, z);
         if (machine == null || !machine.mMachine) return hidden;
-        ProjectorCapture capture = check(world, machine);
+        ProjectorCapture capture = new ProjectorCapture(world, LongSets.EMPTY_SET, 0);
+        capture.check(machine);
         for (int i = 0; machine.mMachine && i < capture.positions.size(); i++) {
             long position = capture.positions.getLong(i);
             int px = CoordinatePacker.unpackX(position), py = CoordinatePacker.unpackY(position),
@@ -113,9 +120,8 @@ public class ProjectorCapture {
             && base.getMetaTileEntity() instanceof MTEMultiBlockBase machine ? machine : null;
     }
 
-    private static ProjectorCapture check(World world, MTEMultiBlockBase machine) {
-        ProjectorCapture capture = new ProjectorCapture(world);
-        StructureLibAPI.enableInstrument(capture);
+    private void check(MTEMultiBlockBase machine) {
+        StructureLibAPI.enableInstrument(this);
         try {
             machine.checkStructure(true, machine.getBaseMetaTileEntity());
         } catch (RuntimeException e) {
@@ -123,7 +129,6 @@ public class ProjectorCapture {
         } finally {
             StructureLibAPI.disableInstrument();
         }
-        return capture;
     }
 
     private static boolean passes(IStructureElement<Object> element, Object machine, World world, int x, int y, int z) {
@@ -140,7 +145,13 @@ public class ProjectorCapture {
     public static void visited(StructureElementVisitedEvent event) {
         if (!(event.getInstrumentIdentifier() instanceof ProjectorCapture capture) || event.getWorld() != capture.world)
             return;
-        capture.positions.add(CoordinatePacker.pack(event.getX(), event.getY(), event.getZ()));
+        long position = CoordinatePacker.pack(event.getX(), event.getY(), event.getZ());
+        // Most cells already matched during the site scan. Retain elements only for extra pieces.
+        if (capture.known.contains(position)) {
+            capture.confirmed.add(position);
+            return;
+        }
+        capture.positions.add(position);
         capture.elements.add((IStructureElement<Object>) event.getElement());
     }
 }

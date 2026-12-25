@@ -108,6 +108,10 @@ public class ProjectorSupply {
                 .getItemInventory();
     }
 
+    public boolean uses(Link other) {
+        return link != null && link.key() == other.key() && link.grid() == other.grid();
+    }
+
     public static boolean isFree(ItemStack stack) {
         return StructurePlaceLayers.of(stack.getItem()) == StructurePlaceLayers.FLUID;
     }
@@ -124,14 +128,15 @@ public class ProjectorSupply {
     public int take(ItemStack stack, int wanted) {
         int held = ProjectorOrders.takeHeld(player, stack, wanted);
         if (held > 0) return held;
-        Count network = stock(stack).network;
+        Stock stock = stock(stack);
+        Count network = stock.network;
         if (storage != null && (!network.complete || network.amount > 0)) {
             int request = partialPower() ? wanted : affordable(wanted);
             IAEItemStack found = request <= 0 ? null
                 : Platform.poweredExtraction(
                     link.power(),
                     storage,
-                    stock(stack).request(request),
+                    stock.request.setStackSize(request),
                     link.source(),
                     Actionable.MODULATE);
             int taken = found == null ? 0 : (int) found.getStackSize();

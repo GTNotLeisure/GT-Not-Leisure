@@ -16,6 +16,7 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 
 // GT's own update would walk through the whole site at once; only the machines that touch it need to know.
 public class ProjectorNeighbours {
@@ -24,17 +25,18 @@ public class ProjectorNeighbours {
     private static final Deque<ProjectorNeighbours> WAITING = new ArrayDeque<>();
 
     private final int dimension;
-    private final LongOpenHashSet changed, told = new LongOpenHashSet();
+    private final LongSet changed;
+    private final LongOpenHashSet told = new LongOpenHashSet();
     private final LongIterator positions;
 
-    private ProjectorNeighbours(int dimension, LongOpenHashSet changed) {
+    private ProjectorNeighbours(int dimension, LongSet changed) {
         this.dimension = dimension;
         this.changed = changed;
         positions = changed.iterator();
     }
 
     /** Tells the machines around these positions over the next ticks; the set must not change any more. */
-    public static void tell(int dimension, LongOpenHashSet changed) {
+    public static void tell(int dimension, LongSet changed) {
         if (!changed.isEmpty()) WAITING.add(new ProjectorNeighbours(dimension, changed));
     }
 
@@ -44,7 +46,7 @@ public class ProjectorNeighbours {
 
     public static void tick(Budget budget) {
         if (WAITING.isEmpty()) return;
-        long began = System.nanoTime(), deadline = began + budget.share();
+        long deadline = System.nanoTime() + budget.share();
         while (!WAITING.isEmpty() && System.nanoTime() < deadline) {
             boolean told = true;
             try {
@@ -54,7 +56,6 @@ public class ProjectorNeighbours {
                 if (told) WAITING.remove();
             }
         }
-        budget.spend(System.nanoTime() - began);
     }
 
     public static void clear() {

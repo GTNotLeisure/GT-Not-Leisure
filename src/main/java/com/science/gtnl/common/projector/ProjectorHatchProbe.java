@@ -42,6 +42,8 @@ public class ProjectorHatchProbe {
     private final AutoPlaceEnvironment placement;
     private final LongArrayList tierSpots = new LongArrayList();
     private final IntArrayList slotSpots = new IntArrayList();
+    private final IdentityHashMap<IStructureElement<?>, Integer> allowedFaces = new IdentityHashMap<>();
+    private int hint;
     private int spot, atX, atY, atZ;
     private Trial trial;
     private int[] ids;
@@ -89,6 +91,17 @@ public class ProjectorHatchProbe {
         passed = new IntArrayList();
         casing = null;
         tried = 0;
+        HatchElementBuilder<?> builder = builderOf(element, Collections.newSetFromMap(new IdentityHashMap<>()));
+        hint = builder == null ? 0 : builder.getHint();
+        if (builder != null && !builder.getDisallowedDirection().isEmpty()) {
+            int mask = 0;
+            // HatchElementBuilder uses ABC directions, with the vertical axis reversed before rotation.
+            for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+                if (builder.getDisallowedDirection().contains(side)) continue;
+                mask |= simulation.canonical.getWorldDirection(side.offsetY == 0 ? side : side.getOpposite()).flag;
+            }
+            if (mask != 0) allowedFaces.put(element, mask);
+        }
         // Hatch filters only accept kinds the machine still lacks, and earlier probes registered hatches with it.
         simulation.clearHatches();
         BlocksToPlace blocks;
@@ -135,6 +148,7 @@ public class ProjectorHatchProbe {
             int id = ids[tried++];
             if (trial == Trial.EMPTY) {
                 simulation.placeMachine(id, atX, atY, atZ);
+                simulation.clearHatches();
                 if (simulation.checks(element, atX, atY, atZ)) passed.add(id);
                 world.setBlockToAir(atX, atY, atZ);
             } else {
@@ -190,19 +204,22 @@ public class ProjectorHatchProbe {
             if (ProjectorMachines.allowedAt(id, spotKinds, simulation.machine)) allowed.add(id);
         }
         if (allowed.isEmpty()) return -1;
-        int hint = hintOf(element, Collections.newSetFromMap(new IdentityHashMap<>()));
         simulation.hatchSlots.add(HatchSlot.of(allowed.toIntArray(), accepted.toIntArray(), casing, hint));
         return simulation.hatchSlots.size() - 1;
     }
 
-    private static int hintOf(IStructureElement<?> element, Set<IStructureElement<?>> visited) {
-        if (!visited.add(element)) return 0;
+    public int allowedFaces(int x, int y, int z) {
+        return allowedFaces.getOrDefault(simulation.spots.at(x, y, z), -1);
+    }
+
+    private static HatchElementBuilder<?> builderOf(IStructureElement<?> element, Set<IStructureElement<?>> visited) {
+        if (!visited.add(element)) return null;
         if (element instanceof IStructureElementChain<?>chain) {
             for (IStructureElement<?> child : chain.fallbacks()) {
-                int hint = hintOf(child, visited);
-                if (hint > 0) return hint;
+                HatchElementBuilder<?> found = builderOf(child, visited);
+                if (found != null) return found;
             }
-            return 0;
+            return null;
         }
         for (Field field : element.getClass()
             .getDeclaredFields()) {
@@ -212,14 +229,14 @@ public class ProjectorHatchProbe {
             try {
                 field.setAccessible(true);
                 Object value = field.get(element);
-                if (value instanceof HatchElementBuilder<?>builder) return builder.getHint();
+                if (value instanceof HatchElementBuilder<?>builder) return builder;
                 if (value instanceof IStructureElement<?>nested) {
-                    int hint = hintOf(nested, visited);
-                    if (hint > 0) return hint;
+                    HatchElementBuilder<?> found = builderOf(nested, visited);
+                    if (found != null) return found;
                 }
             } catch (IllegalAccessException ignored) {}
         }
-        return 0;
+        return null;
     }
 
     public boolean fillHatchOnlySpots(long deadline) {

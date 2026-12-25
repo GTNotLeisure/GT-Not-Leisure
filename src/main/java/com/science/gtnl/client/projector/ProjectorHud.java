@@ -41,6 +41,7 @@ import com.cleanroommc.modularui.widget.sizer.StandardResizer;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.theme.ae2.AE2Look;
@@ -88,6 +89,34 @@ public class ProjectorHud {
     private static boolean wasHeld, moved, stale;
     private static Framebuffer picture;
     private static String change;
+    private static PanelState pictured;
+    private static int pictureRevision;
+
+    private record PanelState(ProjectorPlan plan, ProjectorStructure structure, ExtendedFacing facing, int x, int y,
+        int z, int location, int revision, boolean scanned, boolean shrunk, boolean build, boolean dismantle,
+        boolean undoArmed, boolean dismantleArmed, boolean toggle, int key) {
+
+        private static PanelState current() {
+            ProjectorCheck check = ProjectorClient.CHECK;
+            return new PanelState(
+                ProjectorClient.plan,
+                ProjectorClient.structure,
+                ProjectorClient.facing,
+                coordinate(0),
+                coordinate(1),
+                coordinate(2),
+                ProjectorClient.location,
+                check.revision,
+                check.scanned,
+                ProjectorClient.stackShrunk(),
+                canBuild(),
+                ProjectorBuildRequest.canDismantle(),
+                ProjectorBuildRequest.armed(ProjectorActionPacket.UNDO),
+                ProjectorBuildRequest.armed(ProjectorActionPacket.DISMANTLE),
+                ClientConfig.projector.toggleHud,
+                HOLD.getKeyCode());
+        }
+    }
 
     private ProjectorHud() {}
 
@@ -123,13 +152,21 @@ public class ProjectorHud {
                 hud.close();
         }
         wasHeld = held;
+        boolean visible = shown(), active = visible && mc.currentScreen == null;
         if (picture != null) {
-            stale = true;
-            if (!shown()) forgetPicture();
+            if (!visible) forgetPicture();
+            else if (!active) stale = true;
+            else {
+                PanelState state = PanelState.current();
+                if (!state.equals(pictured)) {
+                    pictured = state;
+                    pictureRevision++;
+                    stale = true;
+                }
+            }
         }
-        if (floating != null && mc.currentScreen == null && shown()) floating.onUpdate();
-        change = mc.currentScreen == null && shown() && ProjectorInput.canChangeTarget() ? ProjectorInput.changeHint()
-            : null;
+        if (floating != null && active) floating.onUpdate();
+        change = active && ProjectorInput.canChangeTarget() ? ProjectorInput.changeHint() : null;
     }
 
     @SubscribeEvent
@@ -181,7 +218,7 @@ public class ProjectorHud {
         }
     }
 
-    // Drawing the panel takes longer than drawing the projection, so it is drawn once a tick and shown as a picture.
+    // Repaint only when the panel changes. Keep the screen viewport for fractional GUI scale and MUI clipping.
     private static void showPicture(ScaledResolution resolution, float partialTicks) {
         Minecraft mc = Minecraft.getMinecraft();
         int width = mc.displayWidth, height = mc.displayHeight;
@@ -233,6 +270,7 @@ public class ProjectorHud {
     private static void forgetPicture() {
         picture.deleteFramebuffer();
         picture = null;
+        pictured = null;
     }
 
     private static void open() {
@@ -538,6 +576,7 @@ public class ProjectorHud {
 
     public static void resetFloating() {
         floating = null;
+        pictured = null;
     }
 
     private static String stackSummary() {
@@ -743,7 +782,7 @@ public class ProjectorHud {
         private final Supplier<String> build;
         private ProjectorPlan plan;
         private String text;
-        private int builtAt;
+        private int builtAt, revision;
 
         public CachedText(Supplier<String> build) {
             this.build = build;
@@ -752,7 +791,9 @@ public class ProjectorHud {
         @Override
         public String get() {
             int now = Minecraft.getMinecraft().ingameGUI.getUpdateCounter();
-            if (text == null || plan != ProjectorClient.plan || now - builtAt >= TICKS || now < builtAt) {
+            if (text == null || plan != ProjectorClient.plan || revision != pictureRevision
+                || now - builtAt >= TICKS || now < builtAt) {
+                revision = pictureRevision;
                 plan = ProjectorClient.plan;
                 builtAt = now;
                 text = build.get();

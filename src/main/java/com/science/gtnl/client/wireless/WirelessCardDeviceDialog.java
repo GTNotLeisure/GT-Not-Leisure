@@ -164,7 +164,7 @@ public class WirelessCardDeviceDialog extends Dialog<Void> {
                         .child(
                             IKey.dynamic(() -> scope)
                                 .color(owner.palette.suffix)
-                                .textAlign(Alignment.CenterLeft)
+                                .alignment(Alignment.CenterLeft)
                                 .asWidget()
                                 .widthRel(1f)
                                 .height(SCOPE_HEIGHT)))

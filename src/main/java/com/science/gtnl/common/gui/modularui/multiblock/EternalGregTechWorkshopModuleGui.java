@@ -193,7 +193,7 @@ public class EternalGregTechWorkshopModuleGui extends GTNLMultiBlockBaseGui<Eter
             return translateToLocal("gt.blockmachines.multimachine.FOG.modulestatus") + " " + color + status;
         })
             .style(EnumChatFormatting.BLACK)
-            .textAlign(Alignment.CENTER)
+            .alignment(Alignment.CENTER)
             .asWidget()
             .size(86, 16);
     }
@@ -272,7 +272,7 @@ public class EternalGregTechWorkshopModuleGui extends GTNLMultiBlockBaseGui<Eter
     private TextWidget<?> createInfoText(String langKey) {
         return IKey.lang(langKey)
             .style(EnumChatFormatting.GOLD)
-            .textAlign(Alignment.CenterLeft)
+            .alignment(Alignment.CenterLeft)
             .asWidget()
             .width(GENERAL_INFO_SIZE - 20)
             .marginBottom(8);
@@ -281,7 +281,7 @@ public class EternalGregTechWorkshopModuleGui extends GTNLMultiBlockBaseGui<Eter
     private TextWidget<?> createTableOfContentsHeader() {
         return IKey.lang("gt.blockmachines.multimachine.FOG.tableofcontents")
             .style(EnumChatFormatting.AQUA, EnumChatFormatting.BOLD)
-            .textAlign(Alignment.CenterLeft)
+            .alignment(Alignment.CenterLeft)
             .asWidget()
             .width(GENERAL_INFO_SIZE - 20)
             .marginBottom(8);
@@ -293,7 +293,7 @@ public class EternalGregTechWorkshopModuleGui extends GTNLMultiBlockBaseGui<Eter
             .overlay(
                 IKey.lang(langKey)
                     .style(EnumChatFormatting.AQUA, EnumChatFormatting.BOLD)
-                    .textAlign(Alignment.CenterLeft))
+                    .alignment(Alignment.CenterLeft))
             .disableHoverBackground()
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
             .onMousePressed(mouseButton -> {

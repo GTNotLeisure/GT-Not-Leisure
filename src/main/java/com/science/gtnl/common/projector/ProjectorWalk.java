@@ -49,18 +49,18 @@ public class ProjectorWalk {
 
         private static final int KINDS = 64, UNKNOWN = KINDS;
 
-        private final ProjectorWalk owner;
+        private final Object owner;
         private final byte[] kindAt;
         private IStructureElement<?>[] kinds;
         private int count = 1;
 
-        private Cube(ProjectorWalk owner) {
+        private Cube(Object owner) {
             this.owner = owner;
             kindAt = new byte[4096];
             kinds = new IStructureElement<?>[8];
         }
 
-        private Cube(ProjectorWalk owner, Cube other) {
+        private Cube(Object owner, Cube other) {
             this.owner = owner;
             kindAt = other.kindAt.clone();
             kinds = other.kinds.clone();
@@ -126,6 +126,8 @@ public class ProjectorWalk {
     }
 
     public Spots spots = new Spots();
+    // A shared cube needs an ownership token, never a reference to the old simulation world.
+    private final Object owner = new Object();
     private final ProjectorSimulationWorld world;
     private final Map<Place, Piece> pieces = new HashMap<>();
     private Long2ObjectOpenHashMap<Cube> standing = new Long2ObjectOpenHashMap<>(), toCopy;
@@ -176,6 +178,15 @@ public class ProjectorWalk {
     public int fittingHeight(int y) {
         if (highest - lowest > 255) return -1;
         return Math.max(y - lowest, Math.min(y, y + 255 - highest));
+    }
+
+    public <T> IStructureWalker<T> trackPlacement(IStructureWalker<T> walker) {
+        return (element, world, x, y, z, a, b, c) -> {
+            if (passes(element, x, y, z)) return true;
+            if (!visits(element, x, y, z) || !walker.visit(element, world, x, y, z, a, b, c)) return false;
+            visited(element, x, y, z, world.getBlock(x, y, z) == Blocks.air ? PlaceResult.SKIP : PlaceResult.ACCEPT);
+            return true;
+        };
     }
 
     public <T> boolean iterate(IStructureElement<T>[] all, ExtendedFacing facing, int x, int y, int z, int a, int b,
@@ -324,6 +335,10 @@ public class ProjectorWalk {
         disturbed = true;
     }
 
+    public void finishPieces() {
+        pieces.clear();
+    }
+
     public void resume(ProjectorWalk from) {
         spots = from.spots;
         borrowed = true;
@@ -375,8 +390,8 @@ public class ProjectorWalk {
     // A cube copied from an earlier walk stays shared with it until one of the two changes.
     private Cube ownCube(int x, int y, int z) {
         Cube cube = cube(x, y, z);
-        if (cube != null && cube.owner == this) return cube;
-        lastCube = cube == null ? new Cube(this) : new Cube(this, cube);
+        if (cube != null && cube.owner == owner) return cube;
+        lastCube = cube == null ? new Cube(owner) : new Cube(owner, cube);
         standing.put(ProjectorPlan.pack(x, y, z), lastCube);
         return lastCube;
     }

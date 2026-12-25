@@ -45,16 +45,16 @@ public class ProjectorBroadcast {
 
     public record Box(int minX, int minY, int minZ, int sizeX, int sizeY, int sizeZ) {
 
-        public static Box of(int[] xs, int[] ys, int[] zs) {
+        public static Box of(List<Cell> cells) {
             int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE,
                 maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-            for (int i = 0; i < xs.length; i++) {
-                minX = Math.min(minX, xs[i]);
-                minY = Math.min(minY, ys[i]);
-                minZ = Math.min(minZ, zs[i]);
-                maxX = Math.max(maxX, xs[i]);
-                maxY = Math.max(maxY, ys[i]);
-                maxZ = Math.max(maxZ, zs[i]);
+            for (Cell cell : cells) {
+                minX = Math.min(minX, cell.x());
+                minY = Math.min(minY, cell.y());
+                minZ = Math.min(minZ, cell.z());
+                maxX = Math.max(maxX, cell.x());
+                maxY = Math.max(maxY, cell.y());
+                maxZ = Math.max(maxZ, cell.z());
             }
             return new Box(minX, minY, minZ, maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1);
         }
@@ -114,6 +114,7 @@ public class ProjectorBroadcast {
 
         public static Show of(StructureAnimationStyle style, List<Cell> cells, Box box, Viewpoint viewpoint,
             int originX, int originY, int originZ, int facing, boolean reversed) {
+            if (cells.size() > StructureAnimationStartPacket.MAX_CELLS) return null;
             Kinds kinds = kindsOf(cells, box);
             if (kinds == null) return null;
             int[][] coordinates = coordinates(cells);

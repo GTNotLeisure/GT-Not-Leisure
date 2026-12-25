@@ -34,6 +34,7 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.projector.ProjectorNetwork.Connection;
 import com.science.gtnl.common.projector.ProjectorNetwork.Link;
+import com.science.gtnl.common.projector.ProjectorServer.Budget;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.wireless.WirelessCardInventory;
 import com.science.gtnl.utils.ECraftingCPUCluster;
@@ -58,6 +59,7 @@ import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.events.MENetworkCraftingPatternChange;
 import appeng.api.networking.security.BaseActionSource;
 import appeng.api.networking.security.IActionHost;
+import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.MachineSource;
 import appeng.api.networking.security.PlayerSource;
 import appeng.api.storage.data.IAEItemStack;
@@ -73,6 +75,7 @@ import appeng.crafting.v2.resolvers.CraftableItemResolver.CraftFromPatternTask;
 import appeng.helpers.PatternHelper;
 import appeng.me.cache.CraftingGridCache;
 import appeng.util.Platform;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 
 // The pattern takes everything a build lacks as its input, so a whole structure needs one crafting CPU.
@@ -135,12 +138,16 @@ public class ProjectorOrders {
         private static final WeakReference<ICraftingCPU> NO_CPU = new WeakReference<>(null);
 
         private final UUID owner;
+        private int playerId;
         private final long key;
         private final int location;
         private final ProjectorPlan plan;
         private final List<ItemStack> targets = new ArrayList<>();
         // Taken out of the network and not back in it yet: these must survive every way an order can end.
+        private final List<ItemStack> missingInputs = new ArrayList<>();
+        private int nextTarget;
         private final ArrayDeque<ItemStack> returning = new ArrayDeque<>();
+        private Int2IntOpenHashMap heldCounts;
         private final IntOpenHashSet handed = new IntOpenHashSet();
         private final List<IChatComponent> notes = new ArrayList<>();
         private Phase phase = Phase.PLANNED;
@@ -158,8 +165,9 @@ public class ProjectorOrders {
         private WeakReference<ICraftingCPU> cpu = NO_CPU;
         private boolean away, networkFailed, queued, feeding;
 
-        private Order(UUID owner, long key, int location, ProjectorPlan plan, boolean build) {
-            this.owner = owner;
+        private Order(EntityPlayerMP player, long key, int location, ProjectorPlan plan, boolean build) {
+            owner = player.getUniqueID();
+            playerId = AEApi.instance().registries().players().getID(player);
             this.key = key;
             this.location = location;
             this.plan = plan;
@@ -168,6 +176,7 @@ public class ProjectorOrders {
 
         private Order(NBTTagCompound tag) {
             owner = UUID.fromString(tag.getString("Owner"));
+            playerId = tag.hasKey("PlayerId") ? tag.getInteger("PlayerId") : -1;
             key = tag.getLong("Network");
             location = tag.getInteger("Location");
             plan = new ProjectorPlan();
@@ -204,6 +213,7 @@ public class ProjectorOrders {
         private NBTTagCompound write() {
             NBTTagCompound tag = new NBTTagCompound();
             tag.setString("Owner", owner.toString());
+            tag.setInteger("PlayerId", playerId);
             tag.setLong("Network", key);
             tag.setInteger("Location", location);
             tag.setTag("Plan", plan.writeToNBT());
@@ -260,19 +270,34 @@ public class ProjectorOrders {
             else if (notes.size() < MAX_NOTES) notes.add(line);
         }
 
-        private void tick(long now) {
+        private void tick(long now, long workUntil) {
             EntityPlayerMP player = ProjectorServer.playerOf(owner);
             if (player != null && !notes.isEmpty()) {
                 for (IChatComponent note : notes) player.addChatMessage(note);
                 notes.clear();
                 save();
             }
+            if (playerId < 0 && player != null) {
+                playerId = AEApi.instance().registries().players().getID(player);
+                save();
+            }
             IGridNode node = getActionableNode();
             IGrid grid = node == null ? null : node.getGrid();
             if (joined == null || grid != joined.get()) join(grid, now);
-            if (!holding() && !returning.isEmpty() && now >= nextReturn) giveBack(grid, player, now);
+            ISecurityGrid security = security(node, grid);
+            if (active()) {
+                if (security == null || player == null && playerId < 0) {
+                    if (now > deadline) stop("order_lost");
+                    return;
+                }
+                if (!permitted(security, player)) stop(ProjectorNetwork.NO_PERMISSION);
+            }
+            if (!holding() && !returning.isEmpty() && now >= nextReturn) {
+                boolean canReturn = security != null && allows(security, player, SecurityPermissions.INJECT);
+                giveBack(canReturn ? grid : null, player, now, workUntil);
+            }
             switch (phase) {
-                case PLANNED -> calculate(grid, node, player, now);
+                case PLANNED -> calculate(grid, node, player, now, workUntil);
                 case CALCULATING -> collect(player, now);
                 case WAITING -> submit(grid, player, now);
                 case CRAFTING -> watch(grid, node, player, now);
@@ -280,6 +305,24 @@ public class ProjectorOrders {
                 case DONE -> complete(player, now);
                 case CLOSED -> {}
             }
+        }
+
+        // SecurityCache temporarily grants every permission during network startup and power loss.
+        private static ISecurityGrid security(IGridNode node, IGrid grid) {
+            if (grid == null || !node.isActive()) return null;
+            ISecurityGrid security = grid.getCache(ISecurityGrid.class);
+            return security.isAvailable() ? security : null;
+        }
+
+        private boolean allows(ISecurityGrid security, EntityPlayerMP player, SecurityPermissions permission) {
+            return player != null ? security.hasPermission(player, permission)
+                : playerId >= 0 && security.hasPermission(playerId, permission);
+        }
+
+        private boolean permitted(ISecurityGrid security, EntityPlayerMP player) {
+            return allows(security, player, SecurityPermissions.CRAFT)
+                && allows(security, player, SecurityPermissions.EXTRACT)
+                && allows(security, player, SecurityPermissions.INJECT);
         }
 
         private void join(IGrid grid, long now) {
@@ -304,12 +347,16 @@ public class ProjectorOrders {
         }
 
         private int held(int kind) {
-            int amount = 0;
-            for (ItemStack stack : returning) if (Choice.idOf(stack) == kind) amount += stack.stackSize;
-            return amount;
+            if (returning.isEmpty()) return 0;
+            if (heldCounts == null) {
+                heldCounts = new Int2IntOpenHashMap();
+                for (ItemStack stack : returning) heldCounts.addTo(Choice.idOf(stack), stack.stackSize);
+            }
+            return heldCounts.get(kind);
         }
 
         private int takeHeld(int kind, int wanted) {
+            if (held(kind) == 0) return 0;
             int taken = 0;
             Iterator<ItemStack> stacks = returning.iterator();
             while (taken < wanted && stacks.hasNext()) {
@@ -320,11 +367,16 @@ public class ProjectorOrders {
                 stack.stackSize -= part;
                 if (stack.stackSize <= 0) stacks.remove();
             }
-            if (taken > 0) save();
+            if (taken > 0) {
+                heldCounts.addTo(kind, -taken);
+                save();
+            }
             return taken;
         }
 
         private void dropJob() {
+            nextTarget = 0;
+            missingInputs.clear();
             if (calculation != null) calculation.cancel(true);
             calculation = null;
             job = null;
@@ -350,22 +402,19 @@ public class ProjectorOrders {
             save();
         }
 
-        private void calculate(IGrid grid, IGridNode node, EntityPlayerMP player, long now) {
+        private void calculate(IGrid grid, IGridNode node, EntityPlayerMP player, long now, long workUntil) {
             if (now < nextTry) return;
-            if (grid == null || !node.isActive()) {
-                if (now > deadline) stop("order_lost");
-                return;
-            }
             BaseActionSource source = source(player);
             if (pattern == null) {
-                List<ItemStack> inputs = shortOf(grid, source);
-                if (inputs.isEmpty() || plans >= MAX_PLANS) {
-                    partial |= !inputs.isEmpty();
+                if (!checkTargets(grid, source, workUntil)) return;
+                if (missingInputs.isEmpty() || plans >= MAX_PLANS) {
+                    partial |= !missingInputs.isEmpty();
                     finish(now);
                     return;
                 }
                 plans++;
-                encode(inputs);
+                encode(missingInputs);
+                missingInputs.clear();
                 published = NOWHERE;
             }
             if (!publish(grid, node, now)) {
@@ -395,20 +444,22 @@ public class ProjectorOrders {
         }
 
         // What was just handed over but cannot be taken out again must not be crafted once more.
-        private List<ItemStack> shortOf(IGrid grid, BaseActionSource source) {
-            List<ItemStack> inputs = new ArrayList<>();
-            Iterator<ItemStack> iterator = targets.iterator();
-            while (iterator.hasNext()) {
-                ItemStack target = iterator.next();
+        private boolean checkTargets(IGrid grid, BaseActionSource source, long deadline) {
+            while (nextTarget < targets.size()) {
+                ItemStack target = targets.get(nextTarget++);
                 int kind = Choice.idOf(target);
-                if (held(kind) + ProjectorNetwork.stored(grid, source, target) >= target.stackSize) continue;
-                if (handed.contains(kind)) {
-                    iterator.remove();
-                    partial = true;
-                } else inputs.add(target);
+                int remaining = target.stackSize - held(kind);
+                if (remaining > 0 && ProjectorNetwork.stored(grid, source, target) < remaining) {
+                    if (handed.contains(kind)) {
+                        targets.remove(--nextTarget);
+                        partial = true;
+                    } else missingInputs.add(target);
+                }
+                if (nextTarget < targets.size() && System.nanoTime() >= deadline) return false;
             }
+            nextTarget = 0;
             handed.clear();
-            return inputs;
+            return true;
         }
 
         // AE covers a pattern input from storage before it crafts any, so every input is the whole amount needed.
@@ -639,7 +690,8 @@ public class ProjectorOrders {
             else replan(now, 0);
         }
 
-        private void giveBack(IGrid grid, EntityPlayerMP player, long now) {
+        private void giveBack(IGrid grid, EntityPlayerMP player, long now, long workUntil) {
+            heldCounts = null;
             nextReturn = now + RETURN_SLOW_TICKS;
             boolean moved = false;
             if (grid != null && !networkFailed) {
@@ -651,6 +703,7 @@ public class ProjectorOrders {
                     returning.pollFirst();
                     if (rest != null) returning.addLast(rest);
                     moved |= rest == null || rest.stackSize < before;
+                    if (System.nanoTime() >= workUntil) break;
                 }
             }
             save();
@@ -795,11 +848,17 @@ public class ProjectorOrders {
 
         @Override
         public boolean pushPattern(ICraftingPatternDetails details, InventoryCrafting table) {
-            if (phase != Phase.CRAFTING || !pattern.equals(details)) return false;
+            if (phase != Phase.CRAFTING || joined == null || !pattern.equals(details)) return false;
+            IGridNode node = getActionableNode();
+            IGrid grid = joined.get();
+            if (node == null || node.getGrid() != grid) return false;
+            ISecurityGrid security = security(node, grid);
+            if (security == null || !permitted(security, ProjectorServer.playerOf(owner))) return false;
             for (int slot = 0; slot < table.getSizeInventory(); slot++) {
                 ItemStack stack = table.getStackInSlot(slot);
                 if (stack == null || stack.stackSize <= 0) continue;
                 returning.addLast(stack);
+                heldCounts = null;
                 handed.add(Choice.idOf(stack));
             }
             phase = Phase.RETURNING;
@@ -897,88 +956,105 @@ public class ProjectorOrders {
         return order == null || !order.feeding ? 0 : order.takeHeld(Choice.idOf(stack), wanted);
     }
 
-    public static boolean place(EntityPlayerMP owner, int location, ItemStack projector, ProjectorPlan plan,
-        List<ItemStack> needs, boolean build) {
-        Saved saved = data();
-        if (saved == null) return false;
-        UUID id = owner.getUniqueID();
-        Order last = saved.orders.get(id);
-        if (last != null && last.active()) {
-            boolean same = last.matches(plan);
-            if (same && build && !last.build) {
-                last.build = true;
-                save();
-            }
-            ProjectorServer.refuse(owner, same ? last.build ? "order_active_build" : "order_active" : "order_other");
-            // Half a machine would use up what the running order counts on.
-            return same || build;
-        }
-        Connection connection = ProjectorNetwork.connect(
-            owner,
-            projector,
-            SecurityPermissions.CRAFT,
-            SecurityPermissions.EXTRACT,
-            SecurityPermissions.INJECT);
-        Link link = connection.link();
-        if (link == null) {
-            if (!build || !ProjectorNetwork.NOT_LINKED.equals(connection.errorKey()))
-                ProjectorServer.refuse(owner, connection.errorKey());
-            return false;
-        }
-        Order order = new Order(
-            id,
-            link.key(),
-            location == 0 ? owner.inventory.currentItem + 1 : location,
-            plan.copy(),
-            build);
-        List<ItemStack> skipped = new ArrayList<>();
-        int kinds = choose(owner, link, needs, order.targets, skipped);
-        if (!skipped.isEmpty()) {
-            ProjectorServer.refuse(owner, "order_skipped", skipped.size());
-            if (!build) list(owner, skipped);
-        }
-        if (kinds == 0) {
-            // A build only comes here when it is short of something, so the terminal could not pay for taking it out.
-            if (skipped.isEmpty()) ProjectorServer.refuse(owner, build ? "terminal_low" : "craft_nothing_missing");
-            return false;
-        }
-        if (last != null) {
-            order.returning.addAll(last.returning);
-            order.notes.addAll(last.notes);
-        }
-        saved.orders.put(id, order);
-        save();
-        ProjectorServer.refuse(owner, build ? "ordered" : "order_planned", kinds);
-        return true;
-    }
+    public static class Request {
 
-    // AE uses up what the network holds before it crafts, so only what the player carries is taken off.
-    private static int choose(EntityPlayerMP owner, Link link, List<ItemStack> needs, List<ItemStack> targets,
-        List<ItemStack> skipped) {
-        ProjectorSupply supply = new ProjectorSupply(owner, link);
-        ICraftingGrid crafting = link.grid()
-            .getCache(ICraftingGrid.class);
-        int kinds = 0;
-        for (ItemStack need : needs) {
-            if (ProjectorSupply.isFree(need)) continue;
+        private final int location;
+        private final ItemStack projector;
+        private final ProjectorPlan plan;
+        private final List<ItemStack> needs, skipped = new ArrayList<>();
+        private final boolean build;
+        private int cursor, kinds;
+        private Order order;
+        private boolean accepted;
+
+        public Request(int location, ItemStack projector, ProjectorPlan plan, List<ItemStack> needs, boolean build) {
+            this.location = location;
+            this.projector = projector;
+            this.plan = plan;
+            this.needs = needs;
+            this.build = build;
+        }
+
+        public boolean accepted() {
+            return accepted;
+        }
+
+        // Check the link on each tick. Only a supply acquired in this same tick may be reused.
+        public boolean advance(EntityPlayerMP owner, ProjectorSupply supply, long deadline) {
+            Saved saved = data();
+            if (saved == null) return true;
+            UUID id = owner.getUniqueID();
+            Order last = saved.orders.get(id);
+            if (last != null && last.active()) {
+                boolean same = last.matches(plan);
+                if (same && build && !last.build) {
+                    last.build = true;
+                    save();
+                }
+                ProjectorServer.refuse(owner, same ? last.build ? "order_active_build" : "order_active" : "order_other");
+                // Half a machine would use up what the running order counts on.
+                accepted = same || build;
+                return true;
+            }
+            Connection connection = ProjectorNetwork.connect(
+                owner,
+                projector,
+                SecurityPermissions.CRAFT,
+                SecurityPermissions.EXTRACT,
+                SecurityPermissions.INJECT);
+            Link link = connection.link();
+            if (link == null) {
+                if (!build || !ProjectorNetwork.NOT_LINKED.equals(connection.errorKey()))
+                    ProjectorServer.refuse(owner, connection.errorKey());
+                return true;
+            }
+            if (order == null) order = new Order(owner, link.key(), location, plan.copy(), build);
+            if (order.key != link.key()) {
+                ProjectorServer.refuse(owner, "order_lost");
+                return true;
+            }
+            if (supply == null || !supply.uses(link)) supply = new ProjectorSupply(owner, link);
+            ICraftingGrid crafting = link.grid().getCache(ICraftingGrid.class);
+            while (cursor < needs.size()) {
+                choose(owner, supply, crafting, needs.get(cursor++));
+                if (cursor < needs.size() && System.nanoTime() >= deadline) return false;
+            }
+            if (!skipped.isEmpty()) {
+                ProjectorServer.refuse(owner, "order_skipped", skipped.size());
+                if (!build) list(owner, skipped);
+            }
+            if (kinds == 0) {
+                if (skipped.isEmpty()) ProjectorServer.refuse(owner, build ? "terminal_low" : "craft_nothing_missing");
+                return true;
+            }
+            if (last != null) {
+                order.returning.addAll(last.returning);
+                order.notes.addAll(last.notes);
+            }
+            saved.orders.put(id, order);
+            accepted = true;
+            save();
+            ProjectorServer.refuse(owner, build ? "ordered" : "order_planned", kinds);
+            return true;
+        }
+
+        // AE consumes what the network holds before it crafts, so only subtract what the player carries.
+        private void choose(EntityPlayerMP owner, ProjectorSupply supply, ICraftingGrid crafting, ItemStack need) {
+            if (ProjectorSupply.isFree(need)) return;
             int wanted = need.stackSize - supply.carried(need, need.stackSize);
-            if (wanted <= 0) continue;
+            if (wanted <= 0) return;
             int stored = (int) Math.min(wanted, supply.stored(need, wanted));
             ItemStack target = ProjectorBlocks.single(need, wanted);
             if (stored < wanted) {
-                IAEItemStack probe = AEApi.instance()
-                    .storage()
-                    .createItemStack(target);
-                if (crafting.getCraftingFor(probe, null, -1, owner.worldObj)
-                    .isEmpty() && !crafting.canEmitFor(probe)) {
+                IAEItemStack probe = AEApi.instance().storage().createItemStack(target);
+                if (crafting.getCraftingFor(probe, null, -1, owner.worldObj).isEmpty() && !crafting.canEmitFor(probe)) {
                     skipped.add(ProjectorBlocks.single(need, wanted - stored));
-                    continue;
+                    return;
                 }
                 kinds++;
             }
-            targets.add(target);
+            order.targets.add(target);
         }
-        return kinds;
     }
 
     private static void list(EntityPlayerMP player, List<ItemStack> stacks) {
@@ -1002,7 +1078,12 @@ public class ProjectorOrders {
         for (Order order : data.orders.values()) order.provide(grid, helper);
     }
 
-    public static void tick() {
+    public static int running() {
+        // Load saved orders inside the guarded tick, including after a server restart.
+        return data == null ? 1 : data.orders.size();
+    }
+
+    public static void tick(Budget budget) {
         Saved saved = data();
         if (saved == null || saved.orders.isEmpty()) return;
         World overworld = DimensionManager.getWorld(0);
@@ -1011,8 +1092,10 @@ public class ProjectorOrders {
         // A finished order may start a build, which can place or cancel orders.
         for (Order order : saved.orders.values()
             .toArray(new Order[0])) {
+            long share = budget.share();
+            if (share <= 0) continue;
             try {
-                order.tick(now);
+                order.tick(now, System.nanoTime() + share);
             } catch (RuntimeException e) {
                 ScienceNotLeisure.LOG.warn("Projector order of {} failed", order.owner, e);
                 order.networkFailed = true;

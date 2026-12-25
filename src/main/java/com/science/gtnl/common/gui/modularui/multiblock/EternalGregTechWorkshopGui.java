@@ -579,7 +579,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
     private TextWidget<?> createInfoText(String langKey) {
         return IKey.lang(langKey)
             .style(EnumChatFormatting.GOLD)
-            .textAlign(Alignment.CenterLeft)
+            .alignment(Alignment.CenterLeft)
             .asWidget()
             .width(GENERAL_INFO_SIZE - 20)
             .marginBottom(8);
@@ -588,7 +588,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
     private TextWidget<?> createTableOfContentsHeader() {
         return IKey.lang("gt.blockmachines.multimachine.FOG.tableofcontents")
             .style(EnumChatFormatting.AQUA, EnumChatFormatting.BOLD)
-            .textAlign(Alignment.CenterLeft)
+            .alignment(Alignment.CenterLeft)
             .asWidget()
             .width(GENERAL_INFO_SIZE - 20)
             .marginBottom(8);
@@ -600,7 +600,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
             .overlay(
                 IKey.lang(langKey)
                     .style(EnumChatFormatting.AQUA, EnumChatFormatting.BOLD)
-                    .textAlign(Alignment.CenterLeft))
+                    .alignment(Alignment.CenterLeft))
             .disableHoverBackground()
             .clickSound(ForgeOfGodsGuiUtil.getButtonSound())
             .onMousePressed(mouseButton -> {
@@ -646,7 +646,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
             .size(FUEL_PANEL_WIDTH, FUEL_PANEL_HEIGHT)
             .child(
                 IKey.lang("gt.blockmachines.multimachine.FOG.fuelconsumption")
-                    .textAlign(Alignment.CENTER)
+                    .alignment(Alignment.CENTER)
                     .asWidget()
                     .width(FUEL_PANEL_WIDTH - 4)
                     .marginTop(5))
@@ -662,20 +662,20 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
                     .marginTop(3))
             .child(
                 IKey.lang("gt.blockmachines.multimachine.FOG.fueltype")
-                    .textAlign(Alignment.CENTER)
+                    .alignment(Alignment.CENTER)
                     .asWidget()
                     .width(FUEL_PANEL_WIDTH - 4)
                     .marginTop(5))
             .child(fuelRow)
             .child(
                 IKey.lang("gt.blockmachines.multimachine.FOG.fuelusage")
-                    .textAlign(Alignment.CENTER)
+                    .alignment(Alignment.CENTER)
                     .asWidget()
                     .width(FUEL_PANEL_WIDTH - 4)
                     .marginTop(5))
             .child(
                 IKey.dynamic(() -> fuelConsumptionSyncer.getLongValue() + " L/5s")
-                    .textAlign(Alignment.CENTER)
+                    .alignment(Alignment.CENTER)
                     .asWidget()
                     .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_GRAY)
                     .width(FUEL_PANEL_WIDTH - 4)
@@ -751,7 +751,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
     private TextWidget<?> createStatisticsHeader() {
         return IKey.lang("fog.button.statistics.tooltip")
             .style(EnumChatFormatting.DARK_GRAY, EnumChatFormatting.BOLD)
-            .textAlign(Alignment.CENTER)
+            .alignment(Alignment.CENTER)
             .asWidget()
             .fullWidth();
     }
@@ -759,7 +759,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
     private TextWidget<?> createStatisticsRow(String labelKey, Supplier<String> valueSupplier) {
         return IKey.dynamic(() -> translateToLocal(labelKey) + ": " + EnumChatFormatting.GRAY + valueSupplier.get())
             .style(EnumChatFormatting.DARK_GRAY)
-            .textAlign(Alignment.CenterLeft)
+            .alignment(Alignment.CenterLeft)
             .asWidget()
             .fullWidth();
     }
@@ -838,7 +838,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
             .child(
                 IKey.lang(getMilestoneTitleKey(milestoneId))
                     .style(EnumChatFormatting.GOLD)
-                    .textAlign(Alignment.CENTER)
+                    .alignment(Alignment.CENTER)
                     .asWidget()
                     .pos(titleX, titleY)
                     .size(milestoneId == 1 || milestoneId == 3 ? 60 : 50, 30));
@@ -953,7 +953,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
             .findSyncHandler(CURRENT_MILESTONE_SYNC_KEY, IntSyncValue.class);
         return IKey.dynamic(() -> translateToLocal(getMilestoneNameKey(currentMilestoneSyncer.getIntValue())))
             .style(EnumChatFormatting.GOLD)
-            .textAlign(Alignment.CENTER)
+            .alignment(Alignment.CENTER)
             .asWidget()
             .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
             .marginBottom(6);
@@ -961,7 +961,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
 
     private TextWidget<?> createIndividualMilestoneText(Supplier<String> textSupplier) {
         return IKey.dynamic(textSupplier)
-            .textAlign(Alignment.CENTER)
+            .alignment(Alignment.CENTER)
             .scale(0.7f)
             .asWidget()
             .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
@@ -1317,7 +1317,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
                 IKey.str(upgrade.getShortNameText())
                     .style(EnumChatFormatting.GOLD)
                     .scale(0.8f)
-                    .textAlign(Alignment.CENTER))
+                    .alignment(Alignment.CENTER))
             .syncHandler(new InteractionSyncHandler().setOnMousePressed(mouseData -> {
                 if (mouseData.mouseButton == 0) {
                     upgradeSyncer.setValue(upgrade, true, true);
@@ -1364,7 +1364,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
                             () -> secretSyncer.getBoolValue() ? IKey.lang("fog.upgrade.tt.short.secret")
                                 .style(EnumChatFormatting.GOLD)
                                 .scale(0.8f)
-                                .textAlign(Alignment.CENTER) : IDrawable.EMPTY))
+                                .alignment(Alignment.CENTER) : IDrawable.EMPTY))
                     .onMousePressed(mouseButton -> {
                         secretSyncer.setBoolValue(!secretSyncer.getBoolValue(), true, true);
                         return true;
@@ -1391,7 +1391,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
             }))
                 .overlay(
                     IKey.lang("fog.debug.resetbutton.text")
-                        .textAlign(Alignment.CENTER)
+                        .alignment(Alignment.CENTER)
                         .scale(0.57f))
                 .size(40, 15)
                 .tooltip(tooltip -> tooltip.addLine(translateToLocal("fog.debug.resetbutton.tooltip")))
@@ -1411,7 +1411,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
             }))
                 .overlay(
                     IKey.lang("fog.debug.unlockall.text")
-                        .textAlign(Alignment.CENTER)
+                        .alignment(Alignment.CENTER)
                         .scale(0.57f))
                 .size(40, 15)
                 .tooltip(tooltip -> tooltip.addLine(translateToLocal("fog.debug.unlockall.text")))
@@ -1469,12 +1469,12 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
                 .child(
                     IKey.str(upgrade.getNameText())
                         .style(EnumChatFormatting.GOLD)
-                        .textAlign(Alignment.CENTER)
+                        .alignment(Alignment.CENTER)
                         .asWidget())
                 .child(
                     IKey.str(upgrade.getBodyText())
                         .style(EnumChatFormatting.WHITE)
-                        .textAlign(Alignment.CENTER)
+                        .alignment(Alignment.CENTER)
                         .asWidget()
                         .height(upgrade.getLoreYPos() - 30)
                         .marginTop(7))
@@ -1482,7 +1482,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
                     IKey.str(upgrade.getLoreText())
                         .style(EnumChatFormatting.ITALIC)
                         .color(ColorUtils.workshopTextSilver.getColor())
-                        .textAlign(Alignment.CENTER)
+                        .alignment(Alignment.CENTER)
                         .asWidget()
                         .height((int) (height * 0.9) - upgrade.getLoreYPos())
                         .marginTop(5))
@@ -1501,7 +1501,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
                     () -> translateToLocal("gt.blockmachines.multimachine.FOG.shardcost") + " "
                         + EnumChatFormatting.BLUE
                         + upgrade.getShardCost())
-                    .textAlign(Alignment.CENTER)
+                    .alignment(Alignment.CENTER)
                     .scale(0.7f)
                     .color(ColorUtils.workshopTextGray.getColor())
                     .asWidget()
@@ -1515,7 +1515,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
                     + color
                     + getFormatter(syncManager).format(shards);
             })
-                .textAlign(Alignment.CENTER)
+                .alignment(Alignment.CENTER)
                 .scale(0.7f)
                 .color(ColorUtils.workshopTextGray.getColor())
                 .asWidget()
@@ -1571,10 +1571,10 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
             .overlay(
                 new DynamicDrawable(
                     () -> isUpgradeActive(syncManager, upgrade) ? IKey.lang("fog.upgrade.respec")
-                        .textAlign(Alignment.CENTER)
+                        .alignment(Alignment.CENTER)
                         .scale(0.7f)
                         : IKey.lang("fog.upgrade.confirm")
-                            .textAlign(Alignment.CENTER)
+                            .alignment(Alignment.CENTER)
                             .scale(0.7f)))
             .syncHandler(new InteractionSyncHandler().setOnMousePressed(mouseData -> {
                 if (multiblock.isUpgradeActiveForGui(upgrade)) {
@@ -1616,7 +1616,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
         panel.child(
             IKey.lang("gt.blockmachines.multimachine.FOG.payUpgradeCosts")
                 .style(EnumChatFormatting.DARK_GRAY)
-                .textAlign(Alignment.CENTER)
+                .alignment(Alignment.CENTER)
                 .asWidget()
                 .horizontalCenter()
                 .marginTop(5));
@@ -1677,7 +1677,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
                 .setEnabledIf(widget -> hasExtraCost(syncManager, index)))
             .child(
                 IKey.dynamic(() -> getRemainingExtraCostText(syncManager, index))
-                    .textAlign(Alignment.CENTER)
+                    .alignment(Alignment.CENTER)
                     .scale(0.8f)
                     .asWidget()
                     .widgetTheme(GTWidgetThemes.DISPLAY_TEXT_WHITE)
@@ -1705,7 +1705,7 @@ public class EternalGregTechWorkshopGui extends GTNLMultiBlockBaseGui<EternalGre
         return new ButtonWidget<>().overlay(
             IKey.lang("gt.blockmachines.multimachine.FOG.consumeUpgradeMats")
                 .style(EnumChatFormatting.DARK_GRAY)
-                .textAlign(Alignment.CENTER)
+                .alignment(Alignment.CENTER)
                 .scale(0.75f))
             .disableHoverBackground()
             .disableHoverOverlay()
