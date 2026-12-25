@@ -197,7 +197,12 @@ public class ProjectorLight {
 
     public static void tick(Budget budget) {
         if (WORLDS.isEmpty()) return;
-        long began = System.nanoTime(), deadline = began + (running() > 0 ? budget.share() : 0);
+        long began = System.nanoTime();
+        advanceWorlds(began + (running() > 0 ? budget.share() : 0));
+        budget.spend(System.nanoTime() - began);
+    }
+
+    private static void advanceWorlds(long deadline) {
         Iterator<Map.Entry<Integer, ProjectorLight>> worlds = WORLDS.entrySet()
             .iterator();
         while (worlds.hasNext()) {
@@ -212,7 +217,6 @@ public class ProjectorLight {
             light.advance(world, deadline);
             if (light.tiles.isEmpty() && light.unsent.isEmpty()) worlds.remove();
         }
-        budget.spend(System.nanoTime() - began);
     }
 
     private void advance(World world, long deadline) {
@@ -303,17 +307,16 @@ public class ProjectorLight {
 
     // Must run before the last save, as nothing else would ever correct this light.
     public static void stopping() {
-        for (Map.Entry<Integer, ProjectorLight> entry : WORLDS.entrySet()) {
-            World world = DimensionManager.getWorld(entry.getKey());
-            ProjectorLight light = entry.getValue();
-            while (world != null && !light.tiles.isEmpty()) {
-                for (Tile tile : light.tiles.values()) {
-                    tile.wanted = tile.dirty != 0;
-                    if (tile.work != null) tile.work.exceptionally(e -> null)
-                        .join();
-                }
-                light.advance(world, Long.MAX_VALUE);
+        // Why: all worlds share the places for work, so finishing one world alone could wait for another one for ever.
+        while (WORLDS.values()
+            .stream()
+            .anyMatch(light -> !light.tiles.isEmpty())) {
+            for (ProjectorLight light : WORLDS.values()) for (Tile tile : light.tiles.values()) {
+                tile.wanted = tile.dirty != 0;
+                if (tile.work != null) tile.work.exceptionally(e -> null)
+                    .join();
             }
+            advanceWorlds(Long.MAX_VALUE);
         }
         WORLDS.clear();
         working = 0;
