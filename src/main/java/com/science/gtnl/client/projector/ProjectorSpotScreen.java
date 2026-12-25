@@ -82,19 +82,19 @@ public class ProjectorSpotScreen extends ModularScreen {
         title(panel, inner, StatCollector.translateToLocal(LANG + "hatch"), hatches.placeLine(), "close");
         int headTop = TOP + LINE + 4, top = headTop + HEADER + 2;
         panel.child(
-            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_kind")).alignment(Alignment.CenterLeft)
+            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_kind")).textAlign(Alignment.CenterLeft)
                 .pos(PAD + 2, headTop)
                 .size(kinds - 2, HEADER));
         panel.child(
-            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_variant")).alignment(Alignment.CenterLeft)
+            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_variant")).textAlign(Alignment.CenterLeft)
                 .pos(PAD + kinds + GAP + 2, headTop)
                 .size(models - 2, HEADER));
         panel.child(
-            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_level")).alignment(Alignment.CenterLeft)
+            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_level")).textAlign(Alignment.CenterLeft)
                 .pos(PAD + kinds + GAP + models + GAP + 2, headTop)
                 .size(tiers - 2, HEADER));
         panel.child(
-            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_amperes")).alignment(Alignment.CenterLeft)
+            muted(StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_amperes")).textAlign(Alignment.CenterLeft)
                 .pos(PAD + kinds + GAP + models + GAP + tiers + GAP + 2, headTop)
                 .size(amperes - 2, HEADER));
         Runnable confirmAction = () -> confirm(panel);
@@ -122,7 +122,7 @@ public class ProjectorSpotScreen extends ModularScreen {
                 .size(leftFooterWidth, ROW)
                 .setEnabledIf(w -> !hatches.channelCasing()));
         panel.child(
-            muted(StatCollector.translateToLocal(LANG + "channel_casing")).alignment(Alignment.CenterLeft)
+            muted(StatCollector.translateToLocal(LANG + "channel_casing")).textAlign(Alignment.CenterLeft)
                 .pos(PAD + ListRow.TEXT_INSET, bottom)
                 .size(leftFooterWidth - ListRow.TEXT_INSET, ROW)
                 .setEnabledIf(w -> hatches.channelCasing()));
@@ -350,14 +350,14 @@ public class ProjectorSpotScreen extends ModularScreen {
                 .child(
                     IKey.str(main)
                         .asWidget()
-                        .alignment(Alignment.CenterLeft)
+                        .textAlign(Alignment.CenterLeft)
                         .height(LINE))
                 .child(
-                    muted(detail).alignment(Alignment.CenterLeft)
+                    muted(detail).textAlign(Alignment.CenterLeft)
                         .expanded()
                         .height(LINE))
                 .child(
-                    muted(StatCollector.translateToLocal(LANG + keys)).alignment(Alignment.CenterRight)
+                    muted(StatCollector.translateToLocal(LANG + keys)).textAlign(Alignment.CenterRight)
                         .height(LINE)));
     }
 

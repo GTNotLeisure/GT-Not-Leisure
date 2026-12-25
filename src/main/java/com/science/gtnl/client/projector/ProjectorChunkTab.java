@@ -98,7 +98,7 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
             .control(
                 IKey.dynamic(value)
                     .asWidget()
-                    .alignment(Alignment.CenterRight),
+                    .textAlign(Alignment.CenterRight),
                 VALUE_WIDTH,
                 SMALL);
     }

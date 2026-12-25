@@ -38,7 +38,7 @@ public class YogTerminalWheelScreen extends WheelScreen {
         this.id = token.id();
         below(
             IKey.dynamic(this::detail)
-                .alignment(Alignment.Center)
+                .textAlign(Alignment.Center)
                 .asWidget()
                 .size(DETAIL_WIDTH, DETAIL_HEIGHT),
             DETAIL_GAP);

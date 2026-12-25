@@ -249,7 +249,7 @@ public class NacReplyWidget extends RichTextWidget {
     }
 
     private void build(RichText rich) {
-        rich.alignment(Alignment.TopLeft)
+        rich.textAlign(Alignment.TopLeft)
             .textColor(0xff43d4d5);
         if (scanned) {
             rich.add(new Disclosure("activity.read", readExpanded, () -> readExpanded = !readExpanded))

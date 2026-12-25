@@ -251,7 +251,7 @@ public class ProjectorGui extends ModularPanel {
                 IKey.dynamic(this::summaryLine)
                     .asWidget()
                     .color(muted)
-                    .alignment(Alignment.CenterLeft)
+                    .textAlign(Alignment.CenterLeft)
                     .expanded()
                     .height(LINE));
     }
@@ -320,7 +320,7 @@ public class ProjectorGui extends ModularPanel {
                     .child(
                         IKey.dynamic(this::pageTitle)
                             .asWidget()
-                            .alignment(Alignment.CenterLeft)
+                            .textAlign(Alignment.CenterLeft)
                             .sizeRel(1f))
                     .child(onPage(missingHatches(), HATCHES)))
             .child(pages)
@@ -376,7 +376,7 @@ public class ProjectorGui extends ModularPanel {
         })
             .asWidget()
             .color(variant == null ? look.bad() : variant.colors.warning())
-            .alignment(Alignment.CenterRight)
+            .textAlign(Alignment.CenterRight)
             .sizeRel(1f)
             .tooltipAutoUpdate(true)
             .tooltipBuilder(
@@ -427,7 +427,7 @@ public class ProjectorGui extends ModularPanel {
 
         private LayerLabel() {
             super(IKey.dynamic(ProjectorGui.this::layerLabel));
-            alignment(Alignment.Center).size(56, BUTTON);
+            textAlign(Alignment.Center).size(56, BUTTON);
         }
 
         @Override

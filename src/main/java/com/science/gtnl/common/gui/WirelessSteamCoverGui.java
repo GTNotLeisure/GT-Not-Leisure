@@ -67,7 +67,7 @@ public class WirelessSteamCoverGui extends CoverBaseGui<WirelessSteamCover> {
                 .minElementMarginBottom(1)
                 .minElementMarginTop(0)
                 .minElementMarginLeft(0)
-                .alignment(Alignment.CenterLeft)
+                .textAlign(Alignment.CenterLeft)
                 .row(steamButtons, steamLabel));
     }
 }

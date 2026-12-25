@@ -108,7 +108,7 @@ public class FOGModuleGui extends MTEBaseModuleGui<MTEBaseModule> {
             .child(
                 IKey.lang("GT5U.gui.text.power_panel")
                     .style(EnumChatFormatting.UNDERLINE, EnumChatFormatting.BLACK)
-                    .alignment(Alignment.CENTER)
+                    .textAlign(Alignment.CENTER)
                     .asWidget()
                     .marginTop(7)
                     .marginBottom(5))
@@ -169,7 +169,7 @@ public class FOGModuleGui extends MTEBaseModuleGui<MTEBaseModule> {
             .child(
                 IKey.lang("GTPP.CC.parallel")
                     .style(EnumChatFormatting.BLACK)
-                    .alignment(Alignment.CENTER)
+                    .textAlign(Alignment.CENTER)
                     .asWidget()
                     .height(14))
             .child(row);
@@ -183,7 +183,7 @@ public class FOGModuleGui extends MTEBaseModuleGui<MTEBaseModule> {
             .child(
                 IKey.lang("gt.blockmachines.multimachine.FOG.voltageinfo")
                     .style(EnumChatFormatting.BLACK)
-                    .alignment(Alignment.CENTER)
+                    .textAlign(Alignment.CENTER)
                     .asWidget()
                     .height(14))
             .child(

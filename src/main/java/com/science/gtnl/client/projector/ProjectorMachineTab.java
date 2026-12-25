@@ -110,7 +110,7 @@ public class ProjectorMachineTab {
                             .child(
                                 IKey.dynamic(this::machineName)
                                     .asWidget()
-                                    .alignment(Alignment.CenterLeft)
+                                    .textAlign(Alignment.CenterLeft)
                                     .widthRel(1f)
                                     .height(ROW / 2))
                             .child(
@@ -118,7 +118,7 @@ public class ProjectorMachineTab {
                                     .asWidget()
                                     .color(gui.muted)
                                     .setEnabledIf(widget -> !gui.working.hasMachine())
-                                    .alignment(Alignment.CenterLeft)
+                                    .textAlign(Alignment.CenterLeft)
                                     .widthRel(1f)
                                     .height(ROW / 2))))
             .child(

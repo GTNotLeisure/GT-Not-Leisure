@@ -217,7 +217,8 @@ public class ProjectorHud {
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glColor4f(1, 1, 1, 1);
         picture.bindFramebufferTexture();
-        double perWidth = 1.0 / resolution.getScaledWidth_double(), perHeight = 1.0 / resolution.getScaledHeight_double();
+        double perWidth = 1.0 / resolution.getScaledWidth_double(),
+            perHeight = 1.0 / resolution.getScaledHeight_double();
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawingQuads();
         tessellator.addVertexWithUV(left, bottom, 0, left * perWidth, 1 - bottom * perHeight);
@@ -276,15 +277,15 @@ public class ProjectorHud {
                     .child(
                         IKey.dynamic(new CachedText(ProjectorHud::stateLabel))
                             .asWidget()
-                            .alignment(Alignment.CenterRight)
+                            .textAlign(Alignment.CenterRight)
                             .size(SMALL * 2, LINE)))
             .child(
                 row(LINE).child(label(LANG + "position", muted).size(AXIS + GAP + COORDINATE, LINE))
                     .child(
-                        label(LANG + "stack_count", muted).alignment(Alignment.Center)
+                        label(LANG + "stack_count", muted).textAlign(Alignment.Center)
                             .size(SMALL, LINE))
                     .child(
-                        label(LANG + "stack_gap", muted).alignment(Alignment.Center)
+                        label(LANG + "stack_gap", muted).textAlign(Alignment.Center)
                             .size(SMALL, LINE)));
         String[] axes = { "X", "Y", "Z" };
         for (int axis = 0; axis < 3; axis++) content.child(axisRow(axis, axes[axis]));
@@ -292,7 +293,7 @@ public class ProjectorHud {
             IKey.dynamic(new CachedText(ProjectorHud::stackSummary))
                 .asWidget()
                 .color(muted)
-                .alignment(Alignment.Center)
+                .textAlign(Alignment.Center)
                 .widthRel(1f)
                 .height(LINE - 2))
             .child(
@@ -705,7 +706,7 @@ public class ProjectorHud {
         return IKey.dynamic(new CachedText(() -> fit(text.get(), INNER)))
             .asWidget()
             .color(color)
-            .alignment(Alignment.Center)
+            .textAlign(Alignment.Center)
             .widthRel(1f)
             .height(LINE - 2);
     }

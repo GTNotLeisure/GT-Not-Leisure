@@ -57,7 +57,7 @@ public class ProjectorWidgets {
     public static Widget<?> text(String text) {
         return IKey.str(text)
             .asWidget()
-            .alignment(Alignment.CenterLeft)
+            .textAlign(Alignment.CenterLeft)
             .height(LINE);
     }
 

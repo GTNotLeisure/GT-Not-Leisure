@@ -123,7 +123,7 @@ public class ProjectorParameterTab {
             .child(
                 IKey.dynamic(() -> followsDefault("channel_default"))
                     .asWidget()
-                    .alignment(Alignment.CenterLeft)
+                    .textAlign(Alignment.CenterLeft)
                     .expanded()
                     .heightRel(1f));
     }
