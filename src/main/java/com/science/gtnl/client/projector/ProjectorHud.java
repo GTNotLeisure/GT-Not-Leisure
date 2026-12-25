@@ -161,7 +161,7 @@ public class ProjectorHud {
             floatingHeight = height;
             stale = true;
         }
-        if (OpenGlHelper.isFramebufferEnabled()) showPicture(resolution.getScaleFactor(), partialTicks);
+        if (OpenGlHelper.isFramebufferEnabled()) showPicture(resolution, partialTicks);
         else paint(partialTicks);
     }
 
@@ -182,7 +182,7 @@ public class ProjectorHud {
     }
 
     // Drawing the panel takes longer than drawing the projection, so it is drawn once a tick and shown as a picture.
-    private static void showPicture(int pixels, float partialTicks) {
+    private static void showPicture(ScaledResolution resolution, float partialTicks) {
         Minecraft mc = Minecraft.getMinecraft();
         int width = mc.displayWidth, height = mc.displayHeight;
         if (picture != null && (picture.framebufferWidth != width || picture.framebufferHeight != height))
@@ -217,7 +217,7 @@ public class ProjectorHud {
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glColor4f(1, 1, 1, 1);
         picture.bindFramebufferTexture();
-        double perWidth = (double) pixels / width, perHeight = (double) pixels / height;
+        double perWidth = 1.0 / resolution.getScaledWidth_double(), perHeight = 1.0 / resolution.getScaledHeight_double();
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawingQuads();
         tessellator.addVertexWithUV(left, bottom, 0, left * perWidth, 1 - bottom * perHeight);
