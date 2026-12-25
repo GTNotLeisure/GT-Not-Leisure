@@ -8,7 +8,6 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.fluids.Fluid;
-import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
 import com.cleanroommc.modularui.factory.PosGuiData;
@@ -36,8 +35,6 @@ public class ManaTank extends MTEDigitalTankBase {
 
     public static final int MANA_POOL_RADIUS = 5;
     public static final int MANA_FLOWER_RADIUS = 6;
-    public static final String MANA_FLUID_NAME = "fluidmana";
-    public static FluidStack fluidMana;
 
     public boolean isLiquidizerMode = true;
 
@@ -57,7 +54,7 @@ public class ManaTank extends MTEDigitalTankBase {
     @Override
     public void onFirstTick(IGregTechTileEntity aBaseMetaTileEntity) {
         super.onFirstTick(aBaseMetaTileEntity);
-        if (fluidMana == null) fluidMana = GTNLMaterials.FluidMana.getFluidOrGas(0);
+        setLockedFluid(getManaFluid());
     }
 
     @Override
@@ -66,10 +63,12 @@ public class ManaTank extends MTEDigitalTankBase {
             if (isFluidChangingAllowed() && getFillableStack() != null && getFillableStack().amount <= 0)
                 setFillableStack(null);
 
-            if (mVoidFluidFull && getFillableStack() != null) {
+            if (mVoidFluidFull) {
                 mVoidFluidPart = false;
-                mLockFluid = true;
-                setFillableStack(null);
+                FluidStack fillableStack = getFillableStack();
+                if (fillableStack == null || fillableStack.amount > 0 || !isManaFluid(fillableStack)) {
+                    setFillableStack(createFluidStack(0));
+                }
             }
 
             if (doesEmptyContainers()) {
@@ -152,7 +151,17 @@ public class ManaTank extends MTEDigitalTankBase {
 
     @Override
     public boolean acceptsFluidLock(Fluid fluid) {
-        return fluid != null && MANA_FLUID_NAME.equals(fluid.getName());
+        return fluid != null && getManaFluid().equals(fluid);
+    }
+
+    @Override
+    public Fluid getLockedFluid() {
+        return getManaFluid();
+    }
+
+    @Override
+    public boolean isFluidInputAllowed(FluidStack aFluid) {
+        return isManaFluid(aFluid);
     }
 
     @Override
@@ -200,13 +209,10 @@ public class ManaTank extends MTEDigitalTankBase {
                         + " L"
                         + EnumChatFormatting.GRAY);
             } else if (stack.stackTagCompound.hasKey("lockedFluidName")) {
-                String fluidName = stack.stackTagCompound.getString("lockedFluidName");
-                Fluid fluid = FluidRegistry.getFluid(fluidName);
-                if (fluid == null) return;
                 tooltip.add(
                     StatCollector.translateToLocalFormatted(
                         "GT5U.item.tank.locked_to",
-                        EnumChatFormatting.YELLOW + fluid.getLocalizedName()));
+                        EnumChatFormatting.YELLOW + getManaFluid().getLocalizedName()));
             }
         }
     }
@@ -225,7 +231,7 @@ public class ManaTank extends MTEDigitalTankBase {
         if (mVoidFluidPart) aNBT.setBoolean("mVoidOverflow", true);
         if (mVoidFluidFull) aNBT.setBoolean("mVoidFluidFull", true);
         aNBT.setBoolean("mLockFluid", true);
-        aNBT.setString("lockedFluidName", MANA_FLUID_NAME);
+        aNBT.setString("lockedFluidName", getManaFluid().getName());
         if (this.mAllowInputFromOutputSide) aNBT.setBoolean("mAllowInputFromOutputSide", true);
 
         super.setItemNBT(aNBT);
@@ -237,8 +243,8 @@ public class ManaTank extends MTEDigitalTankBase {
         aNBT.setBoolean("mOutputFluid", this.mOutputFluid);
         aNBT.setBoolean("mVoidOverflow", this.mVoidFluidPart);
         aNBT.setBoolean("mVoidFluidFull", this.mVoidFluidFull);
-        aNBT.setBoolean("mLockFluid", mLockFluid);
-        aNBT.setString("lockedFluidName", MANA_FLUID_NAME);
+        aNBT.setBoolean("mLockFluid", true);
+        aNBT.setString("lockedFluidName", getManaFluid().getName());
         aNBT.setBoolean("isLiquidizerMode", isLiquidizerMode);
         aNBT.setBoolean("mAllowInputFromOutputSide", this.mAllowInputFromOutputSide);
     }
@@ -249,28 +255,31 @@ public class ManaTank extends MTEDigitalTankBase {
         mOutputFluid = aNBT.getBoolean("mOutputFluid");
         mVoidFluidPart = aNBT.getBoolean("mVoidOverflow");
         mVoidFluidFull = aNBT.getBoolean("mVoidFluidFull");
-        mLockFluid = aNBT.getBoolean("mLockFluid");
         isLiquidizerMode = aNBT.getBoolean("isLiquidizerMode");
-        setLockedFluid(FluidRegistry.getFluid(MANA_FLUID_NAME));
+        setLockedFluid(getManaFluid());
         mAllowInputFromOutputSide = aNBT.getBoolean("mAllowInputFromOutputSide");
     }
 
     @Override
     public void setLockedFluid(Fluid lockedFluid) {
-        Fluid manaFluid = FluidRegistry.getFluid(MANA_FLUID_NAME);
-        if (manaFluid == null) return;
+        Fluid manaFluid = getManaFluid();
 
-        this.lockedFluid = manaFluid;
+        enforceManaLock();
         if (getFluidAmount() == 0) {
             setFillableStack(new FluidStack(manaFluid, 0));
         }
-        mLockFluid = true;
+    }
+
+    @Override
+    public void setVoidFluidFull(boolean voidFluidFull) {
+        super.setVoidFluidFull(voidFluidFull);
+        setLockedFluid(getManaFluid());
     }
 
     @Override
     public void lockFluid(boolean lock) {
         this.mLockFluid = true;
-        setLockedFluid(FluidRegistry.getFluid(MANA_FLUID_NAME));
+        setLockedFluid(getManaFluid());
     }
 
     @Override
@@ -310,6 +319,7 @@ public class ManaTank extends MTEDigitalTankBase {
     }
 
     private void transferFluidToPools(List<TilePool> pools) {
+        if (!isManaFluid(getDrainableStack())) return;
         int fluidAmount = getFluidAmount();
 
         for (TilePool pool : pools) {
@@ -357,8 +367,25 @@ public class ManaTank extends MTEDigitalTankBase {
     }
 
     private static FluidStack createFluidStack(int amount) {
-        var c = fluidMana.copy();
-        c.amount = amount;
-        return c;
+        return GTNLMaterials.FluidMana.getFluidOrGas(amount);
+    }
+
+    private void enforceManaLock() {
+        Fluid manaFluid = getManaFluid();
+        this.lockedFluid = manaFluid;
+        this.mLockFluid = true;
+        FluidStack fillableStack = getFillableStack();
+        if (fillableStack != null && !isManaFluid(fillableStack)) {
+            setFillableStack(null);
+        }
+    }
+
+    private static Fluid getManaFluid() {
+        return GTNLMaterials.FluidMana.getFluidOrGas(0)
+            .getFluid();
+    }
+
+    private static boolean isManaFluid(FluidStack stack) {
+        return stack != null && stack.getFluid() != null && getManaFluid().equals(stack.getFluid());
     }
 }
