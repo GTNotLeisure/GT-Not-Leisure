@@ -11,7 +11,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -70,8 +70,8 @@ import gregtech.api.util.GTRecipe.RecipeAssemblyLine;
 import gregtech.api.util.GTRecipeBuilder;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.IGTHatchAdder;
+import gregtech.api.util.ItemEjectionHelper;
 import gregtech.api.util.MultiblockTooltipBuilder;
-import gregtech.api.util.VoidProtectionHelper;
 import gregtech.api.util.tooltip.TooltipHelper;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import gregtech.common.misc.WirelessNetworkManager;
@@ -80,7 +80,6 @@ import gregtech.common.tileentities.machines.IDualInputInventory;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectList;
 import mcp.mobius.waila.api.IWailaConfigHandler;
 import mcp.mobius.waila.api.IWailaDataAccessor;
 
@@ -279,7 +278,7 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
 
         if (energyEU <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
 
-        ObjectList<IDualInputInventory> inputInventories = new ObjectArrayList<>();
+        List<IDualInputInventory> inputInventories = new ObjectArrayList<>();
 
         for (IDualInputHatch dualInputHatch : mDualInputHatches) {
             ItemStack[] sharedItems = dualInputHatch.getSharedItems();
@@ -302,13 +301,12 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         for (byte color = 0; color < (doColorChecking ? 16 : 1); color++) {
             if (isColorAbsent(hatchColors, color)) continue;
 
-            List<ItemStack> inputItems = new ObjectArrayList<>(getStoredInputsForColor(Optional.of(color)));
-            List<FluidStack> inputFluids = new ObjectArrayList<>(getStoredFluidsForColor(Optional.of(color)));
+            List<ItemStack> inputItems = getStoredInputsForColor(HATCH_COLOR_OPTIONS[color]);
+            ItemStack controller = getControllerSlot();
+            if (controller != null && !inputItems.contains(controller)) inputItems.add(controller);
+            if (inputItems.isEmpty()) continue;
 
-            if (getControllerSlot() != null) {
-                inputItems.add(getControllerSlot());
-            }
-
+            List<FluidStack> inputFluids = getStoredFluidsForColor(HATCH_COLOR_OPTIONS[color]);
             IDualInputInventory wrappedInventory = new WrappedInventory(inputItems, inputFluids);
             if (!wrappedInventory.isEmpty()) inputInventories.add(wrappedInventory);
         }
@@ -318,237 +316,54 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
 
     public CheckRecipeResult processRecipeLogic(List<IDualInputInventory> inputInventories, long energyEU,
         int maxParallel, int minDuration) {
-        CheckRecipeResult failureResult = null;
-        ObjectList<RecipeAssemblyLine> validRecipes = new ObjectArrayList<>();
-
+        List<RecipeAssemblyLine> recipes = new ObjectArrayList<>();
         if (AssemblyLineUtils.isItemDataStick(mInventory[1])) {
-            validRecipes.addAll(AssemblyLineUtils.findALRecipeFromDataStick(mInventory[1]));
+            recipes.addAll(AssemblyLineUtils.findALRecipeFromDataStick(mInventory[1]));
         }
         for (MTEHatchDataAccess dataAccess : GTUtility.validMTEList(mDataAccessHatches)) {
-            validRecipes.addAll(dataAccess.getAssemblyLineRecipes());
+            recipes.addAll(dataAccess.getAssemblyLineRecipes());
         }
-        if (validRecipes.isEmpty()) return CheckRecipeResultRegistry.NO_DATA_STICKS;
+        if (recipes.isEmpty()) return CheckRecipeResultRegistry.NO_DATA_STICKS;
 
         long minFilteredPower = Long.MAX_VALUE;
-        for (Iterator<RecipeAssemblyLine> iterator = validRecipes.iterator(); iterator.hasNext();) {
-            RecipeAssemblyLine recipe = iterator.next();
-            if (recipe.mInputs == null || recipe.mFluidInputs == null || recipe.mOutput == null) {
-                iterator.remove();
-                continue;
-            }
+        List<RecipeCandidate> eligible = new ObjectArrayList<>(recipes.size());
+        for (RecipeAssemblyLine recipe : recipes) {
+            if (recipe.mInputs == null || recipe.mFluidInputs == null || recipe.mOutput == null) continue;
             if (!wirelessMode && recipe.mEUt > energyEU) {
                 minFilteredPower = Math.min(minFilteredPower, recipe.mEUt);
-                iterator.remove();
+                continue;
             }
+            eligible.add(new RecipeCandidate(recipe, inputInventories.size() > 1 ? requiredIngredient(recipe) : null));
         }
-
-        validRecipes.sort(Comparator.comparingInt(recipe -> recipe.mEUt));
-        if (validRecipes.isEmpty()) {
-            if (minFilteredPower != Long.MAX_VALUE) {
-                return CheckRecipeResultRegistry.insufficientPower(minFilteredPower);
-            }
-            return CheckRecipeResultRegistry.NO_RECIPE;
+        if (eligible.isEmpty()) {
+            return minFilteredPower == Long.MAX_VALUE ? CheckRecipeResultRegistry.NO_RECIPE
+                : CheckRecipeResultRegistry.insufficientPower(minFilteredPower);
         }
+        if (inputInventories.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
+        eligible.sort(Comparator.comparingInt(candidate -> candidate.recipe().mEUt));
 
-        BigInteger wirelessUserEU = wirelessMode ? WirelessNetworkManager.getUserEU(ownerUUID) : BigInteger.ZERO;
-        List<RecipeTask> tasks = new ObjectArrayList<>();
-        int remainingGlobalParallel = maxParallel;
-        long currentWiredInstantPower = 0; // Total instantaneous power in wired mode.
-        BigInteger currentWirelessTotalEnergy = BigInteger.ZERO; // Total energy consumed in wireless mode.
-
-        // Fill the available parallel capacity before overclocking.
+        ProcessingCycle cycle = new ProcessingCycle(energyEU, maxParallel);
         for (IDualInputInventory inventory : inputInventories) {
-            if (remainingGlobalParallel <= 0) break;
-            ItemStack[] invItems = inventory.getItemInputs();
-            FluidStack[] invFluids = inventory.getFluidInputs();
-            if (invItems == null || invItems.length == 0) continue;
-
-            Object2LongOpenHashMap<ItemId> itemMap = getInventoryItemMap(invItems);
-            Object2LongOpenHashMap<Fluid> fluidMap = getInventoryFluidMap(invFluids);
-
-            for (RecipeAssemblyLine oldRecipe : validRecipes) {
-                RecipeAssemblyLine recipe = copyRecipe(oldRecipe);
-                int circuit = specialRecipe.get(oldRecipe.getPersistentHash());
-                if (circuit > 0) {
-                    ItemStack[] inputsArray = recipe.mInputs;
-                    ItemStack[] newInputsArray = new ItemStack[inputsArray.length + 1];
-                    System.arraycopy(inputsArray, 0, newInputsArray, 0, inputsArray.length);
-                    newInputsArray[inputsArray.length] = GTUtility.getIntegratedCircuit(circuit);
-                    recipe.mInputs = newInputsArray;
-                }
-
-                int localMax = remainingGlobalParallel;
-
-                ItemConsumptionPlan itemConsumptionPlan = createItemConsumptionPlan(itemMap, localMax, recipe);
-                double pFactor = itemConsumptionPlan.maxParallel();
-                if (pFactor < 1.0) {
-                    if (failureResult == null) {
-                        failureResult = CheckRecipeResultRegistry.NO_RECIPE;
-                    }
-                    continue;
-                }
-                pFactor = calculateParallelByFluidsUnordered(fluidMap, pFactor, recipe.mFluidInputs);
-                if (pFactor < 1.0) {
-                    if (failureResult == null) {
-                        failureResult = CheckRecipeResultRegistry.NO_RECIPE;
-                    }
-                    continue;
-                }
-
-                int finalParallel = (int) pFactor;
-
-                recipe.mDuration = Math.max(1, (int) (recipe.mDuration * getDurationModifier() * mConfigSpeedBoost));
-                recipe.mEUt = Math.max(1, (int) (recipe.mEUt * getEUtDiscount()));
-
-                if (wirelessMode) {
-                    BigInteger needed = BigInteger.valueOf((long) recipe.mEUt * recipe.mDuration)
-                        .multiply(BigInteger.valueOf(finalParallel));
-                    if (currentWirelessTotalEnergy.add(needed)
-                        .compareTo(wirelessUserEU) > 0) {
-                        BigInteger perParallel = BigInteger.valueOf((long) recipe.mEUt * recipe.mDuration);
-                        finalParallel = wirelessUserEU.subtract(currentWirelessTotalEnergy)
-                            .divide(perParallel)
-                            .intValue();
-                    }
-                } else {
-                    long neededInstant = (long) recipe.mEUt * finalParallel;
-                    if (neededInstant > energyEU - currentWiredInstantPower) {
-                        finalParallel = (int) ((energyEU - currentWiredInstantPower) / recipe.mEUt);
-                    }
-                }
-
-                if (finalParallel <= 0) {
-                    if (failureResult == null) {
-                        failureResult = CheckRecipeResultRegistry.insufficientPower(recipe.mEUt);
-                    }
-                    continue;
-                }
-
-                // Check output overflow protection.
-                if (protectsExcessItem()) {
-                    List<ItemStack> pred = new ObjectArrayList<>();
-                    ItemStack out = recipe.mOutput.copy();
-                    GTNLParallelHelper.addItemsLong(pred, out, (long) out.stackSize * finalParallel);
-                    VoidProtectionHelper vph = new VoidProtectionHelper();
-                    vph.setMachine(this)
-                        .setItemOutputs(pred.toArray(new ItemStack[0]))
-                        .setMaxParallel(finalParallel)
-                        .build();
-                    finalParallel = Math.min(vph.getMaxParallel(), finalParallel);
-                    if (vph.isItemFull()) {
-                        failureResult = CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
-                        finalParallel = 0;
-                    }
-                }
-
-                if (finalParallel <= 0) continue;
-
-                consumeItemsUnordered(itemConsumptionPlan, finalParallel, invItems);
-                consumeFluidsUnordered(recipe, finalParallel, invFluids);
-                tasks.add(new RecipeTask(recipe, finalParallel));
-                remainingGlobalParallel -= finalParallel;
-                if (wirelessMode) {
-                    currentWirelessTotalEnergy = currentWirelessTotalEnergy.add(
-                        BigInteger.valueOf((long) recipe.mEUt * recipe.mDuration)
-                            .multiply(BigInteger.valueOf(finalParallel)));
-                } else {
-                    currentWiredInstantPower += (long) recipe.mEUt * finalParallel;
-                }
-                break;
-            }
+            if (cycle.remainingParallel <= 0) break;
+            cycle.schedule(inventory, eligible);
         }
+        if (cycle.tasks.isEmpty()) return cycle.failure;
 
-        if (tasks.isEmpty()) {
-            if (failureResult != null) return failureResult;
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
-
-        // Overclock each scheduled recipe.
-        int overclockFactor = getPerfectOC() ? 4 : 2;
-
-        for (RecipeTask task : tasks) {
-            BigInteger taskParallelBI = BigInteger.valueOf(task.parallel);
-            if (wirelessMode) {
-                // Overclock within the wireless energy budget toward minDuration.
-                BigInteger currentTaskTotal = GrandAssemblyLineOverclockTool
-                    .getTotalEnergy(task.adjustedPower, task.adjustedTime, task.parallel);
-                BigInteger otherTasksEnergy = currentWirelessTotalEnergy.subtract(currentTaskTotal);
-                final GrandAssemblyLineOverclockTool.Result overclock = GrandAssemblyLineOverclockTool
-                    .applyWirelessOverclock(
-                        task.adjustedPower,
-                        task.adjustedTime,
-                        wirelessUserEU.subtract(otherTasksEnergy),
-                        task.parallel,
-                        minDuration,
-                        overclockFactor);
-                task.adjustedPower = overclock.power();
-                task.adjustedTime = overclock.duration();
-                currentWirelessTotalEnergy = otherTasksEnergy.add(
-                    GrandAssemblyLineOverclockTool
-                        .getTotalEnergy(task.adjustedPower, task.adjustedTime, task.parallel));
-            } else {
-                // Overclock within the available instantaneous wired power.
-                long availableInstant = energyEU - (currentWiredInstantPower - (task.adjustedPower * task.parallel));
-                final GrandAssemblyLineOverclockTool.Result overclock = GrandAssemblyLineOverclockTool
-                    .applyWiredOverclock(
-                        task.adjustedPower,
-                        task.adjustedTime,
-                        availableInstant,
-                        task.parallel,
-                        minDuration,
-                        overclockFactor);
-                task.adjustedPower = overclock.power();
-                task.adjustedTime = overclock.duration();
-                currentWiredInstantPower += overclock.addedInstantPower();
-            }
-
-            // Extend batches to 128 ticks within the power budget.
-            if (task.adjustedTime < 128 && batchMode) {
-                BigInteger extendedPower = BigInteger.valueOf(task.adjustedPower)
-                    .multiply(BigInteger.valueOf(128))
-                    .divide(BigInteger.valueOf(task.adjustedTime));
-                if (extendedPower.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) > 0) continue;
-                long extendedPowerLong = extendedPower.longValueExact();
-                if (wirelessMode) {
-                    // Check the remaining wireless energy balance.
-                    BigInteger currentTotal = GrandAssemblyLineOverclockTool
-                        .getTotalEnergy(task.adjustedPower, task.adjustedTime, task.parallel);
-                    BigInteger extendedTotal = GrandAssemblyLineOverclockTool
-                        .getTotalEnergy(extendedPowerLong, 128, task.parallel);
-                    if (currentWirelessTotalEnergy.subtract(currentTotal)
-                        .add(extendedTotal)
-                        .compareTo(wirelessUserEU) <= 0) {
-                        currentWirelessTotalEnergy = currentWirelessTotalEnergy.subtract(currentTotal)
-                            .add(extendedTotal);
-                        task.adjustedPower = extendedPowerLong;
-                        task.adjustedTime = 128;
-                    }
-                } else {
-                    // Reserve the power already used by every other task before extending this one.
-                    long otherTasksPower = currentWiredInstantPower - task.adjustedPower * task.parallel;
-                    BigInteger extendedInstantPower = extendedPower.multiply(taskParallelBI);
-                    if (extendedInstantPower.compareTo(BigInteger.valueOf(energyEU - otherTasksPower)) <= 0) {
-                        currentWiredInstantPower = otherTasksPower + extendedInstantPower.longValueExact();
-                        task.adjustedPower = extendedPowerLong;
-                        task.adjustedTime = 128;
-                    }
-                }
-            }
-            task.adjustedTime = Math.max(1, task.adjustedTime);
-        }
-
-        // Settle the total outputs, energy and duration.
-        List<ItemStack> totalOutputs = new ObjectArrayList<>();
-
+        cycle.overclock(minDuration);
+        List<ItemStack> totalOutputs = new ObjectArrayList<>(cycle.tasks.size());
         GrandAssemblyLineOverclockTool.EnergyTotals totals = new GrandAssemblyLineOverclockTool.EnergyTotals();
-
-        for (RecipeTask task : tasks) {
-            ItemStack out = task.recipe.mOutput.copy();
-            GTNLParallelHelper.addItemsLong(totalOutputs, out, (long) out.stackSize * task.parallel);
-
+        for (RecipeTask task : cycle.tasks) {
+            int extra = batchMode ? cycle.extendBatch(task) : 0;
+            ItemStack out = task.recipe.mOutput;
+            GTNLParallelHelper.addItemsLong(totalOutputs, out, (long) out.stackSize * (task.parallel + extra));
             totals.add(task.adjustedPower, task.adjustedTime, task.parallel);
         }
 
+        return settleProcessing(totals, totalOutputs, energyEU);
+    }
+
+    private CheckRecipeResult settleProcessing(GrandAssemblyLineOverclockTool.EnergyTotals totals,
+        List<ItemStack> totalOutputs, long energyEU) {
         if (wirelessMode) {
             if (!WirelessNetworkManager.addEUToGlobalEnergyMap(
                 ownerUUID,
@@ -577,19 +392,190 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
+    private record RecipeCandidate(RecipeAssemblyLine recipe, ItemId requiredItem) {}
+
+    // One mandatory key can reject an inventory without building a consumption plan. Alternatives must stay eligible.
+    private static ItemId requiredIngredient(RecipeAssemblyLine recipe) {
+        for (int i = 0; i < recipe.mInputs.length; i++) {
+            ItemStack input = recipe.mInputs[i];
+            if (input == null) continue;
+            ItemStack[] alternatives = getOreDictAlternatives(recipe, i);
+            if (alternatives == null || alternatives.length == 0) return getIngredientKey(input);
+        }
+        return null;
+    }
+
+    private class ProcessingCycle {
+
+        private final List<RecipeTask> tasks = new ObjectArrayList<>();
+        private final double durationModifier = getDurationModifier();
+        private final double powerModifier = getEUtDiscount();
+        private final Object2LongOpenHashMap<ItemId> available = new Object2LongOpenHashMap<>();
+        private final Object2LongOpenHashMap<ItemId> required = new Object2LongOpenHashMap<>();
+        private final List<ItemStack> requirements = new ObjectArrayList<>();
+        private ItemEjectionHelper outputCapacity;
+        private CheckRecipeResult failure = CheckRecipeResultRegistry.NO_RECIPE;
+        private int remainingParallel;
+        private long remainingPower;
+        private BigInteger remainingEnergy;
+
+        private ProcessingCycle(long power, int maxParallel) {
+            remainingParallel = maxParallel;
+            remainingPower = power;
+            remainingEnergy = wirelessMode ? WirelessNetworkManager.getUserEU(ownerUUID) : BigInteger.ZERO;
+        }
+
+        private void schedule(IDualInputInventory inventory, List<RecipeCandidate> recipes) {
+            ItemStack[] items = inventory.getItemInputs();
+            if (items == null || items.length == 0) return;
+            FluidStack[] fluids = inventory.getFluidInputs();
+            indexItems(items, available);
+
+            for (RecipeCandidate candidate : recipes) {
+                if (candidate.requiredItem() != null && !available.containsKey(candidate.requiredItem())) continue;
+                RecipeAssemblyLine recipe = candidate.recipe();
+                int parallel = matchInputs(recipe, fluids, remainingParallel);
+                if (parallel <= 0) continue;
+
+                int duration = Math.max(1, (int) (recipe.mDuration * durationModifier * mConfigSpeedBoost));
+                int power = Math.max(1, (int) (recipe.mEUt * powerModifier));
+                parallel = wirelessMode ? affordableUnits(BigInteger.valueOf((long) power * duration), parallel)
+                    : (int) Math.min(parallel, remainingPower / power);
+                if (parallel <= 0) {
+                    if (failure == CheckRecipeResultRegistry.NO_RECIPE) {
+                        failure = CheckRecipeResultRegistry.insufficientPower(power);
+                    }
+                    continue;
+                }
+
+                parallel = reserveOutput(recipe.mOutput, parallel);
+                if (parallel <= 0) {
+                    failure = CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
+                    continue;
+                }
+
+                consumeInputs(recipe, parallel, items, fluids);
+                tasks.add(new RecipeTask(recipe, parallel, inventory, duration, power));
+                remainingParallel -= parallel;
+                if (wirelessMode) {
+                    remainingEnergy = remainingEnergy
+                        .subtract(GrandAssemblyLineOverclockTool.getTotalEnergy(power, duration, parallel));
+                } else {
+                    remainingPower -= (long) power * parallel;
+                }
+                return;
+            }
+        }
+
+        private int matchInputs(RecipeAssemblyLine recipe, FluidStack[] fluids, int limit) {
+            int runs = matchItems(available, limit, recipe, required, requirements);
+            if (runs <= 0) return 0;
+            int circuit = specialRecipe.get(recipe.getPersistentHash());
+            if (circuit > 0 && !available.containsKey(getIngredientKey(GTUtility.getIntegratedCircuit(circuit))))
+                return 0;
+            return limitByFluids(fluids, recipe.mFluidInputs, runs);
+        }
+
+        private int reserveOutput(ItemStack output, int runs) {
+            if (!protectsExcessItem()) return runs;
+            // Keep a single uncommitted simulation for all base tasks and their extra runs.
+            if (outputCapacity == null) outputCapacity = new ItemEjectionHelper(getOutputBusses(), true, true);
+            return outputCapacity.ejectItems(List.of(output), runs);
+        }
+
+        private void consumeInputs(RecipeAssemblyLine recipe, int runs, ItemStack[] items, FluidStack[] fluids) {
+            consumeItemsUnordered(new ItemConsumptionPlan(requirements, runs), runs, items);
+            consumeFluidsUnordered(recipe, runs, fluids);
+        }
+
+        private int affordableUnits(BigInteger unitCost, int limit) {
+            return remainingEnergy.divide(unitCost)
+                .min(BigInteger.valueOf(limit))
+                .intValueExact();
+        }
+
+        private void overclock(int minDuration) {
+            int factor = getPerfectOC() ? GrandAssemblyLineOverclockTool.PERFECT_OVERCLOCK_FACTOR
+                : GrandAssemblyLineOverclockTool.STANDARD_OVERCLOCK_FACTOR;
+            for (RecipeTask task : tasks) {
+                if (task.adjustedTime / factor < minDuration) continue;
+                GrandAssemblyLineOverclockTool.Result result;
+                if (wirelessMode) {
+                    BigInteger budget = remainingEnergy.add(task.energy());
+                    result = GrandAssemblyLineOverclockTool.applyWirelessOverclock(
+                        task.adjustedPower,
+                        task.adjustedTime,
+                        budget,
+                        task.parallel,
+                        minDuration,
+                        factor);
+                    remainingEnergy = budget.subtract(
+                        GrandAssemblyLineOverclockTool
+                            .getTotalEnergy(result.power(), result.duration(), task.parallel));
+                } else {
+                    long budget = remainingPower + task.adjustedPower * task.parallel;
+                    result = GrandAssemblyLineOverclockTool.applyWiredOverclock(
+                        task.adjustedPower,
+                        task.adjustedTime,
+                        budget,
+                        task.parallel,
+                        minDuration,
+                        factor);
+                    remainingPower -= result.addedInstantPower();
+                }
+                task.adjustedPower = result.power();
+                task.adjustedTime = result.duration();
+            }
+        }
+
+        private int extendBatch(RecipeTask task) {
+            int ticks = (int) GTNLParallelHelper.MAX_BATCH_MODE_TICK_TIME - task.adjustedTime;
+            if (ticks <= 0) return 0;
+            if (wirelessMode) {
+                ticks = affordableUnits(
+                    GrandAssemblyLineOverclockTool.getTotalEnergy(task.adjustedPower, 1, task.parallel),
+                    ticks);
+            }
+            int limit = (int) Math
+                .min((long) task.parallel * ticks / task.adjustedTime, Integer.MAX_VALUE - task.parallel);
+            if (limit <= 0) return 0;
+
+            // Other tasks may have consumed shared stacks since the base run was scheduled.
+            ItemStack[] items = task.inventory.getItemInputs();
+            FluidStack[] fluids = task.inventory.getFluidInputs();
+            indexItems(items, available);
+            int extra = matchInputs(task.recipe, fluids, limit);
+            if (extra <= 0) return 0;
+            extra = reserveOutput(task.recipe.mOutput, extra);
+            if (extra <= 0) return 0;
+            consumeInputs(task.recipe, extra, items, fluids);
+
+            // Extra crafts run at the original EU/t. Round up to charge every partial tick.
+            int extraTicks = (int) (((long) task.adjustedTime * extra + task.parallel - 1) / task.parallel);
+            task.adjustedTime += extraTicks;
+            if (wirelessMode) {
+                remainingEnergy = remainingEnergy.subtract(
+                    GrandAssemblyLineOverclockTool.getTotalEnergy(task.adjustedPower, extraTicks, task.parallel));
+            }
+            return extra;
+        }
+    }
+
     public static Object2LongOpenHashMap<ItemId> getInventoryItemMap(ItemStack[] inputs) {
         Object2LongOpenHashMap<ItemId> itemMap = new Object2LongOpenHashMap<>();
-        if (inputs == null) return itemMap;
-        for (ItemStack is : inputs) {
-            if (is == null || is.stackSize < 0) continue;
-
-            itemMap.merge(getIngredientKey(is), is.stackSize, Long::sum);
-            itemMap.merge(
-                ItemId.createNoCopy(is.getItem(), GTRecipeBuilder.WILDCARD, getIngredientTag(is)),
-                is.stackSize,
-                Long::sum);
-        }
+        indexItems(inputs, itemMap);
         return itemMap;
+    }
+
+    private static void indexItems(ItemStack[] inputs, Object2LongOpenHashMap<ItemId> itemMap) {
+        itemMap.clear();
+        if (inputs == null) return;
+        for (ItemStack stack : inputs) {
+            if (stack == null || stack.stackSize < 0) continue;
+            ItemId key = getIngredientKey(stack);
+            itemMap.addTo(key, stack.stackSize);
+            if (key.getItemMeta() != GTRecipeBuilder.WILDCARD) itemMap.addTo(wildcardKey(stack), stack.stackSize);
+        }
     }
 
     public static Object2LongOpenHashMap<Fluid> getInventoryFluidMap(FluidStack[] inputs) {
@@ -597,41 +583,55 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         if (inputs == null) return fluidMap;
         for (FluidStack fs : inputs) {
             if (fs == null || fs.amount <= 0) continue;
-            fluidMap.merge(fs.getFluid(), fs.amount, Long::sum);
+            fluidMap.addTo(fs.getFluid(), fs.amount);
         }
         return fluidMap;
     }
 
     public static ItemConsumptionPlan createItemConsumptionPlan(Object2LongOpenHashMap<ItemId> availableMap,
         int maxParallel, RecipeAssemblyLine recipe) {
-        if (recipe.mInputs == null || recipe.mInputs.length == 0) return ItemConsumptionPlan.empty();
+        List<ItemStack> requirements = new ObjectArrayList<>();
+        int runs = matchItems(availableMap, maxParallel, recipe, new Object2LongOpenHashMap<>(), requirements);
+        return runs > 0 ? new ItemConsumptionPlan(requirements, runs) : ItemConsumptionPlan.empty();
+    }
 
-        double currentParallel = maxParallel;
-        Object2LongOpenHashMap<ItemId> requiredMap = new Object2LongOpenHashMap<>();
-        List<ItemStack> requirements = new ObjectArrayList<>(recipe.mInputs.length);
-
+    private static int matchItems(Object2LongOpenHashMap<ItemId> available, int limit, RecipeAssemblyLine recipe,
+        Object2LongOpenHashMap<ItemId> required, List<ItemStack> requirements) {
+        if (recipe.mInputs == null || recipe.mInputs.length == 0) return 0;
+        required.clear();
+        requirements.clear();
+        boolean hasWildcard = false;
         for (int i = 0; i < recipe.mInputs.length; i++) {
-            ItemStack mainReq = recipe.mInputs[i];
-            if (mainReq == null) continue;
+            ItemStack input = recipe.mInputs[i];
+            if (input == null) continue;
+            ItemStack chosen = findAvailableIngredient(input, getOreDictAlternatives(recipe, i), available, required);
+            if (chosen == null) return 0;
+            if (chosen.stackSize <= 0) continue;
 
-            ItemStack chosenStack = findAvailableIngredient(
-                mainReq,
-                getOreDictAlternatives(recipe, i),
-                availableMap,
-                requiredMap);
-            if (chosenStack == null) return ItemConsumptionPlan.empty();
-            if (chosenStack.stackSize <= 0) continue;
-
-            ItemId chosenKey = getIngredientKey(chosenStack);
-            long required = requiredMap.merge(chosenKey, chosenStack.stackSize, Long::sum);
-            long available = availableMap.getOrDefault(chosenKey, 0L);
-            long maxParallelForThisSlot = available / required;
-            if (maxParallelForThisSlot <= 0) return ItemConsumptionPlan.empty();
-            currentParallel = Math.min(currentParallel, (double) maxParallelForThisSlot);
-            requirements.add(chosenStack);
+            ItemId key = getIngredientKey(chosen);
+            long amount = required.addTo(key, chosen.stackSize) + chosen.stackSize;
+            limit = (int) Math.min(limit, available.getLong(key) / amount);
+            hasWildcard |= key.getItemMeta() == GTRecipeBuilder.WILDCARD;
+            requirements.add(chosen);
         }
-        if (requirements.isEmpty()) return ItemConsumptionPlan.empty();
-        return new ItemConsumptionPlan(requirements, currentParallel);
+        if (requirements.isEmpty()) return 0;
+        if (hasWildcard) {
+            // Reserve specific metadata first. Wildcard slots share that same pool of items.
+            requirements.sort(
+                Comparator.comparingInt(stack -> ItemUtil.getStackMeta(stack) == GTRecipeBuilder.WILDCARD ? 1 : 0));
+            for (ItemStack stack : requirements) {
+                if (ItemUtil.getStackMeta(stack) == GTRecipeBuilder.WILDCARD) break;
+                ItemId key = wildcardKey(stack);
+                if (!required.containsKey(key)) continue;
+                long amount = required.addTo(key, stack.stackSize) + stack.stackSize;
+                limit = (int) Math.min(limit, available.getLong(key) / amount);
+            }
+        }
+        return limit;
+    }
+
+    private static ItemId wildcardKey(ItemStack stack) {
+        return ItemId.createNoCopy(stack.getItem(), GTRecipeBuilder.WILDCARD, getIngredientTag(stack));
     }
 
     public static ItemStack[] getOreDictAlternatives(RecipeAssemblyLine recipe, int index) {
@@ -641,20 +641,14 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
 
     public static ItemStack findAvailableIngredient(ItemStack mainReq, ItemStack[] alternatives,
         Object2LongOpenHashMap<ItemId> availableMap, Object2LongOpenHashMap<ItemId> requiredMap) {
-        ItemStack bestStack = null;
-        long bestParallel = 0;
-
-        bestStack = findBetterIngredient(mainReq, availableMap, requiredMap, bestStack, bestParallel);
-        if (bestStack != null) {
-            bestParallel = getAvailableParallelAfterAdding(bestStack, availableMap, requiredMap);
-        }
-
+        long bestParallel = getAvailableParallelAfterAdding(mainReq, availableMap, requiredMap);
+        ItemStack bestStack = bestParallel > 0 ? mainReq : null;
         if (alternatives == null) return bestStack;
         for (ItemStack alternative : alternatives) {
-            ItemStack candidate = findBetterIngredient(alternative, availableMap, requiredMap, bestStack, bestParallel);
-            if (candidate != bestStack) {
-                bestStack = candidate;
-                bestParallel = getAvailableParallelAfterAdding(bestStack, availableMap, requiredMap);
+            long parallel = getAvailableParallelAfterAdding(alternative, availableMap, requiredMap);
+            if (parallel > bestParallel) {
+                bestStack = alternative;
+                bestParallel = parallel;
             }
         }
         return bestStack;
@@ -678,8 +672,9 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         if (ingredient.stackSize <= 0) {
             return availableMap.containsKey(ingredientKey) ? Integer.MAX_VALUE : 0;
         }
-        long available = availableMap.getOrDefault(ingredientKey, 0L);
-        long requiredAfterAdding = requiredMap.getOrDefault(ingredientKey, 0L) + ingredient.stackSize;
+        long available = availableMap.getLong(ingredientKey);
+        if (available < ingredient.stackSize) return 0;
+        long requiredAfterAdding = requiredMap.getLong(ingredientKey) + ingredient.stackSize;
         return requiredAfterAdding <= 0 ? 0 : available / requiredAfterAdding;
     }
 
@@ -694,25 +689,37 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         return tag == null || tag.hasNoTags() ? null : tag;
     }
 
+    private static int limitByFluids(FluidStack[] inputs, FluidStack[] requirements, int limit) {
+        // Assembly line recipes have few fluid slots. Match tags exactly as consumption does, without a map.
+        for (int i = 0; i < requirements.length; i++) {
+            FluidStack fluid = requirements[i];
+            if (fluid == null) continue;
+            if (inputs == null) return 0;
+            long available = 0;
+            for (FluidStack input : inputs) {
+                if (input != null && input.amount > 0 && GTUtility.areFluidsEqual(fluid, input))
+                    available += input.amount;
+            }
+            if (available == 0) return 0;
+            long amount = Math.max(0, fluid.amount);
+            for (int j = 0; j < i; j++) {
+                if (GTUtility.areFluidsEqual(fluid, requirements[j])) amount += Math.max(0, requirements[j].amount);
+            }
+            if (amount > 0) limit = (int) Math.min(limit, available / amount);
+            if (limit == 0) return 0;
+        }
+        return limit;
+    }
+
     public static double calculateParallelByFluidsUnordered(Object2LongOpenHashMap<Fluid> availableMap,
         double currentParallel, FluidStack[] recipeFluids) {
         if (recipeFluids == null) return currentParallel;
 
         for (FluidStack req : recipeFluids) {
             if (req == null) continue;
-            long available = availableMap.getOrDefault(req.getFluid(), 0L);
-            if (available < req.amount) return 0;
-
-            long maxParallelForThisSlot = 0;
-
-            if (available > 0 && req.amount <= 0) {
-                maxParallelForThisSlot = Integer.MAX_VALUE;
-            } else if (req.amount > 0) {
-                maxParallelForThisSlot = available / req.amount;
-            }
-
-            if (maxParallelForThisSlot <= 0) return 0;
-            currentParallel = Math.min(currentParallel, maxParallelForThisSlot);
+            long available = availableMap.getLong(req.getFluid());
+            if (available <= 0 || available < req.amount) return 0;
+            if (req.amount > 0) currentParallel = Math.min(currentParallel, available / req.amount);
         }
         return currentParallel;
     }
@@ -738,7 +745,6 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
                     invItems[i] = null;
                 }
             }
-            if (remaining <= 0) break;
         }
     }
 
@@ -746,30 +752,20 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         if (stack1 == null || stack2 == null) return false;
         if (stack1.getItem() != stack2.getItem()) return false;
 
-        int dmg1 = stack1.getItemDamage();
-        int dmg2 = stack2.getItemDamage();
-
-        if (dmg1 != dmg2 && dmg1 != GTRecipeBuilder.WILDCARD && dmg2 != GTRecipeBuilder.WILDCARD) {
-            return false;
-        }
-
-        NBTTagCompound tag1 = getIngredientTag(stack1);
-
-        if (tag1 == null) return true;
-
-        NBTTagCompound tag2 = getIngredientTag(stack2);
-        return tag1.equals(tag2);
+        int meta = ItemUtil.getStackMeta(stack1);
+        return (meta == GTRecipeBuilder.WILDCARD || meta == ItemUtil.getStackMeta(stack2))
+            && Objects.equals(getIngredientTag(stack1), getIngredientTag(stack2));
     }
 
     public void consumeFluidsUnordered(RecipeAssemblyLine recipe, int parallel, FluidStack[] invFluids) {
         if (recipe.mFluidInputs == null || invFluids == null) return;
 
         for (FluidStack recipeFluid : recipe.mFluidInputs) {
-            if (recipeFluid == null) continue;
+            if (recipeFluid == null || recipeFluid.amount <= 0) continue;
             long totalToConsume = (long) recipeFluid.amount * parallel;
 
             for (FluidStack slotFluid : invFluids) {
-                if (slotFluid == null || totalToConsume <= 0) continue;
+                if (slotFluid == null || slotFluid.amount <= 0) continue;
 
                 if (GTUtility.areFluidsEqual(recipeFluid, slotFluid)) {
                     int canTake = (int) Math.min(slotFluid.amount, totalToConsume);
@@ -784,38 +780,11 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
     public static RecipeAssemblyLine copyRecipe(RecipeAssemblyLine original) {
         if (original == null) return null;
 
-        ItemStack[] inputsCopy = new ItemStack[original.mInputs.length];
-        for (int i = 0; i < original.mInputs.length; i++) {
-            inputsCopy[i] = original.mInputs[i] != null ? original.mInputs[i].copy() : null;
-        }
-
-        FluidStack[] fluidInputsCopy = new FluidStack[original.mFluidInputs.length];
-        for (int i = 0; i < original.mFluidInputs.length; i++) {
-            fluidInputsCopy[i] = original.mFluidInputs[i] != null ? original.mFluidInputs[i].copy() : null;
-        }
-
-        ItemStack[][] oreDictAltCopy;
-
-        if (original.mOreDictAlt == null) {
-            oreDictAltCopy = null;
-        } else {
-            oreDictAltCopy = new ItemStack[original.mOreDictAlt.length][];
-
-            for (int i = 0; i < original.mOreDictAlt.length; i++) {
-                ItemStack[] altRow = original.mOreDictAlt[i];
-
-                if (altRow == null || altRow.length == 0) {
-                    oreDictAltCopy[i] = altRow == null ? null : new ItemStack[0];
-                    continue;
-                }
-
-                ItemStack[] rowCopy = new ItemStack[altRow.length];
-                for (int j = 0; j < altRow.length; j++) {
-                    ItemStack stack = altRow[j];
-                    rowCopy[j] = stack != null ? stack.copy() : null;
-                }
-
-                oreDictAltCopy[i] = rowCopy;
+        ItemStack[][] alternatives = null;
+        if (original.mOreDictAlt != null) {
+            alternatives = new ItemStack[original.mOreDictAlt.length][];
+            for (int i = 0; i < alternatives.length; i++) {
+                alternatives[i] = GTUtility.copyItemArray(original.mOreDictAlt[i]);
             }
         }
 
@@ -823,12 +792,12 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
             original.mResearchItem != null ? original.mResearchItem.copy() : null,
             original.mResearchTime,
             original.mResearchVoltage,
-            inputsCopy,
-            fluidInputsCopy,
+            GTUtility.copyItemArray(original.mInputs),
+            GTUtility.copyFluidArray(original.mFluidInputs),
             original.mOutput != null ? original.mOutput.copy() : null,
             original.mDuration,
             original.mEUt,
-            oreDictAltCopy);
+            alternatives);
 
         copy.setPersistentHash(original.getPersistentHash());
 
@@ -1099,16 +1068,23 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
 
     public static class RecipeTask {
 
+        private final IDualInputInventory inventory;
         public RecipeAssemblyLine recipe;
         public int parallel;
         public int adjustedTime;
         public long adjustedPower;
 
-        RecipeTask(RecipeAssemblyLine r, int p) {
-            this.recipe = r;
-            this.parallel = p;
-            this.adjustedTime = r.mDuration;
-            this.adjustedPower = r.mEUt;
+        private RecipeTask(RecipeAssemblyLine recipe, int parallel, IDualInputInventory inventory, int duration,
+            int power) {
+            this.inventory = inventory;
+            this.recipe = recipe;
+            this.parallel = parallel;
+            this.adjustedTime = duration;
+            this.adjustedPower = power;
+        }
+
+        private BigInteger energy() {
+            return GrandAssemblyLineOverclockTool.getTotalEnergy(adjustedPower, adjustedTime, parallel);
         }
     }
 
