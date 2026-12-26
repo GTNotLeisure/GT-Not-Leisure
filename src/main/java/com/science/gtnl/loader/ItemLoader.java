@@ -48,6 +48,7 @@ import com.science.gtnl.common.item.items.ItemPartSuperInterface;
 import com.science.gtnl.common.item.items.ItemPartUniversalBus;
 import com.science.gtnl.common.item.items.ItemYogSothothTerminal;
 import com.science.gtnl.common.item.items.KFCFamily;
+import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.item.items.NetherTeleporter;
 import com.science.gtnl.common.item.items.NullPointerException;
 import com.science.gtnl.common.item.items.PortableCellWorkbenchItem;
@@ -222,6 +223,10 @@ public class ItemLoader {
     public static WirelessFrequencyCard wirelessFrequencyCard = ITEMS
         .item("wireless_frequency_card", new WirelessFrequencyCard())
         .bind(GTNLItemList.WirelessFrequencyCard::set)
+        .register();
+    public static MultiblockProjector multiblockProjector = ITEMS
+        .item("multiblock_projector", new MultiblockProjector())
+        .bind(GTNLItemList.MultiblockProjector::set)
         .register();
     public static ItemMEMiniPortableTerminal meMiniPortableTerminal = ITEMS
         .item("me_mini_portable_terminal", new ItemMEMiniPortableTerminal())
@@ -764,6 +769,7 @@ public class ItemLoader {
             AnimatedTooltipHandler
                 .buildTextWithAnimatedEnd(AnimatedTooltipHandler.text("Most machine recipe by zero_CM")));
         AnimatedTooltipHandler.addItemTooltip(GTNLItemList.WirelessFrequencyCard.get(1), AnimatedText.AUTHOR_LINEBROKE);
+        AnimatedTooltipHandler.addItemTooltip(GTNLItemList.MultiblockProjector.get(1), AnimatedText.AUTHOR_LINEBROKE);
     }
 
     public static void registrySuspiciousStewFlower() {

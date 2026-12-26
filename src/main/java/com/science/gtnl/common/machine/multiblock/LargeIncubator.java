@@ -30,8 +30,10 @@ import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
+import com.science.gtnl.utils.structure.StructureDisplay;
 
 import bartworks.API.recipe.BartWorksRecipeMaps;
+import bartworks.common.loaders.FluidLoader;
 import bartworks.common.tileentities.tiered.MTERadioHatch;
 import bartworks.util.BWUtil;
 import bartworks.util.ResultWrongSievert;
@@ -71,6 +73,12 @@ public class LargeIncubator extends MultiMachineBase<LargeIncubator> implements 
     private static final int HORIZONTAL_OFF_SET = 6;
     private static final int VERTICAL_OFF_SET = 7;
     private static final int DEPTH_OFF_SET = 0;
+    private static final StructureDisplay TANK = new StructureDisplay(
+        shape,
+        'G',
+        HORIZONTAL_OFF_SET,
+        VERTICAL_OFF_SET,
+        DEPTH_OFF_SET);
 
     public static Sievert defaultSievertData = new Sievert(0, false);
 
@@ -126,6 +134,7 @@ public class LargeIncubator extends MultiMachineBase<LargeIncubator> implements 
                 'G',
                 StructureUtility.ofChain(
                     StructureUtility.isAir(),
+                    StructureUtility.ofBlockAnyMeta(FluidLoader.bioFluidBlock),
                     StructureUtility.ofBlockAnyMeta(Blocks.flowing_water),
                     StructureUtility.ofBlockAnyMeta(Blocks.water)))
             .build();
@@ -138,21 +147,18 @@ public class LargeIncubator extends MultiMachineBase<LargeIncubator> implements 
             return;
         }
         checkHatch(errors);
-        boolean isFlipped = this.getFlip()
-            .isHorizontallyFlipped();
-        StructureUtils.setStringBlockXZ(
-            aBaseMetaTileEntity,
-            HORIZONTAL_OFF_SET,
-            VERTICAL_OFF_SET,
-            DEPTH_OFF_SET,
-            shape,
-            isFlipped,
-            "G",
-            Blocks.water);
+        // Keep water in existing tanks. Only new cells receive the non-flowing culture display.
+        TANK.replace(aBaseMetaTileEntity, getExtendedFacing(), Blocks.air, FluidLoader.bioFluidBlock);
         setupParameters();
         checkCasingMin(errors, mCountCasing, 20);
         checkHatchMin(errors, HatchElement.OutputHatch, 1);
         checkHatchMax(errors, RadioHatchElement.RadioHatch, 1);
+    }
+
+    @Override
+    public void onRemoval() {
+        TANK.replace(getBaseMetaTileEntity(), getExtendedFacing(), FluidLoader.bioFluidBlock, Blocks.air);
+        super.onRemoval();
     }
 
     @Override

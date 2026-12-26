@@ -14,6 +14,8 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
@@ -29,6 +31,7 @@ import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.enums.GTNLStructureChannels;
 import com.science.gtnl.utils.structure.TieredCasing;
 
+import cpw.mods.fml.common.registry.GameRegistry;
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.enums.Textures;
@@ -52,11 +55,11 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
         () -> getGreenScreenVariants(),
         -1);
     private static final TieredCasing<Integer> FIRST_GLASS_CASING = new TieredCasing<>(
-        LapotronChip::getTierGlass1,
+        LapotronChip::getGlassTier,
         () -> getGlass(),
         -1);
     private static final TieredCasing<Integer> SECOND_GLASS_CASING = new TieredCasing<>(
-        LapotronChip::getTierGlass2,
+        LapotronChip::getGlassTier,
         () -> getGlass(),
         -1);
 
@@ -66,6 +69,8 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String LC_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/lapotron_chip";
     private static final String[][] shape = StructureUtils.readStructureFromFile(LC_STRUCTURE_FILE_PATH);
+    private static final Supplier<IStructureDefinition<LapotronChip>> STRUCTURE = Suppliers
+        .memoize(LapotronChip::buildStructure);
 
     public int tierLapisCaelestis = -1;
     public int tierGlass1 = -1;
@@ -91,7 +96,20 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
     }
 
     @Override
+    public void clearHatches() {
+        super.clearHatches();
+        tierLapisCaelestis = -1;
+        tierGlass1 = -1;
+        tierGlass2 = -1;
+    }
+
+    @Override
     public IStructureDefinition<LapotronChip> getStructureDefinition() {
+        return STRUCTURE.get();
+    }
+
+    private static IStructureDefinition<LapotronChip> buildStructure() {
+        Block beacon = GameRegistry.findBlock("etfuturum", "beacon");
         return StructureDefinition.<LapotronChip>builder()
             .addShape(STRUCTURE_PIECE_MAIN, StructureUtility.transpose(shape))
             .addElement('A', StructureUtility.ofBlockAnyMeta(Blocks.iron_block))
@@ -126,7 +144,12 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
                 GTStructureChannels.STRUCTURE_LENGTH
                     .use(SECOND_GLASS_CASING.create((t, m) -> t.tierGlass2 = m, t -> t.tierGlass2)))
             .addElement('I', Casings.SuperconductingCoilBlock.asElement())
-            .addElement('K', StructureUtility.ofBlockAnyMeta(Blocks.beacon))
+            .addElement(
+                'K',
+                beacon == null ? StructureUtility.ofBlockAnyMeta(Blocks.beacon)
+                    : StructureUtility.ofChain(
+                        StructureUtility.ofBlockAnyMeta(Blocks.beacon),
+                        StructureUtility.ofBlockAnyMeta(beacon)))
             .build();
     }
 
@@ -226,22 +249,12 @@ public class LapotronChip extends MultiMachineBase<LapotronChip>
 
     @Nullable
     public static Integer getLapisCaelestisTier(Block block, int meta) {
-        if (block == null) return null;
-        if (block == Block.getBlockFromName("ExtraUtilities:greenscreen")) return meta + 1;
-        return -1;
+        Block greenScreen = ExtraUtilitiesContent.greenScreen();
+        return block == (greenScreen == null ? Blocks.stained_glass : greenScreen) ? meta + 1 : null;
     }
 
     @Nullable
-    public static Integer getTierGlass1(Block block, int meta) {
-        if (block == null) return null;
-        if (block == Blocks.stained_glass) return meta + 1;
-        return -1;
-    }
-
-    @Nullable
-    public static Integer getTierGlass2(Block block, int meta) {
-        if (block == null) return null;
-        if (block == Blocks.stained_glass) return meta + 1;
-        return -1;
+    public static Integer getGlassTier(Block block, int meta) {
+        return block == Blocks.stained_glass ? meta + 1 : null;
     }
 }

@@ -2,7 +2,6 @@ package com.science.gtnl.common.render;
 
 import static com.science.gtnl.ScienceNotLeisure.RESOURCE_ROOT_ID;
 
-import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
@@ -25,12 +24,14 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.texture.TextureUtil;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.model.AdvancedModelLoader;
 import net.minecraftforge.client.model.IModelCustom;
 
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 
 import com.google.common.cache.CacheBuilder;
 import com.google.gson.JsonObject;
@@ -84,43 +85,58 @@ public class PlayerDollRenderManagerClient {
     }
 
     public static void renderModel(ResourceLocation skin, ResourceLocation cape, byte mode) {
-        if (skin == null) skin = DEFAULT_SKIN;
-        if (cape == null) cape = DEFAULT_CAPE;
+        GL11.glPushAttrib(
+            GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT
+                | GL11.GL_COLOR_BUFFER_BIT
+                | GL11.GL_DEPTH_BUFFER_BIT
+                | GL11.GL_TEXTURE_BIT);
+        try {
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL12.GL_RESCALE_NORMAL);
+            GL11.glColor4f(1f, 1f, 1f, 1f);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glDepthMask(true);
+            // Empty texels must be dropped, or they write depth and hide the skin or leave black in a GUI framebuffer.
+            GL11.glEnable(GL11.GL_ALPHA_TEST);
+            GL11.glAlphaFunc(GL11.GL_GREATER, 0f);
+            GL11.glEnable(GL11.GL_BLEND);
+            OpenGlHelper
+                .glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+
+            renderSkin(skin == null ? DEFAULT_SKIN : skin);
+            if (mode == 1 || mode == 2) {
+                bindTexture(cape == null ? DEFAULT_CAPE : cape);
+                if (mode == 1) MODEL.renderPart("Cape");
+                else {
+                    MODEL.renderPart("Elytra_Right");
+                    MODEL.renderPart("Elytra_Left");
+                }
+            }
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    private static void renderSkin(ResourceLocation skin) {
         bindTexture(skin);
         boolean steve = getOrPutSkinModel(
             skin.getResourcePath()
-                .replace("texture_", "")
-                .replace("skin_", ""));
-
+                .replace("texture_skin_", ""));
         MODEL.renderPart("Body");
-        MODEL.renderPart("Body_Layer");
         MODEL.renderPart("Head");
-        MODEL.renderPart("Head_Layer");
         MODEL.renderPart("Left_Leg");
-        MODEL.renderPart("Left_Leg_Layer");
         MODEL.renderPart("Right_Leg");
+        MODEL.renderPart(steve ? "Left_Arm" : "Left_Arm_Alex");
+        MODEL.renderPart(steve ? "Right_Arm" : "Right_Arm_Alex");
+
+        MODEL.renderPart("Body_Layer");
+        MODEL.renderPart("Head_Layer");
+        MODEL.renderPart("Left_Leg_Layer");
         MODEL.renderPart("Right_Leg_Layer");
-
-        if (steve) {
-            MODEL.renderPart("Left_Arm");
-            MODEL.renderPart("Left_Arm_Layer");
-            MODEL.renderPart("Right_Arm");
-            MODEL.renderPart("Right_Arm_Layer");
-        } else {
-            MODEL.renderPart("Left_Arm_Alex");
-            MODEL.renderPart("Left_Arm_Alex_Layer");
-            MODEL.renderPart("Right_Arm_Alex");
-            MODEL.renderPart("Right_Arm_Alex_Layer");
-        }
-
-        bindTexture(cape == null ? DEFAULT_CAPE : cape);
-
-        if (mode == 2) {
-            MODEL.renderPart("Elytra_Right");
-            MODEL.renderPart("Elytra_Left");
-        } else if (mode == 1) {
-            MODEL.renderPart("Cape");
-        }
+        MODEL.renderPart(steve ? "Left_Arm_Layer" : "Left_Arm_Alex_Layer");
+        MODEL.renderPart(steve ? "Right_Arm_Layer" : "Right_Arm_Alex_Layer");
     }
 
     public static ResourceLocation loadProfileTexture(String uuid, TextureType type) {
@@ -288,7 +304,12 @@ public class PlayerDollRenderManagerClient {
             BufferedImage img = ImageIO.read(file);
             if (img == null) return null;
 
-            img = processSkinFormat(img);
+            if (type == TextureType.SKIN) {
+                img = processSkinFormat(img);
+                SKIN_MODEL.put(name, (img.getRGB(54, 20) >>> 24) != 0);
+            } else {
+                img = textureCanvas(img);
+            }
 
             String key = (type == TextureType.SKIN ? "skin_" : "cape_") + name;
             TEXTURE_PENDING.put(key, img);
@@ -316,7 +337,11 @@ public class PlayerDollRenderManagerClient {
         Integer id = UPLOADED_TEXTURE_ID.get(key);
         if (id == null) {
             BufferedImage img = TEXTURE_PENDING.remove(key);
-            if (img == null) return;
+            if (img == null) {
+                Minecraft.getMinecraft().renderEngine
+                    .bindTexture(key.startsWith("cape_") ? DEFAULT_CAPE : DEFAULT_SKIN);
+                return;
+            }
 
             id = TextureUtil.uploadTextureImage(GL11.glGenTextures(), img);
             UPLOADED_TEXTURE_ID.put(key, id);
@@ -325,60 +350,43 @@ public class PlayerDollRenderManagerClient {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
     }
 
-    public static BufferedImage processSkinFormat(BufferedImage image) {
-        int width = image.getWidth();
-        int height = image.getHeight();
-
-        // 如果已经是 64x64 且不需要转换，仍需处理不透明度（类似原版 ImageBufferDownload）
-        boolean isLegacy = (height == 32 && width == 64);
-
+    private static BufferedImage textureCanvas(BufferedImage image) {
+        if (image.getWidth() == 64 && image.getHeight() == 64) return image;
         BufferedImage result = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
         Graphics graphics = result.getGraphics();
         graphics.drawImage(image, 0, 0, null);
+        graphics.dispose();
+        return result;
+    }
 
-        if (isLegacy) {
-            // 填充下半部分透明
-            graphics.setColor(new Color(0, 0, 0, 0));
-            graphics.fillRect(0, 32, 64, 32);
+    public static BufferedImage processSkinFormat(BufferedImage image) {
+        BufferedImage result = textureCanvas(image);
+        if (image.getWidth() != 64 || image.getHeight() != 32) return result;
 
-            // 镜像右侧肢体到左侧肢体 (Minecraft 1.8+ 规范)
-            graphics.drawImage(result, 24, 48, 20, 52, 4, 16, 8, 20, null);
-            graphics.drawImage(result, 28, 48, 24, 52, 8, 16, 12, 20, null);
-            graphics.drawImage(result, 20, 52, 16, 64, 8, 20, 12, 32, null);
-            graphics.drawImage(result, 24, 52, 20, 64, 4, 20, 8, 32, null);
-            graphics.drawImage(result, 28, 52, 24, 64, 0, 20, 4, 32, null);
-            graphics.drawImage(result, 32, 52, 28, 64, 12, 20, 16, 32, null);
-            graphics.drawImage(result, 40, 48, 36, 52, 44, 16, 48, 20, null);
-            graphics.drawImage(result, 44, 48, 40, 52, 48, 16, 52, 20, null);
-            graphics.drawImage(result, 36, 52, 32, 64, 48, 20, 52, 32, null);
-            graphics.drawImage(result, 40, 52, 36, 64, 44, 20, 48, 32, null);
-            graphics.drawImage(result, 44, 52, 40, 64, 40, 20, 44, 32, null);
-            graphics.drawImage(result, 48, 52, 44, 64, 52, 20, 56, 32, null);
-        }
+        Graphics graphics = result.getGraphics();
+        graphics.drawImage(result, 24, 48, 20, 52, 4, 16, 8, 20, null);
+        graphics.drawImage(result, 28, 48, 24, 52, 8, 16, 12, 20, null);
+        graphics.drawImage(result, 20, 52, 16, 64, 8, 20, 12, 32, null);
+        graphics.drawImage(result, 24, 52, 20, 64, 4, 20, 8, 32, null);
+        graphics.drawImage(result, 28, 52, 24, 64, 0, 20, 4, 32, null);
+        graphics.drawImage(result, 32, 52, 28, 64, 12, 20, 16, 32, null);
+        graphics.drawImage(result, 40, 48, 36, 52, 44, 16, 48, 20, null);
+        graphics.drawImage(result, 44, 48, 40, 52, 48, 16, 52, 20, null);
+        graphics.drawImage(result, 36, 52, 32, 64, 48, 20, 52, 32, null);
+        graphics.drawImage(result, 40, 52, 36, 64, 44, 20, 48, 32, null);
+        graphics.drawImage(result, 44, 52, 40, 64, 40, 20, 44, 32, null);
+        graphics.drawImage(result, 48, 52, 44, 64, 52, 20, 56, 32, null);
         graphics.dispose();
 
-        // 处理像素 alpha 通道（防止部分皮肤软件导出的全黑背景问题）
         int[] imageData = ((DataBufferInt) result.getRaster()
             .getDataBuffer()).getData();
-        setAreaOpaque(imageData, 64, 0, 0, 32, 16); // 头部
-
-        if (isLegacy) {
-            setAreaTransparent(imageData, 64, 32, 0, 64, 32); // 修正头盔层透明度
-        }
-
-        setAreaOpaque(imageData, 64, 0, 16, 64, 32); // 躯干和右肢
-        setAreaOpaque(imageData, 64, 16, 48, 48, 64); // 左肢
-
+        setAreaTransparent(imageData, 64, 32, 0, 64, 16);
         return result;
     }
 
     public static void setAreaTransparent(int[] data, int w, int x, int y, int x2, int y2) {
         if (!hasTransparency(data, w, x, y, x2, y2))
             for (int i = x; i < x2; i++) for (int j = y; j < y2; j++) data[i + j * w] &= 0xFFFFFF;
-    }
-
-    public static void setAreaOpaque(int[] data, int w, int x, int y, int x2, int y2) {
-        for (int i = x; i < x2; i++) for (int j = y; j < y2; j++) data[i + j * w] |= 0xFF000000;
     }
 
     public static boolean hasTransparency(int[] data, int w, int x, int y, int x2, int y2) {
@@ -469,10 +477,6 @@ public class PlayerDollRenderManagerClient {
             if (width > 1024 || height > 1024) {
                 return false;
             }
-
-            int pixel = image.getRGB(54, 20);
-            boolean isTransparent = (pixel >> 24) == 0x00;
-            SKIN_MODEL.put(file.getName(), !isTransparent);
 
             return true;
         } catch (IOException e) {

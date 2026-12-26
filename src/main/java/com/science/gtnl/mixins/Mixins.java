@@ -22,11 +22,12 @@ public enum Mixins implements IMixins {
     GREGTECH_EARLY(Side.COMMON, "gregtech.AccessorMTETieredMachineBlock", "gregtech.AccessorEyeOfHarmonyRecipe",
         "gregtech.AccessorGTRecipe", "gregtech.AccessorGTRecipeBuilder", "gregtech.AccessorGTRecipeWithAlt",
         "gregtech.MixinGTRecipe", "gregtech.AccessorGTLanguageManager", "gregtech.AccessorMTEHatch",
-        "gregtech.AccessorProcessingLogic", "gregtech.AccessorRecipeDisplayInfo",
-        "gregtech.AccessorCommonMetaTileEntity", "gregtech.MixinBaseMetaTileEntity",
-        "gregtech.MixinCommonMetaTileEntity", "gregtech.MixinMetaTileEntity", "gregtech.assLineRemover.MixinGTMod",
-        "gregtech.assLineRemover.MixinGTRecipeBuilder", "gregtech.assLineRemover.MixinTTRecipeAdder",
-        "energyMonitor.MixinBaseMetaTileEntityEnergyMonitor", "energyMonitor.MixinCommonMetaTileEntityEnergyMonitor"),
+        "gregtech.AccessorPositionedStructureError", "gregtech.AccessorLangText", "gregtech.AccessorProcessingLogic",
+        "gregtech.AccessorRecipeDisplayInfo", "gregtech.AccessorCommonMetaTileEntity",
+        "gregtech.MixinBaseMetaTileEntity", "gregtech.MixinCommonMetaTileEntity", "gregtech.MixinMetaTileEntity",
+        "gregtech.assLineRemover.MixinGTMod", "gregtech.assLineRemover.MixinGTRecipeBuilder",
+        "gregtech.assLineRemover.MixinTTRecipeAdder", "energyMonitor.MixinBaseMetaTileEntityEnergyMonitor",
+        "energyMonitor.MixinCommonMetaTileEntityEnergyMonitor"),
 
     GREGTECH_CLIENT_EARLY(new MixinBuilder("Gregtech early client safety mixins")
         .addClientMixins("gregtech.MixinGTLanguageManager", "gregtech.MixinGTNEIDefaultHandler")
@@ -121,6 +122,26 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.LATE)
         .addRequiredMod(ModList.AppliedEnergistics)),
 
+    PROJECTOR_CHUNK_CHECK(new MixinBuilder("Projector block check after chunk data")
+        .addClientMixins("minecraft.MixinNetHandlerPlayClientProjector")
+        .setPhase(Phase.EARLY)),
+
+    PROJECTOR_HELD_SYNC(new MixinBuilder("Projector holds block sync while the build animation plays")
+        .addCommonMixins("minecraft.MixinPlayerManagerProjector")
+        .setPhase(Phase.EARLY)),
+
+    PROJECTOR_WALK(new MixinBuilder("Projector simulation passes the blocks that stand already")
+        .addCommonMixins(
+            "gregtech.MixinMTEMultiBlockBaseSimulated",
+            "gregtech.MixinHatchElementSimulated",
+            "structureLib.MixinStructureUtility",
+            "structureLib.MixinSurvivalBuildStructureWalker")
+        .setPhase(Phase.LATE)),
+
+    PROJECTOR_LIGHT(new MixinBuilder("Projector works out the light once its blocks stand")
+        .addCommonMixins("minecraft.MixinWorldProjectorLight")
+        .setPhase(Phase.EARLY)),
+
     FLOATING_WINDOW_HOST_TOOLTIP(new MixinBuilder("Floating window host tooltip layering")
         .addClientMixins("minecraft.AccessorGuiScreen", "minecraft.MixinFloatingWindowHostTooltip")
         .setPhase(Phase.EARLY)),
@@ -191,6 +212,7 @@ public enum Mixins implements IMixins {
             "appliedEnergistics.assembler.AccessorInvTracker",
             "appliedEnergistics.assembler.MixinContainerInterfaceTerminal",
             "appliedEnergistics.MixinCraftingCPUCluster",
+            "appliedEnergistics.MixinProjectorPatterns",
             "appliedEnergistics.AccessorTaskProgress",
             "appliedEnergistics.MixinSessionCraftCount",
             "appliedEnergistics.quantum.AccessorOptimizePattern",
@@ -212,6 +234,8 @@ public enum Mixins implements IMixins {
             "gregtech.MixinGTPPRecipeMaps",
             "gregtech.MixinGTShapedRecipe",
             "gregtech.MixinGTShapelessRecipe",
+            "gregtech.MixinItemMachinesProjector",
+            "gregtech.MixinGTStructureUtility",
             "gregtech.MixinGTUtility",
             "gregtech.MixinGTUtil",
             "gregtech.MixinAssemblyLineUtils",

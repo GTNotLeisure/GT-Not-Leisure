@@ -14,6 +14,7 @@ import com.gtnewhorizon.gtnhlib.config.Config.DefaultEnum;
 import com.gtnewhorizon.gtnhlib.config.Config.DefaultString;
 import com.gtnewhorizon.gtnhlib.config.Config.LangKey;
 import com.gtnewhorizon.gtnhlib.config.ConfigurationManager;
+import com.gtnllib.gui.theme.PaletteThemes;
 import com.gtnllib.gui.theme.ScreenTheme;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.utils.enums.EquipmentScreenTheme;
@@ -92,15 +93,19 @@ public class ScreenThemeConfig {
         if (config == null) return;
         Set<String> available = new LinkedHashSet<>();
         available.add(INHERIT);
-        available.addAll(ids);
+        ids.stream()
+            .map(PaletteThemes::configurationValue)
+            .forEach(available::add);
         for (String name : CUSTOM_THEMES) {
             Property property = config.getCategory("screen_theme")
                 .get(name);
             if (property == null) continue;
             Set<String> choices = new LinkedHashSet<>(available);
             String selected = property.getString();
-            if (!selected.isEmpty()) choices.add(selected);
+            String configured = PaletteThemes.configurationValue(selected);
+            if (!configured.isEmpty()) choices.add(configured);
             property.setValidValues(choices.toArray(new String[0]));
+            if (!configured.equals(selected)) property.set(configured);
         }
     }
 }

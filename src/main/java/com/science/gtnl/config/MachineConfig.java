@@ -212,4 +212,46 @@ public class MachineConfig {
         @DefaultBoolean(true)
         public boolean bigBoom = true;
     }
+
+    public static final Projector projector = new Projector();
+
+    @Comment("Multiblock projector")
+    public static class Projector {
+
+        @Comment("Maximum number of cells in a projector job, including stacked copies. Independent of the per-tick budget.")
+        @LangKey("gtnl.gui.config.machine.projector_structure_limit")
+        @DefaultInt(2_500_000)
+        @RangeInt(min = 1, max = 4_000_000)
+        @RequiresMcRestart
+        public int structureBlockLimit = 2_500_000;
+
+        @Comment("Shared projector time limit per server tick in milliseconds. Non-positive values use the available tick time.")
+        @LangKey("gtnl.gui.config.machine.projector_place_budget")
+        @DefaultInt(-1)
+        @RangeInt(min = -1, max = 40)
+        public int placeBudgetMillis = -1;
+
+        @Comment("Maximum cells per build or replacement per tick. Non-positive values use the shared time budget only.")
+        @LangKey("gtnl.gui.config.machine.projector_place_limit")
+        @DefaultInt(-1)
+        @RangeInt(min = -1)
+        public int placeBatchLimit = -1;
+
+        @Comment("Maximum cells per dismantle or undo per tick. Non-positive values use the shared time budget only.")
+        @LangKey("gtnl.gui.config.machine.projector_dismantle_limit")
+        @DefaultInt(-1)
+        @RangeInt(min = -1)
+        public int dismantleBatchLimit = -1;
+
+        @Comment("Projector auto-build: whether players may build structures with the projector on this server")
+        @LangKey("gtnl.gui.config.machine.projector_build_enabled")
+        @DefaultBoolean(true)
+        public boolean buildEnabled = true;
+
+        @Comment("Projector auto-build: furthest a player may stand from the structure to build it (in blocks), 0 for no limit")
+        @LangKey("gtnl.gui.config.machine.projector_build_range")
+        @DefaultInt(64)
+        @RangeInt(min = 0, max = 1024)
+        public int buildRange = 64;
+    }
 }
