@@ -6,8 +6,10 @@ import java.util.List;
 import java.util.Map;
 
 import net.minecraft.block.Block;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 
 import com.gtnewhorizon.structurelib.ChannelDescription;
 import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
@@ -16,6 +18,9 @@ import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.IStructureElement.BlocksToPlace;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -32,6 +37,7 @@ public class ProjectorChoiceProbe {
     private final List<Kind> order = new ArrayList<>();
     private final AutoPlaceEnvironment placement;
     private Kind last;
+    private VariantWorld variants;
     private boolean started, scanned;
 
     /** An element with the first position it was found at, and the first of every other block there. */
@@ -121,6 +127,10 @@ public class ProjectorChoiceProbe {
         int x = ProjectorPlan.unpackA(kind.any), y = ProjectorPlan.unpackB(kind.any),
             z = ProjectorPlan.unpackC(kind.any);
         boolean air = kind.empty;
+        if (simulation.machine == null) {
+            Choice display = ProjectorContainers.displayChoice(simulation.settings.machine(), world.getBlock(x, y, z));
+            if (display != null) return display;
+        }
         ItemStack base = null;
         for (long position : kind.accepted.isEmpty() ? kind.refused : kind.accepted) {
             ItemStack item = itemAt(position);
@@ -142,8 +152,105 @@ public class ProjectorChoiceProbe {
         }
         Choice display = ProjectorFluids.displayChoice(element, blocks);
         if (display != null) return display;
+        if (simulation.machine == null && !blocks.isEmpty()) {
+            // Keep the original group's key even if a client lists fewer creative variants than the server accepts.
+            int offered = blocks.size();
+            expandVariants(element, x, y, z, blocks, seen);
+            if (blocks.size() > offered) {
+                Choice original = Choice.of(base, blocks.subList(0, offered), air, null, new int[0]);
+                return new Choice(original.key(), base, List.copyOf(blocks), air, null, new int[0], seen);
+            }
+        }
         if (blocks.size() < 2 && !(air && !blocks.isEmpty())) return null;
         return Choice.of(base, blocks, air, null, new int[0]);
+    }
+
+    // ofBlockAnyMeta only lists its default stack. Test subtypes once per element, never once per cell.
+    private void expandVariants(IStructureElement<Object> element, int x, int y, int z, List<ItemStack> blocks,
+        IntOpenHashSet seen) {
+        int offered = blocks.size();
+        IntOpenHashSet expanded = new IntOpenHashSet();
+        for (int i = 0; i < offered && blocks.size() < MAX_OPTIONS; i++) {
+            ItemStack stack = blocks.get(i);
+            if (!(stack.getItem() instanceof ItemBlock item) || !item.getHasSubtypes()
+                || stack.hasTagCompound()
+                || !expanded.add(Item.getIdFromItem(item)))
+                continue;
+            List<ItemStack> subtypes = subtypes(item);
+            if (subtypes.isEmpty()) continue;
+            Block block = Block.getBlockFromItem(item);
+            if (variants == null) variants = new VariantWorld(world);
+            variants.x = x;
+            variants.y = y;
+            variants.z = z;
+            variants.block = block;
+            for (ItemStack variant : subtypes) {
+                if (blocks.size() >= MAX_OPTIONS) break;
+                if (variant.getItem() != item || variant.hasTagCompound() || seen.contains(Choice.idOf(variant))) continue;
+                int damage = variant.getItemDamage();
+                try {
+                    if (damage < 0 || damage >= 16 || item.getMetadata(damage) != damage) continue;
+                    variants.meta = damage;
+                    if (!element.check(simulation.context(), variants, x, y, z)) continue;
+                    if (ProjectorStructure.damageOf(variants, block, damage, x, y, z) != damage) continue;
+                } catch (RuntimeException ignored) {
+                    continue;
+                }
+                seen.add(Choice.idOf(variant));
+                blocks.add(new ItemStack(item, 1, damage));
+            }
+        }
+    }
+
+    private static List<ItemStack> subtypes(Item item) {
+        List<ItemStack> variants = new ArrayList<>();
+        if (FMLCommonHandler.instance().getSide().isClient()) {
+            listSubtypes(item, variants);
+        } else {
+            for (int meta = 0; meta < 16; meta++) variants.add(new ItemStack(item, 1, meta));
+        }
+        return variants;
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static void listSubtypes(Item item, List<ItemStack> variants) {
+        try {
+            item.getSubItems(item, item.getCreativeTab(), variants);
+        } catch (RuntimeException ignored) {
+            // A broken creative tab must not discard the stacks supplied by the structure itself.
+            variants.clear();
+        }
+    }
+
+    // Only the queried position may change. Do not trigger callbacks on the simulated structure.
+    private static class VariantWorld extends ProjectorSimulationWorld {
+
+        private final ProjectorSimulationWorld source;
+        private Block block;
+        private int x, y, z, meta;
+
+        private VariantWorld(ProjectorSimulationWorld source) {
+            this.source = source;
+        }
+
+        private boolean probing(int x, int y, int z) {
+            return this.x == x && this.y == y && this.z == z;
+        }
+
+        @Override
+        public Block getBlock(int x, int y, int z) {
+            return probing(x, y, z) ? block : source.getBlock(x, y, z);
+        }
+
+        @Override
+        public int getBlockMetadata(int x, int y, int z) {
+            return probing(x, y, z) ? meta : source.getBlockMetadata(x, y, z);
+        }
+
+        @Override
+        public TileEntity getTileEntity(int x, int y, int z) {
+            return probing(x, y, z) ? null : source.getTileEntity(x, y, z);
+        }
     }
 
     private ItemStack itemAt(long position) {
@@ -180,10 +287,15 @@ public class ProjectorChoiceProbe {
         BlocksToPlace offered;
         try {
             offered = element.getBlocksToPlace(simulation.context(), world, x, y, z, probe, placement);
+            if (offered == null) return blocks;
+            if (offered.getStacks() == null) {
+                if (probe == simulation.trigger && simulation.slotOfElement.getOrDefault(element, -1) < 0)
+                    return ProjectorItemSource.matchingBlocks(offered.getPredicate(), MAX_OPTIONS);
+                return blocks;
+            }
         } catch (RuntimeException e) {
             return blocks;
         }
-        if (offered == null || offered.getStacks() == null) return blocks;
         for (ItemStack stack : offered.getStacks()) {
             if (stack == null || !(stack.getItem() instanceof ItemBlock) || ProjectorMachines.idOf(stack) > 0) continue;
             ItemStack single = stack.copy();

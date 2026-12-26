@@ -17,12 +17,14 @@ import net.minecraftforge.client.model.obj.WavefrontObject;
 
 import com.gtnllib.client.fx.world.FxBlockCells;
 import com.gtnllib.client.fx.world.FxBlockMesh;
+import com.science.gtnl.common.projector.ProjectorContainers;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.render.PlayerDollRenderManagerClient;
 import com.science.gtnl.loader.BlockLoader;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import gregtech.api.GregTechAPI;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 @SideOnly(Side.CLIENT)
@@ -85,12 +87,21 @@ public class ProjectorMesh extends FxBlockMesh {
 
     // Touches nothing but the finished structure, so any thread may do it.
     public static FxBlockCells cellsOf(ProjectorStructure structure) {
+        Block[] blocks = structure.blocks;
+        if (structure.settings.machine() >= ProjectorContainers.FIRST_ID) {
+            for (int i = 0; i < structure.slotCells(); i++) {
+                int cell = structure.slotCell(i);
+                if (!ProjectorContainers.cycling(structure.choiceAt(cell)) || structure.hasBlockOverride(cell)) continue;
+                if (blocks == structure.blocks) blocks = blocks.clone();
+                blocks[cell] = ProjectorContainers.cyclingHint();
+            }
+        }
         return new FxBlockCells(
             structure.world,
             structure.xs,
             structure.ys,
             structure.zs,
-            structure.blocks,
+            blocks,
             structure.metas.clone());
     }
 
@@ -117,6 +128,16 @@ public class ProjectorMesh extends FxBlockMesh {
     @Override
     protected boolean hasModel(Block block) {
         return block == BlockLoader.playerDoll;
+    }
+
+    @Override
+    protected boolean useTileRenderer(Block block) {
+        return block != GregTechAPI.sBlockMachines;
+    }
+
+    @Override
+    protected boolean isAnimated(Block block) {
+        return block == ProjectorContainers.cyclingHint();
     }
 
     @Override

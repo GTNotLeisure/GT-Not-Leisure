@@ -2,6 +2,7 @@ package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.TreeSet;
@@ -128,6 +129,8 @@ public class ProjectorStructure {
     private final ProjectorIndex index = new ProjectorIndex();
     private final byte[] fronts;
     private final int[] choiceCounts;
+    private final int[] firstCells;
+    private final BitSet blockOverrides = new BitSet();
     private final IntArrayList slotCells = new IntArrayList();
 
     public ProjectorStructure(ProjectorSimulation simulation, int size) {
@@ -150,6 +153,8 @@ public class ProjectorStructure {
         hatchSlots = simulation.hatchSlots;
         choices = simulation.choices;
         choiceCounts = new int[choices.size() + 1];
+        firstCells = new int[choices.size()];
+        Arrays.fill(firstCells, -1);
         emptyCells = simulation.emptyCells.toLongArray();
         channels = Collections.unmodifiableList(simulation.channels);
         formed = simulation.formed;
@@ -180,10 +185,18 @@ public class ProjectorStructure {
 
     public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int machine, int front, int slot,
         int choice, ItemStack item) {
+        set(cell, cellA, cellB, cellC, block, meta, machine, front, slot, choice, item, false);
+    }
+
+    public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int machine, int front, int slot,
+        int choice, ItemStack item, boolean overridden) {
         a[cell] = cellA;
         b[cell] = cellB;
         c[cell] = cellC;
-        if (slot >= 0) slotCells.add(cell);
+        if (choice >= 0 && firstCells[choice] < 0) firstCells[choice] = cell;
+        boolean editable = choice >= 0 && choices.get(choice).channel() == null;
+        if (slot >= 0 || editable) slotCells.add(cell);
+        if (overridden && editable && machine == 0) blockOverrides.set(cell);
         blocks[cell] = block;
         metas[cell] = meta;
         machines[cell] = machine;
@@ -197,6 +210,14 @@ public class ProjectorStructure {
 
     public Choice choiceAt(int cell) {
         return cell < 0 || cell >= size || choiceOf[cell] < 0 ? null : choices.get(choiceOf[cell]);
+    }
+
+    public boolean hasBlockOverride(int cell) {
+        return cell >= 0 && blockOverrides.get(cell);
+    }
+
+    public int firstCellOf(int choice) {
+        return firstCells[choice];
     }
 
     public int groupOfChannel(String channel) {

@@ -1070,44 +1070,37 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         markersMerged = merge;
         FxBlockView view = layerView();
         ProjectorStructure shape = structure;
-        int count = settings.choices()
-            .isEmpty() ? shape.slotCells() : shape.size;
-        slots.request(count, () -> buildMarkers(shape, settings, view, merge));
+        slots.request(shape.slotCells(), () -> buildMarkers(shape, settings, view, merge));
     }
 
     private static Int2ObjectMap<float[]> buildMarkers(ProjectorStructure structure, ProjectorPlan.Settings settings,
         FxBlockView view, boolean merge) {
         Int2ObjectLinkedOpenHashMap<LongOpenHashSet> groups = new Int2ObjectLinkedOpenHashMap<>();
         LongOpenHashSet changed = new LongOpenHashSet();
-        for (long key : settings.cellChoices()
-            .keySet()) {
-            int cell = structure.indexOf(key);
-            if (cell >= 0 && view.isShown(cell)) changed.add(outlineKey(structure, cell));
+        boolean pending = !structure.settings.equals(settings);
+        if (pending) {
+            for (long key : settings.cellChoices().keySet()) {
+                int cell = structure.indexOf(key);
+                if (cell >= 0 && view.isShown(cell)) changed.add(outlineKey(structure, cell));
+            }
         }
-        boolean hasHatches = !settings.hatches()
-            .isEmpty(),
-            hasChoices = !settings.choices()
-                .isEmpty();
-        // Without a changed block choice only the hatch spots have an outline.
-        int count = hasChoices ? structure.size : structure.slotCells();
-        for (int i = 0; i < count; i++) {
-            int cell = hasChoices ? i : structure.slotCell(i);
+        boolean hasHatches = !settings.hatches().isEmpty();
+        for (int i = 0; i < structure.slotCells(); i++) {
+            int cell = structure.slotCell(i);
             if (!view.isShown(cell)) continue;
             HatchSlot slot = structure.slotAt(cell);
-            Choice choice = hasChoices ? structure.choiceAt(cell) : null;
-            if (hasHatches && slot != null
-                && settings.hatches()
-                    .containsKey(structure.positionOf(cell))
-                || choice != null && choice.channel() == null
-                    && settings.choices()
-                        .containsKey(choice.key())) {
-                changed.add(outlineKey(structure, cell));
-            } else if (slot != null) {
-                long key = outlineKey(structure, cell);
-                if (changed.contains(key)) continue;
-                int hint = slot.hint() > 0 ? slot.hint()
-                    : slot.role()
-                        .hashCode();
+            long key = outlineKey(structure, cell);
+            boolean overridden = !pending && structure.hasBlockOverride(cell);
+            if (pending) {
+                Choice choice = structure.choiceAt(cell);
+                overridden = choice != null && choice.channel() == null && settings.choices().containsKey(choice.key());
+            }
+            if (overridden || hasHatches && slot != null && settings.hatches().containsKey(structure.positionOf(cell))) {
+                changed.add(key);
+            } else {
+                if (pending && changed.contains(key)) continue;
+                int hint = slot == null ? structure.choiceOf[cell] + 1
+                    : slot.hint() > 0 ? slot.hint() : slot.role().hashCode();
                 int color = HINT_COLORS[Math.floorMod(hint, HINT_COLORS.length)];
                 groups.computeIfAbsent(color, ignored -> new LongOpenHashSet())
                     .add(key);

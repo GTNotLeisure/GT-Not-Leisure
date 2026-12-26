@@ -146,10 +146,11 @@ public class ProjectorSpotScreen extends ModularScreen {
         Choice choice = shown.choiceAt(cell);
         int group = shown.choiceOf[cell];
         ProjectorPlan working = ProjectorClient.plan.copy();
-        int need = shown.countOf(group);
+        ProjectorHatchPage hatches = new ProjectorHatchPage(() -> shown, working, () -> cell, spot -> {});
+        int need = hatches.sameCasing() ? shown.countOf(group) : 1;
         Int2IntOpenHashMap have = ProjectorClient.inventory(Minecraft.getMinecraft().thePlayer);
         List<Row> rows = new ArrayList<>();
-        String chosen = working.chosenBlock(choice);
+        String chosen = hatches.blockKey();
         String title = StatCollector.translateToLocal(LANG + "block"),
             detail = StatCollector.translateToLocalFormatted(LANG + "cells", need),
             hint = StatCollector.translateToLocalFormatted(LANG + "group_hint", need);
@@ -161,7 +162,7 @@ public class ProjectorSpotScreen extends ModularScreen {
                 StatCollector.translateToLocal(LANG + "empty"),
                 null,
                 ProjectorPlan.AIR.equals(chosen),
-                () -> choose(panel, working, choice, ProjectorPlan.AIR)));
+                () -> choose(panel, hatches, ProjectorPlan.AIR)));
         for (ItemStack block : choice.blocks()) {
             String key = ProjectorPlan.blockKey(block);
             rows.add(
@@ -171,7 +172,7 @@ public class ProjectorSpotScreen extends ModularScreen {
                     key.equals(chosen),
                     have,
                     need,
-                    () -> choose(panel, working, choice, key)));
+                    () -> choose(panel, hatches, key)));
         }
         int listHeight = 2 + Math.min(VISIBLE, rows.size()) * ROW;
         panel.size(PAD * 2 + inner, TOP + LINE + 4 + listHeight + 4 + LINE + PAD);
@@ -185,7 +186,8 @@ public class ProjectorSpotScreen extends ModularScreen {
         panel.child(
             muted(hint).pos(PAD, top + listHeight + 5)
                 .size(inner, LINE));
-        open(panel, working, null, null, cellsOf(shown, group), GROUP_COLOR);
+        int[] focus = hatches.sameCasing() ? cellsOf(shown, group) : new int[] { cell };
+        open(panel, working, null, hatches, focus, GROUP_COLOR);
     }
 
     public static void openChannel(ProjectorStructure shown, int group, String channel, ItemStack clicked) {
@@ -326,10 +328,8 @@ public class ProjectorSpotScreen extends ModularScreen {
         };
     }
 
-    private static void choose(ModularPanel panel, ProjectorPlan working, Choice choice, String key) {
-        if (!working.chooseBlock(choice, key)) ProjectorInput.show(
-            StatCollector.translateToLocalFormatted(ProjectorGui.LANG + "choices_full", ProjectorPlan.MAX_CHOICES),
-            ProjectorHatchPage.NOTICE_TICKS);
+    private static void choose(ModularPanel panel, ProjectorHatchPage hatches, String key) {
+        hatches.chooseBlock(key);
         confirm(panel);
     }
 
@@ -455,7 +455,13 @@ public class ProjectorSpotScreen extends ModularScreen {
     }
 
     private static int[] cellsOf(ProjectorStructure shown, int group) {
-        return cellsWhere(shown, cell -> shown.choiceOf[cell] == group);
+        int[] cells = new int[shown.countOf(group)];
+        int next = 0;
+        for (int i = 0; i < shown.slotCells() && next < cells.length; i++) {
+            int cell = shown.slotCell(i);
+            if (shown.choiceOf[cell] == group) cells[next++] = cell;
+        }
+        return cells;
     }
 
     private static int[] channelCells(ProjectorStructure shown, String channel) {

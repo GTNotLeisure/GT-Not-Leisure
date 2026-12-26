@@ -114,14 +114,12 @@ public class ProjectorHatchTab {
                     .child(
                         ProjectorWidgets.sameRow(hatches, LANG)
                             .width(cardWidth)
-                            .setEnabledIf(w -> !block.getAsBoolean() && !hatches.channelCasing()))
+                            .setEnabledIf(w -> !hatches.channelCasing()))
                     .child(
                         new ListRow(
-                            () -> block.getAsBoolean()
-                                ? StatCollector.translateToLocalFormatted(LANG + "group_cells", hatches.groupSize())
-                                : StatCollector.translateToLocal(ProjectorSpotScreen.LANG + "channel_casing"))
-                                    .width(cardWidth)
-                                    .setEnabledIf(w -> block.getAsBoolean() || hatches.channelCasing())));
+                            () -> StatCollector.translateToLocal(ProjectorSpotScreen.LANG + "channel_casing"))
+                                .width(cardWidth)
+                                .setEnabledIf(w -> hatches.channelCasing())));
         int width = ProjectorGui.RIGHT_WIDTH, height = ProjectorGui.PAGE_HEIGHT;
         return column().size(width, height)
             .childPadding(4)

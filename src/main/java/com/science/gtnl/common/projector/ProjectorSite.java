@@ -168,7 +168,9 @@ public class ProjectorSite {
             Choice choice = structure.choiceAt(cell);
             if (ProjectorFluids.isDisplay(choice))
                 return ProjectorFluids.matches(choice, block, world.getTileEntity(x, y, z)) ? CORRECT : WRONG;
-            if (choice == null || block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z)) return CORRECT;
+            if (choice == null || block.isAir(world, x, y, z)) return CORRECT;
+            if (structure.hasBlockOverride(cell)) return WRONG;
+            if (block.isReplaceable(world, x, y, z)) return CORRECT;
             return matches(world, cell, block, meta, x, y, z) ? CORRECT : WRONG;
         }
         if (matches(world, cell, block, meta, x, y, z)) return facesWrong(world, index) ? WRONG : CORRECT;
@@ -249,6 +251,15 @@ public class ProjectorSite {
             if (block != source) return structure.world
                 .convertedFluid(structure.xs[cell], structure.ys[cell], structure.zs[cell], block, meta);
             if (source == Blocks.water || source == Blocks.lava) return meta == 0;
+        }
+        if (!anyTier && structure.hasBlockOverride(cell) && structure.items[cell] != null) {
+            if (block == source) return ProjectorStructure.damageOf(world, block, meta, x, y, z)
+                == structure.items[cell].getItemDamage();
+            if (ProjectorBlocks.convertedBeacon(world, x, y, z, source, block)) return true;
+            // A casing choice does not revoke a hatch that is valid at this position.
+            HatchSlot slot = structure.slotAt(cell);
+            return slot != null && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
+                && slot.accepts(tile.getMetaTileID());
         }
         if (expected <= 0 && block == structure.blocks[cell]
             && (meta == structure.metas[cell] || structure.metas[cell] == ProjectorStructure.ANY_META)) return true;

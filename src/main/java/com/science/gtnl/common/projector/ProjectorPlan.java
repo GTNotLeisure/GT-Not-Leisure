@@ -246,11 +246,12 @@ public class ProjectorPlan {
     }
 
     public String chosenBlock(Choice choice) {
-        return choices.getOrDefault(choice.key(), blockKey(choice.base()));
+        String selected = choices.get(choice.key());
+        return selected == null ? blockKey(choice.base()) : selected;
     }
 
     public boolean chooseBlock(Choice choice, String blockKey) {
-        if (blockKey.equals(blockKey(choice.base()))) {
+        if (machine < ProjectorContainers.FIRST_ID && !choice.air() && blockKey.equals(blockKey(choice.base()))) {
             clearChoice(choice.key());
             return true;
         }

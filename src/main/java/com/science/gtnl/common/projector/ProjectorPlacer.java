@@ -298,6 +298,9 @@ public class ProjectorPlacer {
                     if (!ProjectorContainers.face(placedTile, site.facing, player)) return REFUSED;
                 }
             int placedMeta = world.getBlockMetadata(x, y, z);
+            if (!fluid && site.structure.hasBlockOverride(site.local(cell.cell()))
+                && ProjectorStructure.damageOf(world, block, placedMeta, x, y, z) != cell.stack().getItemDamage())
+                return FAILED;
             if (!allowed(snapshots)) return REFUSED;
             if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != placedMeta
                 || placedTile != null && world.getTileEntity(x, y, z) != placedTile

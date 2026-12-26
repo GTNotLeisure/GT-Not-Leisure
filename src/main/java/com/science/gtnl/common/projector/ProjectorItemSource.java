@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 
 import net.minecraft.block.Block;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 
 import com.gtnewhorizon.structurelib.structure.IItemSource;
@@ -100,6 +101,25 @@ public class ProjectorItemSource implements IItemSource {
             machines = ids.toIntArray();
         }
         return machines;
+    }
+
+    /** For StructureLib elements that offer a predicate without listing their stacks. */
+    public static List<ItemStack> matchingBlocks(Predicate<ItemStack> predicate, int limit) {
+        List<ItemStack> matches = new ArrayList<>();
+        ItemStack probe = new ItemStack(GregTechAPI.sBlockMachines);
+        for (Item item : blockItems()) {
+            if (!(item instanceof ItemBlock)) continue;
+            probe.func_150996_a(item);
+            int count = item.getHasSubtypes() ? 16 : 1;
+            for (int meta = 0; meta < count; meta++) {
+                probe.setItemDamage(meta);
+                if (probe.stackTagCompound != null) probe.setTagCompound(null);
+                if (probe.getItemDamage() != meta || item.getMetadata(meta) != meta || !predicate.test(probe)) continue;
+                matches.add(new ItemStack(item, 1, meta));
+                if (matches.size() == limit) return matches;
+            }
+        }
+        return matches;
     }
 
     private static synchronized Item[] blockItems() {

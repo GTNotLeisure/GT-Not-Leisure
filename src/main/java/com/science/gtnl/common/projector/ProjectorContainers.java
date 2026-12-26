@@ -1,6 +1,8 @@
 package com.science.gtnl.common.projector;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
@@ -18,6 +20,7 @@ import com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoCont
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 
 import cpw.mods.fml.common.registry.GameRegistry;
 import gregtech.api.enums.Mods;
@@ -36,6 +39,7 @@ public class ProjectorContainers {
     private static final Map<String, Integer> BY_CLASS = new HashMap<>();
     private static int enchanter = -1;
     private static Block flowerHint;
+    private static Choice flowers;
 
     private record Controller(String name, ItemStack stack) {}
 
@@ -78,6 +82,11 @@ public class ProjectorContainers {
             if (!ConfigHandler.enchanterEnabled) return;
             enchanter = id;
             flowerHint = GameRegistry.findBlock(Mods.Botania.ID, "flower_structurelib");
+            List<ItemStack> options = new ArrayList<>(32);
+            for (Block flower : List.of(ModBlocks.flower, ModBlocks.shinyFlower)) {
+                for (int color = 0; color < 16; color++) options.add(new ItemStack(flower, 1, color));
+            }
+            flowers = Choice.of(options.get(0), options, false, null, new int[0]);
         }
         CONTROLLERS.put(id, new Controller(name, stack));
         BY_CLASS.put(name, id);
@@ -92,7 +101,20 @@ public class ProjectorContainers {
         }
     }
 
-    // The book shows a cycling flower and the active enchanter. A player activates the lapis with a wand.
+    // The book's cycling flower is not obtainable. Functional flowers carry tile data and are never auto-placed.
+    public static Choice displayChoice(int id, Block display) {
+        return id == enchanter && display == flowerHint ? flowers : null;
+    }
+
+    public static boolean cycling(Choice choice) {
+        return choice != null && choice == flowers;
+    }
+
+    public static Block cyclingHint() {
+        return flowerHint;
+    }
+
+    // A player activates the lapis with a wand.
     public static Block survivalBlock(int id, Block display) {
         if (id != enchanter) return display;
         if (display == flowerHint) return ModBlocks.flower;
@@ -106,8 +128,9 @@ public class ProjectorContainers {
     public static boolean accepts(int id, Block expected, Block actual, boolean dismantling) {
         if (id != enchanter) return false;
         if (expected == Blocks.lapis_block) return actual == ModBlocks.enchanter;
-        return expected == ModBlocks.flower && (actual == ModBlocks.flower || actual == ModBlocks.shinyFlower
-            || !dismantling && actual == ModBlocks.specialFlower);
+        return (expected == ModBlocks.flower || expected == ModBlocks.shinyFlower)
+            && (actual == ModBlocks.flower || actual == ModBlocks.shinyFlower
+                || !dismantling && actual == ModBlocks.specialFlower);
     }
 
     public static void appendTo(IntArrayList ids) {

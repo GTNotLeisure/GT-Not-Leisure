@@ -169,7 +169,7 @@ public class ProjectorHatchPage {
     public String countLine() {
         ProjectorStructure current = structure.get();
         int cell = selected.getAsInt();
-        if (current == null || current.slotAt(cell) == null) return "";
+        if (current == null || current.slotAt(cell) == null && choice() == null) return "";
         spots(current);
         return (indexOf(cell) + 1) + "/" + spots.length;
     }
@@ -370,9 +370,8 @@ public class ProjectorHatchPage {
             HatchSlot slot = slot();
             return slot == null || slot.casing() == null ? null : ProjectorPlan.blockKey(slot.casing());
         }
-        String own = working.settings()
-            .cellChoices()
-            .get(current.positionOf(selected.getAsInt()));
+        Map<Long, String> cells = working.settings().cellChoices();
+        String own = cells.isEmpty() ? null : cells.get(current.positionOf(selected.getAsInt()));
         return own != null ? own : working.chosenBlock(choice);
     }
 
@@ -399,7 +398,10 @@ public class ProjectorHatchPage {
         int cell = selected.getAsInt();
         if (current == null || choice == null) return;
         if (!ClientConfig.projector.sameCasing) {
-            String key = blockKey.equals(working.chosenBlock(choice)) ? null : blockKey;
+            String group = working.settings()
+                .choices()
+                .get(choice.key());
+            String key = blockKey.equals(group) ? null : blockKey;
             if (!working.chooseCell(current.positionOf(cell), key)) full
                 .accept(StatCollector.translateToLocalFormatted(LANG + "cells_full", ProjectorPlan.MAX_CELL_CHOICES));
             return;
@@ -434,22 +436,21 @@ public class ProjectorHatchPage {
     }
 
     public ItemStack stackOf(String key) {
+        Choice choice = choice();
+        if (choice != null) return choice.find(key);
         for (ItemStack casing : casings()) {
             if (ProjectorPlan.blockKey(casing)
                 .equals(key)) return casing;
         }
-        Choice choice = choice();
-        return choice == null ? null : choice.find(key);
+        return null;
     }
 
     public String blockKey() {
-        Choice choice = choice();
-        return choice == null ? null : working.chosenBlock(choice);
+        return casingKey();
     }
 
     public void chooseBlock(String key) {
-        Choice choice = choice();
-        if (choice != null && key != null) chooseBlock(choice, key);
+        if (key != null) chooseCasing(key);
     }
 
     public boolean chooseBlock(Choice choice, String key) {
@@ -476,7 +477,7 @@ public class ProjectorHatchPage {
             int spot = current.indexOf(position);
             Choice choice = current.choiceAt(spot);
             if (choice == null) continue;
-            casings.add(
+            (current.slots[spot] >= 0 ? casings : blocks).add(
                 choiceRow(choice, entry.getValue(), place(current, spot, "slot_place_short"), spot, cell)
                     .withTooltip(StatCollector.translateToLocal(LANG + "row_reset_hint"))
                     .onRightClick(() -> working.chooseCell(position, null)));
@@ -485,7 +486,7 @@ public class ProjectorHatchPage {
             .choices()
             .entrySet()) {
             int group = groupOf(current, entry.getKey());
-            int first = group < 0 ? -1 : firstCellOf(current, group);
+            int first = group < 0 ? -1 : current.firstCellOf(group);
             if (first < 0) continue;
             String detail = StatCollector.translateToLocalFormatted(LANG + "whole_group", current.countOf(group));
             Row row = choiceRow(current.choices.get(group), entry.getValue(), detail, first, cell)
@@ -517,13 +518,6 @@ public class ProjectorHatchPage {
             if (current.choices.get(group)
                 .key()
                 .equals(key)) return group;
-        }
-        return -1;
-    }
-
-    private static int firstCellOf(ProjectorStructure current, int group) {
-        for (int cell = 0; cell < current.size; cell++) {
-            if (current.choiceOf[cell] == group) return cell;
         }
         return -1;
     }
@@ -690,9 +684,9 @@ public class ProjectorHatchPage {
         if (ClientConfig.projector.sameKind) {
             for (int spot : spots(current)) {
                 int held = current.machines[spot];
-                if (spot != cell && held != 0
-                    && current.slotAt(spot)
-                        .accepts(id)
+                HatchSlot slot = current.slotAt(spot);
+                if (spot != cell && held != 0 && slot != null
+                    && slot.accepts(id)
                     && kind.equals(kindKey(held))
                     && !put(current, spot, id)) refused++;
             }
@@ -797,7 +791,16 @@ public class ProjectorHatchPage {
     }
 
     private int indexOf(int cell) {
-        return cell < 0 || cell >= spotIndex.length ? -1 : spotIndex[cell] - 1;
+        // The structure records editable cells in ascending order, independent of the current view.
+        int low = 0, high = spotIndex.length - 1;
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            int candidate = ordered.slotCell(mid);
+            if (candidate == cell) return spotIndex[mid];
+            if (candidate < cell) low = mid + 1;
+            else high = mid - 1;
+        }
+        return -1;
     }
 
     // The chosen list is usually tiny even when there are tens of thousands of possible positions.
@@ -812,7 +815,7 @@ public class ProjectorHatchPage {
             int cell = current.indexOf(positions.nextLong());
             if (current.slotAt(cell) != null) cells.add(cell);
         }
-        return sorted(current, cells.toIntArray(), facing.get(), ClientConfig.projector.layerStart);
+        return sorted(current, cells.toIntArray(), facing.get(), ClientConfig.projector.layerStart, null);
     }
 
     private int[] spots(ProjectorStructure current) {
@@ -824,15 +827,15 @@ public class ProjectorHatchPage {
             orderedFrom = start;
             int[] cells = new int[current.slotCells()];
             for (int i = 0; i < cells.length; i++) cells[i] = current.slotCell(i);
-            spots = sorted(current, cells, next, start);
-            spotIndex = new int[current.size];
-            for (int i = 0; i < spots.length; i++) spotIndex[spots[i]] = i + 1;
+            spotIndex = new int[cells.length];
+            spots = sorted(current, cells, next, start, spotIndex);
         }
         return spots;
     }
 
     // Sort by layer, then by the remaining axes in Y, Z, X order.
-    private static int[] sorted(ProjectorStructure current, int[] cells, ExtendedFacing facing, LayerStart start) {
+    private static int[] sorted(ProjectorStructure current, int[] cells, ExtendedFacing facing, LayerStart start,
+        int[] inverse) {
         if (cells.length < 2) return cells;
         int[] bounds = current.worldBounds(facing), local = new int[3], offset = new int[3];
         int second = start.axis == 1 ? 2 : 1, third = start.axis == 0 ? 2 : 0;
@@ -849,7 +852,10 @@ public class ProjectorHatchPage {
                 .pack(layer(start, offset, bounds), offset[second] - bounds[second], offset[third] - bounds[third]);
         }
         LongArrays.radixSortIndirect(order, keys, false);
-        for (int i = 0; i < order.length; i++) order[i] = cells[order[i]];
+        for (int i = 0; i < order.length; i++) {
+            if (inverse != null) inverse[order[i]] = i;
+            order[i] = cells[order[i]];
+        }
         return order;
     }
 

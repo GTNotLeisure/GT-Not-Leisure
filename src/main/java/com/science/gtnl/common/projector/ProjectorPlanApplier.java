@@ -26,12 +26,15 @@ import it.unimi.dsi.fastutil.ints.IntLists;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorPlanApplier {
 
     private final ProjectorSimulation simulation;
     private final ProjectorSimulationWorld world;
     private final int[] relative = new int[3];
+    private Map<IStructureElement<Object>, Replacement> replacements;
+    private LongOpenHashSet selectedCells;
     private Map.Entry<Long, String>[] cellChoices;
     private Long2IntOpenHashMap hatches;
     private long[] hatchSpots;
@@ -44,16 +47,29 @@ public class ProjectorPlanApplier {
     private final Map<Block, Int2ObjectOpenHashMap<Tally>> tallies = new IdentityHashMap<>();
     private ProjectorStructure structure;
 
+    // A selected air position has a replacement with no stack. Unknown keys have no replacement.
+    private record Replacement(ItemStack stack) {
+
+        private static Replacement resolve(Choice choice, String key) {
+            if (key == null) return null;
+            if (ProjectorPlan.AIR.equals(key)) return choice.air() ? new Replacement(null) : null;
+            ItemStack stack = choice.find(key);
+            return stack == null ? null : new Replacement(stack);
+        }
+    }
+
     private static class Kind {
 
         private final IStructureElement<Object> element;
         private final int slot, choice;
-        private Boolean anyMeta;
+        private final boolean overridden;
+        private final Map<Block, Boolean> anyMeta = new IdentityHashMap<>(2);
 
-        private Kind(IStructureElement<Object> element, Integer slot, Integer choice) {
+        private Kind(IStructureElement<Object> element, Integer slot, Integer choice, boolean overridden) {
             this.element = element;
             this.slot = slot == null ? -1 : slot;
             this.choice = choice == null ? -1 : choice;
+            this.overridden = overridden;
         }
     }
 
@@ -63,42 +79,63 @@ public class ProjectorPlanApplier {
     }
 
     public boolean applyChoices(long deadline) {
-        return simulation.settings.choices()
-            .isEmpty() || simulation.pass(simulation.spots.size(), this::applyChoice, deadline);
+        Map<String, String> selected = simulation.settings.choices();
+        if (selected.isEmpty()) return true;
+        if (replacements == null) {
+            replacements = new IdentityHashMap<>();
+            simulation.choiceOfElement.forEach((element, index) -> {
+                Choice choice = simulation.choices.get(index);
+                if (choice.channel() != null) return;
+                Replacement replacement = Replacement.resolve(choice, selected.get(choice.key()));
+                if (replacement != null) replacements.put(element, replacement);
+            });
+        }
+        return replacements.isEmpty() || simulation.pass(simulation.spots.size(), this::applyChoice, deadline);
     }
 
     private boolean applyChoice(int index) {
-        Choice choice = simulation.choiceFor(simulation.spots.elements.get(index));
-        String key = choice == null ? null
-            : simulation.settings.choices()
-                .get(choice.key());
-        if (key == null) return false;
-        replace(choice, key, simulation.spots.positions.getLong(index));
+        Replacement replacement = replacements.get(simulation.spots.elements.get(index));
+        if (replacement == null) return false;
+        replace(replacement.stack(), simulation.spots.positions.getLong(index));
         return true;
     }
 
     @SuppressWarnings("unchecked")
     public boolean applyCellChoices(long deadline) {
-        if (cellChoices == null) cellChoices = simulation.settings.cellChoices()
-            .entrySet()
-            .toArray(new Map.Entry[0]);
+        if (simulation.settings.cellChoices().isEmpty()) return true;
+        if (cellChoices == null) {
+            cellChoices = simulation.settings.cellChoices().entrySet().toArray(new Map.Entry[0]);
+            selectedCells = new LongOpenHashSet(cellChoices.length);
+        }
         return simulation.pass(cellChoices.length, index -> {
             Map.Entry<Long, String> entry = cellChoices[index];
             long position = toWorld(entry.getKey());
             Choice choice = simulation.choiceFor(simulation.spots.at(position));
-            if (choice != null) replace(choice, entry.getValue(), position);
+            if (choice != null) {
+                Replacement replacement = Replacement.resolve(choice, entry.getValue());
+                if (replacement != null && replace(replacement.stack(), position)) selectedCells.add(position);
+            }
             return true;
         }, deadline);
     }
 
-    private void replace(Choice choice, String key, long position) {
-        ItemStack target = choice.find(key);
-        if (target == null && !(choice.air() && ProjectorPlan.AIR.equals(key))) return;
+    private boolean replace(ItemStack target, long position) {
         int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
             z = ProjectorPlan.unpackC(position);
-        if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity) return;
+        Block current = world.getBlock(x, y, z);
+        if (current == Blocks.air && target == null) return true;
+        int meta = world.getBlockMetadata(x, y, z);
+        if (current.hasTileEntity(meta)) {
+            if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity) return false;
+        } else if (target != null && !target.hasTagCompound() && Block.getBlockFromItem(target.getItem()) == current
+            && ProjectorStructure.damageOf(world, current, meta, x, y, z) == target.getItemDamage()) {
+            // An explicit choice can pin the default variant without rebuilding it or notifying its neighbours.
+            return true;
+        }
         world.setBlockToAir(x, y, z);
-        if (target != null) simulation.place(target, x, y, z);
+        if (target == null || simulation.place(target, x, y, z)) return true;
+        simulation.failure = "gtnl.projector.failure.choice";
+        return false;
     }
 
     public boolean applyHatches(long deadline) {
@@ -289,7 +326,8 @@ public class ProjectorPlanApplier {
             }
         }
         int meta = world.getBlockMetadata(x, y, z), id = 0, front = -1;
-        if (block.hasTileEntity(meta) && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) {
+        boolean hasTile = block.hasTileEntity(meta);
+        if (hasTile && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) {
             id = tile.getMetaTileID();
             if (id > 0) front = tile.getFrontFacing()
                 .ordinal();
@@ -307,10 +345,19 @@ public class ProjectorPlanApplier {
                 .put(item.getItemDamage(), tally);
         }
         if (tally != null) tally.cells.add(index);
-        boolean known = kind == null || kind.anyMeta != null;
-        int shownMeta = id == 0 && kind != null && block != Blocks.air && acceptsAnyMeta(kind, x, y, z)
-            ? ProjectorStructure.ANY_META
-            : meta;
+        int shownMeta = meta;
+        boolean probed = false;
+        if (kind != null && block != Blocks.air && !hasTile) {
+            Boolean any = kind.anyMeta.get(block);
+            if (any == null) {
+                any = acceptsAnyMeta(kind, x, y, z, meta);
+                kind.anyMeta.put(block, any);
+                probed = true;
+            }
+            if (any) shownMeta = ProjectorStructure.ANY_META;
+        }
+        boolean overridden = kind != null && kind.choice >= 0
+            && (kind.overridden || selectedCells != null && selectedCells.contains(cell));
         structure.stand(index, x, y, z);
         structure.set(
             index,
@@ -323,29 +370,31 @@ public class ProjectorPlanApplier {
             front,
             kind == null ? -1 : kind.slot,
             kind == null ? -1 : kind.choice,
-            item);
-        return !known;
+            item,
+            overridden);
+        return probed;
     }
 
     private Kind kindOf(IStructureElement<Object> element) {
         if (element == null) return null;
         if (last == null || last.element != element) last = kinds.computeIfAbsent(
             element,
-            key -> new Kind(key, simulation.slotOfElement.get(key), simulation.choiceOfElement.get(key)));
+            key -> new Kind(
+                key,
+                simulation.slotOfElement.get(key),
+                simulation.choiceOfElement.get(key),
+                replacements != null && replacements.containsKey(key)));
         return last;
     }
 
-    private boolean acceptsAnyMeta(Kind kind, int x, int y, int z) {
-        if (kind.anyMeta != null) return kind.anyMeta;
-        int meta = world.getBlockMetadata(x, y, z);
-        boolean any = world.getTileEntity(x, y, z) == null;
+    private boolean acceptsAnyMeta(Kind kind, int x, int y, int z, int meta) {
+        boolean any = true;
         for (int other = 0; any && other < 16; other++) {
             if (other == meta) continue;
             world.setBlockMetadataWithNotify(x, y, z, other, 2);
             any = simulation.checks(kind.element, x, y, z);
         }
         world.setBlockMetadataWithNotify(x, y, z, meta, 2);
-        kind.anyMeta = any;
         return any;
     }
 
