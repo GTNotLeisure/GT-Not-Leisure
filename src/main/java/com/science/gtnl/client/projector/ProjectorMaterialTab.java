@@ -68,6 +68,7 @@ public class ProjectorMaterialTab {
             .child(craftButton)
             .child(
                 new IconRowList(this::rows).reuseRows()
+                    .smoothScroll()
                     .scrollLabels(true)
                     .widthRel(1f)
                     .expanded());

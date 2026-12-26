@@ -937,7 +937,6 @@ gtnl.nac.chat.session_limit=Достигнут лимит сеансов сер�
 
 gtnl.projector.gui.title=Мультиблочный проектор
 gtnl.projector.gui.search=Поиск машин
-gtnl.projector.gui.search_hint=Поиск по названию или MetaID · ПКМ очищает · Двойной щелчок открывает параметры
 gtnl.projector.gui.not_controller=Этот контроллер не поддерживается
 gtnl.projector.gui.drag_hint=Перетащите контроллер
 gtnl.projector.gui.project=Проецировать

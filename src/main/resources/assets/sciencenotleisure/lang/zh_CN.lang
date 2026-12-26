@@ -937,7 +937,6 @@ gtnl.nac.chat.session_limit=服务器会话数量已达上限
 
 gtnl.projector.gui.title=多方块投影仪
 gtnl.projector.gui.search=搜索机器
-gtnl.projector.gui.search_hint=按名称或 MetaID 搜索 · 右键清空
 gtnl.projector.gui.not_controller=不支持这个控制器
 gtnl.projector.gui.drag_hint=拖入控制器
 gtnl.projector.gui.project=投影到世界

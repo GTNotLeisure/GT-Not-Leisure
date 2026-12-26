@@ -937,7 +937,6 @@ gtnl.nac.chat.session_limit=Server session capacity reached
 
 gtnl.projector.gui.title=Multiblock Projector
 gtnl.projector.gui.search=Search machines
-gtnl.projector.gui.search_hint=Search by name or MetaID · Right-click to clear · Double-click to open Parameters
 gtnl.projector.gui.not_controller=Unsupported multiblock controller
 gtnl.projector.gui.drag_hint=Drop controller here
 gtnl.projector.gui.project=Project

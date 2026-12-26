@@ -33,13 +33,14 @@ import com.gtnllib.gui.widget.IconRowList.Row;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.config.ClientConfig;
 
+import codechicken.nei.SearchField;
+import codechicken.nei.api.ItemFilter;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorMachineTab {
@@ -52,18 +53,20 @@ public class ProjectorMachineTab {
     private final ProjectorGui gui;
     private final GhostItemSlot machineSlot = new GhostItemSlot();
     private final IconRowList machineList = new IconRowList(this::machineRows).reuseRows()
+        .smoothScroll()
         .scrollLabels(true);
     private Int2IntLinkedOpenHashMap carried = new Int2IntLinkedOpenHashMap();
     private String search = "";
     private int version, rowsAbove;
     private boolean keepPlace;
     private MachineRowsKey machineRowsKey;
+    private Int2ObjectLinkedOpenHashMap<Machine> matchingMachines;
     private List<Row> machineRows = Collections.emptyList();
 
     private record Machine(int id, ItemStack stack, String name, CollationKey order, boolean retired, String tag,
-        String searchName) {}
+        String aliases) {}
 
-    private record MachineRowsKey(String search, int machine, int version) {}
+    private record MachineRowsKey(ItemFilter filter, int machine, int version) {}
 
     public ProjectorMachineTab(ProjectorGui gui) {
         this.gui = gui;
@@ -79,17 +82,16 @@ public class ProjectorMachineTab {
             @Override
             public @NotNull Result onMousePressed(int mouseButton) {
                 if (mouseButton == 1 && isHovering()) {
-                    setText("");
-                    search = "";
-                    machineList.scrollToTop();
+                    handler.clear();
+                    getScrollData().scrollTo(getScrollArea(), 0);
+                    lastClickTime = 0;
                     Interactable.playButtonClickSound();
                     return Result.SUCCESS;
                 }
                 return super.onMousePressed(mouseButton);
             }
-        }.setMaxLength(64)
+        }.setMaxLength(256)
             .hintText(StatCollector.translateToLocal(LANG + "search"));
-        field.addTooltipLine(IKey.lang(LANG + "search_hint"));
         field.autoUpdateOnChange(true)
             .value(new StringValue.Dynamic(() -> search, text -> {
                 if (search.equals(text)) return;
@@ -173,26 +175,23 @@ public class ProjectorMachineTab {
     }
 
     private static Int2ObjectLinkedOpenHashMap<Machine> readMachines(Collator collator) {
-        Object2IntOpenHashMap<String> names = new Object2IntOpenHashMap<>();
-        for (int id : ProjectorMachines.supported()) names.addTo(plainName(id), 1);
         List<Machine> machines = new ArrayList<>();
         for (int id : ProjectorMachines.supported()) {
             ItemStack stack = ProjectorMachines.stackOf(id);
-            String name = plainName(id);
+            String name = stack.getDisplayName();
             boolean own = ProjectorMachines.isOwn(id), retired = !own && ProjectorMachines.isRetired(id);
             String tag = retired ? StatCollector.translateToLocal(LANG + "retired")
-                : own && names.getInt(name) > 1 ? StatCollector.translateToLocal(LANG + "own") : "";
-            String searchName = (name + " " + id + " " + stack.getUnlocalizedName() + " " + tag)
-                .toLowerCase(Locale.ROOT);
+                : own ? StatCollector.translateToLocal(LANG + "own") : "";
+            String aliases = (id + " " + stack.getUnlocalizedName() + " " + tag).toLowerCase(Locale.ROOT);
             machines.add(
                 new Machine(
                     id,
                     stack,
-                    stack.getDisplayName(),
-                    collator.getCollationKey(name),
+                    name,
+                    collator.getCollationKey(EnumChatFormatting.getTextWithoutFormattingCodes(name)),
                     retired,
                     tag,
-                    searchName));
+                    aliases));
         }
         machines.sort(
             Comparator.comparing(Machine::order)
@@ -201,12 +200,6 @@ public class ProjectorMachineTab {
         Int2ObjectLinkedOpenHashMap<Machine> ordered = new Int2ObjectLinkedOpenHashMap<>(machines.size());
         for (Machine machine : machines) ordered.put(machine.id(), machine);
         return ordered;
-    }
-
-    private static String plainName(int id) {
-        return EnumChatFormatting.getTextWithoutFormattingCodes(
-            ProjectorMachines.stackOf(id)
-                .getDisplayName());
     }
 
     public void remember(int id) {
@@ -228,29 +221,55 @@ public class ProjectorMachineTab {
         version++;
     }
 
-    private List<Row> machineRows() {
-        MachineRowsKey key = new MachineRowsKey(search, gui.working.machine, version);
-        if (key.equals(machineRowsKey)) return machineRows;
-        machineRowsKey = key;
+    private Int2ObjectLinkedOpenHashMap<Machine> filterMachines(ItemFilter filter) {
         Int2ObjectLinkedOpenHashMap<Machine> machines = machineOrder();
+        if (filter == null) return machines;
+        boolean plain = !SearchField.searchParser.hasRedefinedPrefix(search.charAt(0)) && search.chars()
+            .allMatch(c -> Character.isLetterOrDigit(c) || c == '_' || c == '.');
+        String alias = search.toLowerCase(Locale.ROOT);
+        boolean metaId = plain && search.chars()
+            .allMatch(Character::isDigit);
+        Int2ObjectLinkedOpenHashMap<Machine> matches = new Int2ObjectLinkedOpenHashMap<>();
+        for (Machine machine : machines.values()) {
+            boolean local = metaId ? machine.aliases()
+                .contains(alias)
+                : plain && machine.tag()
+                    .equalsIgnoreCase(alias);
+            if (local || filter.matches(machine.stack())) matches.put(machine.id(), machine);
+        }
+        // Translation keys often share a long prefix. Only consult them if a plain query had no hits.
+        if (matches.isEmpty() && plain && !metaId) {
+            for (Machine machine : machines.values()) {
+                if (machine.aliases()
+                    .contains(alias)) matches.put(machine.id(), machine);
+            }
+        }
+        return matches;
+    }
+
+    private List<Row> machineRows() {
+        // NEI replaces cached filters when search settings or external aliases change.
+        ItemFilter filter = search.isEmpty() ? null : SearchField.getFilter(search);
+        MachineRowsKey key = new MachineRowsKey(filter, gui.working.machine, version);
+        if (key.equals(machineRowsKey)) return machineRows;
+        if (machineRowsKey == null || machineRowsKey.filter() != filter) matchingMachines = filterMachines(filter);
+        machineRowsKey = key;
         IntOpenHashSet favorites = new IntOpenHashSet(ClientConfig.projector.favoriteMachines);
         IntOpenHashSet listed = new IntOpenHashSet(carried.keySet());
         listed.addAll(favorites);
         List<Row> carriedRows = new ArrayList<>(), favoriteRows = new ArrayList<>(), recentRows = new ArrayList<>(),
             allRows = new ArrayList<>();
-        String wanted = search.toLowerCase(Locale.ROOT);
         for (Int2IntLinkedOpenHashMap.Entry entry : carried.int2IntEntrySet()) {
-            Machine machine = machines.get(entry.getIntKey());
-            if (matches(machine, wanted))
+            Machine machine = matchingMachines.get(entry.getIntKey());
+            if (machine != null)
                 carriedRows.add(row(machine, "x" + entry.getIntValue(), favorites.contains(machine.id()), false));
         }
         for (int id : ClientConfig.projector.recentMachines) {
-            Machine machine = machines.get(id);
-            if (recentRows.size() < RECENT_SHOWN && !listed.contains(id) && matches(machine, wanted))
+            Machine machine = matchingMachines.get(id);
+            if (recentRows.size() < RECENT_SHOWN && !listed.contains(id) && machine != null)
                 recentRows.add(row(machine, "", false, false));
         }
-        for (Machine machine : machines.values()) {
-            if (!matches(machine, wanted)) continue;
+        for (Machine machine : matchingMachines.values()) {
             boolean favorite = favorites.contains(machine.id());
             if (favorite) favoriteRows.add(row(machine, "", true, false));
             allRows.add(row(machine, "", favorite, true));
@@ -266,11 +285,6 @@ public class ProjectorMachineTab {
         rows.add(Row.header(StatCollector.translateToLocal(LANG + "all_machines")));
         rows.addAll(allRows);
         return machineRows = rows;
-    }
-
-    private static boolean matches(Machine machine, String wanted) {
-        return machine != null && machine.searchName()
-            .contains(wanted);
     }
 
     private static void addSection(List<Row> rows, String key, List<Row> section) {
