@@ -75,7 +75,7 @@ public class ProjectorMachineTab {
             this::search,
             matches -> resetSearch(),
             machine -> {
-                gui.selectMachine(machine.id());
+                selectMachine(machine.id());
                 gui.openParameters();
             });
     }
@@ -83,11 +83,11 @@ public class ProjectorMachineTab {
     public Flow build() {
         machineSlot.clearable(false)
             .filter(this::acceptsController)
-            .onChange(item -> gui.selectMachine(ProjectorMachines.supportedIdOf(item.toStack())));
+            .onChange(item -> selectMachine(ProjectorMachines.supportedIdOf(item.toStack())));
         showMachine();
         SearchInputWidget field = results.input()
             .onNavigate(this::navigate)
-            .onSubmit(() -> results.submit(Math.max(0, cursor)));
+            .onSubmit(() -> results.submit(selectedIndex()));
         int width = ProjectorGui.RIGHT_WIDTH, height = ProjectorGui.PAGE_HEIGHT;
         return column().size(width, height)
             .childPadding(4)
@@ -141,11 +141,30 @@ public class ProjectorMachineTab {
             .supplyAsync(() -> filterMachines(snapshot, filter, query, plain), ItemList.forkJoinPool);
     }
 
+    private int selectedIndex() {
+        if (cursor >= 0) return cursor;
+        List<Machine> matches = results.visible();
+        for (int i = 0; i < matches.size(); i++) {
+            if (matches.get(i)
+                .id() == gui.working.machine) return i;
+        }
+        return 0;
+    }
+
+    private void selectMachine(int id) {
+        // Clicking the active machine also cancels a keyboard selection on another row.
+        if (cursor >= 0) {
+            cursor = -1;
+            version++;
+        }
+        gui.selectMachine(id);
+    }
+
     private void navigate(int direction) {
         int size = results.visible()
             .size();
         if (size == 0) return;
-        cursor = Math.floorMod(Math.max(0, cursor) + direction, size);
+        cursor = Math.floorMod(selectedIndex() + direction, size);
         version++;
         machineList.revealSelected();
     }
@@ -280,12 +299,12 @@ public class ProjectorMachineTab {
             return machineRows = List.of(Row.header(StatCollector.translateToLocal(LANG + "searching")));
         IntOpenHashSet favorites = new IntOpenHashSet(ClientConfig.projector.favoriteMachines);
         if (!query.isEmpty()) {
-            List<Row> matches = new ArrayList<>(
-                results.visible()
-                    .size());
-            for (Machine machine : results.visible()) {
+            List<Machine> visible = results.visible();
+            List<Row> matches = new ArrayList<>(visible.size());
+            int selectedRow = selectedIndex();
+            for (Machine machine : visible) {
                 int count = carried.get(machine.id());
-                boolean selected = Math.max(0, cursor) == matches.size();
+                boolean selected = selectedRow == matches.size();
                 matches
                     .add(row(machine, count > 0 ? "x" + count : "", favorites.contains(machine.id()), false, selected));
             }
@@ -342,7 +361,7 @@ public class ProjectorMachineTab {
             + (machine.retired() ? line("retired_hint") : "")
             + line("open_hint")
             + line(favorite ? "favorite_remove" : "favorite_add");
-        return Row.item(machine.stack(), machine.name(), detail, selected, () -> gui.selectMachine(id))
+        return Row.item(machine.stack(), machine.name(), detail, selected, () -> selectMachine(id))
             .withKey(id)
             .onDoubleClick(gui::openParameters)
             .onRightClick(() -> toggleFavorite(id, keepPlace))
