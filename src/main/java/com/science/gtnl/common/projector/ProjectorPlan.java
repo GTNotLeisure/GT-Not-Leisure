@@ -158,6 +158,7 @@ public class ProjectorPlan {
     public void clearDesign() {
         settings = null;
         master = 1;
+        hatchTier = DEFAULT_HATCH_TIER;
         channels.clear();
         hatches.clear();
         choices.clear();
@@ -166,7 +167,8 @@ public class ProjectorPlan {
     }
 
     public boolean hasDesign() {
-        return master != 1 || isStacked()
+        return master != 1 || hatchTier != DEFAULT_HATCH_TIER
+            || isStacked()
             || !channels.isEmpty()
             || !hatches.isEmpty()
             || !choices.isEmpty()
@@ -366,7 +368,8 @@ public class ProjectorPlan {
     }
 
     public void clear() {
-        selectMachine(0);
+        machine = 0;
+        clearDesign();
         offsetX = offsetZ = 0;
         for (int axis = 0; axis < 3; axis++) chunkSnap[axis] = ChunkSnap.OFF;
         state = State.IDLE;
