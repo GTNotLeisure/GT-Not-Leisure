@@ -237,7 +237,8 @@ public class ProjectorBroadcast {
         IntArrayList items = new IntArrayList(), damages = new IntArrayList();
         byte[] raw = new byte[box.sizeX() * box.sizeY() * box.sizeZ() * 2];
         for (Cell cell : cells) {
-            int key = cell.material().key(), code = palette.get(key);
+            int key = cell.material()
+                .key(), code = palette.get(key);
             if (code == 0) {
                 if (items.size() >= StructureAnimationStartPacket.MAX_KINDS) return null;
                 items.add(key >>> 16);

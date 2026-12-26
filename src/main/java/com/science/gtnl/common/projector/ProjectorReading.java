@@ -2,13 +2,13 @@ package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
@@ -34,8 +34,10 @@ import com.science.gtnl.utils.enums.GTNLStructureChannels;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.common.misc.GTStructureChannels;
+import it.unimi.dsi.fastutil.ints.Int2IntRBTreeMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
+import it.unimi.dsi.fastutil.objects.Object2IntRBTreeMap;
 
 public class ProjectorReading {
 
@@ -56,8 +58,8 @@ public class ProjectorReading {
         public final int location, dimension, x, y, z, machine;
         public final ExtendedFacing facing;
         public final ProjectorPlan before;
-        public final TreeMap<String, Integer> channels = new TreeMap<>();
-        public final Map<String, TreeMap<Integer, Integer>> kinds = new HashMap<>();
+        public final Object2IntRBTreeMap<String> channels = new Object2IntRBTreeMap<>();
+        public final Map<String, Int2IntRBTreeMap> kinds = new HashMap<>();
         public final List<String> sizes = new ArrayList<>();
         public Stage stage = Stage.WAITING;
         public LongOpenHashSet blocks;
@@ -196,8 +198,7 @@ public class ProjectorReading {
     private static ProjectorStructure structure(Reading reading, long deadline) {
         ProjectorPlan plan = new ProjectorPlan();
         plan.selectMachine(reading.machine);
-        for (Map.Entry<String, Integer> entry : reading.channels.entrySet())
-            plan.setChannel(entry.getKey(), entry.getValue());
+        for (var entry : reading.channels.object2IntEntrySet()) plan.setChannel(entry.getKey(), entry.getIntValue());
         if (reading.stage == Stage.SIZES) plan.setChannel(reading.sizes.get(reading.sizeIndex), reading.value);
         ProjectorPlan.Settings settings = plan.settings();
         ProjectorStructure known = ProjectorSimulation.shared(settings);
@@ -237,21 +238,21 @@ public class ProjectorReading {
         if (item == null) return;
         int damage = ProjectorStructure.damageOf(world, block, world.getBlockMetadata(wx, wy, wz), wx, wy, wz);
         int tier = choice.tierOf(new ItemStack(item, 1, damage));
-        if (tier > 0) reading.kinds.computeIfAbsent(choice.channel(), key -> new TreeMap<>())
-            .merge(tier, 1, Integer::sum);
+        if (tier > 0) reading.kinds.computeIfAbsent(choice.channel(), key -> new Int2IntRBTreeMap())
+            .addTo(tier, 1);
     }
 
     private static void settleKinds(Reading reading, ProjectorStructure structure) {
         Set<String> governed = new HashSet<>();
         for (Choice choice : structure.choices) {
             if (choice.channel() == null || choice.tiers().length == 0 || !governed.add(choice.channel())) continue;
-            TreeMap<Integer, Integer> tiers = reading.kinds.get(choice.channel());
+            Int2IntRBTreeMap tiers = reading.kinds.get(choice.channel());
             if (tiers == null) continue;
             reading.uncertain |= tiers.size() > 1;
             reading.channels.put(
                 choice.channel(),
-                Collections.max(tiers.entrySet(), Map.Entry.comparingByValue())
-                    .getKey());
+                Collections.max(tiers.int2IntEntrySet(), Comparator.comparingInt(entry -> entry.getIntValue()))
+                    .getIntKey());
         }
         for (String channel : structure.channels) {
             if (!governed.contains(channel) && !channel.equals(GTStructureChannels.HATCH.get())
@@ -311,8 +312,8 @@ public class ProjectorReading {
         reading.read = reading.before.copy();
         reading.read.clearChannels();
         reading.read.clearHatches();
-        for (Map.Entry<String, Integer> entry : reading.channels.entrySet())
-            reading.read.setChannel(entry.getKey(), entry.getValue());
+        for (var entry : reading.channels.object2IntEntrySet())
+            reading.read.setChannel(entry.getKey(), entry.getIntValue());
     }
 
     private static void readHatch(World world, Reading reading, ProjectorSite site, int cell) {
@@ -355,13 +356,13 @@ public class ProjectorReading {
             && ProjectorMachines.controllerFacing(tile) == reading.facing;
     }
 
-    private static IChatComponent describe(TreeMap<String, Integer> channels) {
+    private static IChatComponent describe(Object2IntRBTreeMap<String> channels) {
         IChatComponent listed = null;
-        for (Map.Entry<String, Integer> entry : channels.entrySet()) {
+        for (var entry : channels.object2IntEntrySet()) {
             String key = "gtnl.projector.channel." + entry.getKey();
             IChatComponent part = StatCollector.canTranslate(key) ? new ChatComponentTranslation(key)
                 : new ChatComponentText(entry.getKey());
-            part.appendText(" " + entry.getValue());
+            part.appendText(" " + entry.getIntValue());
             listed = listed == null ? part : new ChatComponentTranslation("gtnl.projector.gui.list", listed, part);
         }
         return listed == null ? new ChatComponentTranslation(ProjectorServer.LANG + "read_none") : listed;

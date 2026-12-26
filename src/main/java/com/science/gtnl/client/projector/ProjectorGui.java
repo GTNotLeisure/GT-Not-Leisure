@@ -11,9 +11,7 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.function.BooleanSupplier;
@@ -87,6 +85,7 @@ import com.science.gtnl.config.ConfigRegistry;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorGui extends ModularPanel {
@@ -106,13 +105,8 @@ public class ProjectorGui extends ModularPanel {
     private static final String[] TAB_NAMES = { "tab_machines", "tab_parameters", "tab_hatches", "tab_materials",
         "settings", "tab_chunks" };
     private static final AE2Icon[] TAB_ICONS = { AE2Icon.BLOCK, AE2Icon.EDIT, AE2Icon.PROCESSOR, AE2Icon.FILE };
-    private static final Map<Integer, ProjectorPlan> DESIGNS = new LinkedHashMap<>(16, 0.75f, true) {
-
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Integer, ProjectorPlan> eldest) {
-            return size() > DESIGNS_KEPT;
-        }
-    };
+    private static final Int2ObjectLinkedOpenHashMap<ProjectorPlan> DESIGNS = new Int2ObjectLinkedOpenHashMap<>(
+        DESIGNS_KEPT);
     private static LayerStart lastLayerStart;
     private static int lastPage = -1, lastLayerMachine, lastLayer = ProjectorPreviewWidget.ALL_LAYERS;
 
@@ -439,10 +433,11 @@ public class ProjectorGui extends ModularPanel {
             setMaxLength(6);
             hintText(StatCollector.translateToLocal(LANG + "all_layers"));
             addTooltipLine(IKey.lang(LANG + "layer_input"));
-            value(new StringValue.Dynamic(
-                () -> preview.showsChunks() || preview.layer() == ProjectorPreviewWidget.ALL_LAYERS ? ""
-                    : Integer.toString(preview.layer()),
-                text -> {}));
+            value(
+                new StringValue.Dynamic(
+                    () -> preview.showsChunks() || preview.layer() == ProjectorPreviewWidget.ALL_LAYERS ? ""
+                        : Integer.toString(preview.layer()),
+                    text -> {}));
         }
 
         @Override
@@ -601,7 +596,8 @@ public class ProjectorGui extends ModularPanel {
             return true;
         }
         if (ProjectorInput.historyKey(keyCode)) {
-            if (getScreen().getPanelManager().getTopMostPanel() != this) return true;
+            if (getScreen().getPanelManager()
+                .getTopMostPanel() != this) return true;
             if (!Keyboard.isRepeatEvent()) {
                 preview.finishDrag();
                 history.recordDesign(working);
@@ -615,8 +611,10 @@ public class ProjectorGui extends ModularPanel {
         }
         if (keyCode == Keyboard.KEY_ESCAPE) {
             if (Keyboard.isRepeatEvent()) return true;
-            if (getScreen().getPanelManager().getTopMostPanel() != this) {
-                getScreen().getPanelManager().closeTopPanel();
+            if (getScreen().getPanelManager()
+                .getTopMostPanel() != this) {
+                getScreen().getPanelManager()
+                    .closeTopPanel();
             } else if (GuiScreen.isShiftKeyDown()) {
                 savedOnExit = true;
                 ProjectorHistory.forget(location);
@@ -735,9 +733,11 @@ public class ProjectorGui extends ModularPanel {
     private boolean switchMachine(int id) {
         ProjectorBuildRequest.reset();
         if (working.machine == stored.machine) placement = working.copy();
-        if (working.hasDesign()) DESIGNS.put(working.machine, working.copy());
-        else DESIGNS.remove(working.machine);
-        ProjectorPlan known = DESIGNS.get(id);
+        if (working.hasDesign()) {
+            DESIGNS.putAndMoveToLast(working.machine, working.copy());
+            if (DESIGNS.size() > DESIGNS_KEPT) DESIGNS.removeFirst();
+        } else DESIGNS.remove(working.machine);
+        ProjectorPlan known = DESIGNS.getAndMoveToLast(id);
         if (known == null) working.selectMachine(id);
         else working.useDesign(known);
         if (id == stored.machine && placement != null) {
@@ -957,8 +957,8 @@ public class ProjectorGui extends ModularPanel {
                 if (button > 1 || structure == null || structure.errorPositions.length == 0) return false;
                 if (GuiScreen.isShiftKeyDown()) {
                     int count = structure.errorPositions.length;
-                    errorIndex = Math.floorMod((errorIndex < 0 && button == 1 ? 0 : errorIndex)
-                        + (button == 0 ? 1 : -1), count);
+                    errorIndex = Math
+                        .floorMod((errorIndex < 0 && button == 1 ? 0 : errorIndex) + (button == 0 ? 1 : -1), count);
                     ClientConfig.projector.errorOutlines = true;
                     preview.focusError(structure.errorPositions[errorIndex]);
                 } else ClientConfig.projector.errorOutlines = !ClientConfig.projector.errorOutlines;

@@ -59,8 +59,11 @@ public class ProjectorActionPacket extends ServerboundPacket {
             if (action != UNDO && action != DISMANTLE) return;
             ProjectorServer.writePlans(player);
             ItemStack tool = ProjectorServer.projectorAt(player, location);
-            if (tool == null || !tool.hasTagCompound() || ProjectorServer.taskId(tool) != taskId
-                || !tool.getTagCompound().getCompoundTag(ProjectorPlan.TAG).equals(confirmed)) {
+            if (tool == null || !tool.hasTagCompound()
+                || ProjectorServer.taskId(tool) != taskId
+                || !tool.getTagCompound()
+                    .getCompoundTag(ProjectorPlan.TAG)
+                    .equals(confirmed)) {
                 ProjectorServer.refuse(player, "plan_changed");
                 return;
             }

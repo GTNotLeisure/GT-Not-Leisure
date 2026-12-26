@@ -1,8 +1,6 @@
 package com.science.gtnl.common.projector;
 
-import java.util.HashMap;
 import java.util.Iterator;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -21,6 +19,7 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.projector.ProjectorBroadcast.Box;
 import com.science.gtnl.common.projector.ProjectorServer.Budget;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -31,7 +30,7 @@ public class ProjectorLight {
     private static final int TILE_BITS = 3, IN_TILE = (1 << TILE_BITS) - 1, MOST_WORKING = 4, SENT_PER_TICK = 16,
         MOST_REPEATS = 3, MOST_LATE = 4096, FULL = 15;
     private static final EnumSkyBlock[] TYPES = EnumSkyBlock.values();
-    private static final Map<Integer, ProjectorLight> WORLDS = new HashMap<>();
+    private static final Int2ObjectOpenHashMap<ProjectorLight> WORLDS = new Int2ObjectOpenHashMap<>();
     private static World holding;
     private static ProjectorLight holder;
     private static boolean removing, replaying;
@@ -208,11 +207,11 @@ public class ProjectorLight {
     }
 
     private static void advanceWorlds(long deadline) {
-        Iterator<Map.Entry<Integer, ProjectorLight>> worlds = WORLDS.entrySet()
-            .iterator();
+        var worlds = WORLDS.int2ObjectEntrySet()
+            .fastIterator();
         while (worlds.hasNext()) {
-            Map.Entry<Integer, ProjectorLight> entry = worlds.next();
-            World world = DimensionManager.getWorld(entry.getKey());
+            var entry = worlds.next();
+            World world = DimensionManager.getWorld(entry.getIntKey());
             ProjectorLight light = entry.getValue();
             if (world == null) {
                 for (Tile tile : light.tiles.values()) if (tile.region != null) tile.stop();
@@ -306,15 +305,15 @@ public class ProjectorLight {
         if (WORLDS.isEmpty()) return;
         int left = SENT_PER_TICK;
         long deadline = System.nanoTime() + 2_000_000L;
-        for (Map.Entry<Integer, ProjectorLight> entry : WORLDS.entrySet()) {
-            WorldServer world = DimensionManager.getWorld(entry.getKey());
+        for (var entry : WORLDS.int2ObjectEntrySet()) {
+            WorldServer world = DimensionManager.getWorld(entry.getIntKey());
             if (world == null) continue;
             var chunks = entry.getValue().unsent.long2IntEntrySet()
                 .fastIterator();
             while (left > 0 && chunks.hasNext()) {
                 var chunk = chunks.next();
                 int x = (int) chunk.getLongKey(), z = (int) (chunk.getLongKey() >> 32), sections = chunk.getIntValue();
-                if (ProjectorSession.covers(entry.getKey(), x, z)) continue;
+                if (ProjectorSession.covers(entry.getIntKey(), x, z)) continue;
                 chunks.remove();
                 if (send(world, x, z, sections)) {
                     left--;

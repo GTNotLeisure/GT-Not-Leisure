@@ -3,7 +3,6 @@ package com.science.gtnl.common.projector;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -20,10 +19,14 @@ import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 
 import gregtech.api.GregTechAPI;
+import it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMaps;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectRBTreeMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntRBTreeMap;
 
 public class ProjectorPlan {
 
@@ -79,12 +82,12 @@ public class ProjectorPlan {
 
     public int machine;
     public int master = 1;
-    private final TreeMap<String, Integer> channels = new TreeMap<>();
+    private final Object2IntRBTreeMap<String> channels = new Object2IntRBTreeMap<>();
     public int hatchTier = DEFAULT_HATCH_TIER;
     // Keyed by controller-relative position (see pack), so entries survive a new length or facing.
     private final Long2IntOpenHashMap hatches = new Long2IntOpenHashMap();
     private final TreeMap<String, String> choices = new TreeMap<>();
-    private final TreeMap<Long, String> cellChoices = new TreeMap<>();
+    private final Long2ObjectRBTreeMap<String> cellChoices = new Long2ObjectRBTreeMap<>();
     public ExtendedFacing facing = ExtendedFacing.DEFAULT;
     public State state = State.IDLE;
     public int dimension, x, y, z;
@@ -97,7 +100,7 @@ public class ProjectorPlan {
     public final int[] stackCount = { 1, 1, 1 };
     public final int[] stackGap = new int[3];
     private Settings settings;
-    private static Map<String, Integer> machinesByClass;
+    private static Object2IntOpenHashMap<String> machinesByClass;
 
     // Machine ids can change between versions; the saved class name finds the machine again.
     public static String machineClass(int id) {
@@ -112,9 +115,9 @@ public class ProjectorPlan {
         return wanted.isEmpty() || wanted.equals(machineClass(id)) ? id : machinesByClass().getOrDefault(wanted, 0);
     }
 
-    private static synchronized Map<String, Integer> machinesByClass() {
+    private static synchronized Object2IntOpenHashMap<String> machinesByClass() {
         if (machinesByClass == null) {
-            Map<String, Integer> found = new HashMap<>();
+            Object2IntOpenHashMap<String> found = new Object2IntOpenHashMap<>();
             for (int id = 1; id < GregTechAPI.METATILEENTITIES.length; id++) {
                 if (GregTechAPI.METATILEENTITIES[id] != null) found.putIfAbsent(machineClass(id), id);
             }
@@ -140,10 +143,10 @@ public class ProjectorPlan {
             machine,
             master,
             hatchTier,
-            Collections.unmodifiableMap(new TreeMap<>(channels)),
+            Collections.unmodifiableMap(channels.clone()),
             Long2IntMaps.unmodifiable(new Long2IntOpenHashMap(hatches)),
             Collections.unmodifiableMap(new TreeMap<>(choices)),
-            Collections.unmodifiableMap(new TreeMap<>(cellChoices)));
+            Collections.unmodifiableMap(cellChoices.clone()));
     }
 
     public void selectMachine(int id) {
@@ -179,7 +182,8 @@ public class ProjectorPlan {
     }
 
     public void restoreSettings(Settings snapshot) {
-        if (snapshot == settings && machine == snapshot.machine() && master == snapshot.master()
+        if (snapshot == settings && machine == snapshot.machine()
+            && master == snapshot.master()
             && hatchTier == snapshot.hatchTier()) return;
         machine = snapshot.machine();
         master = snapshot.master();
@@ -205,7 +209,7 @@ public class ProjectorPlan {
     }
 
     public void merge(ProjectorPlan before, ProjectorPlan read) {
-        Map<String, Integer> channelsNow = new TreeMap<>(channels);
+        Map<String, Integer> channelsNow = channels.clone();
         channelsNow.putAll(read.channels);
         for (String name : channelsNow.keySet())
             if (channel(name) == before.channel(name)) setChannel(name, read.channel(name));
@@ -282,7 +286,7 @@ public class ProjectorPlan {
     }
 
     public int channel(String name) {
-        return channels.getOrDefault(name, 0);
+        return channels.getInt(name);
     }
 
     public void clearChannels() {
@@ -293,7 +297,7 @@ public class ProjectorPlan {
     public void setChannel(String channel, int value) {
         if (channel(channel) == value) return;
         settings = null;
-        if (value == 0) channels.remove(channel);
+        if (value == 0) channels.removeInt(channel);
         else channels.put(channel, value);
     }
 
@@ -486,18 +490,17 @@ public class ProjectorPlan {
         if (!machineClass.isEmpty()) tag.setString("MachineClass", machineClass);
         tag.setInteger("Master", master);
         NBTTagCompound channelTag = new NBTTagCompound();
-        for (Map.Entry<String, Integer> entry : channels.entrySet())
-            channelTag.setInteger(entry.getKey(), entry.getValue());
+        for (var entry : channels.object2IntEntrySet()) channelTag.setInteger(entry.getKey(), entry.getIntValue());
         tag.setTag("Channels", channelTag);
         tag.setInteger("HatchTier", hatchTier);
-        TreeMap<Integer, IntArrayList> byHatch = new TreeMap<>();
+        Int2ObjectRBTreeMap<IntArrayList> byHatch = new Int2ObjectRBTreeMap<>();
         for (Long2IntMap.Entry entry : hatches.long2IntEntrySet())
             byHatch.computeIfAbsent(entry.getIntValue(), id -> new IntArrayList())
                 .add(shrink(entry.getLongKey()));
         NBTTagList hatchList = new NBTTagList();
-        for (Map.Entry<Integer, IntArrayList> entry : byHatch.entrySet()) {
+        for (var entry : byHatch.int2ObjectEntrySet()) {
             NBTTagCompound hatchTag = new NBTTagCompound();
-            hatchTag.setInteger("Id", entry.getKey());
+            hatchTag.setInteger("Id", entry.getIntKey());
             hatchTag.setIntArray("Cells", sorted(entry.getValue()));
             hatchList.appendTag(hatchTag);
         }
@@ -511,9 +514,9 @@ public class ProjectorPlan {
         }
         tag.setTag("Choices", choiceList);
         TreeMap<String, IntArrayList> byBlock = new TreeMap<>();
-        for (Map.Entry<Long, String> entry : cellChoices.entrySet())
+        for (var entry : cellChoices.long2ObjectEntrySet())
             byBlock.computeIfAbsent(entry.getValue(), block -> new IntArrayList())
-                .add(shrink(entry.getKey()));
+                .add(shrink(entry.getLongKey()));
         NBTTagList cellChoiceList = new NBTTagList();
         for (Map.Entry<String, IntArrayList> entry : byBlock.entrySet()) {
             NBTTagCompound cellTag = new NBTTagCompound();

@@ -120,10 +120,9 @@ public class ProjectorHatchTab {
                             .width(cardWidth)
                             .setEnabledIf(w -> !hatches.channelCasing()))
                     .child(
-                        new ListRow(
-                            () -> StatCollector.translateToLocal(ProjectorSpotScreen.LANG + "channel_casing"))
-                                .width(cardWidth)
-                                .setEnabledIf(w -> hatches.channelCasing())));
+                        new ListRow(() -> StatCollector.translateToLocal(ProjectorSpotScreen.LANG + "channel_casing"))
+                            .width(cardWidth)
+                            .setEnabledIf(w -> hatches.channelCasing())));
         int width = ProjectorGui.RIGHT_WIDTH, height = ProjectorGui.PAGE_HEIGHT;
         return column().size(width, height)
             .childPadding(4)
@@ -166,17 +165,22 @@ public class ProjectorHatchTab {
 
     private CycleDropdown<Integer> kindDropdown() {
         return options(
-            ProjectorWidgets.dropdown("kind", Integer.class, hatches::kindId, hatches::chooseKind,
+            ProjectorWidgets.dropdown(
+                "kind",
+                Integer.class,
+                hatches::kindId,
+                hatches::chooseKind,
                 id -> id == null ? CycleDropdown.iconOption(null, "")
                     : CycleDropdown.iconOption(hatches.hatchIcon(id), hatches.kindName(id))),
             hatches::kindIds).searchAsync(searchHint, noResults, hatches::searchKinds);
     }
 
     private CycleDropdown<Integer> variantDropdown() {
-        CycleDropdown<Integer> dropdown = ProjectorWidgets.dropdown("variant", Integer.class, hatches::variant,
-            hatches::chooseVariant, this::variantOption);
-        dropdown.optionToWidget((id, selected) -> selected || id == null ? variantOption(id)
-            : CycleDropdown.iconOption(hatches.hatchIcon(id), hatches.variantOption(id)));
+        CycleDropdown<Integer> dropdown = ProjectorWidgets
+            .dropdown("variant", Integer.class, hatches::variant, hatches::chooseVariant, this::variantOption);
+        dropdown.optionToWidget(
+            (id, selected) -> selected || id == null ? variantOption(id)
+                : CycleDropdown.iconOption(hatches.hatchIcon(id), hatches.variantOption(id)));
         return options(dropdown, hatches::variants).searchAsync(searchHint, noResults, hatches::searchModels);
     }
 

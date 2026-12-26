@@ -267,7 +267,8 @@ public class ProjectorClient {
             player.addChatMessage(new ChatComponentTranslation("gtnl.projector.plan_too_big"));
             return false;
         }
-        NBTTagCompound written = stack.getTagCompound().getCompoundTag(ProjectorPlan.TAG);
+        NBTTagCompound written = stack.getTagCompound()
+            .getCompoundTag(ProjectorPlan.TAG);
         NBTTagCompound snapshot = (NBTTagCompound) written.copy();
         if (slot == activeSlot) {
             ProjectorBuildRequest.reset();
@@ -414,7 +415,8 @@ public class ProjectorClient {
     }
 
     public static void open() {
-        if (activeSlot != Integer.MIN_VALUE) ScienceNotLeisure.network.sendToServer(new OpenProjectorPacket(activeSlot));
+        if (activeSlot != Integer.MIN_VALUE)
+            ScienceNotLeisure.network.sendToServer(new OpenProjectorPacket(activeSlot));
     }
 
     public static void openAt(ProjectorStructure shown, int cell) {

@@ -95,7 +95,8 @@ public class ProjectorQuote {
                 available[i] = supply.available(new ItemStack(item, 1, damages[i]), counts[i], estimate);
             if (System.nanoTime() >= deadline && cursor < items.length) return false;
         }
-        ScienceNotLeisure.network.sendTo(new ProjectorQuoteResultPacket(request, items, available, estimate.reserved()), player);
+        ScienceNotLeisure.network
+            .sendTo(new ProjectorQuoteResultPacket(request, items, available, estimate.reserved()), player);
         return true;
     }
 }

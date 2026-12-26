@@ -37,6 +37,7 @@ import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerRespawnEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 
 @EventBusSubscriber(phase = Phase.PRE)
 public class ProjectorServer {
@@ -60,7 +61,7 @@ public class ProjectorServer {
 
     public static class Cooldown {
 
-        private final Map<UUID, Integer> last = new HashMap<>();
+        private final Object2IntOpenHashMap<UUID> last = new Object2IntOpenHashMap<>();
         private final int ticks;
 
         public Cooldown(int ticks) {
@@ -68,8 +69,8 @@ public class ProjectorServer {
         }
 
         public boolean ready(UUID id) {
-            Integer before = last.get(id);
-            return before == null || now() - before >= ticks;
+            int now = now();
+            return now - last.getOrDefault(id, now - ticks) >= ticks;
         }
 
         public boolean pass(UUID id) {
@@ -88,7 +89,7 @@ public class ProjectorServer {
             if (last.isEmpty()) return;
             int now = now();
             last.values()
-                .removeIf(before -> now - before >= ticks);
+                .removeIf((int before) -> now - before >= ticks);
         }
 
         public void clear() {
@@ -201,13 +202,18 @@ public class ProjectorServer {
     }
 
     public static long taskId(ItemStack projector) {
-        return projector == null || !projector.hasTagCompound() ? 0 : projector.getTagCompound().getLong(TASK_TAG);
+        return projector == null || !projector.hasTagCompound() ? 0
+            : projector.getTagCompound()
+                .getLong(TASK_TAG);
     }
 
     public static void startTask(EntityPlayerMP player, ItemStack projector, ItemStack snapshot) {
-        long id = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
-        projector.getTagCompound().setLong(TASK_TAG, id);
-        snapshot.getTagCompound().setLong(TASK_TAG, id);
+        long id = ThreadLocalRandom.current()
+            .nextLong(1, Long.MAX_VALUE);
+        projector.getTagCompound()
+            .setLong(TASK_TAG, id);
+        snapshot.getTagCompound()
+            .setLong(TASK_TAG, id);
         WirelessCardInventory.sync(player, projector);
         watchTask(player.getUniqueID());
     }
@@ -230,21 +236,22 @@ public class ProjectorServer {
 
     // Orders can outlive a session or a logout. Only look up a player when their state changes.
     private static void syncTasks() {
-        TASKS.entrySet().removeIf(entry -> {
-            UUID id = entry.getKey();
-            ItemStack running = workingTool(id);
-            byte state = running != null ? ProjectorTaskPacket.RUNNING
-                : ProjectorOrders.has(id) ? ProjectorTaskPacket.ORDER : ProjectorTaskPacket.IDLE;
-            long task = running == null ? ProjectorOrders.taskId(id) : taskId(running);
-            Task previous = entry.getValue();
-            if (previous == null || previous.state() != state || previous.id() != task) {
-                EntityPlayerMP player = playerOf(id);
-                if (player == null) return true;
-                ScienceNotLeisure.network.sendTo(new ProjectorTaskPacket(state, task), player);
-                entry.setValue(new Task(state, task));
-            }
-            return state == ProjectorTaskPacket.IDLE;
-        });
+        TASKS.entrySet()
+            .removeIf(entry -> {
+                UUID id = entry.getKey();
+                ItemStack running = workingTool(id);
+                byte state = running != null ? ProjectorTaskPacket.RUNNING
+                    : ProjectorOrders.has(id) ? ProjectorTaskPacket.ORDER : ProjectorTaskPacket.IDLE;
+                long task = running == null ? ProjectorOrders.taskId(id) : taskId(running);
+                Task previous = entry.getValue();
+                if (previous == null || previous.state() != state || previous.id() != task) {
+                    EntityPlayerMP player = playerOf(id);
+                    if (player == null) return true;
+                    ScienceNotLeisure.network.sendTo(new ProjectorTaskPacket(state, task), player);
+                    entry.setValue(new Task(state, task));
+                }
+                return state == ProjectorTaskPacket.IDLE;
+            });
     }
 
     @SubscribeEvent

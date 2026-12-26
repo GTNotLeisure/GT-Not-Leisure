@@ -320,19 +320,23 @@ public class ProjectorHud {
                             .textAlign(Alignment.CenterRight)
                             .size(SMALL * 2, LINE)));
         if (!interactive && ClientConfig.projector.compactHud) {
-            content.child(hintLine(ProjectorHud::nextStep, muted)).child(hintLine(ProjectorHud::keyHint, muted));
-            panel.child(content).child(new PanelShape().pos(0, 0).full());
+            content.child(hintLine(ProjectorHud::nextStep, muted))
+                .child(hintLine(ProjectorHud::keyHint, muted));
+            panel.child(content)
+                .child(
+                    new PanelShape().pos(0, 0)
+                        .full());
             place(panel);
             return panel;
         }
         content.child(
-                row(LINE).child(label(LANG + "position", muted).size(AXIS + GAP + COORDINATE, LINE))
-                    .child(
-                        label(LANG + "stack_count", muted).textAlign(Alignment.Center)
-                            .size(SMALL, LINE))
-                    .child(
-                        label(LANG + "stack_gap", muted).textAlign(Alignment.Center)
-                            .size(SMALL, LINE)));
+            row(LINE).child(label(LANG + "position", muted).size(AXIS + GAP + COORDINATE, LINE))
+                .child(
+                    label(LANG + "stack_count", muted).textAlign(Alignment.Center)
+                        .size(SMALL, LINE))
+                .child(
+                    label(LANG + "stack_gap", muted).textAlign(Alignment.Center)
+                        .size(SMALL, LINE)));
         String[] axes = { "X", "Y", "Z" };
         for (int axis = 0; axis < 3; axis++) content.child(axisRow(axis, axes[axis]));
         content.child(
@@ -365,13 +369,14 @@ public class ProjectorHud {
             Flow snaps = row(BUTTON).setEnabledIf(w -> hasChunkSnap());
             for (int i = 0; i < axes.length; i++) {
                 int axis = i;
-                snaps.child(new AE2Button(() -> axes[axis], () -> clearSnap(axis))
-                    .available(() -> snapped(axis))
-                    .addTooltipLine(StatCollector.translateToLocalFormatted(LANG + "snap_clear_axis", axes[axis]))
-                    .size(BUTTON, BUTTON));
+                snaps.child(
+                    new AE2Button(() -> axes[axis], () -> clearSnap(axis)).available(() -> snapped(axis))
+                        .addTooltipLine(StatCollector.translateToLocalFormatted(LANG + "snap_clear_axis", axes[axis]))
+                        .size(BUTTON, BUTTON));
             }
-            snaps.child(new AE2Button(new CachedText(ProjectorHud::snapClearLabel), () -> clearSnap(-1))
-                .expanded().height(BUTTON));
+            snaps.child(
+                new AE2Button(new CachedText(ProjectorHud::snapClearLabel), () -> clearSnap(-1)).expanded()
+                    .height(BUTTON));
             // As high as the two hint lines of the floating panel, so it stays in place when it takes the mouse.
             content.child(
                 new ParentWidget<>().widthRel(1f)
@@ -428,7 +433,8 @@ public class ProjectorHud {
             default -> () -> ProjectorBuildRequest.structureBlocked(ProjectorClient.plan, false);
         };
         button.available(() -> blocked.get() == null);
-        return explained(button, LANG + key + ".tooltip", blocked).expanded().height(BUTTON);
+        return explained(button, LANG + key + ".tooltip", blocked).expanded()
+            .height(BUTTON);
     }
 
     public static AE2Button explained(AE2Button button, String description, Supplier<String> blocked) {
@@ -568,9 +574,10 @@ public class ProjectorHud {
 
     private static void clearSnap(int axis) {
         if (!editable() || !hasChunkSnap()) return;
-        ProjectorInput.edit(copy -> {
-            for (int i = 0; i < 3; i++) if (axis < 0 || axis == i) copy.chunkSnap[i] = ProjectorPlan.ChunkSnap.OFF;
-        });
+        ProjectorInput.edit(
+            copy -> {
+                for (int i = 0; i < 3; i++) if (axis < 0 || axis == i) copy.chunkSnap[i] = ProjectorPlan.ChunkSnap.OFF;
+            });
     }
 
     public static void resetFloating() {
@@ -762,8 +769,8 @@ public class ProjectorHud {
         if (plan == null) return "";
         ProjectorCheck check = ProjectorClient.CHECK;
         String task = ProjectorBuildRequest.taskStatus();
-        if (task != null) return StatCollector.translateToLocal(
-            LANG + "blocked." + (ProjectorBuildRequest.canCancel() ? task : "other_tool"));
+        if (task != null) return StatCollector
+            .translateToLocal(LANG + "blocked." + (ProjectorBuildRequest.canCancel() ? task : "other_tool"));
         if (ProjectorClient.tooHigh || ProjectorClient.tooLow)
             return StatCollector.translateToLocal(LANG + "blocked.height");
         if (plan.state == ProjectorPlan.State.FOLLOW)

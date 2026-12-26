@@ -1,13 +1,11 @@
 package com.science.gtnl.common.projector;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
@@ -15,7 +13,9 @@ import gregtech.api.metatileentity.implementations.MTEHatchDynamo;
 import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
 import gregtech.api.metatileentity.implementations.MTEWirelessEnergy;
 import gregtech.api.util.ExoticEnergyInputHelper;
+import it.unimi.dsi.fastutil.ints.Int2IntRBTreeMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import tectech.mechanics.pipe.IConnectsToEnergyTunnel;
 import tectech.thing.metaTileEntity.hatch.MTEHatchDynamoMulti;
@@ -80,7 +80,7 @@ public class ProjectorEnergyHatches {
     private static synchronized Int2ObjectOpenHashMap<String> models() {
         if (models == null) {
             Object2IntOpenHashMap<Class<?>> popularity = new Object2IntOpenHashMap<>();
-            Map<Key, List<Integer>> byKey = new HashMap<>();
+            Map<Key, IntArrayList> byKey = new HashMap<>();
             for (int id : ProjectorMachines.hatches()) {
                 Flow flow = flowOf(id);
                 if (flow == null || ProjectorMachines.isCreative(id)) continue;
@@ -88,7 +88,7 @@ public class ProjectorEnergyHatches {
                     ProjectorMachines.prototype(id)
                         .getClass(),
                     1);
-                byKey.computeIfAbsent(key(flow, id), key -> new ArrayList<>())
+                byKey.computeIfAbsent(key(flow, id), key -> new IntArrayList())
                     .add(id);
             }
             Int2ObjectOpenHashMap<String> found = new Int2ObjectOpenHashMap<>();
@@ -100,13 +100,13 @@ public class ProjectorEnergyHatches {
                 .thenComparingInt(ProjectorEnergyHatches::depth)
                 .thenComparingInt(id -> id);
             Set<Class<?>> plain = new HashSet<>();
-            for (List<Integer> ids : byKey.values()) {
+            for (IntArrayList ids : byKey.values()) {
                 ids.sort(plainFirst);
                 plain.add(
-                    ProjectorMachines.prototype(ids.get(0))
+                    ProjectorMachines.prototype(ids.getInt(0))
                         .getClass());
             }
-            for (Map.Entry<Key, List<Integer>> entry : byKey.entrySet()) {
+            for (Map.Entry<Key, IntArrayList> entry : byKey.entrySet()) {
                 String plainModel = entry.getKey()
                     .wireless() ? WIRELESS : WIRED;
                 for (int id : entry.getValue()) {
@@ -138,21 +138,21 @@ public class ProjectorEnergyHatches {
     }
 
     public static List<Integer> tierChoices(List<Integer> ids, int current) {
-        Map<Integer, Integer> tiers = new TreeMap<>();
+        Int2IntRBTreeMap tiers = new Int2IntRBTreeMap();
         for (int id : ids) {
             int tier = ProjectorMachines.tier(id);
-            Integer best = tiers.get(tier);
-            if (best == null || compareAmperesFirst(id, best, current) < 0) tiers.put(tier, id);
+            int best = tiers.get(tier);
+            if (best == 0 || compareAmperesFirst(id, best, current) < 0) tiers.put(tier, id);
         }
-        return new ArrayList<>(tiers.values());
+        return new IntArrayList(tiers.values());
     }
 
     public static List<Integer> amperesChoices(List<Integer> ids, int current) {
-        List<Integer> sorted = new ArrayList<>(ids);
+        IntArrayList sorted = new IntArrayList(ids);
         sorted.sort(
             Comparator.comparingLong(ProjectorEnergyHatches::amperes)
                 .thenComparing(ProjectorEnergyHatches::isLaser));
-        List<Integer> choices = new ArrayList<>();
+        IntArrayList choices = new IntArrayList();
         int best = 0;
         for (int id : sorted) {
             if (best != 0 && (amperes(best) != amperes(id) || isLaser(best) != isLaser(id))) {

@@ -2,7 +2,6 @@ package com.science.gtnl.client.projector;
 
 import java.util.Collection;
 import java.util.Map;
-import java.util.TreeMap;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
@@ -16,6 +15,8 @@ import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.common.misc.GTStructureChannels;
+import it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectSortedMap;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorChannels {
@@ -72,12 +73,16 @@ public class ProjectorChannels {
         }
     }
 
-    public static TreeMap<Integer, ItemStack> tiers(String channel) {
-        TreeMap<Integer, ItemStack> tiers = new TreeMap<>();
+    public static Int2ObjectSortedMap<ItemStack> tiers(String channel) {
+        Int2ObjectSortedMap<ItemStack> tiers = new Int2ObjectRBTreeMap<>();
         if (!ChannelDescription.has(channel)) return tiers;
         for (Map.Entry<ItemStack, Integer> entry : ChannelDescription.get(channel)
             .getItems()
-            .entrySet()) tiers.putIfAbsent(entry.getValue(), entry.getKey());
+            .entrySet())
+            tiers.putIfAbsent(
+                entry.getValue()
+                    .intValue(),
+                entry.getKey());
         return tiers;
     }
 
@@ -97,13 +102,13 @@ public class ProjectorChannels {
         return null;
     }
 
-    public static TreeMap<Integer, ItemStack> tiers(String channel, ProjectorStructure structure) {
+    public static Int2ObjectSortedMap<ItemStack> tiers(String channel, ProjectorStructure structure) {
         int group = structure == null ? -1 : structure.groupOfChannel(channel);
         return group < 0 ? tiers(channel) : tiers(structure.choices.get(group));
     }
 
-    public static TreeMap<Integer, ItemStack> tiers(Choice choice) {
-        TreeMap<Integer, ItemStack> tiers = new TreeMap<>();
+    public static Int2ObjectSortedMap<ItemStack> tiers(Choice choice) {
+        Int2ObjectSortedMap<ItemStack> tiers = new Int2ObjectRBTreeMap<>();
         for (int i = 0; i < choice.blocks()
             .size() && i < choice.tiers().length; i++) {
             tiers.putIfAbsent(

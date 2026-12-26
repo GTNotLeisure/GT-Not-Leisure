@@ -124,8 +124,11 @@ public class ProjectorSite {
             if (i == own) continue;
             int da = a - relativeOffsets[i], db = b - relativeOffsets[i + 1], dc = c - relativeOffsets[i + 2];
             if (!block && i < own && structure.expectsAir(da, db, dc)) return true;
-            if (da < structure.minA || da > structure.maxA || db < structure.minB || db > structure.maxB
-                || dc < structure.minC || dc > structure.maxC) continue;
+            if (da < structure.minA || da > structure.maxA
+                || db < structure.minB
+                || db > structure.maxB
+                || dc < structure.minC
+                || dc > structure.maxC) continue;
             int other = structure.indexOf(da, db, dc);
             if (other >= 0 && (structure.blocks[other] != Blocks.air || !block && i < own)) return true;
         }

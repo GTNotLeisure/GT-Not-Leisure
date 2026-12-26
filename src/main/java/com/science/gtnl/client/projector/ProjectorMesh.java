@@ -101,7 +101,8 @@ public class ProjectorMesh extends FxBlockMesh {
         if (structure.settings.machine() >= ProjectorContainers.FIRST_ID) {
             for (int i = 0; i < structure.slotCells(); i++) {
                 int cell = structure.slotCell(i);
-                if (!ProjectorContainers.cycling(structure.choiceAt(cell)) || structure.hasBlockOverride(cell)) continue;
+                if (!ProjectorContainers.cycling(structure.choiceAt(cell)) || structure.hasBlockOverride(cell))
+                    continue;
                 if (blocks == structure.blocks) blocks = blocks.clone();
                 blocks[cell] = ProjectorContainers.cyclingHint();
             }

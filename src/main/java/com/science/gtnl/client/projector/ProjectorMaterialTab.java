@@ -86,11 +86,12 @@ public class ProjectorMaterialTab {
     public void refreshInventory(EntityPlayer player) {
         Int2IntOpenHashMap inventory = ProjectorClient.inventory(player);
         Long bound = MultiblockProjector.parseEncryptionKey(ProjectorServer.projectorAt(player, gui.location()));
-        List<String> carried = bound != null ? List.of() : WirelessCardInventory.carried(player)
-            .stream()
-            .map(ProjectorNetwork::terminalKey)
-            .filter(Objects::nonNull)
-            .toList();
+        List<String> carried = bound != null ? List.of()
+            : WirelessCardInventory.carried(player)
+                .stream()
+                .map(ProjectorNetwork::terminalKey)
+                .filter(Objects::nonNull)
+                .toList();
         if (have.equals(inventory) && Objects.equals(binding, bound) && terminals.equals(carried)) return;
         have = inventory;
         binding = bound;
@@ -162,7 +163,8 @@ public class ProjectorMaterialTab {
         ProjectorSite site = check.scanned && check.structure == structure && check.covers(gui.working) ? check.site
             : null;
         int copies = gui.working.copies();
-        if (quotedStructure != structure || quotedSite != site || quotedCopies != copies
+        if (quotedStructure != structure || quotedSite != site
+            || quotedCopies != copies
             || site != null && siteRevision != check.revision) {
             quotedStructure = structure;
             quotedSite = site;
@@ -243,7 +245,8 @@ public class ProjectorMaterialTab {
         }
         String reason = craftBlocked();
         if (reason != null) {
-            tooltip.addLine(EnumChatFormatting.RED + StatCollector.translateToLocal(ProjectorHud.LANG + "blocked." + reason));
+            tooltip.addLine(
+                EnumChatFormatting.RED + StatCollector.translateToLocal(ProjectorHud.LANG + "blocked." + reason));
             return;
         }
         if (GuiScreen.isShiftKeyDown()) {
@@ -321,8 +324,12 @@ public class ProjectorMaterialTab {
                     Math.min(owned, needed) + "/" + needed,
                     kind == focusKind,
                     () -> gui.focusMaterial(kind))
-                    .withTooltip(StatCollector.translateToLocalFormatted(LANG + "materials_details", needed, owned,
-                        Math.max(0, needed - owned)))
+                    .withTooltip(
+                        StatCollector.translateToLocalFormatted(
+                            LANG + "materials_details",
+                            needed,
+                            owned,
+                            Math.max(0, needed - owned)))
                     .withDetailColor(owned >= needed ? IconRowList.GOOD : IconRowList.BAD));
         }
         cachedRows = rows;

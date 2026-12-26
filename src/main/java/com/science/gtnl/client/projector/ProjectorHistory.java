@@ -54,7 +54,8 @@ public class ProjectorHistory {
         if (active == null || !active.current.pose.equals(pose)) {
             active = new ProjectorHistory(slot, pose);
             histories.put(slot, active);
-        } else if (active.current.pose.settings != pose.settings) active.current = new Frame(pose, active.current.origin);
+        } else
+            if (active.current.pose.settings != pose.settings) active.current = new Frame(pose, active.current.origin);
         return active;
     }
 
@@ -75,8 +76,8 @@ public class ProjectorHistory {
             record(plan);
         } else if (current.sameKind != ClientConfig.projector.sameKind
             || current.sameCasing != ClientConfig.projector.sameCasing) {
-            current = new Frame(current.pose, current.origin);
-        }
+                current = new Frame(current.pose, current.origin);
+            }
     }
 
     public void recordMove(ProjectorPlan plan, int axis, int step) {
@@ -171,8 +172,9 @@ public class ProjectorHistory {
     }
 
     // Consecutive placement edits share one immutable design snapshot.
-    private record Pose(Settings settings, State state, int dimension, ExtendedFacing facing, Point position, Point offset,
-        boolean ground, boolean pivot, ChunkSnap snapX, ChunkSnap snapY, ChunkSnap snapZ, Point count, Point gap) {
+    private record Pose(Settings settings, State state, int dimension, ExtendedFacing facing, Point position,
+        Point offset, boolean ground, boolean pivot, ChunkSnap snapX, ChunkSnap snapY, ChunkSnap snapZ, Point count,
+        Point gap) {
 
         private Pose(ProjectorPlan plan) {
             this(

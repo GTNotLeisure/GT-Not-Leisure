@@ -2,9 +2,7 @@ package com.science.gtnl.client.projector;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.TreeMap;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
@@ -45,6 +43,7 @@ import com.science.gtnl.config.ConfigRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectSortedMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 @SideOnly(Side.CLIENT)
@@ -52,10 +51,10 @@ public class ProjectorSpotScreen extends ModularScreen {
 
     public static final String LANG = "gtnl.projector.spot.";
     private static final String NAME = "projector_spot", CANCEL = "cancel";
-    private static final int PAD = 7, TOP = 6, LINE = 10, HEADER = AE2Theme.TEXT_FIELD_HEIGHT, ROW = IconRowList.ROW, VISIBLE = 7,
-        KIND_WIDTH = 76, MODEL_WIDTH = 150, TIER_WIDTH = 40, AMPERES_WIDTH = 64, CHOICE_WIDTH = 160, GAP = 2,
-        TITLE_GAP = 6, BUTTON = 16, BUTTON_WIDTH = 60, CONFIRM_WIDTH = 50, CROSSHAIR_GAP = 12, SCREEN_MARGIN = 4,
-        HATCH_COLOR = 0x40D8FF, GROUP_COLOR = 0xB070FF;
+    private static final int PAD = 7, TOP = 6, LINE = 10, HEADER = AE2Theme.TEXT_FIELD_HEIGHT, ROW = IconRowList.ROW,
+        VISIBLE = 7, KIND_WIDTH = 76, MODEL_WIDTH = 150, TIER_WIDTH = 40, AMPERES_WIDTH = 64, CHOICE_WIDTH = 160,
+        GAP = 2, TITLE_GAP = 6, BUTTON = 16, BUTTON_WIDTH = 60, CONFIRM_WIDTH = 50, CROSSHAIR_GAP = 12,
+        SCREEN_MARGIN = 4, HATCH_COLOR = 0x40D8FF, GROUP_COLOR = 0xB070FF;
     private static final int SCROLL = IconRowList.AE2_SCROLL_COLUMN;
 
     private final int location;
@@ -115,10 +114,12 @@ public class ProjectorSpotScreen extends ModularScreen {
                 .pos(PAD + ListRow.TEXT_INSET, bottom)
                 .size(leftFooterWidth - ListRow.TEXT_INSET, ROW)
                 .setEnabledIf(w -> hatches.channelCasing()));
-        panel.child(new AE2Button(() -> StatCollector.translateToLocal(LANG + "full"), () -> {
-            if (confirm(panel)) ProjectorClient.openAt(shown, cell);
-        }).pos(PAD + inner - CONFIRM_WIDTH - GAP - BUTTON_WIDTH, bottom + 1)
-            .size(BUTTON_WIDTH, BUTTON));
+        panel.child(
+            new AE2Button(
+                () -> StatCollector.translateToLocal(LANG + "full"),
+                () -> { if (confirm(panel)) ProjectorClient.openAt(shown, cell); })
+                    .pos(PAD + inner - CONFIRM_WIDTH - GAP - BUTTON_WIDTH, bottom + 1)
+                    .size(BUTTON_WIDTH, BUTTON));
         panel.child(
             new AE2Button(() -> StatCollector.translateToLocal(LANG + "confirm"), confirmAction)
                 .pos(PAD + inner - CONFIRM_WIDTH, bottom + 1)
@@ -145,15 +146,21 @@ public class ProjectorSpotScreen extends ModularScreen {
         SearchableIconList<String> blocks = new SearchableIconList<>(
             StatCollector.translateToLocal(ProjectorGui.LANG + "search_blocks"),
             StatCollector.translateToLocal(ProjectorGui.LANG + "no_matches"),
-            hatches::searchBlocks, key -> choose(panel, hatches, key), (key, click) -> {
-                if (ProjectorPlan.AIR.equals(key))
-                    return Row.item(null, StatCollector.translateToLocal(LANG + "empty"), null, key.equals(chosen), click);
+            hatches::searchBlocks,
+            key -> choose(panel, hatches, key),
+            (key, click) -> {
+                if (ProjectorPlan.AIR.equals(key)) return Row
+                    .item(null, StatCollector.translateToLocal(LANG + "empty"), null, key.equals(chosen), click);
                 ItemStack block = hatches.stackOf(key);
                 return countedRow(block, ProjectorChannels.name(block), key.equals(chosen), have, need, click);
             });
         blocks.options(keys);
-        panel.child(blocks.pos(PAD, top).size(inner, height));
-        panel.child(muted(hint).pos(PAD, top + height + 5).size(inner, LINE));
+        panel.child(
+            blocks.pos(PAD, top)
+                .size(inner, height));
+        panel.child(
+            muted(hint).pos(PAD, top + height + 5)
+                .size(inner, LINE));
         int[] focus = hatches.sameCasing() ? cellsOf(shown, choice, need) : new int[] { cell };
         open(panel, working, null, hatches, focus, GROUP_COLOR);
     }
@@ -162,7 +169,7 @@ public class ProjectorSpotScreen extends ModularScreen {
         ProjectorPlan working = ProjectorClient.plan.copy();
         if (group < 0) group = shown.groupOfChannel(channel);
         Choice choice = group < 0 ? null : shown.choices.get(group);
-        TreeMap<Integer, ItemStack> tiers = choice == null ? ProjectorChannels.tiers(channel)
+        Int2ObjectSortedMap<ItemStack> tiers = choice == null ? ProjectorChannels.tiers(channel)
             : ProjectorChannels.tiers(choice);
         int current = working.channel(channel);
         Integer clickedTier = clicked == null ? null : tierOf(choice, clicked, channel);
@@ -185,8 +192,8 @@ public class ProjectorSpotScreen extends ModularScreen {
                     working.setChannel(channel, 0);
                     confirm(panel);
                 }));
-        for (Map.Entry<Integer, ItemStack> tier : tiers.entrySet()) {
-            int value = tier.getKey();
+        for (var tier : tiers.int2ObjectEntrySet()) {
+            int value = tier.getIntKey();
             String name = marked(ProjectorChannels.name(tier.getValue()), value, current, preselected);
             rows.add(countedRow(tier.getValue(), name, value == preselected, have, need, () -> {
                 working.setChannel(channel, value);
@@ -211,7 +218,8 @@ public class ProjectorSpotScreen extends ModularScreen {
 
     @Override
     public boolean onMousePressed(int mouseButton) {
-        if (!getContext().isFocused() && mouseButton - 100 == Minecraft.getMinecraft().gameSettings.keyBindPickBlock.getKeyCode()) {
+        if (!getContext().isFocused()
+            && mouseButton - 100 == Minecraft.getMinecraft().gameSettings.keyBindPickBlock.getKeyCode()) {
             pickAgain();
             return true;
         }
@@ -245,7 +253,8 @@ public class ProjectorSpotScreen extends ModularScreen {
             close();
             return false;
         }
-        if (working.writeToNBT().equals(before)) {
+        if (working.writeToNBT()
+            .equals(before)) {
             close();
             return true;
         }
@@ -255,7 +264,8 @@ public class ProjectorSpotScreen extends ModularScreen {
         if (latest == null || latest.machine != working.machine) return false;
         working.merge(opened, latest);
         if (!ProjectorClient.send(location, working)) return false;
-        ProjectorHistory.open(location, latest).recordDesign(working);
+        ProjectorHistory.open(location, latest)
+            .recordDesign(working);
         close();
         return true;
     }
@@ -278,9 +288,11 @@ public class ProjectorSpotScreen extends ModularScreen {
             .topRel(0.5f, 0, 0.5f);
         panel.left(() -> left(panel, width), Unit.Measure.PIXEL)
             .transform(
-                (widget, stack) -> PanelScale
-                    .scaleAround(stack, PanelScale.fit(widget, ClientConfig.projector.guiScale), width,
-                        widget.getArea().height / 2f));
+                (widget, stack) -> PanelScale.scaleAround(
+                    stack,
+                    PanelScale.fit(widget, ClientConfig.projector.guiScale),
+                    width,
+                    widget.getArea().height / 2f));
         return panel;
     }
 
@@ -355,36 +367,54 @@ public class ProjectorSpotScreen extends ModularScreen {
                     .listMuted());
     }
 
-    private static void hatchColumns(ModularPanel panel, ProjectorHatchPage hatches, Runnable confirm,
-        int top, int kinds, int models, int listHeight) {
+    private static void hatchColumns(ModularPanel panel, ProjectorHatchPage hatches, Runnable confirm, int top,
+        int kinds, int models, int listHeight) {
         String empty = StatCollector.translateToLocal(ProjectorGui.LANG + "no_matches");
         String model = StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_variant");
         int left = PAD + kinds + GAP, height = listHeight + SearchableIconList.HEADER;
-        SearchableIconList<Integer> variants = new SearchableIconList<>(model, empty, hatches::searchModels,
-            hatches::chooseVariant, (id, click) -> Row.item(hatches.hatchIcon(id), hatches.variantOption(id), null,
-                id == hatches.held(), click).onDoubleClick(confirm));
-        SearchableIconList<String> casings = new SearchableIconList<>(model, empty, hatches::searchBlocks,
-            hatches::chooseCasing, (key, click) -> {
+        SearchableIconList<Integer> variants = new SearchableIconList<>(
+            model,
+            empty,
+            hatches::searchModels,
+            hatches::chooseVariant,
+            (id, click) -> Row.item(hatches.hatchIcon(id), hatches.variantOption(id), null, id == hatches.held(), click)
+                .onDoubleClick(confirm));
+        SearchableIconList<String> casings = new SearchableIconList<>(
+            model,
+            empty,
+            hatches::searchBlocks,
+            hatches::chooseCasing,
+            (key, click) -> {
                 ItemStack block = hatches.stackOf(key);
                 return Row.item(block, ProjectorChannels.name(block), null, key.equals(hatches.casingKey()), click)
                     .onDoubleClick(confirm);
             });
         SearchableIconList<Integer> types = new SearchableIconList<>(
-            StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_kind"), empty, hatches::searchKinds, id -> {
+            StatCollector.translateToLocal(ProjectorGui.LANG + "hatch_kind"),
+            empty,
+            hatches::searchKinds,
+            id -> {
                 Object previous = hatches.kind();
                 hatches.chooseKind(id);
                 if (!Objects.equals(previous, hatches.kind())) {
                     variants.clearQuery();
                     casings.clearQuery();
                 }
-            }, (id, click) -> {
+            },
+            (id, click) -> {
                 String name = id == ProjectorPlan.CASING ? StatCollector.translateToLocal(LANG + "casing")
                     : hatches.kindName(id);
                 return Row.item(hatches.hatchIcon(id), name, null, id == hatches.held(), click);
             });
-        panel.child(types.pos(PAD, top).size(kinds, height));
-        panel.child(variants.pos(left, top).size(models, height));
-        panel.child(casings.pos(left, top).size(models, height));
+        panel.child(
+            types.pos(PAD, top)
+                .size(kinds, height));
+        panel.child(
+            variants.pos(left, top)
+                .size(models, height));
+        panel.child(
+            casings.pos(left, top)
+                .size(models, height));
         int[] shown = { -1 };
         panel.onUpdateListener(widget -> {
             int version = hatches.version();

@@ -85,7 +85,8 @@ public class ProjectorMachineTab {
             .filter(this::acceptsController)
             .onChange(item -> gui.selectMachine(ProjectorMachines.supportedIdOf(item.toStack())));
         showMachine();
-        SearchInputWidget field = results.input().onNavigate(this::navigate)
+        SearchInputWidget field = results.input()
+            .onNavigate(this::navigate)
             .onSubmit(() -> results.submit(Math.max(0, cursor)));
         int width = ProjectorGui.RIGHT_WIDTH, height = ProjectorGui.PAGE_HEIGHT;
         return column().size(width, height)
@@ -136,11 +137,13 @@ public class ProjectorMachineTab {
         Int2ObjectLinkedOpenHashMap<Machine> snapshot = machineOrder();
         boolean plain = !SearchField.searchParser.hasRedefinedPrefix(query.charAt(0)) && query.chars()
             .allMatch(c -> Character.isLetterOrDigit(c) || c == '_' || c == '.');
-        return CompletableFuture.supplyAsync(() -> filterMachines(snapshot, filter, query, plain), ItemList.forkJoinPool);
+        return CompletableFuture
+            .supplyAsync(() -> filterMachines(snapshot, filter, query, plain), ItemList.forkJoinPool);
     }
 
     private void navigate(int direction) {
-        int size = results.visible().size();
+        int size = results.visible()
+            .size();
         if (size == 0) return;
         cursor = Math.floorMod(Math.max(0, cursor) + direction, size);
         version++;
@@ -273,14 +276,18 @@ public class ProjectorMachineTab {
         MachineRowsKey key = new MachineRowsKey(gui.working.machine, version);
         if (key.equals(machineRowsKey)) return machineRows;
         machineRowsKey = key;
-        if (results.pending()) return machineRows = List.of(Row.header(StatCollector.translateToLocal(LANG + "searching")));
+        if (results.pending())
+            return machineRows = List.of(Row.header(StatCollector.translateToLocal(LANG + "searching")));
         IntOpenHashSet favorites = new IntOpenHashSet(ClientConfig.projector.favoriteMachines);
         if (!query.isEmpty()) {
-            List<Row> matches = new ArrayList<>(results.visible().size());
+            List<Row> matches = new ArrayList<>(
+                results.visible()
+                    .size());
             for (Machine machine : results.visible()) {
                 int count = carried.get(machine.id());
                 boolean selected = Math.max(0, cursor) == matches.size();
-                matches.add(row(machine, count > 0 ? "x" + count : "", favorites.contains(machine.id()), false, selected));
+                matches
+                    .add(row(machine, count > 0 ? "x" + count : "", favorites.contains(machine.id()), false, selected));
             }
             if (matches.isEmpty()) matches.add(Row.header(StatCollector.translateToLocal(LANG + "no_matches")));
             return machineRows = matches;

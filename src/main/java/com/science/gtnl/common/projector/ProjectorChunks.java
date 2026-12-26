@@ -102,7 +102,8 @@ public class ProjectorChunks {
         if (!HOLDING.isEmpty()) HOLDING.entrySet()
             .removeIf(entry -> {
                 ProjectorChunks job = entry.getValue();
-                if (ProjectorServer.busy(entry.getKey()) || !ProjectorLight.settle(job.dimension, job.area)) return false;
+                if (ProjectorServer.busy(entry.getKey()) || !ProjectorLight.settle(job.dimension, job.area))
+                    return false;
                 RELEASING.addAll(job.tickets);
                 return true;
             });

@@ -49,7 +49,8 @@ public class ProjectorBuildRequest {
         int slot = ProjectorClient.activeSlot();
         if (slot == Integer.MIN_VALUE) return "other_tool";
         return ProjectorServer.taskId(ProjectorServer.projectorAt(Minecraft.getMinecraft().thePlayer, slot)) == taskId
-            ? null : "other_tool";
+            ? null
+            : "other_tool";
     }
 
     public static String taskStatus() {
@@ -58,7 +59,8 @@ public class ProjectorBuildRequest {
 
     public static String commonBlocked(ProjectorPlan plan) {
         if (!MachineConfig.projector.buildEnabled) return "disabled";
-        if (plan == null || !plan.hasMachine() || !plan.isPlaced()
+        if (plan == null || !plan.hasMachine()
+            || !plan.isPlaced()
             || plan.dimension != Minecraft.getMinecraft().thePlayer.dimension) return "not_placed";
         return task == ProjectorTaskPacket.RUNNING || StructureAnimations.ownActive() ? "running" : null;
     }

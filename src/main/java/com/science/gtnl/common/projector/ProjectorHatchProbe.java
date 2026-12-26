@@ -26,6 +26,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.util.HatchElementBuilder;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 
 public class ProjectorHatchProbe {
 
@@ -42,7 +43,7 @@ public class ProjectorHatchProbe {
     private final AutoPlaceEnvironment placement;
     private final LongArrayList tierSpots = new LongArrayList();
     private final IntArrayList slotSpots = new IntArrayList();
-    private final IdentityHashMap<IStructureElement<?>, Integer> allowedFaces = new IdentityHashMap<>();
+    private final Reference2IntOpenHashMap<IStructureElement<?>> allowedFaces = new Reference2IntOpenHashMap<>();
     private int hint;
     private int spot, atX, atY, atZ;
     private Trial trial;
@@ -64,8 +65,9 @@ public class ProjectorHatchProbe {
         while (spot < simulation.spots.size()) {
             IStructureElement<Object> element = simulation.spots.elements.get(spot);
             if (trial == null) {
-                Integer slot = simulation.slotOfElement.get(element);
-                if (slot != null) {
+                // A probed non-hatch has slot -1.
+                int slot = simulation.slotOfElement.getOrDefault(element, -2);
+                if (slot != -2) {
                     if (slot >= 0) slotSpots.add(spot);
                     if ((++spot & ProjectorSimulation.CLOCK_MASK) == 0 && System.nanoTime() >= deadline) return false;
                     continue;
@@ -248,7 +250,7 @@ public class ProjectorHatchProbe {
     private boolean fillSpot(int index) {
         int spot = slotSpots.getInt(index);
         IStructureElement<Object> element = simulation.spots.elements.get(spot);
-        int slot = simulation.slotOfElement.get(element);
+        int slot = simulation.slotOfElement.getInt(element);
         long position = simulation.spots.positions.getLong(spot);
         int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
             z = ProjectorPlan.unpackC(position);
@@ -271,7 +273,8 @@ public class ProjectorHatchProbe {
 
     private boolean showCasing(int index) {
         int spot = slotSpots.getInt(index);
-        HatchSlot kind = simulation.hatchSlots.get(simulation.slotOfElement.get(simulation.spots.elements.get(spot)));
+        int slot = simulation.slotOfElement.getInt(simulation.spots.elements.get(spot));
+        HatchSlot kind = simulation.hatchSlots.get(slot);
         long position = simulation.spots.positions.getLong(spot);
         int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
             z = ProjectorPlan.unpackC(position);
@@ -294,7 +297,7 @@ public class ProjectorHatchProbe {
         for (long position : tierSpots) {
             int x = ProjectorPlan.unpackA(position), y = ProjectorPlan.unpackB(position),
                 z = ProjectorPlan.unpackC(position);
-            int slot = simulation.slotOfElement.get(simulation.spots.at(x, y, z));
+            int slot = simulation.slotOfElement.getInt(simulation.spots.at(x, y, z));
             if (wanted[slot] == 0) wanted[slot] = preferred(slot, tier);
             if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
                 && tile.getMetaTileID() == wanted[slot]) continue;

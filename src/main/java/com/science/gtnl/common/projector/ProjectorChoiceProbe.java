@@ -174,8 +174,7 @@ public class ProjectorChoiceProbe {
             ItemStack stack = blocks.get(i);
             if (!(stack.getItem() instanceof ItemBlock item) || !item.getHasSubtypes()
                 || stack.hasTagCompound()
-                || !expanded.add(Item.getIdFromItem(item)))
-                continue;
+                || !expanded.add(Item.getIdFromItem(item))) continue;
             List<ItemStack> subtypes = subtypes(item);
             if (subtypes.isEmpty()) continue;
             Block block = Block.getBlockFromItem(item);
@@ -186,7 +185,8 @@ public class ProjectorChoiceProbe {
             variants.block = block;
             for (ItemStack variant : subtypes) {
                 if (blocks.size() >= MAX_OPTIONS) break;
-                if (variant.getItem() != item || variant.hasTagCompound() || seen.contains(Choice.idOf(variant))) continue;
+                if (variant.getItem() != item || variant.hasTagCompound() || seen.contains(Choice.idOf(variant)))
+                    continue;
                 int damage = variant.getItemDamage();
                 try {
                     if (damage < 0 || damage >= 16 || item.getMetadata(damage) != damage) continue;
@@ -204,7 +204,9 @@ public class ProjectorChoiceProbe {
 
     private static List<ItemStack> subtypes(Item item) {
         List<ItemStack> variants = new ArrayList<>();
-        if (FMLCommonHandler.instance().getSide().isClient()) {
+        if (FMLCommonHandler.instance()
+            .getSide()
+            .isClient()) {
             listSubtypes(item, variants);
         } else {
             for (int meta = 0; meta < 16; meta++) variants.add(new ItemStack(item, 1, meta));

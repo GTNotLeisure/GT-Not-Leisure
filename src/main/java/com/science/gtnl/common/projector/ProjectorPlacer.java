@@ -302,7 +302,8 @@ public class ProjectorPlacer {
                 }
             int placedMeta = world.getBlockMetadata(x, y, z);
             if (!fluid && site.structure.hasBlockOverride(site.local(cell.cell()))
-                && ProjectorStructure.damageOf(world, block, placedMeta, x, y, z) != cell.stack().getItemDamage())
+                && ProjectorStructure.damageOf(world, block, placedMeta, x, y, z) != cell.stack()
+                    .getItemDamage())
                 return FAILED;
             if (!allowed(snapshots)) return REFUSED;
             if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != placedMeta
@@ -526,8 +527,7 @@ public class ProjectorPlacer {
                 else {
                     Cell cell = job.cells[checked++];
                     if (blocked.contains(CoordinatePacker.pack(cell.x(), cell.y(), cell.z()))) continue;
-                    if (!world.blockExists(cell.x(), cell.y(), cell.z()) || !contained(cell, true))
-                        block(cell);
+                    if (!world.blockExists(cell.x(), cell.y(), cell.z()) || !contained(cell, true)) block(cell);
                 }
             }
             return true;

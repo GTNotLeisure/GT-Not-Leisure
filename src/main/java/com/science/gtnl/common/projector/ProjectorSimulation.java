@@ -8,7 +8,6 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -63,6 +62,8 @@ import gregtech.common.misc.GTStructureChannels;
 import gregtech.common.tileentities.machines.multi.nanochip.util.VacuumConveyorHatchMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Reference2IntMap;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 
 public class ProjectorSimulation {
 
@@ -123,8 +124,8 @@ public class ProjectorSimulation {
     public ProjectorItemSource source;
     public ProjectorWalk.Spots spots;
     public final BitSet airSpots = new BitSet();
-    public final Map<IStructureElement<Object>, Integer> slotOfElement = new IdentityHashMap<>();
-    public final Map<IStructureElement<Object>, Integer> choiceOfElement = new IdentityHashMap<>();
+    public final Reference2IntMap<IStructureElement<Object>> slotOfElement = new Reference2IntOpenHashMap<>();
+    public final Reference2IntMap<IStructureElement<Object>> choiceOfElement = new Reference2IntOpenHashMap<>();
     private final int roundBlocks, maxBlocks;
     private boolean measured;
     private long roundNanos;
@@ -671,8 +672,8 @@ public class ProjectorSimulation {
     }
 
     public Choice choiceFor(IStructureElement<Object> element) {
-        Integer index = choiceOfElement.get(element);
-        Choice choice = index == null ? null : choices.get(index);
+        int index = choiceOfElement.getOrDefault(element, -1);
+        Choice choice = index < 0 ? null : choices.get(index);
         return choice == null || choice.channel() != null ? null : choice;
     }
 

@@ -4,9 +4,7 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.CONTROL;
 import static com.science.gtnl.client.projector.ProjectorWidgets.ROW;
 import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
@@ -32,6 +30,8 @@ import com.science.gtnl.common.projector.ProjectorStructure;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.ints.Int2ObjectSortedMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorParameterTab {
@@ -77,10 +77,13 @@ public class ProjectorParameterTab {
             structure == null ? List.of() : structure.channels);
         if (layout.equals(parameterLayout)) {
             if (pendingChannel != null) {
-                int index = layout.channels().indexOf(pendingChannel);
+                int index = layout.channels()
+                    .indexOf(pendingChannel);
                 pendingChannel = null;
-                if (index >= 0) parameterList.getScrollData().scrollTo(parameterList.getScrollArea(),
-                    (index + 3) * ROW - (parameterList.getArea().height - ROW) / 2);
+                if (index >= 0) parameterList.getScrollData()
+                    .scrollTo(
+                        parameterList.getScrollArea(),
+                        (index + 3) * ROW - (parameterList.getArea().height - ROW) / 2);
             }
             return;
         }
@@ -110,7 +113,7 @@ public class ProjectorParameterTab {
     }
 
     private CycleDropdown<Integer> hatchTierDropdown() {
-        List<Integer> tiers = new ArrayList<>();
+        IntArrayList tiers = new IntArrayList(ProjectorPlan.MAX_HATCH_TIER + 1);
         for (int tier = 0; tier <= ProjectorPlan.MAX_HATCH_TIER; tier++) tiers.add(tier);
         return ProjectorWidgets
             .dropdown(
@@ -142,7 +145,7 @@ public class ProjectorParameterTab {
     }
 
     private ListRow channelRow(String channel, int index) {
-        TreeMap<Integer, ItemStack> tiers = ProjectorChannels.tiers(channel, gui.structure());
+        Int2ObjectSortedMap<ItemStack> tiers = ProjectorChannels.tiers(channel, gui.structure());
         Widget<?> control;
         if (tiers.isEmpty()) {
             control = entry(
@@ -152,17 +155,19 @@ public class ProjectorParameterTab {
                 () -> working.channel(channel),
                 next -> working.setChannel(channel, (int) next));
         } else {
-            List<Integer> choices = new ArrayList<>();
+            IntArrayList choices = new IntArrayList(tiers.size() + 1);
             choices.add(0);
             choices.addAll(tiers.keySet());
-            control = ProjectorWidgets
-                .dropdown(
-                    "channel_" + Math.min(index, CHANNEL_MENUS - 1),
-                    Integer.class,
-                    () -> working.channel(channel),
-                    value -> working.setChannel(channel, value == null ? 0 : value),
-                    value -> value == null || value == 0 ? defaultOption()
-                        : CycleDropdown.iconOption(tiers.get(value), ProjectorChannels.name(tiers.get(value))))
+            control = ProjectorWidgets.dropdown(
+                "channel_" + Math.min(index, CHANNEL_MENUS - 1),
+                Integer.class,
+                () -> working.channel(channel),
+                value -> working.setChannel(channel, value == null ? 0 : value),
+                value -> {
+                    if (value == null || value == 0) return defaultOption();
+                    ItemStack stack = tiers.get(value.intValue());
+                    return CycleDropdown.iconOption(stack, ProjectorChannels.name(stack));
+                })
                 .ascendingWheel(true)
                 .choices(choices);
         }

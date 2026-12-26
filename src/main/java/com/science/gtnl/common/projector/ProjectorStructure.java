@@ -202,13 +202,14 @@ public class ProjectorStructure {
         set(cell, cellA, cellB, cellC, block, meta, display, machine, front, slot, choice, item, overridden);
     }
 
-    public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int display, int machine, int front,
-        int slot, int choice, ItemStack item, boolean overridden) {
+    public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int display, int machine,
+        int front, int slot, int choice, ItemStack item, boolean overridden) {
         a[cell] = cellA;
         b[cell] = cellB;
         c[cell] = cellC;
         if (choice >= 0 && firstCells[choice] < 0) firstCells[choice] = cell;
-        boolean editable = choice >= 0 && choices.get(choice).channel() == null;
+        boolean editable = choice >= 0 && choices.get(choice)
+            .channel() == null;
         if (slot >= 0 || editable) slotCells.add(cell);
         if (overridden && editable && machine == 0) blockOverrides.set(cell);
         blocks[cell] = block;

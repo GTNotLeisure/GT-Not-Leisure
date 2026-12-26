@@ -238,7 +238,8 @@ public class ProjectorSupply {
     }
 
     private double simulatedPower(long amount) {
-        return link.power().extractAEPower(amount, Actionable.SIMULATE, PowerMultiplier.CONFIG);
+        return link.power()
+            .extractAEPower(amount, Actionable.SIMULATE, PowerMultiplier.CONFIG);
     }
 
     // Wireless terminals are left out: StructureLib takes from their network too, which would count it twice.

@@ -95,10 +95,10 @@ public class ProjectorWidgets {
             () -> casing.getAsBoolean() && hatches.choice() != null
                 ? StatCollector.translateToLocalFormatted(ProjectorGui.LANG + "group_cells", hatches.groupSize())
                 : StatCollector.translateToLocal(lang + (casing.getAsBoolean() ? "same_casing" : "same_kind")))
-                .checkbox(() -> casing.getAsBoolean() ? hatches.sameCasing() : hatches.sameKind(), () -> {
-                    if (casing.getAsBoolean()) hatches.toggleSameCasing();
-                    else hatches.toggleSameKind();
-                });
+                    .checkbox(() -> casing.getAsBoolean() ? hatches.sameCasing() : hatches.sameKind(), () -> {
+                        if (casing.getAsBoolean()) hatches.toggleSameCasing();
+                        else hatches.toggleSameKind();
+                    });
     }
 
     public static String styleName(StructureAnimationStyle style) {

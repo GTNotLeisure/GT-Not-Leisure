@@ -473,7 +473,8 @@ public class ProjectorOrders {
                     if (handed.contains(kind)) {
                         targets.remove(--nextTarget);
                         partial = true;
-                    } else missingInputs.add(remaining == target.stackSize ? target : ProjectorBlocks.single(target, remaining));
+                    } else missingInputs
+                        .add(remaining == target.stackSize ? target : ProjectorBlocks.single(target, remaining));
                 }
                 if (nextTarget < targets.size() && System.nanoTime() >= deadline) return false;
             }

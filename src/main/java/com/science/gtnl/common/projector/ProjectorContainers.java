@@ -1,9 +1,7 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.TreeSet;
 
 import net.minecraft.block.Block;
@@ -27,6 +25,7 @@ import gregtech.api.enums.Mods;
 import ic2.api.tile.IWrenchable;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import mods.railcraft.common.blocks.machine.TileMachineBase;
 import vazkii.botania.common.block.ModBlocks;
 import vazkii.botania.common.block.tile.TileEnchanter;
@@ -36,7 +35,7 @@ public class ProjectorContainers {
 
     public static final int FIRST_ID = 1 << 16;
     private static final Int2ObjectLinkedOpenHashMap<Controller> CONTROLLERS = new Int2ObjectLinkedOpenHashMap<>();
-    private static final Map<String, Integer> BY_CLASS = new HashMap<>();
+    private static final Object2IntOpenHashMap<String> BY_CLASS = new Object2IntOpenHashMap<>();
     private static int enchanter = -1;
     private static Block flowerHint;
     private static Choice flowers;
@@ -143,7 +142,7 @@ public class ProjectorContainers {
     }
 
     public static int idOf(String name) {
-        return BY_CLASS.getOrDefault(name, 0);
+        return BY_CLASS.getInt(name);
     }
 
     public static int idOf(ItemStack stack) {

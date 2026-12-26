@@ -251,7 +251,9 @@ public class ProjectorBlocks {
         if (tile instanceof IInventory inventory) {
             for (int i = 0, size = inventory.getSizeInventory(); i < size; i++) {
                 if (tile instanceof IGregTechTileEntity base && base.getMetaTileEntity() != null
-                    && !base.getMetaTileEntity().isValidSlot(i)) continue;
+                    && !base.getMetaTileEntity()
+                        .isValidSlot(i))
+                    continue;
                 ItemStack stack = inventory.getStackInSlot(i);
                 if (stack != null && stack.stackSize > 0) return true;
             }

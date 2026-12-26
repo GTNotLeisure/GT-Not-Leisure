@@ -189,8 +189,7 @@ public class ProjectorDismantler extends ProjectorSession {
                     Cell cell = cells[next++];
                     takeSafely(player, cell, record, changes);
                     processedCells.set(cell.cell());
-                } else if (recalled < machines.size())
-                    recall(world, machines.get(recalled++), changes);
+                } else if (recalled < machines.size()) recall(world, machines.get(recalled++), changes);
                 else break;
                 if (changes.size() >= ProjectorBatches.BUFFER_SIZE) ProjectorBatches.publish(this, world, changes);
                 if ((heldItems >= DELIVER_ITEMS || held.size() >= DELIVER_KINDS) && !deliver(player)) return;

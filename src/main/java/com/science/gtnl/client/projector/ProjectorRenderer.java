@@ -258,7 +258,8 @@ public class ProjectorRenderer {
         BLENDED.clear();
         for (int copy = 0; copy < copies; copy++) {
             CopyView view = VIEWS.get(copy);
-            if (GHOSTS.get(difference ? copy : 0).collectVisible(view.visible, view)) BLENDED.add(view);
+            if (GHOSTS.get(difference ? copy : 0)
+                .collectVisible(view.visible, view)) BLENDED.add(view);
         }
         boolean translucent = !BLENDED.isEmpty();
         Minecraft.getMinecraft()

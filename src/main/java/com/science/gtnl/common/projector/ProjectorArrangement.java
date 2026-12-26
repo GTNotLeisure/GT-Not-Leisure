@@ -123,7 +123,8 @@ public class ProjectorArrangement {
         IntArrayList counts = new IntArrayList();
         itemOf = new int[cells.length];
         for (int i = 0; i < cells.length; i++) {
-            int id = cells[i].material().key(), code = codes.get(id);
+            int id = cells[i].material()
+                .key(), code = codes.get(id);
             if (code < 0) {
                 code = kinds.size();
                 codes.put(id, code);
@@ -213,7 +214,9 @@ public class ProjectorArrangement {
 
     private static byte[] layers(List<Cell> cells) {
         byte[] layers = new byte[cells.size()];
-        for (int i = 0; i < layers.length; i++) layers[i] = cells.get(i).material().priority();
+        for (int i = 0; i < layers.length; i++) layers[i] = cells.get(i)
+            .material()
+            .priority();
         return layers;
     }
 

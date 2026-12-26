@@ -480,8 +480,11 @@ public class ProjectorPreparation {
 
     private List<ItemStack> needs() {
         List<ItemStack> needs = new ArrayList<>(wanted.size());
-        for (Int2IntLinkedOpenHashMap.Entry entry : wanted.int2IntEntrySet())
-            needs.add(ProjectorBlocks.single(kinds.get(entry.getIntKey()).stack(), entry.getIntValue()));
+        for (Int2IntLinkedOpenHashMap.Entry entry : wanted.int2IntEntrySet()) needs.add(
+            ProjectorBlocks.single(
+                kinds.get(entry.getIntKey())
+                    .stack(),
+                entry.getIntValue()));
         return needs;
     }
 
@@ -663,9 +666,9 @@ public class ProjectorPreparation {
             z = CoordinatePacker.unpackZ(position);
         byte front = kind.machine() >= 0 && world.blockExists(x, y, z)
             && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
-            ? (byte) tile.getFrontFacing()
-                .ordinal()
-            : -1;
+                ? (byte) tile.getFrontFacing()
+                    .ordinal()
+                : -1;
         int key = kind.item() << 16 | kind.damage() & 0xFFFF;
         Material material = stacks.get(key);
         if (material == null) {
@@ -693,8 +696,11 @@ public class ProjectorPreparation {
         World world = player.worldObj;
         while (collected < undone.size()) {
             int i = collected++;
-            if (StructurePlaceLayers.of(Block.getBlockById(undone.kind(i).block())) == StructurePlaceLayers.FLUID)
-                pools.add(undone.position(i));
+            if (StructurePlaceLayers.of(
+                Block.getBlockById(
+                    undone.kind(i)
+                        .block()))
+                == StructurePlaceLayers.FLUID) pools.add(undone.position(i));
             switch (undone.state(world, i)) {
                 case SAME -> {
                     found.add(cellOf(world, found.size(), undone.position(i), undone.kind(i), kinds));

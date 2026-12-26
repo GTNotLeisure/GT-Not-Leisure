@@ -18,9 +18,9 @@ import cpw.mods.fml.relauncher.SideOnly;
 @SideOnly(Side.CLIENT)
 public class ProjectorChoiceSearch<T> {
 
-    private record Option<T>(T value, ItemStack stack, String name, String label) {}
+    private record Option<T> (T value, ItemStack stack, String name, String label) {}
 
-    private record Hit<T>(T value, int rank) {}
+    private record Hit<T> (T value, int rank) {}
 
     private final List<List<Option<T>>> rows = new ArrayList<>();
 
@@ -31,17 +31,20 @@ public class ProjectorChoiceSearch<T> {
 
     public void alternative(T value, ItemStack stack, String label) {
         String name = stack == null ? "" : normalize(stack.getDisplayName());
-        rows.get(rows.size() - 1).add(new Option<>(value, stack == null ? null : stack.copy(), name, normalize(label)));
+        rows.get(rows.size() - 1)
+            .add(new Option<>(value, stack == null ? null : stack.copy(), name, normalize(label)));
     }
 
     private static String normalize(String text) {
-        return EnumChatFormatting.getTextWithoutFormattingCodes(text).toLowerCase(Locale.ROOT);
+        return EnumChatFormatting.getTextWithoutFormattingCodes(text)
+            .toLowerCase(Locale.ROOT);
     }
 
     public CompletableFuture<List<T>> find(String query) {
         ItemFilter filter = SearchField.getFilter(query);
         boolean plain = !query.isEmpty() && !SearchField.searchParser.hasRedefinedPrefix(query.charAt(0))
-            && query.chars().allMatch(c -> Character.isLetterOrDigit(c) || c == ' ');
+            && query.chars()
+                .allMatch(c -> Character.isLetterOrDigit(c) || c == ' ');
         String term = plain ? normalize(query).trim() : "";
         return CompletableFuture.supplyAsync(() -> matches(filter, term), ItemList.forkJoinPool);
     }

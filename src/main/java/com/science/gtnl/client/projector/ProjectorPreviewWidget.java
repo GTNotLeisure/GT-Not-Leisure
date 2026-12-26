@@ -160,8 +160,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private long clickedAt;
     private static Camera previousCamera;
 
-    private record Camera(int machine, ExtendedFacing facing, int[] bounds, float yaw, float pitch, float zoom,
-        float x, float y, float z) {}
+    private record Camera(int machine, ExtendedFacing facing, int[] bounds, float yaw, float pitch, float zoom, float x,
+        float y, float z) {}
+
     private boolean dragging;
     private final float[] dimensionX = new float[3], dimensionY = new float[3];
     private final float[] near = new float[3], far = new float[3];
@@ -216,8 +217,16 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     public void release() {
         if (!chunks && structure != null && !structure.isEmpty()) {
-            previousCamera = new Camera(structure.settings.machine(), facing, bounds, targetYaw, targetPitch, zoom,
-                centerX, centerY, centerZ);
+            previousCamera = new Camera(
+                structure.settings.machine(),
+                facing,
+                bounds,
+                targetYaw,
+                targetPitch,
+                zoom,
+                centerX,
+                centerY,
+                centerZ);
         }
         heldButtons = 0;
         picture.close();
@@ -353,7 +362,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         resetCamera();
         Camera camera = previousCamera;
         previousCamera = null;
-        if (camera == null || chunks || camera.machine != structure.settings.machine() || camera.facing != facing
+        if (camera == null || chunks
+            || camera.machine != structure.settings.machine()
+            || camera.facing != facing
             || !Arrays.equals(camera.bounds, bounds)) return;
         yaw = targetYaw = camera.yaw;
         pitch = targetPitch = camera.pitch;
@@ -686,8 +697,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private void drawBlocks(ModularGuiContext context) {
         int width = viewport.get(2), height = viewport.get(3);
         AE2Variant theme = AE2Theme.active(context);
-        boolean still = !frontFirst && width == picturedWidth && height == picturedHeight && theme == picturedTheme
-            && savedView.equals(modelview) && savedProjection.equals(projection);
+        boolean still = !frontFirst && width == picturedWidth
+            && height == picturedHeight
+            && theme == picturedTheme
+            && savedView.equals(modelview)
+            && savedProjection.equals(projection);
         if (!still) {
             picturedWidth = width;
             picturedHeight = height;
@@ -707,8 +721,10 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         int changes = mesh.changes();
         long now = System.nanoTime(),
             shownFor = PICTURE_NANOS + (visibleComplete ? structure.size * PICTURE_NANOS_PER_BLOCK : 0);
-        if (still && pictureTaken && now - picturedAt < shownFor
-            && !(visibleComplete && changes != picturedChanges) && picture.draw()) return;
+        if (still && pictureTaken
+            && now - picturedAt < shownFor
+            && !(visibleComplete && changes != picturedChanges)
+            && picture.draw()) return;
         GL11.glPushMatrix();
         GL11.glTranslatef(-structure.originX, -structure.originY, -structure.originZ);
         mesh.drawSorted(inView);
@@ -1125,12 +1141,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         LongOpenHashSet changed = new LongOpenHashSet();
         boolean pending = !structure.settings.equals(settings);
         if (pending) {
-            for (long key : settings.cellChoices().keySet()) {
+            for (long key : settings.cellChoices()
+                .keySet()) {
                 int cell = structure.indexOf(key);
                 if (cell >= 0 && view.isShown(cell)) changed.add(outlineKey(structure, cell));
             }
         }
-        boolean hasHatches = !settings.hatches().isEmpty();
+        boolean hasHatches = !settings.hatches()
+            .isEmpty();
         for (int i = 0; i < structure.slotCells(); i++) {
             if ((i & 4095) == 0 && stale.getAsBoolean()) return null;
             int cell = structure.slotCell(i);
@@ -1140,14 +1158,20 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             boolean overridden = !pending && structure.hasBlockOverride(cell);
             if (pending) {
                 Choice choice = structure.choiceAt(cell);
-                overridden = choice != null && choice.channel() == null && settings.choices().containsKey(choice.key());
+                overridden = choice != null && choice.channel() == null
+                    && settings.choices()
+                        .containsKey(choice.key());
             }
-            if (overridden || hasHatches && slot != null && settings.hatches().containsKey(structure.positionOf(cell))) {
+            if (overridden || hasHatches && slot != null
+                && settings.hatches()
+                    .containsKey(structure.positionOf(cell))) {
                 changed.add(key);
             } else {
                 if (pending && changed.contains(key)) continue;
                 int hint = slot == null ? structure.choiceOf[cell] + 1
-                    : slot.hint() > 0 ? slot.hint() : slot.role().hashCode();
+                    : slot.hint() > 0 ? slot.hint()
+                        : slot.role()
+                            .hashCode();
                 int color = HINT_COLORS[Math.floorMod(hint, HINT_COLORS.length)];
                 groups.computeIfAbsent(color, ignored -> new LongOpenHashSet())
                     .add(key);
@@ -1416,8 +1440,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void focusCell(int cell) {
-        if (chunks || structure == null || structure != source.get() || !canSlice()
-            || cell < 0 || cell >= structure.size) return;
+        if (chunks || structure == null
+            || structure != source.get()
+            || !canSlice()
+            || cell < 0
+            || cell >= structure.size) return;
         ensureCellVisible(cell);
         int x = relativeX(cell), y = relativeY(cell), z = relativeZ(cell);
         centerX = 0.5f + rotation[0] * x + rotation[3] * y + rotation[6] * z;
@@ -1434,7 +1461,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             focusedError = i;
             break;
         }
-        int[] point = { ProjectorPlan.unpackA(position), ProjectorPlan.unpackB(position), ProjectorPlan.unpackC(position) };
+        int[] point = { ProjectorPlan.unpackA(position), ProjectorPlan.unpackB(position),
+            ProjectorPlan.unpackC(position) };
         int[] offset = new int[3];
         facing.getWorldOffset(point, offset);
         if (layer != ALL_LAYERS) {
@@ -1487,7 +1515,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         zoom = Math
             .max(MIN_ZOOM, Math.min(MAX_ZOOM, scrollDirection.modifier > 0 ? zoom / ZOOM_STEP : zoom * ZOOM_STEP));
         float step = 2 * (zoom - previous) / Math.max(1, getArea().height - 2 * edge);
-        pan((getContext().getMouseX() + 0.5f - getArea().width / 2f) * step,
+        pan(
+            (getContext().getMouseX() + 0.5f - getArea().width / 2f) * step,
             (getContext().getMouseY() + 0.5f - getArea().height / 2f) * step);
         return true;
     }
