@@ -60,7 +60,7 @@ public class ProjectorBuildRequest {
     }
 
     public static void act(int action) {
-        int location = ProjectorClient.location;
+        int location = ProjectorClient.activeSlot();
         if (location == Integer.MIN_VALUE) return;
         if (action == ProjectorActionPacket.CANCEL) armed = -1;
         else if (!confirm(action)) return;
@@ -68,11 +68,12 @@ public class ProjectorBuildRequest {
     }
 
     public static void send() {
-        send(ProjectorClient.location);
+        send(ProjectorClient.activeSlot());
     }
 
     public static void send(int location) {
-        if (!canBuild() || location == Integer.MIN_VALUE) return;
+        if (location == 0) location = ProjectorClient.activeSlot();
+        if (location == Integer.MIN_VALUE || location != ProjectorClient.activeSlot() || !canBuild()) return;
         ScienceNotLeisure.network.sendToServer(new ProjectorBuildPacket(location));
     }
 }

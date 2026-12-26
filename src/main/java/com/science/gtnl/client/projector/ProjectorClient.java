@@ -76,6 +76,7 @@ public class ProjectorClient {
     public static final ProjectorCheck CHECK = new ProjectorCheck();
     public static final ProjectorGround GROUND = new ProjectorGround();
     private static NBTTagCompound planTag;
+    private static int activeSlot = Integer.MIN_VALUE;
     private static boolean listening, connected;
     private static int brokenTicks;
     private static long lastClick = -CLICK_GAP, ticks, spotTick;
@@ -161,21 +162,11 @@ public class ProjectorClient {
 
     private static void reset() {
         ProjectorRemoteLight.clear();
-        location = Integer.MIN_VALUE;
-        plan = null;
-        planTag = null;
-        inFlight.clear();
+        switchSlot(Integer.MIN_VALUE, Integer.MIN_VALUE);
         ProjectorHistory.clear();
         lastClick = -CLICK_GAP;
-        spot = null;
         focus = new int[0];
-        structure = null;
         facing = ExtendedFacing.DEFAULT;
-        offsets = SINGLE;
-        status = null;
-        visible = placed = followed = false;
-        completeTicks = 0;
-        ProjectorBuildRequest.reset();
         ProjectorHud.resetFloating();
         CHECK.clear();
         GROUND.clear();
@@ -186,16 +177,29 @@ public class ProjectorClient {
         ProjectorMesh.releaseAll();
     }
 
-    private static void findActive(EntityPlayer player) {
-        int slot = projectorSlot(player, false);
-        ItemStack stack = slot == Integer.MIN_VALUE ? null : ProjectorServer.projectorAt(player, slot);
-        if (stack != null) {
-            use(slot, stack);
-            return;
-        }
-        location = Integer.MIN_VALUE;
+    private static void switchSlot(int slot, int resolved) {
+        location = slot;
+        activeSlot = resolved;
         plan = null;
         planTag = null;
+        inFlight.clear();
+        ProjectorBuildRequest.reset();
+        spot = null;
+        status = null;
+        structure = null;
+        offsets = SINGLE;
+        visible = placed = followed = false;
+        completeTicks = brokenTicks = settledTicks = 0;
+    }
+
+    private static void findActive(EntityPlayer player) {
+        int slot = projectorSlot(player, false);
+        ItemStack stack = slot == 0 ? player.getCurrentEquippedItem()
+            : slot == Integer.MIN_VALUE ? null : ProjectorServer.projectorAt(player, slot);
+        if (stack == null) slot = Integer.MIN_VALUE;
+        int resolved = slot == 0 ? player.inventory.currentItem + 1 : slot;
+        if (resolved != activeSlot) switchSlot(slot, resolved);
+        if (stack != null) use(stack);
     }
 
     public static int projectorSlot(EntityPlayer player, boolean anyIdle) {
@@ -211,24 +215,31 @@ public class ProjectorClient {
         return Integer.MIN_VALUE;
     }
 
-    private static void use(int slot, ItemStack stack) {
-        NBTTagCompound tag = stack.getTagCompound() == null ? null
-            : stack.getTagCompound()
-                .getCompoundTag(ProjectorPlan.TAG);
-        if (slot != location || plan == null || tag != planTag) {
-            boolean stale = slot == location && plan != null && isStaleEcho(tag);
-            planTag = tag;
-            if (!stale) plan = ProjectorPlan.read(stack);
-        }
-        location = slot;
+    /** Stable inventory or bauble address for requests that may run after a hotbar switch. */
+    public static int activeSlot() {
+        return activeSlot;
     }
 
-    // The server echoes every edit; an echo of an older edit arriving after newer ones would undo them.
-    private static boolean isStaleEcho(NBTTagCompound tag) {
-        if (tag == null || inFlight.isEmpty()) return false;
+    private static void use(ItemStack stack) {
+        NBTTagCompound root = stack.getTagCompound();
+        NBTTagCompound tag = root == null || !root.hasKey(ProjectorPlan.TAG) ? null
+            : root.getCompoundTag(ProjectorPlan.TAG);
+        if (plan != null && tag == planTag) return;
+        boolean unchanged = plan != null && (isEcho(tag) || tag != null && tag.equals(planTag));
+        if (!unchanged) {
+            ProjectorBuildRequest.reset();
+            plan = ProjectorPlan.read(stack);
+        }
+        planTag = tag;
+    }
+
+    // The server echoes every edit. Acknowledgements leave the current local plan and its caches intact.
+    private static boolean isEcho(NBTTagCompound tag) {
+        if (tag == null) inFlight.clear();
+        if (inFlight.isEmpty()) return false;
         if (tag.equals(inFlight.peekLast())) {
             inFlight.clear();
-            return false;
+            return true;
         }
         while (!inFlight.isEmpty()) {
             if (inFlight.removeFirst()
@@ -243,21 +254,27 @@ public class ProjectorClient {
 
     public static boolean send(int slot, ProjectorPlan next) {
         EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-        ItemStack stack = player == null || slot == Integer.MIN_VALUE ? null
-            : ProjectorServer.projectorAt(player, slot);
+        if (player == null || slot == Integer.MIN_VALUE) return false;
+        if (slot == 0) {
+            if (player.inventory.currentItem + 1 != activeSlot) return false;
+            slot = activeSlot;
+        }
+        ItemStack stack = ProjectorServer.projectorAt(player, slot);
         if (stack == null) return false;
         if (!next.write(stack)) {
             player.addChatMessage(new ChatComponentTranslation("gtnl.projector.plan_too_big"));
             return false;
         }
-        if (slot == location) {
+        NBTTagCompound written = stack.getTagCompound().getCompoundTag(ProjectorPlan.TAG);
+        NBTTagCompound snapshot = (NBTTagCompound) written.copy();
+        if (slot == activeSlot) {
+            ProjectorBuildRequest.reset();
             plan = next;
-            planTag = stack.getTagCompound()
-                .getCompoundTag(ProjectorPlan.TAG);
-            inFlight.addLast((NBTTagCompound) planTag.copy());
+            planTag = written;
+            inFlight.addLast(snapshot);
             if (inFlight.size() > MAX_IN_FLIGHT) inFlight.removeFirst();
         }
-        ScienceNotLeisure.network.sendToServer(new ProjectorPlanPacket(slot, next.writeToNBT()));
+        ScienceNotLeisure.network.sendToServer(new ProjectorPlanPacket(slot, snapshot));
         return true;
     }
 
@@ -333,8 +350,8 @@ public class ProjectorClient {
         next.z = hit.blockZ;
         next.state = ProjectorPlan.State.LOCKED;
         ProjectorHistory.clear();
-        send(next);
-        ScienceNotLeisure.network.sendToServer(new ProjectorReadPacket(location, hit.blockX, hit.blockY, hit.blockZ));
+        if (!send(next)) return true;
+        ScienceNotLeisure.network.sendToServer(new ProjectorReadPacket(activeSlot, hit.blockX, hit.blockY, hit.blockZ));
         ItemStack stack = ProjectorMachines.stackOf(id);
         ProjectorInput.show(
             StatCollector.translateToLocalFormatted(LANG + "aligned", stack == null ? "?" : stack.getDisplayName()),
@@ -395,7 +412,7 @@ public class ProjectorClient {
     }
 
     public static void open() {
-        if (location != Integer.MIN_VALUE) ScienceNotLeisure.network.sendToServer(new OpenProjectorPacket(location));
+        if (activeSlot != Integer.MIN_VALUE) ScienceNotLeisure.network.sendToServer(new OpenProjectorPacket(activeSlot));
     }
 
     public static void openAt(ProjectorStructure shown, int cell) {

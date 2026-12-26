@@ -250,7 +250,7 @@ public class ProjectorSite {
             if (anyTier) return !block.hasTileEntity(meta) && ProjectorBlocks.source(block) == source;
             if (block != source) return structure.world
                 .convertedFluid(structure.xs[cell], structure.ys[cell], structure.zs[cell], block, meta);
-            if (source == Blocks.water || source == Blocks.lava) return meta == 0;
+            if (ProjectorFluids.usesZeroSourceLevel(source)) return meta == 0;
         }
         if (!anyTier && structure.hasBlockOverride(cell) && structure.items[cell] != null) {
             if (block == source) return ProjectorStructure.damageOf(world, block, meta, x, y, z)

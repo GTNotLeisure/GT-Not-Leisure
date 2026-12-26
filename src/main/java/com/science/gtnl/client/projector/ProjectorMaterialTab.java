@@ -152,7 +152,7 @@ public class ProjectorMaterialTab {
 
     private boolean isPlaced() {
         ProjectorPlan known = ProjectorClient.plan;
-        return gui.location() == ProjectorClient.location && known != null
+        return gui.location() == ProjectorClient.activeSlot() && known != null
             && known.machine == gui.working.machine
             && gui.working.isPlaced();
     }

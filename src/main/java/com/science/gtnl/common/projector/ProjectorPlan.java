@@ -392,7 +392,18 @@ public class ProjectorPlan {
 
     public ProjectorPlan copy() {
         ProjectorPlan copy = new ProjectorPlan();
-        copy.readFromNBT(writeToNBT());
+        copy.useDesign(this);
+        copy.usePlacement(this);
+        copy.groundSnap = groundSnap;
+        copy.centerPivot = centerPivot;
+        System.arraycopy(chunkSnap, 0, copy.chunkSnap, 0, chunkSnap.length);
+        copy.offsetX = offsetX;
+        copy.verticalOffset = verticalOffset;
+        copy.offsetZ = offsetZ;
+        copy.display = display;
+        copy.buildStyle = buildStyle;
+        // Settings hold immutable snapshots. Placement-only edits can share them until the design changes.
+        copy.settings = settings;
         return copy;
     }
 

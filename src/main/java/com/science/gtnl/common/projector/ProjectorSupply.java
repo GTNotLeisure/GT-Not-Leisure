@@ -61,10 +61,10 @@ public class ProjectorSupply {
         private final IAEItemStack request;
         private final Count network = new Count(), carried = new Count();
 
-        private Stock(ItemStack stack) {
-            request = AEApi.instance()
+        private Stock(ItemStack stack, boolean connected) {
+            request = connected ? AEApi.instance()
                 .storage()
-                .createItemStack(ProjectorBlocks.single(stack, 1));
+                .createItemStack(ProjectorBlocks.single(stack, 1)) : null;
         }
 
         private IAEItemStack request(long amount) {
@@ -143,7 +143,7 @@ public class ProjectorSupply {
             network.taken(taken, Math.max(1, request));
             if (taken > 0) return taken;
         }
-        return takeCarried(stack, wanted);
+        return takeCarried(stack, wanted, stock.carried);
     }
 
     public long stored(ItemStack stack, int wanted) {
@@ -174,7 +174,7 @@ public class ProjectorSupply {
     private Stock stock(ItemStack stack) {
         int kind = Choice.idOf(stack);
         Stock stock = stocks.get(kind);
-        if (stock == null) stocks.put(kind, stock = new Stock(stack));
+        if (stock == null) stocks.put(kind, stock = new Stock(stack, storage != null));
         return stock;
     }
 
@@ -211,13 +211,14 @@ public class ProjectorSupply {
                 if (held == null || held.getItem() == null || held.stackSize <= 0 || ProjectorNetwork.isTerminal(held))
                     continue;
                 if (isPlain(held)) loose.addTo(kindOf(held), held.stackSize);
-                List<ItemStackExtractor> usable = new ArrayList<>();
+                List<ItemStackExtractor> usable = null;
                 for (ItemStackExtractor extractor : extractors) {
                     if (!extractor.isValidSource(held, player)) continue;
+                    if (usable == null) usable = new ArrayList<>(1);
                     usable.add(extractor);
                     if (extractor.isAPIImplemented(APIType.IS_VALID_SOURCE)) break;
                 }
-                if (!usable.isEmpty()) containers.add(new Container(source, held, usable));
+                if (usable != null) containers.add(new Container(source, held, usable));
             }
         }
     }
@@ -226,8 +227,7 @@ public class ProjectorSupply {
         return stack.stackTagCompound == null || stack.stackTagCompound.hasNoTags();
     }
 
-    private int takeCarried(ItemStack stack, int wanted) {
-        Count carried = stock(stack).carried;
+    private int takeCarried(ItemStack stack, int wanted, Count carried) {
         if (carried.complete && carried.amount <= 0) return 0;
         open();
         int taken = takeLoose(Choice.idOf(stack), wanted);

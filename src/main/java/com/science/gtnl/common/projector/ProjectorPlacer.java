@@ -8,7 +8,6 @@ import java.util.List;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
@@ -18,6 +17,7 @@ import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.fluids.BlockFluidFinite;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.science.gtnl.ScienceNotLeisure;
@@ -155,7 +155,7 @@ public class ProjectorPlacer {
             index = job.next++;
         }
         boolean fluid = index >= job.fluidStart;
-        int outcome = fluid && !fill.canFill(job.cells[index]) ? OBSTRUCTED : placeSafely(index);
+        int outcome = placeSafely(index);
         if (outcome == OBSTRUCTED && first) {
             job.retry.add(index);
             return true;
@@ -254,6 +254,7 @@ public class ProjectorPlacer {
                 .getItemDamage());
         Block block = ProjectorBlocks.source(item.field_150939_a);
         boolean fluid = cell.isFluid(), free = player.capabilities.isCreativeMode || fluid;
+        if (fluid && !fill.canFill(cell)) return OBSTRUCTED;
         boolean grouped = !free && cell.layer() == StructurePlaceLayers.SOLID && !block.hasTileEntity(meta);
         if (!grouped && size > 0) {
             flush();
@@ -333,7 +334,7 @@ public class ProjectorPlacer {
     }
 
     private boolean setFluid(Block block, int meta, Cell cell) {
-        int level = block == Blocks.water || block == Blocks.lava ? 0 : meta, first = startCapture();
+        int level = ProjectorFluids.usesZeroSourceLevel(block) ? 0 : meta, first = startCapture();
         try {
             return world.setBlock(cell.x(), cell.y(), cell.z(), block, level, 2);
         } finally {
@@ -524,8 +525,9 @@ public class ProjectorPlacer {
                 if (!open.isEmpty()) spread();
                 else {
                     Cell cell = job.cells[checked++];
-                    if (!blocked.contains(CoordinatePacker.pack(cell.x(), cell.y(), cell.z()))
-                        && !contained(cell, true)) block(cell);
+                    if (blocked.contains(CoordinatePacker.pack(cell.x(), cell.y(), cell.z()))) continue;
+                    if (!world.blockExists(cell.x(), cell.y(), cell.z()) || !contained(cell, true))
+                        block(cell);
                 }
             }
             return true;
@@ -558,13 +560,15 @@ public class ProjectorPlacer {
                 && ProjectorBlocks.source(current) != source) return false;
             for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
                 int x = cell.x() + side.offsetX, y = cell.y() + side.offsetY, z = cell.z() + side.offsetZ;
+                if ((y < 0 || y > 255) && side == flow.getOpposite()) continue;
                 if (!world.blockExists(x, y, z)) return false;
                 Block planned = sources.get(CoordinatePacker.pack(x, y, z));
                 if (planned != null && planned != source) return false;
                 Block neighbour = world.getBlock(x, y, z);
                 if (StructurePlaceLayers.of(neighbour) == StructurePlaceLayers.FLUID) {
                     if (ProjectorBlocks.source(neighbour) != source) return false;
-                    if (world.getBlockMetadata(x, y, z) == 0) continue;
+                    int full = neighbour instanceof BlockFluidFinite finite ? finite.getMaxRenderHeightMeta() : 0;
+                    if (world.getBlockMetadata(x, y, z) == full) continue;
                 }
                 if (side == flow.getOpposite() || planned != null && (planning || side != flow)) continue;
                 if (!neighbour.getMaterial()

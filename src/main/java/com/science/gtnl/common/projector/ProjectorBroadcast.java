@@ -166,9 +166,13 @@ public class ProjectorBroadcast {
 
         private void prepare() {
             ByteBuf buffer = Unpooled.buffer();
-            placingTick = style.prepare(site, buffer);
-            extra = new byte[buffer.readableBytes()];
-            buffer.readBytes(extra);
+            try {
+                placingTick = style.prepare(site, buffer);
+                extra = new byte[buffer.readableBytes()];
+                buffer.readBytes(extra);
+            } finally {
+                buffer.release();
+            }
         }
 
         public void open(int id, EntityPlayerMP owner, Box box) {
@@ -255,9 +259,12 @@ public class ProjectorBroadcast {
             deflater.finish();
             ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, raw.length / 32));
             byte[] buffer = new byte[65536];
-            while (!deflater.finished()) out.write(buffer, 0, deflater.deflate(buffer));
-            return out.size() > MAX_START_BYTES ? null
-                : new Kinds(out.toByteArray(), items.toIntArray(), damages.toIntArray());
+            while (!deflater.finished()) {
+                int size = deflater.deflate(buffer);
+                if (out.size() + size > MAX_START_BYTES) return null;
+                out.write(buffer, 0, size);
+            }
+            return new Kinds(out.toByteArray(), items.toIntArray(), damages.toIntArray());
         } finally {
             deflater.end();
         }

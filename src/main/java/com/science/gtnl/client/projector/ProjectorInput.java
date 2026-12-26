@@ -245,6 +245,7 @@ public class ProjectorInput {
 
     private static void openAnywhere(EntityPlayer player) {
         int slot = ProjectorClient.projectorSlot(player, true);
+        if (slot == 0) slot = player.inventory.currentItem + 1;
         if (slot != Integer.MIN_VALUE) ScienceNotLeisure.network.sendToServer(new OpenProjectorPacket(slot));
     }
 
@@ -267,7 +268,9 @@ public class ProjectorInput {
         if (Keyboard.isRepeatEvent() || plan == null || !plan.hasMachine() || plan.isPlaced() && !ProjectorHud.shown())
             return;
         ProjectorHistory history = ProjectorHistory.open(ProjectorClient.location, plan);
-        if (history.restore(plan, code == Keyboard.KEY_Y)) ProjectorClient.send(plan);
+        boolean forward = code == Keyboard.KEY_Y;
+        ProjectorPlan next = plan.copy();
+        if (history.restore(next, forward) && !ProjectorClient.send(next)) history.restore(next, !forward);
     }
 
     public static void edit(Consumer<ProjectorPlan> change) {

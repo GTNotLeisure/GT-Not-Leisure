@@ -693,7 +693,7 @@ public class ProjectorHud {
     }
 
     private static void build() {
-        if (canBuild()) ProjectorBuildRequest.send(ProjectorClient.location);
+        if (canBuild()) ProjectorBuildRequest.send();
     }
 
     private static String styleLabel() {
@@ -923,6 +923,7 @@ public class ProjectorHud {
         @Override
         public void onClose() {
             super.onClose();
+            ProjectorBuildRequest.reset();
             ProjectorHistory.finishTyping();
             saveConfig(settings.changed());
         }

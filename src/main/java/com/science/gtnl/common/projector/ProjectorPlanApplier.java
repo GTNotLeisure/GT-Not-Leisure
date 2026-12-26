@@ -132,8 +132,9 @@ public class ProjectorPlanApplier {
             // An explicit choice can pin the default variant without rebuilding it or notifying its neighbours.
             return true;
         }
-        world.setBlockToAir(x, y, z);
-        if (target == null || simulation.place(target, x, y, z)) return true;
+        if (current != Blocks.air) world.setBlockToAir(x, y, z);
+        if (target == null ? world.getBlock(x, y, z) == Blocks.air
+            : simulation.place(target, x, y, z) && world.getBlock(x, y, z) != Blocks.air) return true;
         simulation.failure = "gtnl.projector.failure.choice";
         return false;
     }

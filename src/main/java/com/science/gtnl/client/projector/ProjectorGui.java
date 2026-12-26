@@ -120,7 +120,7 @@ public class ProjectorGui extends ModularPanel {
     public int muted, wellWidth;
     public boolean configChanged;
     private final int location;
-    private final ProjectorPlan stored;
+    private ProjectorPlan stored;
     private ProjectorPlan placement;
     private final ArrayDeque<NBTTagCompound> sent = new ArrayDeque<>();
     private NBTTagCompound seen;
@@ -144,8 +144,7 @@ public class ProjectorGui extends ModularPanel {
             .disableHoverThemeBackground(true);
         EntityPlayer player = data.getPlayer();
         int index = data.getSlotIndex();
-        location = data.getInventoryType() == InventoryTypes.BAUBLES ? -index - 1
-            : index == player.inventory.currentItem ? 0 : index + 1;
+        location = data.getInventoryType() == InventoryTypes.BAUBLES ? -index - 1 : index + 1;
         stored = ProjectorPlan.read(data.getUsedItemStack());
         working = stored.copy();
         seen = planTag(data.getUsedItemStack());
@@ -602,6 +601,7 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private void closed() {
+        ProjectorBuildRequest.reset();
         lastPage = page;
         machines.remember(working.machine);
         lastLayerMachine = working.machine;
@@ -635,7 +635,7 @@ public class ProjectorGui extends ModularPanel {
         seen = tag;
         if (!changed) return;
         working.merge(stored, read);
-        stored.readFromNBT(tag);
+        stored = read;
         info("read_in");
     }
 
@@ -662,6 +662,7 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private boolean switchMachine(int id) {
+        ProjectorBuildRequest.reset();
         if (working.machine == stored.machine) placement = working.copy();
         if (working.hasDesign()) DESIGNS.put(working.machine, working.copy());
         else DESIGNS.remove(working.machine);
@@ -729,7 +730,7 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private boolean canBuild() {
-        return location == ProjectorClient.location && working.isPlaced()
+        return location == ProjectorClient.activeSlot() && working.isPlaced()
             && working.machine == stored.machine
             && ProjectorBuildRequest.canBuild(working);
     }
@@ -737,7 +738,7 @@ public class ProjectorGui extends ModularPanel {
     private String guiBuildBlocked() {
         if (!working.hasMachine() || !working.isPlaced()
             || working.machine != stored.machine
-            || location != ProjectorClient.location) return "not_placed";
+            || location != ProjectorClient.activeSlot()) return "not_placed";
         return ProjectorHud.buildBlocked(working);
     }
 
@@ -759,10 +760,11 @@ public class ProjectorGui extends ModularPanel {
 
     private boolean sendWorking() {
         // The client keeps the plan it is given, so it gets a copy; working is edited further.
-        if (!ProjectorClient.send(location, working.copy())) return false;
-        NBTTagCompound tag = working.writeToNBT();
-        stored.readFromNBT(tag);
-        sent.addLast(tag);
+        ProjectorPlan next = working.copy();
+        if (!ProjectorClient.send(location, next)) return false;
+        stored = next;
+        seen = planTag(ProjectorServer.projectorAt(Minecraft.getMinecraft().thePlayer, location));
+        sent.addLast(seen);
         if (sent.size() > SENT_KEPT) sent.removeFirst();
         return true;
     }

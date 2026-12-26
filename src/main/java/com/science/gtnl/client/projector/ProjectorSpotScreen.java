@@ -65,7 +65,7 @@ public class ProjectorSpotScreen extends ModularScreen {
     private ProjectorSpotScreen(ModularPanel panel, ProjectorPlan working, Runnable quickPick,
         ProjectorHatchPage hatches) {
         super(ScienceNotLeisure.MODID, panel);
-        location = ProjectorClient.location;
+        location = ProjectorClient.activeSlot();
         this.working = working;
         before = working.writeToNBT();
         this.quickPick = quickPick;
@@ -270,7 +270,7 @@ public class ProjectorSpotScreen extends ModularScreen {
         super.onClose();
         ProjectorClient.focus = new int[0];
         if (hatches != null && hatches.configChanged()) ConfigRegistry.save(ClientConfig.class);
-        if (!confirmed || working.writeToNBT()
+        if (!confirmed || location != ProjectorClient.activeSlot() || working.writeToNBT()
             .equals(before)) return;
         // A machine reading may have ended while this was open; without the merge this edit would undo its result.
         ProjectorPlan opened = new ProjectorPlan(), latest = ProjectorClient.plan;

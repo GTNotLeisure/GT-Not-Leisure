@@ -92,7 +92,7 @@ public class ProjectorCheck {
     private Place place;
     public int revision, wrongRevision;
     private World world;
-    private final Long2IntOpenHashMap byPosition = new Long2IntOpenHashMap();
+    private Long2IntOpenHashMap byPosition;
     private final Long2ObjectOpenHashMap<IntArrayList> byChunk = new Long2ObjectOpenHashMap<>();
     private final BitSet dirty = new BitSet();
     private final IntArrayList machineCells = new IntArrayList();
@@ -106,10 +106,6 @@ public class ProjectorCheck {
     private final BitSet turns = new BitSet();
     private int projectionRevision;
     private int cursor, dirtyCursor, ticks, askTicks, askRevision, askCopy;
-
-    public ProjectorCheck() {
-        byPosition.defaultReturnValue(-1);
-    }
 
     public boolean isActive() {
         return structure != null;
@@ -131,7 +127,7 @@ public class ProjectorCheck {
             Arrays.fill(keptCells, false);
         } else {
             indexed = 0;
-            byPosition.clear();
+            byPosition = null;
             byChunk.clear();
             machineCells.clear();
             status = new byte[0];
@@ -248,21 +244,26 @@ public class ProjectorCheck {
 
     // Indices count every copy; the structure cell of one is site.local(index).
     public int indexAt(int x, int y, int z) {
-        if (structure == null) return -1;
+        if (structure == null || structure.isEmpty()) return -1;
+        if (site.copies() == 1) return localCell(x, y, z, 0);
         int index = byPosition.get(CoordinatePacker.pack(x - originX, y - originY, z - originZ));
         if (index >= 0) return site.isBlock(index) ? index : -1;
         // A player can click a projection before the first scan has reached that cell.
         if (indexed < status.length) {
             for (int i = 0; i < site.offsets.length; i += 3) {
-                xyz[0] = x - originX - site.offsets[i];
-                xyz[1] = y - originY - site.offsets[i + 1];
-                xyz[2] = z - originZ - site.offsets[i + 2];
-                facing.getOffsetABC(xyz, abc);
-                int local = structure.indexOf(abc[0], abc[1], abc[2]);
+                int local = localCell(x, y, z, i);
                 if (local >= 0) return i / 3 * site.perCopy + local;
             }
         }
         return -1;
+    }
+
+    private int localCell(int x, int y, int z, int offset) {
+        xyz[0] = x - originX - site.offsets[offset];
+        xyz[1] = y - originY - site.offsets[offset + 1];
+        xyz[2] = z - originZ - site.offsets[offset + 2];
+        facing.getOffsetABC(xyz, abc);
+        return structure.indexOf(abc[0], abc[1], abc[2]);
     }
 
     public int copies() {
@@ -325,7 +326,9 @@ public class ProjectorCheck {
 
     public void blockChanged(World changed, int x, int y, int z) {
         if (changed != world || structure == null) return;
-        int cell = byPosition.get(CoordinatePacker.pack(x - originX, y - originY, z - originZ));
+        int cell = site.copies() == 1 ? localCell(x, y, z, 0) : -1;
+        if (cell < 0 && byPosition != null)
+            cell = byPosition.get(CoordinatePacker.pack(x - originX, y - originY, z - originZ));
         if (cell >= 0) queue(cell);
     }
 
@@ -374,7 +377,12 @@ public class ProjectorCheck {
             int total = site.total();
             status = new byte[total];
             keptCells = new boolean[total];
-            byPosition.ensureCapacity(total);
+            // A single copy already has a coordinate index for all blocks, including optional choices.
+            int extra = site.copies() == 1 ? target.emptyCells.length : total;
+            if (extra > 0) {
+                byPosition = new Long2IntOpenHashMap(extra);
+                byPosition.defaultReturnValue(-1);
+            }
         }
         excluded = new BitSet[site.copies()];
         for (int copy = 0; copy < excluded.length; copy++) excluded[copy] = new BitSet();
@@ -402,7 +410,7 @@ public class ProjectorCheck {
         if (site.isShadowed(cell)) return;
         if (site.isBlock(cell) && structure.machines[site.local(cell)] > 0) machineCells.add(cell);
         int x = site.x(cell) - originX, y = site.y(cell) - originY, z = site.z(cell) - originZ;
-        byPosition.put(CoordinatePacker.pack(x, y, z), cell);
+        if (site.copies() > 1 || !site.isBlock(cell)) byPosition.put(CoordinatePacker.pack(x, y, z), cell);
         byChunk.computeIfAbsent(ChunkCoordIntPair.chunkXZ2Int(x >> 4, z >> 4), k -> new IntArrayList())
             .add(cell);
     }

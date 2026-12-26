@@ -7,6 +7,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraftforge.fluids.BlockFluidClassic;
 
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.IStructureElementChain;
@@ -19,6 +20,11 @@ import bartworks.common.tileentities.classic.TileEntityDimIDBridge;
 public class ProjectorFluids {
 
     private ProjectorFluids() {}
+
+    // Finite fluids and custom IFluidBlock implementations may use metadata for the amount or a variant.
+    public static boolean usesZeroSourceLevel(Block source) {
+        return source == Blocks.water || source == Blocks.lava || source instanceof BlockFluidClassic;
+    }
 
     // Both orders of the Bio Vat chain allow air, even when construction picked the fluid first.
     public static Choice displayChoice(IStructureElement<?> element, List<ItemStack> options) {
