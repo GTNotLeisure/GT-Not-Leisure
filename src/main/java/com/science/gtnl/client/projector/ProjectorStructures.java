@@ -39,6 +39,8 @@ public class ProjectorStructures {
         // The GUI asks many times a frame, and hashing a plan with many changes is not free.
         if (settings == lastAsked && (lastFound != null || askedThisTick)) return lastFound;
         ProjectorStructure structure = CACHE.get(settings);
+        // A giant preview can displace the active projection from the simulation cache while its mesh is still in use.
+        if (structure == null) structure = ProjectorMesh.cached(settings);
         if (structure == null) request(settings);
         lastAsked = settings;
         lastFound = structure;

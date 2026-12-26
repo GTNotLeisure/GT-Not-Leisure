@@ -43,6 +43,7 @@ public class ProjectorParameterTab {
     private final ProjectorPlan working;
     private final ListWidget<IWidget, ?> parameterList;
     private Object parameterLayout;
+    private String pendingChannel;
 
     private record ParameterLayout(int machine, List<String> channels) {}
 
@@ -65,12 +66,24 @@ public class ProjectorParameterTab {
                     .onUpdateListener(list -> refresh(), true));
     }
 
+    public void reveal(String channel) {
+        pendingChannel = channel;
+    }
+
     private void refresh() {
         ProjectorStructure structure = gui.structure();
         ParameterLayout layout = new ParameterLayout(
             working.machine,
             structure == null ? List.of() : structure.channels);
-        if (layout.equals(parameterLayout)) return;
+        if (layout.equals(parameterLayout)) {
+            if (pendingChannel != null) {
+                int index = layout.channels().indexOf(pendingChannel);
+                pendingChannel = null;
+                if (index >= 0) parameterList.getScrollData().scrollTo(parameterList.getScrollArea(),
+                    (index + 3) * ROW - (parameterList.getArea().height - ROW) / 2);
+            }
+            return;
+        }
         parameterLayout = layout;
         parameterList.removeAll();
         Consumer<IWidget> add = parameterList::child;

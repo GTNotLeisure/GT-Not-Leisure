@@ -58,6 +58,8 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
         for (int i = 0; i < AXES.length; i++) {
             int axis = i;
             NumberEntryWidget coordinate = new NumberEntryWidget().plusMinus()
+                .rightClickReset(false)
+                .fineStep(() -> ProjectorHud.positionStep(axis, gui.structure(), preview.previewFacing()))
                 .bounds(
                     axis == 1 ? 0 : -ProjectorHud.WORLD_EDGE,
                     axis == 1 ? ProjectorPlan.MAX_Y : ProjectorHud.WORLD_EDGE)

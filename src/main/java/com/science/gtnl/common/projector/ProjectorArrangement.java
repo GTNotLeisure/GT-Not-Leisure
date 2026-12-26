@@ -3,6 +3,7 @@ package com.science.gtnl.common.projector;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.item.ItemStack;
 
@@ -22,14 +23,26 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 // Runs on a worker thread, so nothing in this class may touch the world.
 public class ProjectorArrangement {
 
-    public record Cell(int cell, int x, int y, int z, ItemStack stack, byte front) {
+    /** Resolve mod-specific damage and fluid properties on the server before dispatching the sort. */
+    public record Material(ItemStack stack, int key, byte priority) {
+
+        public Material(ItemStack stack) {
+            this(stack, Choice.idOf(stack), StructurePlaceLayers.placementLayer(stack.getItem()));
+        }
+    }
+
+    public record Cell(int cell, int x, int y, int z, Material material, byte front) {
+
+        public ItemStack stack() {
+            return material.stack();
+        }
 
         public byte layer() {
-            return StructurePlaceLayers.of(stack.getItem());
+            return isFluid() ? StructurePlaceLayers.FLUID : material.priority();
         }
 
         public boolean isFluid() {
-            return layer() == StructurePlaceLayers.FLUID;
+            return material.priority() >= StructurePlaceLayers.FLUID;
         }
     }
 
@@ -51,7 +64,8 @@ public class ProjectorArrangement {
 
     // Sorted by y, z, x: the client splits the cells into pieces in that order, and lower cells get material first.
     public static ProjectorArrangement ofBuild(ProjectorSite site, IntArrayList candidates, Box area,
-        Int2IntOpenHashMap available, StructureAnimationStyle style, Viewpoint viewpoint) {
+        Int2IntOpenHashMap available, Map<ItemStack, Material> palette, StructureAnimationStyle style,
+        Viewpoint viewpoint) {
         ItemStack[] items = site.structure.items;
         int admitted = available.values()
             .intStream()
@@ -63,9 +77,9 @@ public class ProjectorArrangement {
         List<Cell> sorted = new ArrayList<>(admitted);
         for (int i = 0; i < candidates.size(); i++) {
             int cell = priority == null ? candidates.getInt(i) : priority[i];
-            ItemStack stack = items[site.local(cell)];
-            if (!complete && available.addTo(Choice.idOf(stack), -1) <= 0) continue;
-            sorted.add(new Cell(cell, site.x(cell), site.y(cell), site.z(cell), stack, site.frontOf(cell)));
+            Material material = palette.get(items[site.local(cell)]);
+            if (!complete && available.addTo(material.key(), -1) <= 0) continue;
+            sorted.add(new Cell(cell, site.x(cell), site.y(cell), site.z(cell), material, site.frontOf(cell)));
         }
         Box box = complete ? area : Box.of(sorted);
         Show show = style == StructureAnimationStyle.NONE || sorted.isEmpty() ? null
@@ -109,7 +123,7 @@ public class ProjectorArrangement {
         IntArrayList counts = new IntArrayList();
         itemOf = new int[cells.length];
         for (int i = 0; i < cells.length; i++) {
-            int id = Choice.idOf(cells[i].stack()), code = codes.get(id);
+            int id = cells[i].material().key(), code = codes.get(id);
             if (code < 0) {
                 code = kinds.size();
                 codes.put(id, code);
@@ -199,12 +213,7 @@ public class ProjectorArrangement {
 
     private static byte[] layers(List<Cell> cells) {
         byte[] layers = new byte[cells.size()];
-        for (int i = 0; i < layers.length; i++) {
-            layers[i] = StructurePlaceLayers.placementLayer(
-                cells.get(i)
-                    .stack()
-                    .getItem());
-        }
+        for (int i = 0; i < layers.length; i++) layers[i] = cells.get(i).material().priority();
         return layers;
     }
 

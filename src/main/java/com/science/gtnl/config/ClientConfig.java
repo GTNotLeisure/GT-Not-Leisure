@@ -413,10 +413,10 @@ public class ClientConfig {
         @DefaultBoolean(true)
         public boolean errorOutlines = true;
 
-        @Comment("Projector: changing a hatch's model or tier also changes the other spots of the same kind")
+        @Comment("Projector: apply hatch changes to compatible hatches of the same kind")
         @LangKey("gtnl.gui.config.client.projector_same_kind")
-        @DefaultBoolean(true)
-        public boolean sameKind = true;
+        @DefaultBoolean(false)
+        public boolean sameKind = false;
 
         @Comment("Projector: choosing a casing changes its whole group of spots, not only the chosen spot")
         @LangKey("gtnl.gui.config.client.projector_same_casing")
@@ -472,6 +472,11 @@ public class ClientConfig {
         @LangKey("gtnl.gui.config.client.projector_toggle_hud")
         @DefaultBoolean(false)
         public boolean toggleHud = false;
+
+        @Comment("Show only the projector status and controls hint outside interaction mode")
+        @LangKey("gtnl.gui.config.client.projector_compact_hud")
+        @DefaultBoolean(false)
+        public boolean compactHud = false;
 
         @Comment("Highlight the multiblock controller block in the preview and world projection")
         @LangKey("gtnl.gui.config.client.projector_controller_highlight")

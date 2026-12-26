@@ -61,7 +61,7 @@ public class ProjectorFluids {
 
     public static boolean matches(Choice choice, Block block, TileEntity tile) {
         if (ProjectorBlocks.source(block) == Blocks.water)
-            return tile == null && choice.accepts(Item.getItemFromBlock(block), 0);
+            return tile == null && choice.accepts(Item.getItemFromBlock(Blocks.water), 0);
         return isDisplay(block, tile);
     }
 }

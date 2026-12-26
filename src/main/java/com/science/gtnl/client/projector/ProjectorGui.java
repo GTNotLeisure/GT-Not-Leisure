@@ -19,6 +19,7 @@ import java.util.StringJoiner;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -43,12 +44,14 @@ import com.cleanroommc.modularui.factory.inventory.InventoryTypes;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.screen.RichTooltip;
+import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.utils.Alignment;
+import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
-import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.gtnllib.gui.layout.PanelScale;
@@ -128,13 +131,15 @@ public class ProjectorGui extends ModularPanel {
     private String themeId;
     private final ProjectorPreviewWidget preview;
     private final ProjectorMachineTab machines;
+    private ProjectorParameterTab parameters;
     private final ProjectorSettings settings = new ProjectorSettings(RIGHT_WIDTH);
     private final ProjectorMaterialTab materials = new ProjectorMaterialTab(this);
     private ProjectorStructure shown;
     private int page, previousPage = PARAMETERS, ticks, positionedMachine;
     private final FadingNotice notice = new FadingNotice().duration(NOTICE_MILLIS);
-    private boolean hasSelection, displayChosen;
+    private boolean hasSelection, displayChosen, savedOnExit;
     private int selectedA, selectedB, selectedC;
+    private int errorIndex = -1;
 
     public ProjectorGui(PlayerInventoryGuiData data) {
         super(NAME);
@@ -302,13 +307,14 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private boolean canStepLayers() {
-        return !preview.showsChunks() && preview.canSlice();
+        return !preview.showsChunks() && preview.canSlice() && shown != null && !shown.isEmpty();
     }
 
     private IWidget sideColumn() {
         ParentWidget<?> pages = new ParentWidget<>().size(RIGHT_WIDTH, PAGE_HEIGHT);
         pages.child(onPage(machines.build(), MACHINES));
-        pages.child(onPage(new ProjectorParameterTab(this).build(), PARAMETERS));
+        parameters = new ProjectorParameterTab(this);
+        pages.child(onPage(parameters.build(), PARAMETERS));
         pages.child(onPage(new ProjectorHatchTab(this).build(), HATCHES));
         pages.child(onPage(materials.build(), MATERIALS));
         pages.child(onPage(settings, SETTINGS));
@@ -330,6 +336,7 @@ public class ProjectorGui extends ModularPanel {
                     .childPadding(2)
                     .child(
                         new AE2Button(this::projectLabel, this::project).expanded()
+                            .addTooltipLine(StatCollector.translateToLocal(LANG + "save_hint"))
                             .height(BUTTON))
                     .child(
                         ProjectorHud
@@ -423,16 +430,42 @@ public class ProjectorGui extends ModularPanel {
         return StatCollector.translateToLocalFormatted(LANG + "theme", StatCollector.translateToLocal(key));
     }
 
-    private class LayerLabel extends TextWidget<LayerLabel> implements Interactable {
+    private class LayerLabel extends TextFieldWidget {
 
         private LayerLabel() {
-            super(IKey.dynamic(ProjectorGui.this::layerLabel));
-            textAlign(Alignment.Center).size(56, BUTTON);
+            size(56, BUTTON);
+            setTextAlignment(Alignment.Center);
+            setPattern(Pattern.compile("[0-9]*"));
+            setMaxLength(6);
+            hintText(StatCollector.translateToLocal(LANG + "all_layers"));
+            addTooltipLine(IKey.lang(LANG + "layer_input"));
+            value(new StringValue.Dynamic(
+                () -> preview.showsChunks() || preview.layer() == ProjectorPreviewWidget.ALL_LAYERS ? ""
+                    : Integer.toString(preview.layer()),
+                text -> {}));
+        }
+
+        @Override
+        protected void onTextChanged() {
+            super.onTextChanged();
+            if (canStepLayers()) preview.showLayer(getText().isEmpty() ? 0 : Integer.parseInt(getText()));
+        }
+
+        @Override
+        public Result onMousePressed(int button) {
+            return canStepLayers() ? super.onMousePressed(button) : Result.IGNORE;
+        }
+
+        @Override
+        public void onFocus(ModularGuiContext context) {
+            super.onFocus(context);
+            handler.markAll();
         }
 
         @Override
         public boolean onMouseScroll(UpOrDown direction, int amount) {
             if (!canStepLayers()) return false;
+            if (isFocused()) getContext().removeFocus();
             preview.stepLayer(direction.modifier);
             return true;
         }
@@ -442,7 +475,7 @@ public class ProjectorGui extends ModularPanel {
         if (GuiScreen.isShiftKeyDown()) {
             hasSelection = false;
             materials.focusKind = -1;
-            working.offsetX = working.offsetZ = 0;
+            working.offsetX = working.verticalOffset = working.offsetZ = 0;
             if (working.hasMachine()) {
                 ExtendedFacing initial = ProjectorClient.initialFacing(working.machine);
                 if (initial != working.facing) ProjectorClient.reorient(working, initial, structure());
@@ -563,15 +596,33 @@ public class ProjectorGui extends ModularPanel {
 
     @Override
     public boolean onKeyPressed(char typedChar, int keyCode) {
-        if (!getContext().isFocused() && ProjectorInput.historyKey(keyCode)) {
+        if (getContext().isFocused() && (keyCode == Keyboard.KEY_ESCAPE || ProjectorInput.historyKey(keyCode))) {
+            super.onKeyPressed(typedChar, keyCode);
+            return true;
+        }
+        if (ProjectorInput.historyKey(keyCode)) {
+            if (getScreen().getPanelManager().getTopMostPanel() != this) return true;
             if (!Keyboard.isRepeatEvent()) {
                 preview.finishDrag();
-                if (history.restore(working, keyCode == Keyboard.KEY_Y)) preview.restorePlacement();
+                history.recordDesign(working);
+                boolean sameKind = hatches.sameKind(), sameCasing = hatches.sameCasing();
+                if (history.restoreEditor(working, keyCode == Keyboard.KEY_Y)) {
+                    configChanged |= sameKind != hatches.sameKind() || sameCasing != hatches.sameCasing();
+                    preview.restorePlacement();
+                }
             }
             return true;
         }
-        if (keyCode == Keyboard.KEY_ESCAPE && preview.showsChunks() && !getContext().isFocused()) {
-            preview.toggleChunks();
+        if (keyCode == Keyboard.KEY_ESCAPE) {
+            if (Keyboard.isRepeatEvent()) return true;
+            if (getScreen().getPanelManager().getTopMostPanel() != this) {
+                getScreen().getPanelManager().closeTopPanel();
+            } else if (GuiScreen.isShiftKeyDown()) {
+                savedOnExit = true;
+                ProjectorHistory.forget(location);
+                getScreen().close();
+            } else if (preview.showsChunks()) preview.toggleChunks();
+            else return super.onKeyPressed(typedChar, keyCode);
             return true;
         }
         return super.onKeyPressed(typedChar, keyCode);
@@ -596,13 +647,34 @@ public class ProjectorGui extends ModularPanel {
         }
         EntityPlayer player = Minecraft.getMinecraft().thePlayer;
         takeServerEdits(player);
+        history.recordDesign(working);
         if (++ticks % REFRESH_TICKS == 0) refreshInventory(player);
         if (activePage() == MATERIALS) materials.tick(ticks);
     }
 
+    @Override
+    public void closeIfOpen() {
+        if (!isOpen()) return;
+        if (!savedOnExit && !saveOnExit()) return;
+        savedOnExit = true;
+        super.closeIfOpen();
+    }
+
+    private boolean saveOnExit() {
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        if (player == null || ProjectorServer.projectorAt(player, location) == null) return true;
+        preview.finishDrag();
+        if (working.isPlaced() && working.machine != positionedMachine) working.state = ProjectorPlan.State.FOLLOW;
+        takeServerEdits(player);
+        history.recordDesign(working);
+        return sendEdits();
+    }
+
     private void closed() {
+        if (!savedOnExit) saveOnExit();
         ProjectorBuildRequest.reset();
         lastPage = page;
+        machines.close();
         machines.remember(working.machine);
         lastLayerMachine = working.machine;
         lastLayer = preview.layer();
@@ -611,10 +683,6 @@ public class ProjectorGui extends ModularPanel {
         preview.finishDrag();
         preview.release();
         if (configChanged || hatches.configChanged() || settings.changed()) ConfigRegistry.save(ClientConfig.class);
-        if (working.isPlaced() && working.machine != positionedMachine) working.state = ProjectorPlan.State.FOLLOW;
-        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
-        if (player != null) takeServerEdits(player);
-        sendEdits();
     }
 
     private static NBTTagCompound planTag(ItemStack stack) {
@@ -635,21 +703,24 @@ public class ProjectorGui extends ModularPanel {
         seen = tag;
         if (!changed) return;
         working.merge(stored, read);
+        history.reset(working);
         stored = read;
         info("read_in");
     }
 
-    public static void quoted(int request, int[] kinds, int[] available) {
+    public static void quoted(int request, int[] kinds, int[] available, long reserved) {
         ModularScreen screen = ModularScreen.getCurrent();
         if (screen != null && screen.getMainPanel() instanceof ProjectorGui gui)
-            gui.materials.quoted(request, kinds, available);
+            gui.materials.quoted(request, kinds, available, reserved);
     }
 
     public ProjectorStructure structure() {
         if (!working.hasMachine()) return shown = null;
         ProjectorStructure current = ProjectorStructures.get(working.settings());
-        if (current != null) shown = current;
-        else if (shown != null && shown.settings.machine() != working.machine) shown = null;
+        if (current != null) {
+            if (shown != current) errorIndex = -1;
+            shown = current;
+        } else if (shown != null && shown.settings.machine() != working.machine) shown = null;
         return shown;
     }
 
@@ -684,11 +755,6 @@ public class ProjectorGui extends ModularPanel {
 
     public int location() {
         return location;
-    }
-
-    public boolean hasNetwork() {
-        return MultiblockProjector
-            .hasNetwork(ProjectorServer.projectorAt(Minecraft.getMinecraft().thePlayer, location));
     }
 
     public void notice(String key) {
@@ -761,7 +827,10 @@ public class ProjectorGui extends ModularPanel {
     private boolean sendWorking() {
         // The client keeps the plan it is given, so it gets a copy; working is edited further.
         ProjectorPlan next = working.copy();
-        if (!ProjectorClient.send(location, next)) return false;
+        if (!ProjectorClient.send(location, next)) {
+            warn(StatCollector.translateToLocal("gtnl.projector.plan_too_big"));
+            return false;
+        }
         stored = next;
         seen = planTag(ProjectorServer.projectorAt(Minecraft.getMinecraft().thePlayer, location));
         sent.addLast(seen);
@@ -795,10 +864,16 @@ public class ProjectorGui extends ModularPanel {
 
     private void setHeight(int value) {
         int previous = height();
-        if (working.isPlaced()) working.y = ProjectorPlan.clampY(value);
-        else working.verticalOffset = Math
-            .max(working.groundSnap ? 0 : -ProjectorPlan.MAX_OFFSET, Math.min(ProjectorPlan.MAX_OFFSET, value));
-        history.recordMove(working, 1, value - previous);
+        if (working.isPlaced()) {
+            if (previous == ProjectorPlan.clampY(value)) return;
+            working.setCoordinate(1, value);
+        } else {
+            working.verticalOffset = Math
+                .max(working.groundSnap ? 0 : -ProjectorPlan.MAX_OFFSET, Math.min(ProjectorPlan.MAX_OFFSET, value));
+            if (previous == working.verticalOffset) return;
+            working.chunkSnap[1] = ProjectorPlan.ChunkSnap.OFF;
+        }
+        history.recordMove(working, 1, height() - previous);
     }
 
     private String projectLabel() {
@@ -839,14 +914,11 @@ public class ProjectorGui extends ModularPanel {
         if (preview.showsChunks()) return;
         Choice choice = structure.choiceAt(cell);
         if (structure.slotAt(cell) != null || choice != null && choice.channel() == null) page = HATCHES;
-        else if (choice != null) page = PARAMETERS;
+        else if (choice != null) {
+            page = PARAMETERS;
+            parameters.reveal(choice.channel());
+        }
         preview.ensureCellVisible(cell);
-    }
-
-    private String layerLabel() {
-        int layer = preview.layer();
-        return layer == ProjectorPreviewWidget.ALL_LAYERS ? StatCollector.translateToLocal(LANG + "all_layers")
-            : StatCollector.translateToLocalFormatted(LANG + "layer", layer);
     }
 
     private String summaryLine() {
@@ -883,7 +955,13 @@ public class ProjectorGui extends ModularPanel {
             .onMousePressed(button -> {
                 ProjectorStructure structure = finishedStructure();
                 if (button > 1 || structure == null || structure.errorPositions.length == 0) return false;
-                ClientConfig.projector.errorOutlines = !ClientConfig.projector.errorOutlines;
+                if (GuiScreen.isShiftKeyDown()) {
+                    int count = structure.errorPositions.length;
+                    errorIndex = Math.floorMod((errorIndex < 0 && button == 1 ? 0 : errorIndex)
+                        + (button == 0 ? 1 : -1), count);
+                    ClientConfig.projector.errorOutlines = true;
+                    preview.focusError(structure.errorPositions[errorIndex]);
+                } else ClientConfig.projector.errorOutlines = !ClientConfig.projector.errorOutlines;
                 configChanged = true;
                 return true;
             })
@@ -895,7 +973,7 @@ public class ProjectorGui extends ModularPanel {
             .tooltipBuilder(this::statusTooltip);
     }
 
-    private ProjectorStructure finishedStructure() {
+    public ProjectorStructure finishedStructure() {
         return simulating() ? null : structure();
     }
 
@@ -920,6 +998,7 @@ public class ProjectorGui extends ModularPanel {
             if (structure.errorPositions.length > 0) {
                 String action = ClientConfig.projector.errorOutlines ? "hide_errors" : "show_errors";
                 tooltip.addLine(EnumChatFormatting.YELLOW + StatCollector.translateToLocal(LANG + action));
+                tooltip.addLine(EnumChatFormatting.GRAY + StatCollector.translateToLocal(LANG + "focus_error"));
             }
         }
     }

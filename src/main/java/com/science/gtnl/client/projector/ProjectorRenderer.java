@@ -2,6 +2,7 @@ package com.science.gtnl.client.projector;
 
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -48,7 +49,9 @@ public class ProjectorRenderer {
     private static final float GHOST_ALPHA = 0.45f, GHOST_OFFSET = 2f;
     private static final long COMPILE_NANOS = 4_000_000L;
     private static final List<FxBlockMesh> GHOSTS = new ArrayList<>();
-    private static final List<CopyView> VIEWS = new ArrayList<>();
+    private static final List<CopyView> VIEWS = new ArrayList<>(), BLENDED = new ArrayList<>();
+    private static final Comparator<CopyView> BACK_TO_FRONT = Comparator.comparingDouble(view -> -view.distance);
+    private static int firstMesh;
     private static final FloatBuffer MATRIX = BufferUtils.createFloatBuffer(16);
     private static final int[] ERROR_CELL = new int[3], ERROR_OFFSET = new int[3];
     private static ProjectorStructure projected;
@@ -66,6 +69,8 @@ public class ProjectorRenderer {
         for (FxBlockMesh mesh : GHOSTS) mesh.release();
         GHOSTS.clear();
         VIEWS.clear();
+        BLENDED.clear();
+        firstMesh = 0;
         releaseOutline();
         if (wrongList != 0) GL11.glDeleteLists(wrongList, 1);
         if (focusList != 0) GL11.glDeleteLists(focusList, 1);
@@ -148,7 +153,7 @@ public class ProjectorRenderer {
             }
             if (plan.display != ProjectorPlan.Display.BOX) drawWrong(check);
             if (ProjectorClient.placed) drawFocus(check);
-            if (structure != null) drawErrors(structure, orientation, offsets, -1, 0);
+            if (structure != null) drawErrors(structure, orientation, offsets, -1, 0, 0);
         } finally {
             GL11.glPopAttrib();
             GL11.glPopMatrix();
@@ -157,7 +162,7 @@ public class ProjectorRenderer {
 
     // Callers must have translated to the controller and pushed the line, depth and enable state.
     public static void drawErrors(ProjectorStructure structure, ExtendedFacing facing, int[] offsets, int axis,
-        int layerCoordinate) {
+        int layerCoordinate, int first) {
         if (!ClientConfig.projector.errorOutlines || structure.errorPositions.length == 0) return;
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -170,7 +175,9 @@ public class ProjectorRenderer {
         lines.setColorRGBA_I(0xFF2424, 255);
         long[] errors = structure.errorPositions;
         int drawn = 0;
-        for (int error = 0; error < errors.length && drawn < MAX_ERROR_BOXES; error++) {
+        for (int iError = 0; iError < errors.length && drawn < MAX_ERROR_BOXES; iError++) {
+            int error = first + iError;
+            if (error >= errors.length) error -= errors.length;
             ERROR_CELL[0] = ProjectorPlan.unpackA(errors[error]);
             ERROR_CELL[1] = ProjectorPlan.unpackB(errors[error]);
             ERROR_CELL[2] = ProjectorPlan.unpackC(errors[error]);
@@ -240,18 +247,20 @@ public class ProjectorRenderer {
         while (VIEWS.size() > copies) VIEWS.remove(VIEWS.size() - 1);
         for (int copy = 0; copy < copies; copy++) VIEWS.get(copy)
             .prepare(offsets, copy * 3);
-        for (int i = 0; i < meshes; i++) {
+        firstMesh = (firstMesh + 1) % meshes;
+        for (int n = 0; n < meshes; n++) {
+            int i = (firstMesh + n) % meshes;
             Predicate<Section> ready = difference || copies == 1 ? VIEWS.get(i) : ProjectorRenderer::inAnyView;
             GHOSTS.get(i)
                 .compile(Math.max(0, deadline - System.nanoTime()), ready);
         }
         // Depth and colour must use the exact same sections. Test visibility once for all passes.
-        boolean translucent = false;
+        BLENDED.clear();
         for (int copy = 0; copy < copies; copy++) {
             CopyView view = VIEWS.get(copy);
-            translucent |= GHOSTS.get(difference ? copy : 0)
-                .collectVisible(view.visible, view);
+            if (GHOSTS.get(difference ? copy : 0).collectVisible(view.visible, view)) BLENDED.add(view);
         }
+        boolean translucent = !BLENDED.isEmpty();
         Minecraft.getMinecraft()
             .getTextureManager()
             .bindTexture(TextureMap.locationBlocksTexture);
@@ -281,6 +290,7 @@ public class ProjectorRenderer {
         if (translucent) {
             GL11.glAlphaFunc(GL11.GL_LESS, 1f);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            if (BLENDED.size() > 1) BLENDED.sort(BACK_TO_FRONT);
             drawCopies(structure, difference, offsets, true);
         }
         GL11.glAlphaFunc(GL11.GL_GREATER, 0.1f);
@@ -292,8 +302,11 @@ public class ProjectorRenderer {
 
     private static void drawCopies(ProjectorStructure structure, boolean difference, int[] offsets, boolean alpha) {
         Predicate<Section> include = alpha ? Section::hasTranslucentBlocks : section -> true;
-        for (int copy = 0; copy < VIEWS.size(); copy++) {
-            List<Section> visible = VIEWS.get(copy).visible;
+        List<CopyView> views = alpha ? BLENDED : VIEWS;
+        for (int i = 0; i < views.size(); i++) {
+            CopyView view = views.get(i);
+            int copy = view.copy;
+            List<Section> visible = view.visible;
             if (visible.isEmpty()) continue;
             int offset = copy * 3;
             GL11.glPushMatrix();
@@ -301,7 +314,7 @@ public class ProjectorRenderer {
             GL11.glMultMatrix(MATRIX);
             GL11.glTranslatef(-structure.originX - 0.5f, -structure.originY - 0.5f, -structure.originZ - 0.5f);
             GHOSTS.get(difference ? copy : 0)
-                .draw(visible, include);
+                .draw(visible, include, alpha);
             GL11.glPopMatrix();
         }
     }
@@ -315,7 +328,8 @@ public class ProjectorRenderer {
     private static class CopyView implements Predicate<Section> {
 
         private final List<Section> visible = new ArrayList<>();
-        private double baseX, baseY, baseZ, reachSquared;
+        private double baseX, baseY, baseZ, reachSquared, distance;
+        private int copy;
         private Entity camera;
 
         private void prepare(int[] offsets, int offset) {
@@ -324,6 +338,11 @@ public class ProjectorRenderer {
             baseZ = ProjectorClient.z + offsets[offset + 2] + 0.5;
             Minecraft mc = Minecraft.getMinecraft();
             camera = mc.renderViewEntity;
+            copy = offset / 3;
+            distance = camera.getDistanceSq(
+                baseX + (bounds[0] + bounds[3]) * 0.5,
+                baseY + (bounds[1] + bounds[4]) * 0.5,
+                baseZ + (bounds[2] + bounds[5]) * 0.5);
             double reach = mc.gameSettings.renderDistanceChunks * 16 + SECTION_RADIUS;
             reachSquared = reach * reach;
         }

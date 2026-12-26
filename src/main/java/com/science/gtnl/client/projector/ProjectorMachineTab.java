@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
@@ -17,22 +18,20 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 
-import org.jetbrains.annotations.NotNull;
-
 import com.cleanroommc.modularui.api.drawable.IKey;
-import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.utils.Alignment;
-import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widgets.layout.Flow;
-import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.gtnewhorizon.gtnhlib.util.data.ItemId;
 import com.gtnllib.gui.theme.AE2Theme;
 import com.gtnllib.gui.widget.GhostItemSlot;
 import com.gtnllib.gui.widget.IconRowList;
 import com.gtnllib.gui.widget.IconRowList.Row;
+import com.gtnllib.gui.widget.SearchInputWidget;
+import com.gtnllib.gui.widget.SearchResults;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.config.ClientConfig;
 
+import codechicken.nei.ItemList;
 import codechicken.nei.SearchField;
 import codechicken.nei.api.ItemFilter;
 import cpw.mods.fml.relauncher.Side;
@@ -54,22 +53,31 @@ public class ProjectorMachineTab {
     private final GhostItemSlot machineSlot = new GhostItemSlot();
     private final IconRowList machineList = new IconRowList(this::machineRows).reuseRows()
         .smoothScroll()
-        .scrollLabels(true);
+        .scrollLabels(true)
+        .readyWhen(this::ready);
     private Int2IntLinkedOpenHashMap carried = new Int2IntLinkedOpenHashMap();
-    private String search = "";
-    private int version, rowsAbove;
+    private final SearchResults<Machine> results;
+    private ItemFilter currentFilter;
+    private int version, rowsAbove, cursor = -1;
     private boolean keepPlace;
     private MachineRowsKey machineRowsKey;
-    private Int2ObjectLinkedOpenHashMap<Machine> matchingMachines;
     private List<Row> machineRows = Collections.emptyList();
 
     private record Machine(int id, ItemStack stack, String name, CollationKey order, boolean retired, String tag,
         String aliases) {}
 
-    private record MachineRowsKey(ItemFilter filter, int machine, int version) {}
+    private record MachineRowsKey(int machine, int version) {}
 
     public ProjectorMachineTab(ProjectorGui gui) {
         this.gui = gui;
+        results = new SearchResults<>(
+            StatCollector.translateToLocal(LANG + "search"),
+            this::search,
+            matches -> resetSearch(),
+            machine -> {
+                gui.selectMachine(machine.id());
+                gui.openParameters();
+            });
     }
 
     public Flow build() {
@@ -77,27 +85,8 @@ public class ProjectorMachineTab {
             .filter(this::acceptsController)
             .onChange(item -> gui.selectMachine(ProjectorMachines.supportedIdOf(item.toStack())));
         showMachine();
-        TextFieldWidget field = new TextFieldWidget() {
-
-            @Override
-            public @NotNull Result onMousePressed(int mouseButton) {
-                if (mouseButton == 1 && isHovering()) {
-                    handler.clear();
-                    getScrollData().scrollTo(getScrollArea(), 0);
-                    lastClickTime = 0;
-                    Interactable.playButtonClickSound();
-                    return Result.SUCCESS;
-                }
-                return super.onMousePressed(mouseButton);
-            }
-        }.setMaxLength(256)
-            .hintText(StatCollector.translateToLocal(LANG + "search"));
-        field.autoUpdateOnChange(true)
-            .value(new StringValue.Dynamic(() -> search, text -> {
-                if (search.equals(text)) return;
-                search = text;
-                machineList.scrollToTop();
-            }));
+        SearchInputWidget field = results.input().onNavigate(this::navigate)
+            .onSubmit(() -> results.submit(Math.max(0, cursor)));
         int width = ProjectorGui.RIGHT_WIDTH, height = ProjectorGui.PAGE_HEIGHT;
         return column().size(width, height)
             .childPadding(4)
@@ -130,7 +119,40 @@ public class ProjectorMachineTab {
             .child(machineList.size(width, height - ROW - AE2Theme.TEXT_FIELD_HEIGHT - 8));
     }
 
+    private boolean ready() {
+        return !results.pending();
+    }
+
+    private void resetSearch() {
+        version++;
+        cursor = -1;
+        machineList.scrollToTop();
+    }
+
+    private CompletableFuture<List<Machine>> search(String query, List<Machine> options) {
+        resetSearch();
+        ItemFilter filter = SearchField.getFilter(query);
+        currentFilter = filter;
+        Int2ObjectLinkedOpenHashMap<Machine> snapshot = machineOrder();
+        boolean plain = !SearchField.searchParser.hasRedefinedPrefix(query.charAt(0)) && query.chars()
+            .allMatch(c -> Character.isLetterOrDigit(c) || c == '_' || c == '.');
+        return CompletableFuture.supplyAsync(() -> filterMachines(snapshot, filter, query, plain), ItemList.forkJoinPool);
+    }
+
+    private void navigate(int direction) {
+        int size = results.visible().size();
+        if (size == 0) return;
+        cursor = Math.floorMod(Math.max(0, cursor) + direction, size);
+        version++;
+        machineList.revealSelected();
+    }
+
+    public void close() {
+        results.cancel();
+    }
+
     public void showMachine() {
+        cursor = -1;
         ItemStack stack = ProjectorMachines.stackOf(gui.working.machine);
         machineSlot.item(stack == null ? null : ItemId.createWithoutNBT(stack));
     }
@@ -221,27 +243,24 @@ public class ProjectorMachineTab {
         version++;
     }
 
-    private Int2ObjectLinkedOpenHashMap<Machine> filterMachines(ItemFilter filter) {
-        Int2ObjectLinkedOpenHashMap<Machine> machines = machineOrder();
-        if (filter == null) return machines;
-        boolean plain = !SearchField.searchParser.hasRedefinedPrefix(search.charAt(0)) && search.chars()
-            .allMatch(c -> Character.isLetterOrDigit(c) || c == '_' || c == '.');
+    private static List<Machine> filterMachines(Int2ObjectLinkedOpenHashMap<Machine> machines, ItemFilter filter,
+        String search, boolean plain) {
         String alias = search.toLowerCase(Locale.ROOT);
         boolean metaId = plain && search.chars()
             .allMatch(Character::isDigit);
-        Int2ObjectLinkedOpenHashMap<Machine> matches = new Int2ObjectLinkedOpenHashMap<>();
+        List<Machine> matches = new ArrayList<>();
         for (Machine machine : machines.values()) {
             boolean local = metaId ? machine.aliases()
                 .contains(alias)
                 : plain && machine.tag()
                     .equalsIgnoreCase(alias);
-            if (local || filter.matches(machine.stack())) matches.put(machine.id(), machine);
+            if (local || filter.matches(machine.stack())) matches.add(machine);
         }
         // Translation keys often share a long prefix. Only consult them if a plain query had no hits.
         if (matches.isEmpty() && plain && !metaId) {
             for (Machine machine : machines.values()) {
                 if (machine.aliases()
-                    .contains(alias)) matches.put(machine.id(), machine);
+                    .contains(alias)) matches.add(machine);
             }
         }
         return matches;
@@ -249,12 +268,24 @@ public class ProjectorMachineTab {
 
     private List<Row> machineRows() {
         // NEI replaces cached filters when search settings or external aliases change.
-        ItemFilter filter = search.isEmpty() ? null : SearchField.getFilter(search);
-        MachineRowsKey key = new MachineRowsKey(filter, gui.working.machine, version);
+        String query = results.query();
+        if (!query.isEmpty() && SearchField.getFilter(query) != currentFilter) results.refresh();
+        MachineRowsKey key = new MachineRowsKey(gui.working.machine, version);
         if (key.equals(machineRowsKey)) return machineRows;
-        if (machineRowsKey == null || machineRowsKey.filter() != filter) matchingMachines = filterMachines(filter);
         machineRowsKey = key;
+        if (results.pending()) return machineRows = List.of(Row.header(StatCollector.translateToLocal(LANG + "searching")));
         IntOpenHashSet favorites = new IntOpenHashSet(ClientConfig.projector.favoriteMachines);
+        if (!query.isEmpty()) {
+            List<Row> matches = new ArrayList<>(results.visible().size());
+            for (Machine machine : results.visible()) {
+                int count = carried.get(machine.id());
+                boolean selected = Math.max(0, cursor) == matches.size();
+                matches.add(row(machine, count > 0 ? "x" + count : "", favorites.contains(machine.id()), false, selected));
+            }
+            if (matches.isEmpty()) matches.add(Row.header(StatCollector.translateToLocal(LANG + "no_matches")));
+            return machineRows = matches;
+        }
+        Int2ObjectLinkedOpenHashMap<Machine> matchingMachines = machineOrder();
         IntOpenHashSet listed = new IntOpenHashSet(carried.keySet());
         listed.addAll(favorites);
         List<Row> carriedRows = new ArrayList<>(), favoriteRows = new ArrayList<>(), recentRows = new ArrayList<>(),
@@ -294,17 +325,19 @@ public class ProjectorMachineTab {
     }
 
     private Row row(Machine machine, String count, boolean favorite, boolean keepPlace) {
+        return row(machine, count, favorite, keepPlace, machine.id() == gui.working.machine);
+    }
+
+    private Row row(Machine machine, String count, boolean favorite, boolean keepPlace, boolean selected) {
         int id = machine.id();
         String detail = (machine.tag() + " " + count + " " + (favorite ? STAR : "")).trim();
         String tooltip = machine.name() + "\n"
             + (machine.retired() ? line("retired_hint") : "")
             + line("open_hint")
             + line(favorite ? "favorite_remove" : "favorite_add");
-        return Row.item(machine.stack(), machine.name(), detail, id == gui.working.machine, () -> gui.selectMachine(id))
-            .onDoubleClick(() -> {
-                gui.selectMachine(id);
-                gui.openParameters();
-            })
+        return Row.item(machine.stack(), machine.name(), detail, selected, () -> gui.selectMachine(id))
+            .withKey(id)
+            .onDoubleClick(gui::openParameters)
             .onRightClick(() -> toggleFavorite(id, keepPlace))
             .withTooltip(tooltip.trim());
     }

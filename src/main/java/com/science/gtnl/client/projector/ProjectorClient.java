@@ -33,6 +33,7 @@ import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.packet.OpenProjectorPacket;
 import com.science.gtnl.common.packet.ProjectorPlanPacket;
 import com.science.gtnl.common.packet.ProjectorReadPacket;
+import com.science.gtnl.common.packet.ProjectorTaskPacket;
 import com.science.gtnl.common.projector.ProjectorBuilder;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorOrientation;
@@ -162,6 +163,7 @@ public class ProjectorClient {
 
     private static void reset() {
         ProjectorRemoteLight.clear();
+        ProjectorBuildRequest.task(ProjectorTaskPacket.IDLE, 0);
         switchSlot(Integer.MIN_VALUE, Integer.MIN_VALUE);
         ProjectorHistory.clear();
         lastClick = -CLICK_GAP;
@@ -349,8 +351,8 @@ public class ProjectorClient {
         next.y = hit.blockY;
         next.z = hit.blockZ;
         next.state = ProjectorPlan.State.LOCKED;
-        ProjectorHistory.clear();
         if (!send(next)) return true;
+        ProjectorHistory.forget(activeSlot);
         ScienceNotLeisure.network.sendToServer(new ProjectorReadPacket(activeSlot, hit.blockX, hit.blockY, hit.blockZ));
         ItemStack stack = ProjectorMachines.stackOf(id);
         ProjectorInput.show(

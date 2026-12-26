@@ -7,16 +7,20 @@ import net.minecraft.client.Minecraft;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorPlan.ChunkSnap;
+import com.science.gtnl.common.projector.ProjectorPlan.Settings;
 import com.science.gtnl.common.projector.ProjectorPlan.State;
+import com.science.gtnl.config.ClientConfig;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorHistory {
 
     private static final int LIMIT = 100;
     private static final long REPEAT_NANOS = 600_000_000L;
+    private static final Int2ObjectOpenHashMap<ProjectorHistory> histories = new Int2ObjectOpenHashMap<>();
     private static ProjectorHistory active;
 
     private final int slot;
@@ -31,15 +35,26 @@ public class ProjectorHistory {
     }
 
     public static void clear() {
+        histories.clear();
         active = null;
+    }
+
+    public static void forget(int slot) {
+        if (histories.remove(slot) == active) active = null;
     }
 
     // Location 0 is whatever is held, so the hotbar slot has to tell two held projectors apart.
     public static ProjectorHistory open(int location, ProjectorPlan plan) {
         int slot = location == 0 ? Minecraft.getMinecraft().thePlayer.inventory.currentItem + 1 : location;
         Pose pose = new Pose(plan);
-        if (active == null || active.slot != slot || !active.current.pose.equals(pose))
+        if (active == null || active.slot != slot) {
+            active = histories.get(slot);
+            if (active != null) active.lastAxis = -1;
+        }
+        if (active == null || !active.current.pose.equals(pose)) {
             active = new ProjectorHistory(slot, pose);
+            histories.put(slot, active);
+        } else if (active.current.pose.settings != pose.settings) active.current = new Frame(pose, active.current.origin);
         return active;
     }
 
@@ -55,9 +70,21 @@ public class ProjectorHistory {
         recordMove(plan, -1, 0);
     }
 
+    public void recordDesign(ProjectorPlan plan) {
+        if (plan.settings() != current.pose.settings) {
+            record(plan);
+        } else if (current.sameKind != ClientConfig.projector.sameKind
+            || current.sameCasing != ClientConfig.projector.sameCasing) {
+            current = new Frame(current.pose, current.origin);
+        }
+    }
+
     public void recordMove(ProjectorPlan plan, int axis, int step) {
         Pose next = new Pose(plan);
-        if (next.equals(current.pose)) return;
+        if (next.equals(current.pose)) {
+            if (next.settings != current.pose.settings) current = new Frame(next, current.origin);
+            return;
+        }
         Point origin = current.origin;
         Point before = current.pose.position;
         Point after = next.position;
@@ -113,7 +140,22 @@ public class ProjectorHistory {
         return true;
     }
 
-    private record Frame(Pose pose, Point origin) {}
+    public boolean restoreEditor(ProjectorPlan plan, boolean forward) {
+        Frame before = current;
+        if (!restore(plan, forward)) return false;
+        if (before.pose.settings != current.pose.settings) {
+            if (before.sameKind != current.sameKind) ClientConfig.projector.sameKind = current.sameKind;
+            if (before.sameCasing != current.sameCasing) ClientConfig.projector.sameCasing = current.sameCasing;
+        }
+        return true;
+    }
+
+    private record Frame(Pose pose, Point origin, boolean sameKind, boolean sameCasing) {
+
+        private Frame(Pose pose, Point origin) {
+            this(pose, origin, ClientConfig.projector.sameKind, ClientConfig.projector.sameCasing);
+        }
+    }
 
     private record Point(int x, int y, int z) {
 
@@ -128,13 +170,13 @@ public class ProjectorHistory {
         }
     }
 
-    // Placement only: material and hatch choices can hold thousands of entries.
-    private record Pose(int machine, State state, int dimension, ExtendedFacing facing, Point position, Point offset,
+    // Consecutive placement edits share one immutable design snapshot.
+    private record Pose(Settings settings, State state, int dimension, ExtendedFacing facing, Point position, Point offset,
         boolean ground, boolean pivot, ChunkSnap snapX, ChunkSnap snapY, ChunkSnap snapZ, Point count, Point gap) {
 
         private Pose(ProjectorPlan plan) {
             this(
-                plan.machine,
+                plan.settings(),
                 plan.state,
                 plan.dimension,
                 plan.facing,
@@ -150,6 +192,7 @@ public class ProjectorHistory {
         }
 
         private void apply(ProjectorPlan plan) {
+            plan.restoreSettings(settings);
             plan.state = state;
             plan.dimension = dimension;
             plan.facing = facing;

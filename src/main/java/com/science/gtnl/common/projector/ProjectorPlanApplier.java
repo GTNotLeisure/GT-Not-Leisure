@@ -367,6 +367,7 @@ public class ProjectorPlanApplier {
             relative[2],
             block,
             shownMeta,
+            meta,
             id,
             front,
             kind == null ? -1 : kind.slot,

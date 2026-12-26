@@ -87,7 +87,18 @@ public class ProjectorSupply {
 
     private record Container(Source<?> source, ItemStack stack, List<ItemStackExtractor> extractors) {}
 
+    /** Material reserved for one automatic construction session. */
+    public interface Reserve {
+
+        boolean uses(Link link);
+
+        int held(int kind);
+
+        int takeHeld(int kind, int wanted);
+    }
+
     private final EntityPlayerMP player;
+    private final Reserve order;
     private final Link link;
     private final IMEMonitor<IAEItemStack> storage;
     private final Int2ObjectOpenHashMap<Stock> stocks = new Int2ObjectOpenHashMap<>();
@@ -96,11 +107,19 @@ public class ProjectorSupply {
     private Int2IntOpenHashMap loose;
 
     public static ProjectorSupply of(EntityPlayerMP player, ItemStack projector) {
-        return new ProjectorSupply(player, ProjectorNetwork.of(player, projector, SecurityPermissions.EXTRACT));
+        Link link = ProjectorNetwork.of(player, projector, SecurityPermissions.EXTRACT);
+        Reserve order = ProjectorOrders.feeding(player, projector);
+        if (order != null && link != null && !order.uses(link)) link = null;
+        return new ProjectorSupply(player, link, order);
     }
 
     public ProjectorSupply(EntityPlayerMP player, Link link) {
+        this(player, link, null);
+    }
+
+    private ProjectorSupply(EntityPlayerMP player, Link link, Reserve order) {
         this.player = player;
+        this.order = order;
         this.link = link;
         storage = link == null ? null
             : link.grid()
@@ -116,22 +135,44 @@ public class ProjectorSupply {
         return StructurePlaceLayers.of(stack.getItem()) == StructurePlaceLayers.FLUID;
     }
 
+    // Only the terminal's charge is shared by all kinds in a simulated bill of materials.
+    public static class Estimate {
+
+        private long reserved;
+
+        public Estimate(long reserved) {
+            this.reserved = reserved;
+        }
+
+        public long reserved() {
+            return reserved;
+        }
+    }
+
     public int available(ItemStack stack, int wanted) {
+        return available(stack, wanted, null);
+    }
+
+    public int available(ItemStack stack, int wanted, Estimate estimate) {
+        if (wanted <= 0) return 0;
         if (player.capabilities.isCreativeMode || isFree(stack)) return wanted;
-        int held = ProjectorOrders.held(player, stack), rest = wanted - held;
+        int held = order == null ? 0 : order.held(Choice.idOf(stack));
+        int rest = wanted - held;
         if (rest <= 0) return wanted;
-        int network = affordable((int) Math.min(rest, stored(stack, rest)));
+        int stock = (int) Math.min(rest, stored(stack, rest));
+        int network = affordable(stock, estimate == null ? 0 : estimate.reserved);
+        if (estimate != null && network > 0 && !partialPower()) estimate.reserved += network;
         return held + (network >= rest ? rest : network + carried(stack, rest - network));
     }
 
     // May take less than wanted although more is left; the caller asks again for the rest.
     public int take(ItemStack stack, int wanted) {
-        int held = ProjectorOrders.takeHeld(player, stack, wanted);
+        int held = order == null ? 0 : order.takeHeld(Choice.idOf(stack), wanted);
         if (held > 0) return held;
         Stock stock = stock(stack);
         Count network = stock.network;
         if (storage != null && (!network.complete || network.amount > 0)) {
-            int request = partialPower() ? wanted : affordable(wanted);
+            int request = partialPower() ? wanted : affordable(wanted, 0);
             IAEItemStack found = request <= 0 ? null
                 : Platform.poweredExtraction(
                     link.power(),
@@ -183,14 +224,21 @@ public class ProjectorSupply {
         return link.power() instanceof IEnergyGrid;
     }
 
-    private int affordable(int wanted) {
-        for (int amount = wanted; amount > 0; amount /= 2) {
-            double power = link.power()
-                .extractAEPower(amount, Actionable.SIMULATE, PowerMultiplier.CONFIG);
-            int paid = (int) Math.min(amount, power + 0.9);
-            if (paid > 0 || partialPower()) return paid;
+    private int affordable(int wanted, long reserved) {
+        if (wanted <= 0) return 0;
+        if (partialPower()) return (int) Math.min(wanted, simulatedPower(wanted) + 0.9);
+        if (simulatedPower(reserved + wanted) > 0) return wanted;
+        int low = 0, high = wanted;
+        while (high - low > 1) {
+            int mid = low + (high - low) / 2;
+            if (simulatedPower(reserved + mid) > 0) low = mid;
+            else high = mid;
         }
-        return 0;
+        return low;
+    }
+
+    private double simulatedPower(long amount) {
+        return link.power().extractAEPower(amount, Actionable.SIMULATE, PowerMultiplier.CONFIG);
     }
 
     // Wireless terminals are left out: StructureLib takes from their network too, which would count it twice.

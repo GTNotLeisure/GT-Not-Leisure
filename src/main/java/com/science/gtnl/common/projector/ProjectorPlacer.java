@@ -8,6 +8,7 @@ import java.util.List;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
@@ -189,7 +190,7 @@ public class ProjectorPlacer {
     private boolean clear(int cell) {
         int x = site.x(cell), y = site.y(cell), z = site.z(cell), outcome;
         try {
-            outcome = site.compute(world, cell) == ProjectorSite.WRONG && site.canClear(world, cell)
+            outcome = site.inspect(world, cell, false) == ProjectorSite.WRONG && site.canClear(world, cell)
                 ? harvest.clear(player, x, y, z, this::refund, cleared)
                 : EXISTING;
         } catch (RuntimeException e) {
@@ -243,7 +244,7 @@ public class ProjectorPlacer {
     private int place(int index) {
         Cell cell = job.cells[index];
         int x = cell.x(), y = cell.y(), z = cell.z();
-        byte state = site.compute(world, cell.cell());
+        byte state = site.inspect(world, cell.cell(), false);
         if (state == ProjectorSite.CORRECT) return EXISTING;
         if (state == ProjectorSite.UNLOADED) return UNLOADED;
         if (world.captureBlockSnapshots || world.restoringBlockSnapshots) return FAILED;
@@ -258,7 +259,7 @@ public class ProjectorPlacer {
         boolean grouped = !free && cell.layer() == StructurePlaceLayers.SOLID && !block.hasTileEntity(meta);
         if (!grouped && size > 0) {
             flush();
-            state = site.compute(world, cell.cell());
+            state = site.inspect(world, cell.cell(), false);
             if (state == ProjectorSite.CORRECT) return EXISTING;
             if (state == ProjectorSite.UNLOADED) return UNLOADED;
         }
@@ -267,8 +268,9 @@ public class ProjectorPlacer {
         ItemStack stack = ProjectorBlocks.single(cell.stack(), 1);
         if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), stack))
             return BLOCKED;
-        if (!world.isAirBlock(x, y, z) && ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))) return OCCUPIED;
-        if (state == ProjectorSite.WRONG && !site.canClear(world, cell.cell())) return OCCUPIED;
+        if (world.getBlock(x, y, z) != Blocks.air
+            && (!site.canClear(world, cell.cell()) || ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))))
+            return OCCUPIED;
         Replacement replacement = state == ProjectorSite.WRONG ? new Replacement() : null;
         // Multi-block events expose their list to other mods, so only a single block uses the shared one.
         List<BlockSnapshot> snapshots = captured;
@@ -441,18 +443,15 @@ public class ProjectorPlacer {
         job.published(end, began);
     }
 
-    // A wireless terminal can afford a smaller request even when it refuses a full stack.
+    // The supply already limits wireless extraction to the terminal's available charge.
     private void pay(Material material) {
-        int count = material.count, request = count;
+        int count = material.count;
         material.count = 0;
         material.needed -= count;
         while (material.paid < count) {
-            int taken = take(material, request);
-            if (taken > 0) {
-                material.paid += taken;
-                request = Math.min(request, count - material.paid);
-            } else if (request == 1) break;
-            else request /= 2;
+            int taken = take(material, count - material.paid);
+            if (taken == 0) break;
+            material.paid += taken;
         }
         material.known = material.paid < count ? 0 : material.known - count;
     }
@@ -474,9 +473,10 @@ public class ProjectorPlacer {
     }
 
     private void record(ItemStack stack, int x, int y, int z) {
-        job.changed.add(CoordinatePacker.pack(x, y, z));
+        long position = CoordinatePacker.pack(x, y, z);
+        job.changed.add(position);
         job.record.add(
-            CoordinatePacker.pack(x, y, z),
+            position,
             ProjectorLedger.Kind.at(world, Item.getIdFromItem(stack.getItem()), stack.getItemDamage(), x, y, z));
     }
 

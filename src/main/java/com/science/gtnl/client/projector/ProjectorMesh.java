@@ -18,6 +18,7 @@ import net.minecraftforge.client.model.obj.WavefrontObject;
 import com.gtnllib.client.fx.world.FxBlockCells;
 import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.science.gtnl.common.projector.ProjectorContainers;
+import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.render.PlayerDollRenderManagerClient;
 import com.science.gtnl.loader.BlockLoader;
@@ -35,6 +36,7 @@ public class ProjectorMesh extends FxBlockMesh {
     private static final List<Whole> WHOLE = new ArrayList<>();
     private static ProjectorStructure offered;
     private static FxBlockCells offeredCells;
+    private static long offeredAt;
 
     private static class Whole {
 
@@ -58,7 +60,7 @@ public class ProjectorMesh extends FxBlockMesh {
             Whole like = last(structure.settings.machine());
             found = new Whole(structure);
             FxBlockCells cells = structure == offered ? offeredCells : cellsOf(structure);
-            offer(null, null);
+            if (structure == offered) offer(null, null);
             found.mesh.prepare(cells, like == null ? null : like.mesh);
             if (WHOLE.size() >= KEPT) {
                 Whole oldest = Collections.min(WHOLE, Comparator.comparingLong(whole -> whole.used));
@@ -78,6 +80,14 @@ public class ProjectorMesh extends FxBlockMesh {
             if (whole.structure.settings.machine() == machine && (last == null || whole.used > last.used)) last = whole;
         }
         return last;
+    }
+
+    public static ProjectorStructure cached(ProjectorPlan.Settings settings) {
+        for (int i = 0; i < WHOLE.size(); i++) {
+            Whole whole = WHOLE.get(i);
+            if (whole.structure.settings.equals(settings)) return whole.structure;
+        }
+        return offered != null && offered.settings.equals(settings) ? offered : null;
     }
 
     public static FxBlockCells lastCells(int machine) {
@@ -102,16 +112,18 @@ public class ProjectorMesh extends FxBlockMesh {
             structure.ys,
             structure.zs,
             blocks,
-            structure.metas.clone());
+            structure.renderMetadata());
     }
 
     public static void offer(ProjectorStructure structure, FxBlockCells cells) {
         offered = structure;
         offeredCells = cells;
+        offeredAt = System.nanoTime();
     }
 
     public static void releaseUnused() {
         long now = System.nanoTime();
+        if (offered != null && now - offeredAt >= KEPT_NANOS) offer(null, null);
         WHOLE.removeIf(whole -> {
             if (now - whole.used < KEPT_NANOS) return false;
             whole.mesh.release();

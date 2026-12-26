@@ -18,6 +18,7 @@ import gregtech.api.enums.HatchElement;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorStructure {
 
@@ -39,6 +40,11 @@ public class ProjectorStructure {
 
         public boolean accepts(int machine) {
             return Arrays.binarySearch(accepted, machine) >= 0;
+        }
+
+        /** The editable subset excludes special-purpose hatches that a machine can still read from an old build. */
+        public boolean offers(int machine) {
+            return machine == ProjectorPlan.CASING ? casing != null : Arrays.binarySearch(candidates, machine) >= 0;
         }
     }
 
@@ -131,6 +137,8 @@ public class ProjectorStructure {
     private final int[] choiceCounts;
     private final int[] firstCells;
     private final BitSet blockOverrides = new BitSet();
+    private int[] renderMetas;
+    private volatile LongOpenHashSet airPositions;
     private final IntArrayList slotCells = new IntArrayList();
 
     public ProjectorStructure(ProjectorSimulation simulation, int size) {
@@ -190,6 +198,12 @@ public class ProjectorStructure {
 
     public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int machine, int front, int slot,
         int choice, ItemStack item, boolean overridden) {
+        int display = meta == ANY_META ? world.getBlockMetadata(xs[cell], ys[cell], zs[cell]) : meta;
+        set(cell, cellA, cellB, cellC, block, meta, display, machine, front, slot, choice, item, overridden);
+    }
+
+    public void set(int cell, int cellA, int cellB, int cellC, Block block, int meta, int display, int machine, int front,
+        int slot, int choice, ItemStack item, boolean overridden) {
         a[cell] = cellA;
         b[cell] = cellB;
         c[cell] = cellC;
@@ -199,6 +213,8 @@ public class ProjectorStructure {
         if (overridden && editable && machine == 0) blockOverrides.set(cell);
         blocks[cell] = block;
         metas[cell] = meta;
+        if (renderMetas == null && meta != display) renderMetas = metas.clone();
+        if (renderMetas != null) renderMetas[cell] = display;
         machines[cell] = machine;
         fronts[cell] = (byte) front;
         slots[cell] = slot;
@@ -206,6 +222,11 @@ public class ProjectorStructure {
         choiceCounts[choice + 1]++;
         items[cell] = item;
         index.put(cellA, cellB, cellC, cell);
+    }
+
+    /** Actual display metadata, including positions where the structure accepts any damage value. */
+    public int[] renderMetadata() {
+        return renderMetas == null ? metas : renderMetas;
     }
 
     public Choice choiceAt(int cell) {
@@ -263,6 +284,14 @@ public class ProjectorStructure {
 
     public boolean isTooBig() {
         return limit.equals(ProjectorSimulation.TOO_BIG) || limit.equals(ProjectorSimulation.CUT_OFF);
+    }
+
+    /** Only stacked plans need the reverse lookup. Each orientation shares the same local coordinates. */
+    public boolean expectsAir(int cellA, int cellB, int cellC) {
+        if (emptyCells.length == 0) return false;
+        LongOpenHashSet positions = airPositions;
+        if (positions == null) airPositions = positions = new LongOpenHashSet(emptyCells);
+        return positions.contains(ProjectorPlan.pack(cellA, cellB, cellC));
     }
 
     public int indexOf(int cellA, int cellB, int cellC) {

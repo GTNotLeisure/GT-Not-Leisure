@@ -171,22 +171,28 @@ public class ProjectorPlan {
     }
 
     public void useDesign(ProjectorPlan other) {
-        settings = null;
-        machine = other.machine;
-        master = other.master;
-        hatchTier = other.hatchTier;
-        channels.clear();
-        channels.putAll(other.channels);
-        hatches.clear();
-        hatches.putAll(other.hatches);
-        choices.clear();
-        choices.putAll(other.choices);
-        cellChoices.clear();
-        cellChoices.putAll(other.cellChoices);
+        restoreSettings(other.settings());
         for (int axis = 0; axis < 3; axis++) {
             stackCount[axis] = other.stackCount[axis];
             stackGap[axis] = other.stackGap[axis];
         }
+    }
+
+    public void restoreSettings(Settings snapshot) {
+        if (snapshot == settings && machine == snapshot.machine() && master == snapshot.master()
+            && hatchTier == snapshot.hatchTier()) return;
+        machine = snapshot.machine();
+        master = snapshot.master();
+        hatchTier = snapshot.hatchTier();
+        channels.clear();
+        channels.putAll(snapshot.channels());
+        hatches.clear();
+        hatches.putAll(snapshot.hatches());
+        choices.clear();
+        choices.putAll(snapshot.choices());
+        cellChoices.clear();
+        cellChoices.putAll(snapshot.cellChoices());
+        settings = snapshot;
     }
 
     public void usePlacement(ProjectorPlan other) {
@@ -360,6 +366,15 @@ public class ProjectorPlan {
         offsetX = offsetZ = 0;
         for (int axis = 0; axis < 3; axis++) chunkSnap[axis] = ChunkSnap.OFF;
         state = State.IDLE;
+    }
+
+    public void setCoordinate(int axis, int value) {
+        chunkSnap[axis] = ChunkSnap.OFF;
+        switch (axis) {
+            case 0 -> x = value;
+            case 1 -> y = clampY(value);
+            case 2 -> z = value;
+        }
     }
 
     public static int clampY(int y) {

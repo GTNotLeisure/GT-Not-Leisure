@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntPredicate;
@@ -19,6 +20,7 @@ import java.util.function.UnaryOperator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -71,6 +73,18 @@ public class ProjectorHatchPage {
     private LayerStart orderedFrom;
     private int[] spotIndex = new int[0];
     private HatchSlot groupedFor;
+    private final Map<Integer, ItemStack> hatchIcons = new HashMap<>();
+    private final Map<Integer, Boolean> retiredHatches = new HashMap<>();
+    private final String retiredPrefix = StatCollector.translateToLocalFormatted("GT5U.MBTT.Deprecated", "");
+    private ProjectorChoiceSearch<Integer> kindSearch, modelSearch;
+    private ProjectorChoiceSearch<String> blockSearch;
+    private HatchSlot levelSlot;
+    private List<Integer> tierOptions = List.of(), ampereOptions = List.of();
+    private int levelId = -1;
+    private Choice indexedChoice;
+    private final Map<String, ItemStack> blockIndex = new LinkedHashMap<>();
+    private List<Choice> countedChoices;
+    private final Map<String, Integer> groupSizes = new HashMap<>();
     private Map<Object, Map<String, List<Integer>>> grouped = Collections.emptyMap();
     private ProjectorStructure missingIn;
     private String missing = "";
@@ -108,6 +122,8 @@ public class ProjectorHatchPage {
             || cell != shownCell
             || side != shownFacing
             || start != shownStart) {
+            kindSearch = modelSearch = null;
+            blockSearch = null;
             shownStructure = current;
             shownSettings = settings;
             shownCell = cell;
@@ -129,7 +145,11 @@ public class ProjectorHatchPage {
     public ItemStack icon() {
         ProjectorStructure current = structure.get();
         int cell = selected.getAsInt();
-        return current == null || cell < 0 ? null : current.items[cell];
+        if (current == null || cell < 0) return null;
+        int id = heldId();
+        if (id > 0) return id == current.machines[cell] ? current.items[cell] : ProjectorMachines.stackOf(id);
+        if (choice() != null || channelCasing()) return stackOf(casingKey());
+        return id == ProjectorPlan.CASING ? slot().casing() : current.items[cell];
     }
 
     public String placeLine() {
@@ -178,10 +198,10 @@ public class ProjectorHatchPage {
         ProjectorStructure current = structure.get();
         int cell = selected.getAsInt();
         if (current == null || cell < 0) return "";
-        if (current.blocks[cell] == Blocks.air) return StatCollector
+        ItemStack item = icon();
+        if (item == null && (choice() != null || current.blocks[cell] == Blocks.air)) return StatCollector
             .translateToLocal(choice() != null ? ProjectorSpotScreen.LANG + "empty" : LANG + "empty_spot");
-        String name = current.items[cell] == null ? current.blocks[cell].getLocalizedName()
-            : current.items[cell].getDisplayName();
+        String name = item == null ? current.blocks[cell].getLocalizedName() : item.getDisplayName();
         if (current.slotAt(cell) != null || choice() != null) return name;
         return ProjectorClient.joined(name, StatCollector.translateToLocal(LANG + "not_hatch"));
     }
@@ -193,6 +213,10 @@ public class ProjectorHatchPage {
     public void toggleSameKind() {
         ClientConfig.projector.sameKind = !ClientConfig.projector.sameKind;
         configChanged = true;
+        if (sameKind()) {
+            int id = heldId();
+            if (id > 0) setModel(structure.get(), selected.getAsInt(), id);
+        }
     }
 
     public boolean configChanged() {
@@ -203,9 +227,19 @@ public class ProjectorHatchPage {
         return slot() != null;
     }
 
-    public List<Object> kinds() {
+    public Integer kindId() {
+        int id = heldId();
+        return id < 0 ? null : id;
+    }
+
+    public List<Integer> kindIds() {
         HatchSlot slot = slot();
-        return slot == null ? Collections.emptyList() : new ArrayList<>(groups(slot).keySet());
+        if (slot == null) return List.of();
+        int held = heldId();
+        Object active = kind();
+        List<Integer> ids = new ArrayList<>();
+        groups(slot).forEach((key, models) -> ids.add(key.equals(active) && slot.offers(held) ? held : preferred(key, models)));
+        return ids;
     }
 
     public Object kind() {
@@ -215,8 +249,8 @@ public class ProjectorHatchPage {
         return slot != null && slot.casing() != null ? CASING : null;
     }
 
-    public String kindName(Object kind) {
-        if (kind == null) return "";
+    public String kindName(int id) {
+        Object kind = kindKey(id);
         if (CASING.equals(kind)) return StatCollector.translateToLocal(LANG + "casing");
         if (kind instanceof Flow flow)
             return (flow == Flow.INPUT ? HatchElement.Energy : HatchElement.Dynamo).getDisplayName();
@@ -226,20 +260,18 @@ public class ProjectorHatchPage {
         return variants == null ? "" : variantName(firstOf(variants));
     }
 
-    public ItemStack kindIcon(Object kind) {
-        HatchSlot slot = slot();
-        if (slot == null || kind == null) return null;
-        if (CASING.equals(kind)) return casingStack();
-        Map<String, List<Integer>> variants = groups(slot).get(kind);
-        return variants == null ? null : ProjectorMachines.stackOf(firstOf(variants));
+    public ItemStack hatchIcon(int id) {
+        return id == ProjectorPlan.CASING ? casingStack() : hatchIcons.computeIfAbsent(id, ProjectorMachines::stackOf);
     }
 
-    public void chooseKind(Object kind) {
-        ProjectorStructure current = structure.get();
+    public void chooseKind(int id) {
         HatchSlot slot = slot();
-        int cell = selected.getAsInt();
-        if (current == null || slot == null || kind == null || kind.equals(kind())) return;
-        Map<String, List<Integer>> variants = groups(slot).get(kind);
+        if (slot == null || id == heldId()) return;
+        if (slot.offers(id))
+            setModel(structure.get(), selected.getAsInt(), id);
+    }
+
+    private int preferred(Object kind, Map<String, List<Integer>> variants) {
         int best = remembered(kind, variants);
         if (best == 0 && variants != null) {
             for (List<Integer> ids : variants.values()) {
@@ -249,8 +281,7 @@ public class ProjectorHatchPage {
                 }
             }
         }
-        report(put(current, cell, best) ? 0 : 1);
-        if (best > 0) REMEMBERED.put(kind, best);
+        return best;
     }
 
     private int remembered(Object kind, Map<String, List<Integer>> variants) {
@@ -260,16 +291,30 @@ public class ProjectorHatchPage {
         return ids == null ? 0 : ids.contains(last) ? last : closest(ids, last);
     }
 
+    private void updateLevels() {
+        int held = heldId();
+        HatchSlot slot = slot();
+        if (levelId == held && levelSlot == slot) return;
+        levelId = held;
+        levelSlot = slot;
+        List<Integer> model = modelOfHeld();
+        if (model != null && energyHeld()) {
+            tierOptions = ProjectorEnergyHatches.tierChoices(model, held);
+            ampereOptions = ProjectorEnergyHatches.amperesChoices(model, held);
+        } else {
+            tierOptions = model == null ? List.of() : model;
+            ampereOptions = List.of();
+        }
+    }
+
     public List<Integer> tiers() {
-        List<Integer> ids = modelOfHeld();
-        if (ids == null) return Collections.emptyList();
-        return energyHeld() ? ProjectorEnergyHatches.tierChoices(ids, heldId()) : ids;
+        updateLevels();
+        return tierOptions;
     }
 
     public List<Integer> amperes() {
-        List<Integer> ids = modelOfHeld();
-        if (ids == null || !energyHeld()) return Collections.emptyList();
-        return ProjectorEnergyHatches.amperesChoices(ids, heldId());
+        updateLevels();
+        return ampereOptions;
     }
 
     public boolean hasAmperes() {
@@ -322,6 +367,7 @@ public class ProjectorHatchPage {
     public void toggleSameCasing() {
         ClientConfig.projector.sameCasing = !ClientConfig.projector.sameCasing;
         configChanged = true;
+        if (sameCasing() && choice() != null) chooseCasing(casingKey());
     }
 
     public Choice choice() {
@@ -398,22 +444,23 @@ public class ProjectorHatchPage {
         int cell = selected.getAsInt();
         if (current == null || choice == null) return;
         if (!ClientConfig.projector.sameCasing) {
-            String group = working.settings()
-                .choices()
-                .get(choice.key());
+            String group = working.settings().choices().get(choice.key());
             String key = blockKey.equals(group) ? null : blockKey;
             if (!working.chooseCell(current.positionOf(cell), key)) full
                 .accept(StatCollector.translateToLocalFormatted(LANG + "cells_full", ProjectorPlan.MAX_CELL_CHOICES));
             return;
         }
         if (!chooseBlock(choice, blockKey)) return;
-        int group = current.choiceOf[cell];
         for (long position : working.settings()
             .cellChoices()
             .keySet()) {
-            int other = current.indexOf(position);
-            if (other >= 0 && current.choiceOf[other] == group) working.chooseCell(position, null);
+            Choice other = current.choiceAt(current.indexOf(position));
+            if (sameGroup(choice, other)) working.chooseCell(position, null);
         }
+    }
+
+    public static boolean sameGroup(Choice group, Choice other) {
+        return other != null && other.channel() == null && group.key().equals(other.key());
     }
 
     public boolean blockCell() {
@@ -431,13 +478,27 @@ public class ProjectorHatchPage {
         List<String> keys = new ArrayList<>();
         if (choice == null) return keys;
         if (choice.air()) keys.add(ProjectorPlan.AIR);
-        for (ItemStack block : choice.blocks()) keys.add(ProjectorPlan.blockKey(block));
+        keys.addAll(index(choice).keySet());
         return keys;
     }
 
+    private Map<String, ItemStack> index(Choice choice) {
+        if (indexedChoice != choice) {
+            indexedChoice = choice;
+            blockIndex.clear();
+            for (ItemStack block : choice.blocks()) blockIndex.putIfAbsent(ProjectorPlan.blockKey(block), block);
+            if (choice.channel() != null && choice.tiers().length == 0) {
+                for (ItemStack block : ProjectorChannels.tiers(choice).values())
+                    blockIndex.putIfAbsent(ProjectorPlan.blockKey(block), block);
+            }
+        }
+        return blockIndex;
+    }
+
     public ItemStack stackOf(String key) {
-        Choice choice = choice();
-        if (choice != null) return choice.find(key);
+        ProjectorStructure current = structure.get();
+        Choice choice = current == null ? null : current.choiceAt(selected.getAsInt());
+        if (choice != null) return index(choice).get(key);
         for (ItemStack casing : casings()) {
             if (ProjectorPlan.blockKey(casing)
                 .equals(key)) return casing;
@@ -461,8 +522,20 @@ public class ProjectorHatchPage {
 
     public int groupSize() {
         ProjectorStructure current = structure.get();
-        int cell = selected.getAsInt();
-        return current == null || cell < 0 || cell >= current.size ? 0 : current.countOf(current.choiceOf[cell]);
+        Choice group = choice();
+        return group == null ? 0 : groupSize(current, group);
+    }
+
+    private int groupSize(ProjectorStructure current, Choice group) {
+        if (countedChoices != current.choices) {
+            groupSizes.clear();
+            for (int i = 0; i < current.choices.size(); i++) {
+                Choice choice = current.choices.get(i);
+                if (choice.channel() == null) groupSizes.merge(choice.key(), current.countOf(i), Integer::sum);
+            }
+            countedChoices = current.choices;
+        }
+        return groupSizes.getOrDefault(group.key(), 0);
     }
 
     public List<Row> choiceRows() {
@@ -478,7 +551,7 @@ public class ProjectorHatchPage {
             Choice choice = current.choiceAt(spot);
             if (choice == null) continue;
             (current.slots[spot] >= 0 ? casings : blocks).add(
-                choiceRow(choice, entry.getValue(), place(current, spot, "slot_place_short"), spot, cell)
+                choiceRow(choice, entry.getValue(), place(current, spot, "slot_place_short"), spot, spot == cell)
                     .withTooltip(StatCollector.translateToLocal(LANG + "row_reset_hint"))
                     .onRightClick(() -> working.chooseCell(position, null)));
         }
@@ -488,8 +561,11 @@ public class ProjectorHatchPage {
             int group = groupOf(current, entry.getKey());
             int first = group < 0 ? -1 : current.firstCellOf(group);
             if (first < 0) continue;
-            String detail = StatCollector.translateToLocalFormatted(LANG + "whole_group", current.countOf(group));
-            Row row = choiceRow(current.choices.get(group), entry.getValue(), detail, first, cell)
+            String detail = StatCollector.translateToLocalFormatted(
+                LANG + "whole_group", groupSize(current, current.choices.get(group)));
+            boolean applies = sameGroup(current.choices.get(group), current.choiceAt(cell))
+                && !working.settings().cellChoices().containsKey(current.positionOf(cell));
+            Row row = choiceRow(current.choices.get(group), entry.getValue(), detail, first, applies)
                 .withTooltip(StatCollector.translateToLocal(LANG + "row_reset_hint"))
                 .onRightClick(() -> working.clearChoice(entry.getKey()));
             (current.slots[first] >= 0 ? casings : blocks).add(row);
@@ -506,59 +582,108 @@ public class ProjectorHatchPage {
         return rows;
     }
 
-    private Row choiceRow(Choice choice, String key, String detail, int spot, int selectedCell) {
+    private Row choiceRow(Choice choice, String key, String detail, int spot, boolean selected) {
         ItemStack block = choice.find(key);
         String name = block == null ? StatCollector.translateToLocal(ProjectorSpotScreen.LANG + "empty")
             : block.getDisplayName();
-        return Row.item(block, name, detail, spot == selectedCell, () -> select.accept(spot));
+        return Row.item(block, name, detail, selected, () -> select.accept(spot));
     }
 
     private static int groupOf(ProjectorStructure current, String key) {
         for (int group = 0; group < current.choices.size(); group++) {
-            if (current.choices.get(group)
-                .key()
-                .equals(key)) return group;
+            Choice choice = current.choices.get(group);
+            if (choice.channel() == null && current.countOf(group) > 0 && choice.key().equals(key)) return group;
         }
         return -1;
     }
 
     public List<Integer> variants() {
         Map<String, List<Integer>> variants = variantsOfHeld();
-        List<Integer> firsts = new ArrayList<>();
-        if (variants != null) for (List<Integer> ids : variants.values()) firsts.add(ids.get(0));
-        return firsts;
+        if (variants == null) return List.of();
+        int held = heldId();
+        List<Integer> options = new ArrayList<>();
+        for (List<Integer> ids : variants.values()) options.add(ids.contains(held) ? held : closest(ids, held));
+        options.sort(Comparator.comparing(id -> retiredHatches.computeIfAbsent(id, this::retired)));
+        return options;
+    }
+
+    private boolean retired(int id) {
+        return ProjectorMachines.isRetired(id)
+            || !retiredPrefix.isEmpty() && hatchIcon(id).getDisplayName().startsWith(retiredPrefix);
     }
 
     public Integer variant() {
-        List<Integer> ids = modelOfHeld();
-        return ids == null ? null : ids.get(0);
+        int held = heldId();
+        return held > 0 ? held : null;
     }
 
-    public void chooseVariant(int first) {
-        Map<String, List<Integer>> variants = variantsOfHeld();
-        ProjectorStructure current = structure.get();
-        int id = heldId();
-        if (variants == null || current == null || id <= 0) return;
-        List<Integer> ids = variants.get(modelKey(first));
-        if (ids != null && !ids.contains(id)) setModel(current, selected.getAsInt(), closest(ids, id));
+    public void chooseVariant(int id) {
+        int held = heldId();
+        if (held > 0 && kindKey(held).equals(kindKey(id))) chooseKind(id);
     }
 
-    public String variantLabel(int first) {
-        String model = ProjectorEnergyHatches.flowOf(first) == null ? null : ProjectorEnergyHatches.modelOf(first);
+    public String variantLabel(int id) {
+        String model = ProjectorEnergyHatches.flowOf(id) == null ? null : ProjectorEnergyHatches.modelOf(id);
         if (ProjectorEnergyHatches.WIRED.equals(model) || ProjectorEnergyHatches.WIRELESS.equals(model))
             return StatCollector.translateToLocal(LANG + model);
-        return variantName(nearestOfModel(first));
+        return variantName(id);
     }
 
-    public ItemStack variantIcon(int first) {
-        return ProjectorMachines.stackOf(nearestOfModel(first));
+    public String variantOption(int id) {
+        String name = variantLabel(id);
+        String tier = tierName(id);
+        if (!tier.isEmpty()) name += " " + tier;
+        if (ProjectorEnergyHatches.flowOf(id) != null)
+            name += " " + EnumChatFormatting.RESET + amperesName(id);
+        return name;
     }
 
-    private int nearestOfModel(int first) {
-        Map<String, List<Integer>> variants = variantsOfHeld();
-        List<Integer> ids = variants == null ? null : variants.get(modelKey(first));
-        int held = heldId();
-        return ids == null || held <= 0 ? first : closest(ids, held);
+    public CompletableFuture<List<String>> searchBlocks(String query, List<String> keys) {
+        if (blockSearch == null) {
+            blockSearch = new ProjectorChoiceSearch<>();
+            for (String key : keys) {
+                String label = ProjectorPlan.AIR.equals(key)
+                    ? StatCollector.translateToLocal(ProjectorSpotScreen.LANG + "empty") : "";
+                blockSearch.add(key, stackOf(key), label);
+            }
+        }
+        return blockSearch.find(query);
+    }
+
+    public CompletableFuture<List<Integer>> searchKinds(String query, List<Integer> options) {
+        if (kindSearch == null) kindSearch = searchIndex(options, true);
+        return kindSearch.find(query);
+    }
+
+    public CompletableFuture<List<Integer>> searchModels(String query, List<Integer> options) {
+        if (modelSearch == null) modelSearch = searchIndex(options, false);
+        return modelSearch.find(query);
+    }
+
+    // Snapshot one slot. Alternative order breaks ties between matches of the same model.
+    private ProjectorChoiceSearch<Integer> searchIndex(List<Integer> options, boolean kinds) {
+        ProjectorChoiceSearch<Integer> search = new ProjectorChoiceSearch<>();
+        for (int preferred : options) {
+            if (preferred == ProjectorPlan.CASING) {
+                search.add(preferred, casingStack(), kindName(preferred));
+                continue;
+            }
+            String prefix = kinds ? kindName(preferred) + " " : "";
+            search.add(preferred, hatchIcon(preferred), prefix + variantOption(preferred));
+            Map<String, List<Integer>> models = groups(slot()).get(kindKey(preferred));
+            List<Integer> alternatives = new ArrayList<>();
+            if (kinds) {
+                for (List<Integer> ids : models.values()) alternatives.addAll(ids);
+            } else alternatives.addAll(models.get(modelKey(preferred)));
+            int tier = ProjectorMachines.tier(preferred);
+            alternatives.sort(ProjectorEnergyHatches.flowOf(preferred) != null
+                ? (a, b) -> ProjectorEnergyHatches.compareTierFirst(a, b, preferred)
+                : Comparator.comparingInt(id -> Math.abs(ProjectorMachines.tier(id) - tier)));
+            for (int id : alternatives) {
+                if (id != preferred) search.alternative(id, hatchIcon(id), prefix + variantOption(id));
+            }
+        }
+        return search;
     }
 
     public boolean hasTiers() {
@@ -591,15 +716,12 @@ public class ProjectorHatchPage {
         List<Row> rows = new ArrayList<>();
         ProjectorStructure current = structure.get();
         if (current == null) return rows;
-        Map<String, List<Integer>> kinds = new LinkedHashMap<>();
+        Map<Integer, List<Integer>> kinds = new LinkedHashMap<>();
         int count = 0;
         for (int spot : chosenSpots(current)) {
-            ItemStack item = current.items[spot];
-            kinds
-                .computeIfAbsent(
-                    item == null ? spotName(current, spot) : ProjectorPlan.blockKey(item),
-                    key -> new ArrayList<>())
-                .add(spot);
+            int id = effectiveId(current, spot, current.slotAt(spot));
+            if (id <= 0) continue;
+            kinds.computeIfAbsent(id, key -> new ArrayList<>()).add(spot);
             count++;
         }
         Row title = Row.header(StatCollector.translateToLocalFormatted(LANG + "chosen_slots", count));
@@ -608,10 +730,10 @@ public class ProjectorHatchPage {
         return rows;
     }
 
-    private Row kindRow(ProjectorStructure current, String kind, List<Integer> cells, int nameWidth) {
+    private Row kindRow(ProjectorStructure current, int kind, List<Integer> cells, int nameWidth) {
         int first = cells.get(0);
-        ItemStack item = current.items[first];
-        String name = spotName(current, first);
+        ItemStack item = ProjectorMachines.stackOf(kind);
+        String name = item == null ? current.blocks[first].getLocalizedName() : item.getDisplayName();
         if (cells.size() == 1) return spotRow(current, first, item, name, place(current, first, "slot_place_short"));
         List<Row> places = new ArrayList<>();
         for (int cell : cells) places.add(spotRow(current, cell, null, place(current, cell, "slot_place_short"), ""));
@@ -630,11 +752,6 @@ public class ProjectorHatchPage {
             .onRightClick(() -> put(current, spot, ProjectorPlan.CASING));
     }
 
-    private static String spotName(ProjectorStructure current, int spot) {
-        ItemStack item = current.items[spot];
-        return item == null ? current.blocks[spot].getLocalizedName() : item.getDisplayName();
-    }
-
     private HatchSlot slot() {
         ProjectorStructure current = structure.get();
         return current == null ? null : current.slotAt(selected.getAsInt());
@@ -645,10 +762,16 @@ public class ProjectorHatchPage {
         int cell = selected.getAsInt();
         HatchSlot slot = current == null ? null : current.slotAt(cell);
         if (slot == null) return -1;
-        // The shown structure lags behind a choice until the new simulation finishes.
-        int chosen = working.hatchAt(current.positionOf(cell));
-        int id = slot.accepts(chosen) ? chosen : current.machines[cell];
+        int id = effectiveId(current, cell, slot);
         return id > 0 && ProjectorMachines.prototype(id) == null ? -1 : id;
+    }
+
+    // A previous simulation may still show a hatch that was removed or changed in the working plan.
+    private int effectiveId(ProjectorStructure current, int cell, HatchSlot slot) {
+        long position = current.positionOf(cell);
+        int chosen = working.hatchAt(position);
+        if (chosen > 0 && slot.accepts(chosen)) return chosen;
+        return current.settings.hatches().containsKey(position) ? ProjectorPlan.CASING : current.machines[cell];
     }
 
     private Map<String, List<Integer>> variantsOfHeld() {
@@ -678,17 +801,23 @@ public class ProjectorHatchPage {
     }
 
     private void setModel(ProjectorStructure current, int cell, int id) {
-        int refused = put(current, cell, id) ? 0 : 1;
-        Object kind = kindKey(id);
-        REMEMBERED.put(kind, id);
-        if (ClientConfig.projector.sameKind) {
-            for (int spot : spots(current)) {
-                int held = current.machines[spot];
+        int previous = heldId();
+        if (!put(current, cell, id)) {
+            report(1);
+            return;
+        }
+        if (id > 0) REMEMBERED.put(kindKey(id), id);
+        int refused = 0;
+        if (sameKind() && previous > 0) {
+            Object kind = kindKey(previous);
+            for (int i = 0; i < current.slotCells(); i++) {
+                int spot = current.slotCell(i);
                 HatchSlot slot = current.slotAt(spot);
-                if (spot != cell && held != 0 && slot != null
-                    && slot.accepts(id)
-                    && kind.equals(kindKey(held))
-                    && !put(current, spot, id)) refused++;
+                if (spot == cell || slot == null) continue;
+                int held = effectiveId(current, spot, slot);
+                if (held <= 0 || held == id || !kind.equals(kindKey(held))) continue;
+                if (!slot.offers(id)) continue;
+                if (!put(current, spot, id)) refused++;
             }
         }
         report(refused);
@@ -738,6 +867,7 @@ public class ProjectorHatchPage {
     }
 
     private static Object kindKey(int id) {
+        if (id == ProjectorPlan.CASING) return CASING;
         Flow flow = ProjectorEnergyHatches.flowOf(id);
         if (flow != null) return flow;
         HatchElement element = ProjectorMachines.kindOf(id);

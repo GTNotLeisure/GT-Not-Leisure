@@ -18,7 +18,6 @@ import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorSite {
@@ -35,7 +34,8 @@ public class ProjectorSite {
     private final boolean overlap;
     private final byte[] fronts;
     private final LongOpenHashSet controllers;
-    private Int2IntOpenHashMap obstructions;
+    private static final int PAGE_BITS = 10, PAGE_SIZE = 1 << PAGE_BITS;
+    private int[][] obstructions;
 
     // ExtendedFacing only permutes and reverses the three StructureLib axes.
     private record Axis(int[] values, int component, int sign) {
@@ -107,10 +107,15 @@ public class ProjectorSite {
     public boolean isShadowed(int index) {
         if (relativeOffsets == null) return false;
         int cell = local(index), own = index / perCopy * 3;
-        boolean block = cell < structure.size;
-        if (block && (!overlap || own == 0)) return false;
-        // An explicit air cell can extend past the occupied bounds. Any copy's block wins over it.
-        long point = block ? structure.positionOf(cell) : structure.emptyCells[cell - structure.size];
+        boolean block = cell < structure.size && structure.blocks[cell] != Blocks.air;
+        if (block && !overlap) return false;
+        // A controller wins over a casing, and a casing wins over air even beyond another copy's occupied bounds.
+        long point = cell < structure.size ? structure.positionOf(cell) : structure.emptyCells[cell - structure.size];
+        if (block) {
+            if (point == 0) return false;
+            if (isController(x(index), y(index), z(index))) return true;
+            if (own == 0) return false;
+        }
         int a = ProjectorPlan.unpackA(point) + relativeOffsets[own],
             b = ProjectorPlan.unpackB(point) + relativeOffsets[own + 1],
             c = ProjectorPlan.unpackC(point) + relativeOffsets[own + 2];
@@ -118,12 +123,11 @@ public class ProjectorSite {
         for (int i = 0; i < end; i += 3) {
             if (i == own) continue;
             int da = a - relativeOffsets[i], db = b - relativeOffsets[i + 1], dc = c - relativeOffsets[i + 2];
-            if (da >= structure.minA && da <= structure.maxA
-                && db >= structure.minB
-                && db <= structure.maxB
-                && dc >= structure.minC
-                && dc <= structure.maxC
-                && structure.indexOf(da, db, dc) >= 0) return true;
+            if (!block && i < own && structure.expectsAir(da, db, dc)) return true;
+            if (da < structure.minA || da > structure.maxA || db < structure.minB || db > structure.maxB
+                || dc < structure.minC || dc > structure.maxC) continue;
+            int other = structure.indexOf(da, db, dc);
+            if (other >= 0 && (structure.blocks[other] != Blocks.air || !block && i < own)) return true;
         }
         return false;
     }
@@ -152,8 +156,11 @@ public class ProjectorSite {
 
     // Must not load chunks from disk just for this check, so missing ones count as unloaded.
     public byte compute(World world, int index) {
+        return isShadowed(index) ? CORRECT : inspect(world, index, false);
+    }
+
+    public byte inspect(World world, int index, boolean remember) {
         int x = x(index), y = y(index), z = z(index), cell = local(index);
-        if (isShadowed(index)) return CORRECT;
         if (y < 0 || y > 255
             || !world.getChunkProvider()
                 .chunkExists(x >> 4, z >> 4))
@@ -174,22 +181,37 @@ public class ProjectorSite {
             return matches(world, cell, block, meta, x, y, z) ? CORRECT : WRONG;
         }
         if (matches(world, cell, block, meta, x, y, z)) return facesWrong(world, index) ? WRONG : CORRECT;
-        return block.isAir(world, x, y, z) || block.isReplaceable(world, x, y, z) ? MISSING : WRONG;
+        if (!block.isAir(world, x, y, z) && !block.isReplaceable(world, x, y, z)) return WRONG;
+        if (remember) rememberObstruction(index, block, meta);
+        return MISSING;
     }
 
     // A placement may wait for a long animation. It must not break a later occupant of this cell.
     public void rememberObstruction(World world, int index) {
-        if (obstructions == null) obstructions = new Int2IntOpenHashMap();
-        obstructions.put(index, blockState(world, index));
+        int x = x(index), y = y(index), z = z(index);
+        rememberObstruction(index, world.getBlock(x, y, z), world.getBlockMetadata(x, y, z));
+    }
+
+    private void rememberObstruction(int index, Block block, int meta) {
+        // Pages avoid rehashing a dense replacement and leave unaffected areas unallocated.
+        if (obstructions == null) obstructions = new int[(total() + PAGE_SIZE - 1) >> PAGE_BITS][];
+        int page = index >> PAGE_BITS;
+        if (obstructions[page] == null) obstructions[page] = new int[PAGE_SIZE];
+        obstructions[page][index & (PAGE_SIZE - 1)] = 1 + blockState(block, meta);
     }
 
     public boolean canClear(World world, int index) {
-        return obstructions != null && obstructions.get(index) == blockState(world, index);
+        if (obstructions == null) return false;
+        int[] page = obstructions[index >> PAGE_BITS];
+        if (page == null) return false;
+        int expected = page[index & (PAGE_SIZE - 1)] - 1;
+        if (expected < 0) return false;
+        int x = x(index), y = y(index), z = z(index);
+        return expected == blockState(world.getBlock(x, y, z), world.getBlockMetadata(x, y, z));
     }
 
-    private int blockState(World world, int index) {
-        int x = x(index), y = y(index), z = z(index);
-        return Block.getIdFromBlock(world.getBlock(x, y, z)) << 16 | world.getBlockMetadata(x, y, z) & 0xFFFF;
+    private static int blockState(Block block, int meta) {
+        return Block.getIdFromBlock(block) << 16 | meta & 0xFFFF;
     }
 
     public boolean facesWrong(World world, int index) {

@@ -50,7 +50,6 @@ import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.NumberEntryWidget;
 import com.gtnllib.gui.widget.VerticalButtonBar;
 import com.science.gtnl.ScienceNotLeisure;
-import com.science.gtnl.client.structureanimation.StructureAnimations;
 import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.packet.ProjectorActionPacket;
 import com.science.gtnl.common.projector.ProjectorBuilder;
@@ -60,7 +59,6 @@ import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ConfigRegistry;
-import com.science.gtnl.config.MachineConfig;
 
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -95,7 +93,7 @@ public class ProjectorHud {
 
     private record PanelState(ProjectorPlan plan, ProjectorStructure structure, ExtendedFacing facing, int x, int y,
         int z, int location, int revision, boolean scanned, boolean shrunk, boolean build, boolean dismantle,
-        boolean undoArmed, boolean dismantleArmed, boolean toggle, int key) {
+        boolean undoArmed, boolean dismantleArmed, String task, boolean toggle, int key) {
 
         private static PanelState current() {
             ProjectorCheck check = ProjectorClient.CHECK;
@@ -114,6 +112,7 @@ public class ProjectorHud {
                 ProjectorBuildRequest.canDismantle(),
                 ProjectorBuildRequest.armed(ProjectorActionPacket.UNDO),
                 ProjectorBuildRequest.armed(ProjectorActionPacket.DISMANTLE),
+                ProjectorBuildRequest.taskStatus(),
                 ClientConfig.projector.toggleHud,
                 HOLD.getKeyCode());
         }
@@ -319,8 +318,14 @@ public class ProjectorHud {
                         IKey.dynamic(new CachedText(ProjectorHud::stateLabel))
                             .asWidget()
                             .textAlign(Alignment.CenterRight)
-                            .size(SMALL * 2, LINE)))
-            .child(
+                            .size(SMALL * 2, LINE)));
+        if (!interactive && ClientConfig.projector.compactHud) {
+            content.child(hintLine(ProjectorHud::nextStep, muted)).child(hintLine(ProjectorHud::keyHint, muted));
+            panel.child(content).child(new PanelShape().pos(0, 0).full());
+            place(panel);
+            return panel;
+        }
+        content.child(
                 row(LINE).child(label(LANG + "position", muted).size(AXIS + GAP + COORDINATE, LINE))
                     .child(
                         label(LANG + "stack_count", muted).textAlign(Alignment.Center)
@@ -357,15 +362,21 @@ public class ProjectorHud {
                     .child(action(ProjectorActionPacket.DISMANTLE, "dismantle"))
                     .child(action(ProjectorActionPacket.CANCEL, "cancel")));
         if (interactive) {
+            Flow snaps = row(BUTTON).setEnabledIf(w -> hasChunkSnap());
+            for (int i = 0; i < axes.length; i++) {
+                int axis = i;
+                snaps.child(new AE2Button(() -> axes[axis], () -> clearSnap(axis))
+                    .available(() -> snapped(axis))
+                    .addTooltipLine(StatCollector.translateToLocalFormatted(LANG + "snap_clear_axis", axes[axis]))
+                    .size(BUTTON, BUTTON));
+            }
+            snaps.child(new AE2Button(new CachedText(ProjectorHud::snapClearLabel), () -> clearSnap(-1))
+                .expanded().height(BUTTON));
             // As high as the two hint lines of the floating panel, so it stays in place when it takes the mouse.
             content.child(
                 new ParentWidget<>().widthRel(1f)
                     .height(2 * (LINE - 2) + GAP)
-                    .child(
-                        new AE2Button(new CachedText(ProjectorHud::snapClearLabel), ProjectorHud::clearSnap)
-                            .widthRel(1f)
-                            .height(BUTTON)
-                            .setEnabledIf(w -> hasChunkSnap()))
+                    .child(snaps)
                     .child(hintLine(ProjectorHud::nextStep, muted).setEnabledIf(w -> !hasChunkSnap())));
         } else {
             content.child(hintLine(ProjectorHud::nextStep, muted))
@@ -411,12 +422,13 @@ public class ProjectorHud {
         AE2Button button = new AE2Button(
             () -> StatCollector.translateToLocal(LANG + (ProjectorBuildRequest.armed(action) ? "confirm" : key)),
             () -> ProjectorBuildRequest.act(action));
-        if (action != ProjectorActionPacket.CANCEL) button.available(ProjectorBuildRequest::canDismantle);
-        return explained(
-            button,
-            LANG + key + ".tooltip",
-            action == ProjectorActionPacket.CANCEL ? () -> null : ProjectorHud::dismantleBlocked).expanded()
-                .height(BUTTON);
+        Supplier<String> blocked = switch (action) {
+            case ProjectorActionPacket.CANCEL -> ProjectorBuildRequest::cancelBlocked;
+            case ProjectorActionPacket.UNDO -> () -> ProjectorBuildRequest.commonBlocked(ProjectorClient.plan);
+            default -> () -> ProjectorBuildRequest.structureBlocked(ProjectorClient.plan, false);
+        };
+        button.available(() -> blocked.get() == null);
+        return explained(button, LANG + key + ".tooltip", blocked).expanded().height(BUTTON);
     }
 
     public static AE2Button explained(AE2Button button, String description, Supplier<String> blocked) {
@@ -430,34 +442,12 @@ public class ProjectorHud {
         return button;
     }
 
-    private static String commonBlocked(ProjectorPlan plan) {
-        if (!MachineConfig.projector.buildEnabled) return "disabled";
-        if (plan == null || !plan.isPlaced()) return "not_placed";
-        return StructureAnimations.ownActive() ? "running" : null;
-    }
-
     public static String buildBlocked() {
         return buildBlocked(ProjectorClient.plan);
     }
 
     public static String buildBlocked(ProjectorPlan plan) {
-        String common = commonBlocked(plan);
-        if (common != null || ProjectorBuildRequest.canBuild(plan)) return common;
-        if (isTooBig(plan)) return "too_big";
-        if (ProjectorStructures.isCutOff(plan)) return "limit";
-        ProjectorCheck check = ProjectorClient.CHECK;
-        if (!check.isActive() || !check.scanned) return "checking";
-        if (check.missing > 0 || check.wrong > 0) return "kept";
-        return check.unloaded > 0 ? "unloaded" : "complete";
-    }
-
-    private static boolean isTooBig(ProjectorPlan plan) {
-        ProjectorStructure structure = ProjectorStructures.get(plan.settings());
-        return structure != null && structure.isTooBig();
-    }
-
-    private static String dismantleBlocked() {
-        return commonBlocked(ProjectorClient.plan);
+        return ProjectorBuildRequest.blocked(plan);
     }
 
     private static Flow buttons(AE2Button first, AE2Button second) {
@@ -476,12 +466,13 @@ public class ProjectorHud {
     }
 
     private static Flow axisRow(int axis, String name) {
-        NumberEntryWidget position = entry()
+        NumberEntryWidget position = entry().rightClickReset(false)
             .bounds(axis == 1 ? 0 : -WORLD_EDGE, axis == 1 ? ProjectorPlan.MAX_Y : WORLD_EDGE)
-            .fineStep(() -> positionStep(axis))
+            .fineStep(() -> positionStep(axis, ProjectorClient.structure, ProjectorClient.facing))
             .follow(() -> coordinate(axis))
             .onChange(value -> move(axis, (int) value));
         NumberEntryWidget count = entry().arrows(false)
+            .resetValue(1)
             .bounds(-ProjectorPlan.MAX_STACK, ProjectorPlan.MAX_STACK)
             .follow(() -> stackCount(axis))
             .onChange(value -> setStack(axis, nextCount(axis, (int) value), stackGap(axis)));
@@ -505,10 +496,9 @@ public class ProjectorHud {
         return entry;
     }
 
-    private static long positionStep(int axis) {
-        ProjectorStructure structure = ProjectorClient.structure;
+    public static long positionStep(int axis, ProjectorStructure structure, ExtendedFacing facing) {
         if (GuiScreen.isCtrlKeyDown() && structure != null) {
-            int[] bounds = structure.worldBounds(ProjectorClient.facing);
+            int[] bounds = structure.worldBounds(facing);
             return bounds[axis + 3] - bounds[axis] + 1;
         }
         return GuiScreen.isShiftKeyDown() ? SHIFT_STEP : 1;
@@ -572,9 +562,15 @@ public class ProjectorHud {
         return StatCollector.translateToLocalFormatted(LANG + "snap_active", axes.toString());
     }
 
-    private static void clearSnap() {
+    private static boolean snapped(int axis) {
+        return ProjectorClient.plan != null && ProjectorClient.plan.chunkSnap[axis] != ProjectorPlan.ChunkSnap.OFF;
+    }
+
+    private static void clearSnap(int axis) {
         if (!editable() || !hasChunkSnap()) return;
-        ProjectorInput.edit(copy -> { for (int i = 0; i < 3; i++) copy.chunkSnap[i] = ProjectorPlan.ChunkSnap.OFF; });
+        ProjectorInput.edit(copy -> {
+            for (int i = 0; i < 3; i++) if (axis < 0 || axis == i) copy.chunkSnap[i] = ProjectorPlan.ChunkSnap.OFF;
+        });
     }
 
     public static void resetFloating() {
@@ -677,9 +673,7 @@ public class ProjectorHud {
                 copy.z = ProjectorClient.z;
                 copy.state = ProjectorPlan.State.LOCKED;
             }
-            if (axis == 0) copy.x = value;
-            else if (axis == 1) copy.y = ProjectorPlan.clampY(value);
-            else copy.z = value;
+            copy.setCoordinate(axis, value);
         });
     }
 
@@ -767,11 +761,17 @@ public class ProjectorHud {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan == null) return "";
         ProjectorCheck check = ProjectorClient.CHECK;
-        String step;
+        String task = ProjectorBuildRequest.taskStatus();
+        if (task != null) return StatCollector.translateToLocal(
+            LANG + "blocked." + (ProjectorBuildRequest.canCancel() ? task : "other_tool"));
+        if (ProjectorClient.tooHigh || ProjectorClient.tooLow)
+            return StatCollector.translateToLocal(LANG + "blocked.height");
         if (plan.state == ProjectorPlan.State.FOLLOW)
             return ProjectorInput.lockHint(LANG + "next.follow", ProjectorClient.location != 0);
-        else if (isTooBig(plan)) return StatCollector.translateToLocal(LANG + "blocked.too_big");
-        else if (!check.isActive() || !check.scanned) step = "checking";
+        String reason = ProjectorBuildRequest.structureBlocked(plan, true);
+        if (reason != null) return StatCollector.translateToLocal(LANG + "blocked." + reason);
+        String step;
+        if (!check.isActive() || !check.scanned) step = "checking";
         else if (check.missing == 0 && check.wrong == 0) step = check.unloaded > 0 ? "unloaded" : "complete";
         else if (!check.buildable()) step = "kept";
         else if (check.missing == 0) step = "blocked";
@@ -829,15 +829,18 @@ public class ProjectorHud {
             if (mouseButton != 0) return Result.IGNORE;
             ModularPanel panel = getPanel();
             float scale = hudScale(panel);
-            grabX = Math.round(getContext().getMouseX() * scale);
-            grabY = Math.round(getContext().getMouseY() * scale);
+            Area area = panel.getArea();
+            grabX = getContext().getAbsMouseX() - area.x
+                - Math.round((float) ClientConfig.projector.hudX * area.width * (1 - scale));
+            grabY = getContext().getAbsMouseY() - area.y
+                - Math.round((float) ClientConfig.projector.hudY * area.height * (1 - scale));
             dragging = true;
             return Result.SUCCESS;
         }
 
         @Override
         public void onMouseDrag(int mouseButton, long timeSinceClick) {
-            if (!dragging) return;
+            if (!dragging || mouseButton != 0) return;
             ModularPanel panel = getPanel();
             Area screen = panel.getScreen()
                 .getScreenArea();
@@ -855,7 +858,7 @@ public class ProjectorHud {
 
         @Override
         public boolean onMouseRelease(int mouseButton) {
-            if (!dragging) return false;
+            if (!dragging || mouseButton != 0) return false;
             dragging = false;
             saveConfig(false);
             return true;
@@ -869,6 +872,7 @@ public class ProjectorHud {
     public static class Interactive extends ModularScreen {
 
         private final ProjectorSettings settings;
+        private boolean waitForHold = ClientConfig.projector.toggleHud;
 
         public Interactive(String theme) {
             this(theme, new ProjectorSettings(INNER, () -> {
@@ -895,13 +899,17 @@ public class ProjectorHud {
             super.onUpdate();
             if (!getContext().isFocused()) ProjectorHistory.finishTyping();
             if (moved && !Mouse.isButtonDown(0)) saveConfig(false);
-            if (!shown() || !ClientConfig.projector.toggleHud && !held() && !getContext().isFocused()) close();
+            boolean pressed = held();
+            if (ClientConfig.projector.toggleHud) waitForHold = true;
+            else if (pressed) waitForHold = false;
+            if (!shown() || !waitForHold && !pressed && !getContext().isFocused()) close();
         }
 
         @Override
         public boolean onKeyPressed(char typedChar, int keyCode) {
-            if (!getContext().isFocused() && ProjectorInput.historyKey(keyCode)) {
-                ProjectorInput.restore(keyCode);
+            if (ProjectorInput.historyKey(keyCode)) {
+                if (getContext().isFocused()) super.onKeyPressed(typedChar, keyCode);
+                else ProjectorInput.restore(keyCode);
                 return true;
             }
             if (keyCode == Keyboard.KEY_ESCAPE) {

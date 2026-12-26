@@ -20,6 +20,7 @@ import net.minecraftforge.common.ForgeChunkManager.Ticket;
 import net.minecraftforge.common.ForgeChunkManager.Type;
 
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.projector.ProjectorBroadcast.Box;
 
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 
@@ -33,7 +34,9 @@ public class ProjectorChunks {
 
     private final LongArrayList chunks = new LongArrayList();
     private final List<Ticket> tickets = new ArrayList<>();
-    private int cursor, loading, waited, onLastTicket;
+    private Box area;
+    private int dimension, cursor, loading, waited, onLastTicket;
+    private boolean ticketLimit;
 
     public static void register() {
         ForgeChunkManager.setForcedChunkLoadingCallback(
@@ -42,6 +45,7 @@ public class ProjectorChunks {
     }
 
     public void add(int minX, int minZ, int maxX, int maxZ) {
+        area = new Box(minX, 0, minZ, maxX - minX + 1, 256, maxZ - minZ + 1);
         for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
             for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++)
                 chunks.add(ChunkCoordIntPair.chunkXZ2Int(chunkX, chunkZ));
@@ -50,8 +54,11 @@ public class ProjectorChunks {
 
     // Cold chunks generate synchronously. Use the slowest load in this slice to budget the next one.
     public boolean load(EntityPlayerMP owner, long deadline) {
-        ProjectorChunks before = HOLDING.put(owner.getUniqueID(), this);
-        if (before != null && before != this) RELEASING.addAll(before.tickets);
+        if (cursor == 0) {
+            dimension = owner.dimension;
+            ProjectorChunks before = HOLDING.put(owner.getUniqueID(), this);
+            if (before != null && before != this) RELEASING.addAll(before.tickets);
+        }
         WorldServer world = (WorldServer) owner.worldObj;
         ChunkProviderServer provider = world.theChunkProviderServer;
         int started = 0;
@@ -82,22 +89,27 @@ public class ProjectorChunks {
             Ticket last = tickets.get(tickets.size() - 1);
             if (last.getChunkListDepth() <= 0 || onLastTicket < last.getChunkListDepth()) return last;
         }
+        if (ticketLimit) return null;
         Ticket ticket = ForgeChunkManager.requestTicket(ScienceNotLeisure.instance, world, Type.NORMAL);
         if (ticket != null) {
             tickets.add(ticket);
             onLastTicket = 0;
-        }
+        } else ticketLimit = true;
         return ticket;
     }
 
     public static void tick() {
         if (!HOLDING.isEmpty()) HOLDING.entrySet()
             .removeIf(entry -> {
-                if (ProjectorServer.busy(entry.getKey()) || ProjectorLight.running() > 0) return false;
-                RELEASING.addAll(entry.getValue().tickets);
+                ProjectorChunks job = entry.getValue();
+                if (ProjectorServer.busy(entry.getKey()) || !ProjectorLight.settle(job.dimension, job.area)) return false;
+                RELEASING.addAll(job.tickets);
                 return true;
             });
+        if (RELEASING.isEmpty()) return;
+        long deadline = System.nanoTime() + 1_000_000L;
         for (int left = HOLDS_PER_TICK; left > 0 && !RELEASING.isEmpty(); left--) {
+            if (left < HOLDS_PER_TICK && System.nanoTime() >= deadline) break;
             Ticket ticket = RELEASING.peek();
             boolean loaded = DimensionManager.getWorld(ticket.world.provider.dimensionId) == ticket.world;
             if (loaded && releasing == null) releasing = ticket.getChunkList()

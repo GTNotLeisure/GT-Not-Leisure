@@ -10,7 +10,6 @@ import java.util.zip.Deflater;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.item.Item;
 import net.minecraft.util.Vec3;
 
 import com.science.gtnl.ScienceNotLeisure;
@@ -23,8 +22,8 @@ import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.bytes.ByteArrayList;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
 public class ProjectorBroadcast {
 
@@ -234,25 +233,21 @@ public class ProjectorBroadcast {
     }
 
     public static Kinds kindsOf(List<Cell> cells, Box box) {
-        Long2IntOpenHashMap palette = new Long2IntOpenHashMap();
+        Int2IntOpenHashMap palette = new Int2IntOpenHashMap();
         IntArrayList items = new IntArrayList(), damages = new IntArrayList();
         byte[] raw = new byte[box.sizeX() * box.sizeY() * box.sizeZ() * 2];
         for (Cell cell : cells) {
-            int item = Item.getIdFromItem(
-                cell.stack()
-                    .getItem()),
-                damage = cell.stack()
-                    .getItemDamage() & 0xFFFF;
-            int code = palette.computeIfAbsent(((long) item << 16) | damage, k -> {
-                items.add(item);
-                damages.add(damage);
-                return Math.min(items.size(), StructureAnimationStartPacket.MAX_KINDS);
-            });
+            int key = cell.material().key(), code = palette.get(key);
+            if (code == 0) {
+                if (items.size() >= StructureAnimationStartPacket.MAX_KINDS) return null;
+                items.add(key >>> 16);
+                damages.add(key & 0xFFFF);
+                palette.put(key, code = items.size());
+            }
             int index = box.index(cell.x(), cell.y(), cell.z()) * 2;
             raw[index] = (byte) (code >> 8);
             raw[index + 1] = (byte) code;
         }
-        if (items.size() > StructureAnimationStartPacket.MAX_KINDS) return null;
         Deflater deflater = new Deflater(Deflater.BEST_SPEED);
         try {
             deflater.setInput(raw);

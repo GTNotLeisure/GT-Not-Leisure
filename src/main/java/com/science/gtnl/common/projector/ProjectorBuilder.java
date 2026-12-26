@@ -32,7 +32,7 @@ public class ProjectorBuilder extends ProjectorSession {
         RELEASE_TICKS = 4, LEFT_CHUNKS_PER_TICK = 2, BUILT_TICKS = 5, LEDGER_TICKS = 200, DENIED_LIMIT = 256;
     public static final int PLACED = 0, EXISTING = 1, SHORT = 2, BLOCKED = 3, REFUSED = 4, FAILED = 5, OCCUPIED = 6,
         UNLOADED = 7, OBSTRUCTED = 8, OUTCOMES = 9;
-    public static final int CLEARED = -1;
+    public static final int CLEARED = -1, CONTENTS = -2;
     private static final List<Curtain> CURTAINS = new ArrayList<>();
     private static final List<Curtain> LEFT_OPEN = new ArrayList<>();
 

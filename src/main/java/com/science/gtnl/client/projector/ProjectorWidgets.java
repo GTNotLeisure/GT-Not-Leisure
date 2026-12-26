@@ -92,7 +92,7 @@ public class ProjectorWidgets {
     public static ListRow sameRow(ProjectorHatchPage hatches, String lang) {
         BooleanSupplier casing = () -> hatches.blockCell() || ProjectorHatchPage.CASING.equals(hatches.kind());
         return new ListRow(
-            () -> hatches.blockCell()
+            () -> casing.getAsBoolean() && hatches.choice() != null
                 ? StatCollector.translateToLocalFormatted(ProjectorGui.LANG + "group_cells", hatches.groupSize())
                 : StatCollector.translateToLocal(lang + (casing.getAsBoolean() ? "same_casing" : "same_kind")))
                 .checkbox(() -> casing.getAsBoolean() ? hatches.sameCasing() : hatches.sameKind(), () -> {

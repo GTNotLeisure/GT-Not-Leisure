@@ -10,6 +10,7 @@ import com.science.gtnl.compat.baubles.BaublesInventory;
 
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
+import appeng.api.config.PowerMultiplier;
 import appeng.api.config.SecurityPermissions;
 import appeng.api.features.IWirelessTermHandler;
 import appeng.api.networking.IGrid;
@@ -115,10 +116,20 @@ public class ProjectorNetwork {
             0);
         IGrid grid = host.getGrid();
         if (grid == null) return null;
-        if (!handler.hasPower(player, MIN_POWER, terminal)) return Connection.failed(NO_POWER);
+        if (host.extractAEPower(MIN_POWER, Actionable.SIMULATE, PowerMultiplier.CONFIG) < MIN_POWER)
+            return Connection.failed(NO_POWER);
         IGridNode node = host.getActionableNode();
         if (node == null || !node.isActive()) return Connection.failed(OFFLINE);
         return connect(player, host, grid, host, Long.parseLong(handler.getEncryptionKey(terminal)), permissions);
+    }
+
+    public static String terminalKey(ItemStack stack) {
+        if (!isTerminal(stack)) return null;
+        IWirelessTermHandler handler = AEApi.instance()
+            .registries()
+            .wireless()
+            .getWirelessTerminalHandler(stack);
+        return handler == null ? null : handler.getEncryptionKey(stack);
     }
 
     public static boolean isTerminal(ItemStack stack) {

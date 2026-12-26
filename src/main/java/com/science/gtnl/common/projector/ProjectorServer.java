@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -24,6 +25,7 @@ import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.gtnhlib.eventbus.Phase;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.item.items.MultiblockProjector;
+import com.science.gtnl.common.packet.ProjectorTaskPacket;
 import com.science.gtnl.common.wireless.WirelessCardInventory;
 import com.science.gtnl.common.wireless.WirelessCardInventory.CardSlot;
 import com.science.gtnl.config.MachineConfig;
@@ -31,7 +33,9 @@ import com.science.gtnl.config.MachineConfig;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerChangedDimensionEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerRespawnEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
 @EventBusSubscriber(phase = Phase.PRE)
@@ -49,6 +53,10 @@ public class ProjectorServer {
         QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), PLANS = new Cooldown(PLAN_COOLDOWN_TICKS),
         HIDDEN = new Cooldown(HIDDEN_COOLDOWN_TICKS);
     private static final Map<UUID, Map<ItemStack, NBTTagCompound>> LATE_PLANS = new HashMap<>();
+    private static final String TASK_TAG = "ProjectorTask";
+    private static final Map<UUID, Task> TASKS = new HashMap<>();
+
+    private record Task(byte state, long id) {}
 
     public static class Cooldown {
 
@@ -151,6 +159,7 @@ public class ProjectorServer {
         guarded(share -> ProjectorChunks.tick(), null);
         guarded(share -> ProjectorBuilder.openCurtains(), null);
         guarded(share -> ProjectorLight.send(), null);
+        if (!TASKS.isEmpty()) syncTasks();
         // Repay a long callback from subsequent spare time. Keep it separate from sustained background load.
         if (running > 0) {
             long elapsed = System.nanoTime() - tickStart;
@@ -183,8 +192,66 @@ public class ProjectorServer {
     }
 
     @SubscribeEvent
+    public static void loggedIn(PlayerLoggedInEvent event) {
+        if (event.player instanceof EntityPlayerMP player) TASKS.put(player.getUniqueID(), null);
+    }
+
+    public static void watchTask(UUID id) {
+        TASKS.putIfAbsent(id, null);
+    }
+
+    public static long taskId(ItemStack projector) {
+        return projector == null || !projector.hasTagCompound() ? 0 : projector.getTagCompound().getLong(TASK_TAG);
+    }
+
+    public static void startTask(EntityPlayerMP player, ItemStack projector, ItemStack snapshot) {
+        long id = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+        projector.getTagCompound().setLong(TASK_TAG, id);
+        snapshot.getTagCompound().setLong(TASK_TAG, id);
+        WirelessCardInventory.sync(player, projector);
+        watchTask(player.getUniqueID());
+    }
+
+    public static ItemStack workingTool(UUID owner) {
+        ProjectorSession session = ProjectorSession.of(owner);
+        return session != null ? session.projector : ProjectorPreparation.tool(owner);
+    }
+
+    public static void cancel(EntityPlayerMP player, int location, long task) {
+        UUID owner = player.getUniqueID();
+        ItemStack projector = projectorAt(player, location);
+        ItemStack running = workingTool(owner);
+        if (projector != null && taskId(projector) == task) {
+            if (running != null && taskId(running) == task && ProjectorBuilder.cancel(player)) return;
+            if (ProjectorOrders.taskId(owner) == task && ProjectorOrders.cancel(player, true)) return;
+        }
+        refuse(player, busy(owner) || ProjectorOrders.has(owner) ? "other_tool" : "nothing_running");
+    }
+
+    // Orders can outlive a session or a logout. Only look up a player when their state changes.
+    private static void syncTasks() {
+        TASKS.entrySet().removeIf(entry -> {
+            UUID id = entry.getKey();
+            ItemStack running = workingTool(id);
+            byte state = running != null ? ProjectorTaskPacket.RUNNING
+                : ProjectorOrders.has(id) ? ProjectorTaskPacket.ORDER : ProjectorTaskPacket.IDLE;
+            long task = running == null ? ProjectorOrders.taskId(id) : taskId(running);
+            Task previous = entry.getValue();
+            if (previous == null || previous.state() != state || previous.id() != task) {
+                EntityPlayerMP player = playerOf(id);
+                if (player == null) return true;
+                ScienceNotLeisure.network.sendTo(new ProjectorTaskPacket(state, task), player);
+                entry.setValue(new Task(state, task));
+            }
+            return state == ProjectorTaskPacket.IDLE;
+        });
+    }
+
+    @SubscribeEvent
     public static void loggedOut(PlayerLoggedOutEvent event) {
         if (!(event.player instanceof EntityPlayerMP player)) return;
+        TASKS.remove(player.getUniqueID());
+        ProjectorQuote.cancel(player.getUniqueID());
         ProjectorPreparation.cancel(player.getUniqueID());
         ProjectorSession.left(player);
         writePlans(player);
@@ -192,7 +259,19 @@ public class ProjectorServer {
 
     @SubscribeEvent
     public static void changedDimension(PlayerChangedDimensionEvent event) {
-        ProjectorSession.forgetViewer(event.player.getUniqueID());
+        if (event.player instanceof EntityPlayerMP player) refreshWorld(player);
+    }
+
+    @SubscribeEvent
+    public static void respawn(PlayerRespawnEvent event) {
+        if (event.player instanceof EntityPlayerMP player) refreshWorld(player);
+    }
+
+    private static void refreshWorld(EntityPlayerMP player) {
+        UUID owner = player.getUniqueID();
+        TASKS.put(owner, null);
+        ProjectorQuote.cancel(owner);
+        ProjectorSession.forgetViewer(owner);
     }
 
     // Must run before the last save, so what a job still holds is saved with its player or the world.
@@ -204,6 +283,7 @@ public class ProjectorServer {
         load = overrun = 0;
         slowTicks = turn = 0;
         LATE_PLANS.clear();
+        TASKS.clear();
         ProjectorPreparation.clear();
         ProjectorSession.clear();
         ProjectorLight.stopping();

@@ -12,6 +12,8 @@ import com.science.gtnl.common.projector.ProjectorArrangement.Cell;
 import com.science.gtnl.common.projector.ProjectorBroadcast.Box;
 import com.science.gtnl.config.MachineConfig;
 
+import it.unimi.dsi.fastutil.longs.LongArrays;
+
 public class ProjectorBatches {
 
     public static final int BUFFER_SIZE = 8192;
@@ -65,10 +67,11 @@ public class ProjectorBatches {
             long chunk = (long) column << 10 | (cell.z() >> 4) - minZ;
             keys[slot] = (chunk << 16 | cell.y() << 8 | (cell.z() & 15) << 4 | cell.x() & 15) << 28 | i;
         }
-        if (workers == 1) Arrays.sort(keys);
+        if (size < PARALLEL_THRESHOLD) Arrays.sort(keys);
+        else if (workers == 1) LongArrays.radixSort(keys);
         else IntStream.range(0, workers)
             .parallel()
-            .forEach(i -> Arrays.sort(keys, i == 0 ? 0 : ends[i - 1], ends[i]));
+            .forEach(i -> LongArrays.radixSort(keys, i == 0 ? 0 : ends[i - 1], ends[i]));
         return keys;
     }
 

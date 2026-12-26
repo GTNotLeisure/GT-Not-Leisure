@@ -10,6 +10,7 @@ import net.minecraft.block.BlockBeacon;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityBeacon;
@@ -20,6 +21,8 @@ import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.fluids.FluidTankInfo;
+import net.minecraftforge.fluids.IFluidHandler;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -106,6 +109,7 @@ public class ProjectorBlocks {
         if (denied != ProjectorBuilder.CLEARED) return denied;
         if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != meta
             || block.hasTileEntity(meta) && world.getTileEntity(x, y, z) != tile) return ProjectorBuilder.REFUSED;
+        if (tile != null && hasContents(tile)) return ProjectorBuilder.CONTENTS;
         // A controller may put blocks back while it goes.
         boolean capture = deferred != null && (tile == null || isMultiblock(tile));
         int first = world.capturedBlockSnapshots.size();
@@ -240,6 +244,24 @@ public class ProjectorBlocks {
 
     public static boolean isProtected(TileEntity tile) {
         return tile != null;
+    }
+
+    // Ignore ghost slots such as a GT bus circuit. Keep real inventories and tanks in the world.
+    private static boolean hasContents(TileEntity tile) {
+        if (tile instanceof IInventory inventory) {
+            for (int i = 0, size = inventory.getSizeInventory(); i < size; i++) {
+                if (tile instanceof IGregTechTileEntity base && base.getMetaTileEntity() != null
+                    && !base.getMetaTileEntity().isValidSlot(i)) continue;
+                ItemStack stack = inventory.getStackInSlot(i);
+                if (stack != null && stack.stackSize > 0) return true;
+            }
+        }
+        if (tile instanceof IFluidHandler handler) {
+            FluidTankInfo[] tanks = handler.getTankInfo(ForgeDirection.UNKNOWN);
+            if (tanks != null) for (FluidTankInfo tank : tanks)
+                if (tank != null && tank.fluid != null && tank.fluid.amount > 0) return true;
+        }
+        return false;
     }
 
     private static boolean isMultiblock(TileEntity tile) {

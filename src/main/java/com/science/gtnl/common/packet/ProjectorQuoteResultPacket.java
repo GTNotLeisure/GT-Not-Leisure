@@ -13,12 +13,14 @@ import io.netty.buffer.ByteBuf;
 public class ProjectorQuoteResultPacket extends ClientboundPacket {
 
     private int request;
+    private long reserved;
     private int[] kinds = new int[0], available = new int[0];
 
     public ProjectorQuoteResultPacket() {}
 
-    public ProjectorQuoteResultPacket(int request, int[] kinds, int[] available) {
+    public ProjectorQuoteResultPacket(int request, int[] kinds, int[] available, long reserved) {
         this.request = request;
+        this.reserved = reserved;
         this.kinds = kinds;
         this.available = available;
     }
@@ -26,6 +28,7 @@ public class ProjectorQuoteResultPacket extends ClientboundPacket {
     @Override
     protected void read(ByteBuf buf) {
         request = buf.readInt();
+        reserved = buf.readLong();
         int size = buf.readInt();
         if (size < 0 || size > ProjectorQuote.MAX_KINDS || size * 8 > buf.readableBytes())
             throw new IllegalArgumentException("Invalid projector quote result");
@@ -40,6 +43,7 @@ public class ProjectorQuoteResultPacket extends ClientboundPacket {
     @Override
     protected void write(ByteBuf buf) {
         buf.writeInt(request);
+        buf.writeLong(reserved);
         buf.writeInt(kinds.length);
         for (int i = 0; i < kinds.length; i++) {
             buf.writeInt(kinds[i]);
@@ -50,6 +54,6 @@ public class ProjectorQuoteResultPacket extends ClientboundPacket {
     @Override
     @SideOnly(Side.CLIENT)
     public void handleClient(Minecraft minecraft) {
-        runInWorld(minecraft, () -> ProjectorGui.quoted(request, kinds, available));
+        runInWorld(minecraft, () -> ProjectorGui.quoted(request, kinds, available, reserved));
     }
 }

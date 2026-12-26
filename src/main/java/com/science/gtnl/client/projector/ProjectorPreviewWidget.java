@@ -3,9 +3,11 @@ package com.science.gtnl.client.projector;
 import java.awt.Color;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Predicate;
@@ -89,10 +91,15 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private final Supplier<ProjectorStructure> source;
     private final FxBlockMesh mesh = new ProjectorMesh();
     private final FxSnapshot picture = new FxSnapshot();
-    private View pictured;
+    private final FloatBuffer savedView = FloatBuffer.allocate(16), savedProjection = FloatBuffer.allocate(16);
+    private final float[] rows = new float[8];
+    private final Predicate<FxBlockMesh.Section> inView = this::inView;
+    private float reachX, reachY;
+    private AE2Variant picturedTheme;
+    private int picturedWidth, picturedHeight;
     private long picturedAt;
     private int picturedChanges;
-    private boolean pictureTaken, frontFirst;
+    private boolean pictureTaken, frontFirst, visibleComplete;
     private final FloatBuffer modelview = BufferUtils.createFloatBuffer(16),
         projection = BufferUtils.createFloatBuffer(16), point = BufferUtils.createFloatBuffer(3),
         labelView = BufferUtils.createFloatBuffer(16);
@@ -129,8 +136,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private final int[] controller = new int[3], unsnapped = new int[3];
     private ChunkTarget target;
 
-    private record View(FloatBuffer modelview, FloatBuffer projection, int width, int height, AE2Variant variant) {}
-
     private record ChunkTarget(int[] bounds, int x, int y, int z, boolean placed, boolean ground, boolean pivot,
         int offsetX, int offsetY, int offsetZ, int reach, int playerX, int playerY, int playerZ, ChunkSnap snapX,
         ChunkSnap snapY, ChunkSnap snapZ) {}
@@ -149,7 +154,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     private int layer = ALL_LAYERS, restoredLayer = ALL_LAYERS, hovered = -1, edge;
+    private int focusedError;
     private int heldButtons, lastX, lastY, pressedCell = -1;
+    private int clickedCell = -1;
+    private long clickedAt;
+    private static Camera previousCamera;
+
+    private record Camera(int machine, ExtendedFacing facing, int[] bounds, float yaw, float pitch, float zoom,
+        float x, float y, float z) {}
     private boolean dragging;
     private final float[] dimensionX = new float[3], dimensionY = new float[3];
     private final float[] near = new float[3], far = new float[3];
@@ -203,6 +215,10 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void release() {
+        if (!chunks && structure != null && !structure.isEmpty()) {
+            previousCamera = new Camera(structure.settings.machine(), facing, bounds, targetYaw, targetPitch, zoom,
+                centerX, centerY, centerZ);
+        }
         heldButtons = 0;
         picture.close();
         pictureTaken = false;
@@ -218,11 +234,19 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void stepLayer(int step) {
-        if (structure == null || structure.isEmpty() || !canSlice()) return;
+        if (chunks || structure == null || structure.isEmpty() || !canSlice()) return;
         int count = layerCount();
         if (layer == ALL_LAYERS) layer = step > 0 ? 1 : count;
         else layer += step;
         if (layer < 1 || layer > count) layer = ALL_LAYERS;
+        applyLayer();
+    }
+
+    public void showLayer(int value) {
+        if (structure == null || structure.isEmpty() || !canSlice() || chunks) return;
+        int next = value <= 0 ? ALL_LAYERS : Math.min(value, layerCount());
+        if (next == layer) return;
+        layer = next;
         applyLayer();
     }
 
@@ -290,7 +314,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         if (wanted != facing) {
             orient(wanted);
             showAllLayers();
-        }
+        } else if (layer != ALL_LAYERS) applyLayer();
         updateFrame();
         recenter();
         zoom = fittedZoom();
@@ -323,6 +347,20 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         pitch = targetPitch = ISOMETRIC_PITCH;
         lastFrame = System.nanoTime();
         zoom = fittedZoom();
+    }
+
+    private void initialCamera() {
+        resetCamera();
+        Camera camera = previousCamera;
+        previousCamera = null;
+        if (camera == null || chunks || camera.machine != structure.settings.machine() || camera.facing != facing
+            || !Arrays.equals(camera.bounds, bounds)) return;
+        yaw = targetYaw = camera.yaw;
+        pitch = targetPitch = camera.pitch;
+        zoom = camera.zoom;
+        centerX = camera.x;
+        centerY = camera.y;
+        centerZ = camera.z;
     }
 
     private float frontYaw() {
@@ -388,7 +426,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             layer = ALL_LAYERS;
             return;
         }
-        if (layer == ALL_LAYERS) {
+        if (chunks || layer == ALL_LAYERS) {
             mesh.showBox(null);
             return;
         }
@@ -490,10 +528,13 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             released = false;
             boolean sameMachine = structure != null && next != null
                 && structure.settings.machine() == next.settings.machine();
+            int[] previousBounds = bounds;
             float fitted = sameMachine ? fittedZoom() : 0;
             structure = next;
-            hovered = -1;
+            focusedError = 0;
+            pressedCell = hovered = -1;
             if (!sameMachine) {
+                clickedCell = -1;
                 layer = ALL_LAYERS;
                 slots.release();
             }
@@ -507,11 +548,13 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                     updateFrame();
                 } else if (sameMachine) {
                     updateFrame();
-                    recenter();
-                    // A machine that grows keeps its size on screen.
-                    zoom = chunks ? fittedZoom() : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * fittedZoom() / fitted));
+                    if (chunks || !Arrays.equals(previousBounds, bounds)) {
+                        recenter();
+                        zoom = chunks ? fittedZoom()
+                            : Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * fittedZoom() / fitted));
+                    }
                 } else {
-                    resetCamera();
+                    initialCamera();
                     layer = restoredLayer;
                     restoredLayer = ALL_LAYERS;
                 }
@@ -533,10 +576,10 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             rebuilt = true;
         }
         frontFirst |= rebuilt;
-        render(context, mesh.compile(rebuilt ? 0 : COMPILE_NANOS));
+        render(context);
     }
 
-    private void render(ModularGuiContext context, boolean complete) {
+    private void render(ModularGuiContext context) {
         Minecraft mc = Minecraft.getMinecraft();
         long now = System.nanoTime();
         double dt = Math.min(0.1, (now - lastFrame) * 1e-9);
@@ -598,7 +641,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             mc.getTextureManager()
                 .bindTexture(TextureMap.locationBlocksTexture);
             if (controls.moving()) pictureTaken = false;
-            else drawBlocks(context, complete);
+            else drawBlocks(context);
             hovered = !chunks && isHovering() ? pick(context) : -1;
             if (!chunks) drawMarkers();
             if (!controls.moving() && ClientConfig.projector.controllerHighlight) drawController();
@@ -620,13 +663,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 if (guides != Guides.OFF) drawDimensions();
             }
             LayerStart start = ClientConfig.projector.layerStart;
-            boolean sliced = layer != ALL_LAYERS;
+            boolean sliced = !chunks && layer != ALL_LAYERS;
             ProjectorRenderer.drawErrors(
                 structure,
                 facing,
                 SINGLE_COPY,
                 sliced ? start.axis : -1,
-                sliced ? layerCoordinate(start) : 0);
+                sliced ? layerCoordinate(start) : 0,
+                focusedError);
             GL11.glDepthMask(true);
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
         } finally {
@@ -639,52 +683,59 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
     }
 
-    private void drawBlocks(ModularGuiContext context, boolean complete) {
-        if (frontFirst) mesh.compileFromFront(modelview);
-        frontFirst = false;
-        int width = viewport.get(2), height = viewport.get(3), changes = mesh.changes();
-        View view = new View(modelview, projection, width, height, AE2Theme.active(context));
-        boolean still = view.equals(pictured);
+    private void drawBlocks(ModularGuiContext context) {
+        int width = viewport.get(2), height = viewport.get(3);
+        AE2Variant theme = AE2Theme.active(context);
+        boolean still = !frontFirst && width == picturedWidth && height == picturedHeight && theme == picturedTheme
+            && savedView.equals(modelview) && savedProjection.equals(projection);
+        if (!still) {
+            picturedWidth = width;
+            picturedHeight = height;
+            picturedTheme = theme;
+            for (int i = 0; i < 16; i++) {
+                savedView.put(i, modelview.get(i));
+                savedProjection.put(i, projection.get(i));
+            }
+            updateFrustum();
+            if (frontFirst) mesh.compileFromFront(modelview);
+            frontFirst = false;
+        }
+        if (!still || !visibleComplete || mesh.changes() != picturedChanges) {
+            long left = Math.max(0, COMPILE_NANOS - (System.nanoTime() - lastFrame));
+            visibleComplete = mesh.compileVisible(left, inView);
+        }
+        int changes = mesh.changes();
         long now = System.nanoTime(),
-            shownFor = PICTURE_NANOS + (complete ? structure.size * PICTURE_NANOS_PER_BLOCK : 0);
-        if (still && pictureTaken
-            && now - picturedAt < shownFor
-            && !(complete && changes != picturedChanges)
-            && picture.draw()) return;
+            shownFor = PICTURE_NANOS + (visibleComplete ? structure.size * PICTURE_NANOS_PER_BLOCK : 0);
+        if (still && pictureTaken && now - picturedAt < shownFor
+            && !(visibleComplete && changes != picturedChanges) && picture.draw()) return;
         GL11.glPushMatrix();
         GL11.glTranslatef(-structure.originX, -structure.originY, -structure.originZ);
-        mesh.draw(sectionsInView());
+        mesh.drawSorted(inView);
         GL11.glPopMatrix();
         // A turning camera needs no picture, the next frame is different anyway.
         pictureTaken = still && picture.take(viewport.get(0), viewport.get(1), width, height);
         picturedAt = now;
         picturedChanges = changes;
-        if (!still) pictured = new View(copyOf(modelview), copyOf(projection), width, height, view.variant);
     }
 
-    private static FloatBuffer copyOf(FloatBuffer matrix) {
-        float[] values = new float[16];
-        matrix.duplicate()
-            .get(values);
-        return FloatBuffer.wrap(values);
-    }
-
-    private Predicate<FxBlockMesh.Section> sectionsInView() {
+    private void updateFrustum() {
         // The camera looks along parallel lines, so its matrices only turn, move and scale.
-        float[] row = new float[8];
+        float[] row = rows;
         for (int axis = 0; axis < 2; axis++) {
             float scale = projection.get(axis * 5);
             for (int column = 0; column < 4; column++)
                 row[axis * 4 + column] = scale * modelview.get(column * 4 + axis);
         }
-        float reachX = SECTION_REACH * (Math.abs(row[0]) + Math.abs(row[1]) + Math.abs(row[2])),
-            reachY = SECTION_REACH * (Math.abs(row[4]) + Math.abs(row[5]) + Math.abs(row[6]));
-        return section -> {
-            float x = section.x - structure.originX + 8, y = section.y - structure.originY + 8,
-                z = section.z - structure.originZ + 8;
-            return Math.abs(row[0] * x + row[1] * y + row[2] * z + row[3]) <= 1 + reachX
-                && Math.abs(row[4] * x + row[5] * y + row[6] * z + row[7]) <= 1 + reachY;
-        };
+        reachX = SECTION_REACH * (Math.abs(row[0]) + Math.abs(row[1]) + Math.abs(row[2]));
+        reachY = SECTION_REACH * (Math.abs(row[4]) + Math.abs(row[5]) + Math.abs(row[6]));
+    }
+
+    private boolean inView(FxBlockMesh.Section section) {
+        float x = section.x - structure.originX + 8, y = section.y - structure.originY + 8,
+            z = section.z - structure.originZ + 8;
+        return Math.abs(rows[0] * x + rows[1] * y + rows[2] * z + rows[3]) <= 1 + reachX
+            && Math.abs(rows[4] * x + rows[5] * y + rows[6] * z + rows[7]) <= 1 + reachY;
     }
 
     private static float approach(float current, float target, float blend) {
@@ -785,12 +836,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             plan.z = controller[2];
             plan.state = ProjectorPlan.State.LOCKED;
         }
-        plan.chunkSnap[axis] = ChunkSnap.OFF;
-        switch (axis) {
-            case 0 -> plan.x = value;
-            case 1 -> plan.y = ProjectorPlan.clampY(value);
-            case 2 -> plan.z = value;
-        }
+        plan.setCoordinate(axis, value);
         onUpdateFrame();
         return true;
     }
@@ -1070,11 +1116,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         markersMerged = merge;
         FxBlockView view = layerView();
         ProjectorStructure shape = structure;
-        slots.request(shape.slotCells(), () -> buildMarkers(shape, settings, view, merge));
+        slots.request(shape.slotCells(), stale -> buildMarkers(shape, settings, view, merge, stale));
     }
 
     private static Int2ObjectMap<float[]> buildMarkers(ProjectorStructure structure, ProjectorPlan.Settings settings,
-        FxBlockView view, boolean merge) {
+        FxBlockView view, boolean merge, BooleanSupplier stale) {
         Int2ObjectLinkedOpenHashMap<LongOpenHashSet> groups = new Int2ObjectLinkedOpenHashMap<>();
         LongOpenHashSet changed = new LongOpenHashSet();
         boolean pending = !structure.settings.equals(settings);
@@ -1086,6 +1132,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
         boolean hasHatches = !settings.hatches().isEmpty();
         for (int i = 0; i < structure.slotCells(); i++) {
+            if ((i & 4095) == 0 && stale.getAsBoolean()) return null;
             int cell = structure.slotCell(i);
             if (!view.isShown(cell)) continue;
             HatchSlot slot = structure.slotAt(cell);
@@ -1108,9 +1155,12 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
         groups.put(OVERRIDDEN, changed);
         Int2ObjectMap<float[]> lines = new Int2ObjectLinkedOpenHashMap<>();
-        for (var group : groups.int2ObjectEntrySet()) lines.put(
-            group.getIntKey(),
-            merge ? FxVoxelOutline.mergedLines(group.getValue()) : FxVoxelOutline.boxLines(group.getValue()));
+        for (var group : groups.int2ObjectEntrySet()) {
+            if (stale.getAsBoolean()) return null;
+            lines.put(
+                group.getIntKey(),
+                merge ? FxVoxelOutline.mergedLines(group.getValue()) : FxVoxelOutline.boxLines(group.getValue()));
+        }
         return lines;
     }
 
@@ -1125,12 +1175,15 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             return;
         }
         FxBlockView view = layerView();
-        focus.request(material.count(), () -> buildFocus(shape, view, material));
+        focus.request(material.count(), stale -> buildFocus(shape, view, material, stale));
     }
 
-    private static Int2ObjectMap<float[]> buildFocus(ProjectorStructure shape, FxBlockView view, Material material) {
-        LongOpenHashSet cells = new LongOpenHashSet(material.count());
+    private static Int2ObjectMap<float[]> buildFocus(ProjectorStructure shape, FxBlockView view, Material material,
+        BooleanSupplier stale) {
+        int initial = view.box == null ? material.count() : Math.min(MANY_MARKERS, material.count());
+        LongOpenHashSet cells = new LongOpenHashSet(initial);
         for (int i = 0; i < material.count(); i++) {
+            if ((i & 4095) == 0 && stale.getAsBoolean()) return null;
             int cell = material.cells()
                 .getInt(i);
             if (view.isShown(cell)) cells.add(outlineKey(shape, cell));
@@ -1143,10 +1196,14 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         private int id;
         private CompletableFuture<Int2ObjectMap<float[]>> pending;
 
-        private void request(int cells, Supplier<Int2ObjectMap<float[]>> build) {
+        private volatile int revision;
+
+        private void request(int cells, Function<BooleanSupplier, Int2ObjectMap<float[]>> build) {
+            int requested = ++revision;
             if (pending != null) pending.cancel(false);
-            pending = CompletableFuture
-                .supplyAsync(build, cells > MANY_MARKERS ? ForkJoinPool.commonPool() : Runnable::run);
+            pending = CompletableFuture.supplyAsync(
+                () -> build.apply(() -> requested != revision),
+                cells > MANY_MARKERS ? ForkJoinPool.commonPool() : Runnable::run);
         }
 
         private void compile(Int2ObjectMap<float[]> lines) {
@@ -1167,6 +1224,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
 
         private void release() {
+            revision++;
             if (pending != null) pending.cancel(false);
             pending = null;
             if (id != 0) GL11.glDeleteLists(id, 1);
@@ -1343,14 +1401,52 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
         if ((heldButtons & (chunks ? MIDDLE : RIGHT | MIDDLE)) != 0) {
             float step = 2 * zoom / (scale * Math.max(1, getArea().height - 2 * edge));
-            double yawRadians = Math.toRadians(yaw), pitchRadians = Math.toRadians(pitch);
-            double sinYaw = Math.sin(yawRadians), cosYaw = Math.cos(yawRadians), sinPitch = Math.sin(pitchRadians);
-            centerX += (float) ((-sinYaw * dx - sinPitch * cosYaw * dy) * step);
-            centerY += (float) (Math.cos(pitchRadians) * dy * step);
-            centerZ += (float) ((cosYaw * dx - sinPitch * sinYaw * dy) * step);
+            pan(dx * step, dy * step);
         }
         lastX = mouseX;
         lastY = mouseY;
+    }
+
+    private void pan(float dx, float dy) {
+        double yawRadians = Math.toRadians(yaw), pitchRadians = Math.toRadians(pitch);
+        double sinYaw = Math.sin(yawRadians), cosYaw = Math.cos(yawRadians), sinPitch = Math.sin(pitchRadians);
+        centerX += (float) (-sinYaw * dx - sinPitch * cosYaw * dy);
+        centerY += (float) (Math.cos(pitchRadians) * dy);
+        centerZ += (float) (cosYaw * dx - sinPitch * sinYaw * dy);
+    }
+
+    public void focusCell(int cell) {
+        if (chunks || structure == null || structure != source.get() || !canSlice()
+            || cell < 0 || cell >= structure.size) return;
+        ensureCellVisible(cell);
+        int x = relativeX(cell), y = relativeY(cell), z = relativeZ(cell);
+        centerX = 0.5f + rotation[0] * x + rotation[3] * y + rotation[6] * z;
+        centerY = 0.5f + rotation[1] * x + rotation[4] * y + rotation[7] * z;
+        centerZ = 0.5f + rotation[2] * x + rotation[5] * y + rotation[8] * z;
+        zoom = Math.min(zoom, 5f);
+    }
+
+    public void focusError(long position) {
+        if (structure == null || structure != source.get() || !canSlice()) return;
+        if (chunks) toggleChunks();
+        long[] errors = structure.errorPositions;
+        for (int i = 0; i < errors.length; i++) if (errors[i] == position) {
+            focusedError = i;
+            break;
+        }
+        int[] point = { ProjectorPlan.unpackA(position), ProjectorPlan.unpackB(position), ProjectorPlan.unpackC(position) };
+        int[] offset = new int[3];
+        facing.getWorldOffset(point, offset);
+        if (layer != ALL_LAYERS) {
+            LayerStart start = ClientConfig.projector.layerStart;
+            int axis = start.axis;
+            if (offset[axis] < bounds[axis] || offset[axis] > bounds[axis + 3]) showAllLayers();
+            else showLayer(start.fromMax ? bounds[axis + 3] - offset[axis] + 1 : offset[axis] - bounds[axis] + 1);
+        }
+        centerX = offset[0] + 0.5f;
+        centerY = offset[1] + 0.5f;
+        centerZ = offset[2] + 0.5f;
+        zoom = Math.min(zoom, 5f);
     }
 
     private void moveBox() {
@@ -1369,8 +1465,17 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         drag();
         heldButtons &= ~(1 << mouseButton);
         if (mouseButton == 0) finishMove();
-        if (!chunks && mouseButton == 0 && !dragging && pressedCell >= 0 && structure == source.get() && isHovering())
+        if (!chunks && mouseButton == 0 && !dragging && pressedCell >= 0 && structure == source.get() && isHovering()) {
+            long now = Minecraft.getSystemTime();
+            if (pressedCell == clickedCell && now - clickedAt <= 300) {
+                focusCell(pressedCell);
+                clickedCell = -1;
+            } else {
+                clickedCell = pressedCell;
+                clickedAt = now;
+            }
             onSelect.accept(pressedCell);
+        } else clickedCell = -1;
         return true;
     }
 
@@ -1378,8 +1483,12 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     public boolean onMouseScroll(UpOrDown scrollDirection, int amount) {
         if (controls.moving()) return true;
         if (heldButtons != 0) dragging = true;
+        float previous = zoom;
         zoom = Math
             .max(MIN_ZOOM, Math.min(MAX_ZOOM, scrollDirection.modifier > 0 ? zoom / ZOOM_STEP : zoom * ZOOM_STEP));
+        float step = 2 * (zoom - previous) / Math.max(1, getArea().height - 2 * edge);
+        pan((getContext().getMouseX() + 0.5f - getArea().width / 2f) * step,
+            (getContext().getMouseY() + 0.5f - getArea().height / 2f) * step);
         return true;
     }
 }

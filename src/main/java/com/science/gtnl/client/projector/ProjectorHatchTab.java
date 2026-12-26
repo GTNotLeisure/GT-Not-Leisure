@@ -8,9 +8,11 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.overlay;
 import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
@@ -26,6 +28,7 @@ import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.gtnllib.gui.layout.CollapsingColumn;
 import com.gtnllib.gui.theme.ae2.AE2Draw;
 import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.CycleDropdown;
@@ -45,6 +48,8 @@ public class ProjectorHatchTab {
     private static final int HEADER_HEIGHT = 26, CARD_HEIGHT = HEADER_HEIGHT + 5 * ROW + 2, NAME_Y = 9, TEXT_INSET = 17,
         ICON_WIDTH = 19, NEVER = -1, CLEAR_WIDTH = 44, HINT_Y = 25, HINT_LINE = 12, HINT_INSET = 4, KIND_MARGIN = 36;
 
+    private final String searchHint = StatCollector.translateToLocal(LANG + "search_blocks"),
+        noResults = StatCollector.translateToLocal(LANG + "no_matches");
     private final ProjectorGui gui;
     private final ProjectorHatchPage hatches;
     private final IconRowList hatchList = new IconRowList(this::shownRows).reuseRows();
@@ -66,8 +71,7 @@ public class ProjectorHatchTab {
             casings = () -> casing.getAsBoolean() && hatches.casings()
                 .size() > 1,
             any = () -> editable.getAsBoolean() || block.getAsBoolean();
-        Flow card = column().size(cardWidth, CARD_HEIGHT)
-            .collapseDisabledChild()
+        Flow card = new CollapsingColumn().size(cardWidth, CARD_HEIGHT)
             .padding(0, 0, 1, 1)
             .background(gui.fullWell())
             .child(new SpotHeader(cardWidth))
@@ -127,30 +131,29 @@ public class ProjectorHatchTab {
             .child(hatchList.size(width, height - CARD_HEIGHT - 4));
     }
 
-    private <T> CycleDropdown<T> live(CycleDropdown<T> dropdown, Supplier<List<T>> choices) {
+    private <T> CycleDropdown<T> options(CycleDropdown<T> dropdown, Supplier<List<T>> choices) {
         int[] shown = { NEVER };
-        dropdown.menuWidth(MENU_WIDTH)
+        return dropdown.menuWidth(MENU_WIDTH)
             .onUpdateListener(widget -> {
                 int version = hatches.version();
                 if (shown[0] == version) return;
                 shown[0] = version;
                 widget.choices(choices.get());
             }, true);
-        return dropdown;
+    }
+
+    private CycleDropdown<String> blockMenu(String name, Supplier<String> get, Consumer<String> choose,
+        Supplier<List<String>> keys) {
+        return options(ProjectorWidgets.dropdown(name, String.class, get, choose, this::blockOption), keys)
+            .searchAsync(searchHint, noResults, hatches::searchBlocks);
     }
 
     private CycleDropdown<String> casingDropdown() {
-        return live(
-            ProjectorWidgets
-                .dropdown("casing", String.class, hatches::casingKey, hatches::chooseCasing, this::blockOption),
-            hatches::casingKeys);
+        return blockMenu("casing", hatches::casingKey, hatches::chooseCasing, hatches::casingKeys);
     }
 
     private CycleDropdown<String> blockDropdown() {
-        return live(
-            ProjectorWidgets
-                .dropdown("block", String.class, hatches::blockKey, hatches::chooseBlock, this::blockOption),
-            hatches::blockKeys);
+        return blockMenu("block", hatches::blockKey, hatches::chooseBlock, hatches::blockKeys);
     }
 
     private IWidget blockOption(String key) {
@@ -161,28 +164,25 @@ public class ProjectorHatchTab {
         return CycleDropdown.iconOption(stack, stack == null ? key : ProjectorChannels.name(stack));
     }
 
-    private CycleDropdown<Object> kindDropdown() {
-        return live(
-            ProjectorWidgets.dropdown(
-                "kind",
-                Object.class,
-                hatches::kind,
-                hatches::chooseKind,
-                kind -> CycleDropdown.iconOption(hatches.kindIcon(kind), hatches.kindName(kind))),
-            hatches::kinds);
+    private CycleDropdown<Integer> kindDropdown() {
+        return options(
+            ProjectorWidgets.dropdown("kind", Integer.class, hatches::kindId, hatches::chooseKind,
+                id -> id == null ? CycleDropdown.iconOption(null, "")
+                    : CycleDropdown.iconOption(hatches.hatchIcon(id), hatches.kindName(id))),
+            hatches::kindIds).searchAsync(searchHint, noResults, hatches::searchKinds);
     }
 
     private CycleDropdown<Integer> variantDropdown() {
-        return live(
-            ProjectorWidgets.dropdown(
-                "variant",
-                Integer.class,
-                hatches::variant,
-                hatches::chooseVariant,
-                first -> CycleDropdown.iconOption(
-                    first == null ? null : hatches.variantIcon(first),
-                    first == null ? "" : hatches.variantLabel(first))),
-            hatches::variants);
+        CycleDropdown<Integer> dropdown = ProjectorWidgets.dropdown("variant", Integer.class, hatches::variant,
+            hatches::chooseVariant, this::variantOption);
+        dropdown.optionToWidget((id, selected) -> selected || id == null ? variantOption(id)
+            : CycleDropdown.iconOption(hatches.hatchIcon(id), hatches.variantOption(id)));
+        return options(dropdown, hatches::variants).searchAsync(searchHint, noResults, hatches::searchModels);
+    }
+
+    private IWidget variantOption(Integer id) {
+        return id == null ? CycleDropdown.iconOption(null, "")
+            : CycleDropdown.iconOption(hatches.hatchIcon(id), hatches.variantLabel(id));
     }
 
     private List<Row> shownRows() {
@@ -207,20 +207,24 @@ public class ProjectorHatchTab {
 
     private class PickHint extends Widget<PickHint> {
 
+        private final List<String> lines = new ArrayList<>();
+
         private PickHint(int width) {
             size(width, CARD_HEIGHT - HEADER_HEIGHT - 2);
+            FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+            for (int part = 0; part < 2; part++) {
+                String text = StatCollector.translateToLocal(LANG + "pick_hint." + part);
+                lines.addAll(font.listFormattedStringToWidth(text, width - 2 * HINT_INSET));
+            }
         }
 
         @Override
         public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
             FontRenderer font = Minecraft.getMinecraft().fontRenderer;
             int width = getArea().width, y = HINT_Y;
-            for (int part = 0; part < 2; part++) {
-                String text = StatCollector.translateToLocal(LANG + "pick_hint." + part);
-                for (String line : font.listFormattedStringToWidth(text, width - 2 * HINT_INSET)) {
-                    AE2Draw.text(line, (width - font.getStringWidth(line)) / 2, y, gui.muted, false);
-                    y += HINT_LINE;
-                }
+            for (String line : lines) {
+                AE2Draw.text(line, (width - font.getStringWidth(line)) / 2, y, gui.muted, false);
+                y += HINT_LINE;
             }
         }
     }

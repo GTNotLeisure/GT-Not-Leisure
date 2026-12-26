@@ -11,13 +11,15 @@ import io.netty.buffer.ByteBuf;
 public class ProjectorQuotePacket extends ServerboundPacket {
 
     private int request;
+    private long reserved;
     private int location;
     private int[] items = new int[0], damages = new int[0], counts = new int[0];
 
     public ProjectorQuotePacket() {}
 
-    public ProjectorQuotePacket(int request, int location, int[] items, int[] damages, int[] counts) {
+    public ProjectorQuotePacket(int request, int location, int[] items, int[] damages, int[] counts, long reserved) {
         this.request = request;
+        this.reserved = reserved;
         this.location = location;
         this.items = items;
         this.damages = damages;
@@ -27,6 +29,7 @@ public class ProjectorQuotePacket extends ServerboundPacket {
     @Override
     protected void read(ByteBuf buf) {
         request = buf.readInt();
+        reserved = buf.readLong();
         location = buf.readInt();
         int size = buf.readInt();
         if (size < 0 || size > ProjectorQuote.MAX_KINDS || size * 12 > buf.readableBytes())
@@ -44,6 +47,7 @@ public class ProjectorQuotePacket extends ServerboundPacket {
     @Override
     protected void write(ByteBuf buf) {
         buf.writeInt(request);
+        buf.writeLong(reserved);
         buf.writeInt(location);
         buf.writeInt(items.length);
         for (int i = 0; i < items.length; i++) {
@@ -56,6 +60,6 @@ public class ProjectorQuotePacket extends ServerboundPacket {
     @Override
     public void handleServer(EntityPlayerMP player) {
         ServerThreadUtil
-            .addScheduledTask(() -> ProjectorQuote.answer(player, request, location, items, damages, counts));
+            .addScheduledTask(() -> ProjectorQuote.answer(player, request, location, items, damages, counts, reserved));
     }
 }

@@ -303,7 +303,9 @@ public class ProjectorLight {
 
     // The clients never learn of changed light by themselves.
     public static void send() {
+        if (WORLDS.isEmpty()) return;
         int left = SENT_PER_TICK;
+        long deadline = System.nanoTime() + 2_000_000L;
         for (Map.Entry<Integer, ProjectorLight> entry : WORLDS.entrySet()) {
             WorldServer world = DimensionManager.getWorld(entry.getKey());
             if (world == null) continue;
@@ -314,7 +316,10 @@ public class ProjectorLight {
                 int x = (int) chunk.getLongKey(), z = (int) (chunk.getLongKey() >> 32), sections = chunk.getIntValue();
                 if (ProjectorSession.covers(entry.getKey(), x, z)) continue;
                 chunks.remove();
-                if (send(world, x, z, sections)) left--;
+                if (send(world, x, z, sections)) {
+                    left--;
+                    if (System.nanoTime() >= deadline) return;
+                }
             }
         }
     }

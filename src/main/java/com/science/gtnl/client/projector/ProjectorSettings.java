@@ -75,6 +75,15 @@ public class ProjectorSettings extends Flow {
             () -> ClientConfig.projector.toggleHud = !ClientConfig.projector.toggleHud);
         toggleRow(
             width,
+            "gtnl.gui.config.client.projector_compact_hud",
+            "gtnl.gui.config.client.projector_compact_hud.tooltip",
+            () -> ClientConfig.projector.compactHud,
+            () -> {
+                ClientConfig.projector.compactHud = !ClientConfig.projector.compactHud;
+                ProjectorHud.resetFloating();
+            });
+        toggleRow(
+            width,
             "gtnl.gui.config.client.projector_controller_highlight",
             ProjectorGui.LANG + "controller_highlight_hint",
             () -> ClientConfig.projector.controllerHighlight,

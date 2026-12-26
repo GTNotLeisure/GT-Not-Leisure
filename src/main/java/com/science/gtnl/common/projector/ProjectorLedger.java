@@ -1,6 +1,7 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -121,6 +122,33 @@ public class ProjectorLedger extends WorldSavedData {
                 codeOf.put(kind, code);
             }
             return code;
+        }
+
+        /** Shares identical observations across the survey without retaining a Kind object per block. */
+        public Kind intern(Kind kind) {
+            return kinds.get(codeFor(kind));
+        }
+
+        /** Compacts a private, unfinished survey in place. Never mutate the live ledger during a removal. */
+        public void discard(BitSet processed) {
+            int end = size(), kept = 0;
+            long[] cells = positions.elements();
+            int[] palette = codes.elements();
+            for (int first = processed.nextClearBit(0); first < end;) {
+                int next = processed.nextSetBit(first);
+                int length = (next < 0 ? end : next) - first;
+                if (first != kept) {
+                    System.arraycopy(cells, first, cells, kept, length);
+                    System.arraycopy(palette, first, palette, kept, length);
+                }
+                kept += length;
+                if (next < 0) break;
+                first = processed.nextClearBit(next);
+            }
+            positions.size(kept);
+            codes.size(kept);
+            packed = null;
+            packing = null;
         }
 
         public void add(long position, Kind kind) {

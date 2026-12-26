@@ -7,7 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
+import java.util.TreeMap;
 
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
@@ -138,11 +138,13 @@ public class ProjectorEnergyHatches {
     }
 
     public static List<Integer> tierChoices(List<Integer> ids, int current) {
-        TreeSet<Integer> tiers = new TreeSet<>();
-        for (int id : ids) tiers.add(ProjectorMachines.tier(id));
-        List<Integer> choices = new ArrayList<>();
-        for (int tier : tiers) choices.add(byTier(ids, current, tier));
-        return choices;
+        Map<Integer, Integer> tiers = new TreeMap<>();
+        for (int id : ids) {
+            int tier = ProjectorMachines.tier(id);
+            Integer best = tiers.get(tier);
+            if (best == null || compareAmperesFirst(id, best, current) < 0) tiers.put(tier, id);
+        }
+        return new ArrayList<>(tiers.values());
     }
 
     public static List<Integer> amperesChoices(List<Integer> ids, int current) {
@@ -151,12 +153,15 @@ public class ProjectorEnergyHatches {
             Comparator.comparingLong(ProjectorEnergyHatches::amperes)
                 .thenComparing(ProjectorEnergyHatches::isLaser));
         List<Integer> choices = new ArrayList<>();
-        Integer last = null;
+        int best = 0;
         for (int id : sorted) {
-            if (last != null && amperes(last) == amperes(id) && isLaser(last) == isLaser(id)) continue;
-            last = id;
-            choices.add(byAmperes(ids, current, amperes(id), isLaser(id)));
+            if (best != 0 && (amperes(best) != amperes(id) || isLaser(best) != isLaser(id))) {
+                choices.add(best);
+                best = 0;
+            }
+            if (best == 0 || compareTierFirst(id, best, current) < 0) best = id;
         }
+        if (best != 0) choices.add(best);
         return choices;
     }
 
@@ -168,25 +173,9 @@ public class ProjectorEnergyHatches {
         return best;
     }
 
-    private static int byTier(List<Integer> ids, int current, int tier) {
-        int best = 0;
-        for (int id : ids) {
-            if (ProjectorMachines.tier(id) != tier) continue;
-            if (best == 0 || compareAmperesFirst(id, best, current) < 0) best = id;
-        }
-        return best;
-    }
-
-    private static int byAmperes(List<Integer> ids, int current, long amperes, boolean laser) {
-        int best = 0;
-        for (int id : ids) {
-            if (amperes(id) != amperes || isLaser(id) != laser) continue;
-            if (best == 0 || compareTierFirst(id, best, current) < 0) best = id;
-        }
-        return best;
-    }
-
-    private static int compareTierFirst(int first, int second, int current) {
+    public static int compareTierFirst(int first, int second, int current) {
+        if (first == second) return 0;
+        if (first == current || second == current) return first == current ? -1 : 1;
         int tier = Integer.compare(tierDistance(first, current), tierDistance(second, current));
         if (tier != 0) return tier;
         int amperes = Double.compare(amperesDistance(first, current), amperesDistance(second, current));
@@ -194,6 +183,7 @@ public class ProjectorEnergyHatches {
     }
 
     private static int compareAmperesFirst(int first, int second, int current) {
+        if (first == current || second == current) return first == second ? 0 : first == current ? -1 : 1;
         int amperes = Double.compare(amperesDistance(first, current), amperesDistance(second, current));
         return amperes != 0 ? amperes : Integer.compare(first, second);
     }
