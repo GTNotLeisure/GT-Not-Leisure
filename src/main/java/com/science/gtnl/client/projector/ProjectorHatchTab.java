@@ -100,18 +100,24 @@ public class ProjectorHatchTab {
                 new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_level")).width(cardWidth)
                     .control(
                         new ValueStepper(hatches::tierLabel, hatches::stepTier).wheel(true)
+                            .available(hatches::hasTiers)
                             .size(CONTROL, SMALL),
                         CONTROL,
                         SMALL)
-                    .setEnabledIf(w -> model.getAsBoolean() && hatches.hasTiers()))
+                    .setEnabledIf(
+                        w -> model.getAsBoolean() && !hatches.tiers()
+                            .isEmpty()))
             .child(
                 new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_amperes")).width(cardWidth)
                     .control(
                         new ValueStepper(hatches::amperesLabel, hatches::stepAmperes).wheel(true)
+                            .available(hatches::hasAmperes)
                             .size(CONTROL, SMALL),
                         CONTROL,
                         SMALL)
-                    .setEnabledIf(w -> model.getAsBoolean() && hatches.hasAmperes()))
+                    .setEnabledIf(
+                        w -> model.getAsBoolean() && !hatches.amperes()
+                            .isEmpty()))
             .child(
                 new ParentWidget<>().size(cardWidth, ROW)
                     .setEnabledIf(w -> any.getAsBoolean())

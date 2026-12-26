@@ -15,6 +15,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
 import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.IStructureElement.BlocksToPlace;
@@ -22,8 +23,10 @@ import com.gtnewhorizon.structurelib.structure.IStructureElementChain;
 import com.gtnewhorizon.structurelib.structure.IStructureElementNoPlacement;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
 
+import gregtech.api.enums.HatchElement;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.util.HatchElementBuilder;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
@@ -44,10 +47,11 @@ public class ProjectorHatchProbe {
     private final LongArrayList tierSpots = new LongArrayList();
     private final IntArrayList slotSpots = new IntArrayList();
     private final Reference2IntOpenHashMap<IStructureElement<?>> allowedFaces = new Reference2IntOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<int[]> automatic = new Int2ObjectOpenHashMap<>();
     private int hint;
     private int spot, atX, atY, atZ;
     private Trial trial;
-    private int[] ids;
+    private int[] ids, original;
     private int tried;
     private IntArrayList offered, passed;
     private ItemStack casing;
@@ -93,6 +97,7 @@ public class ProjectorHatchProbe {
         passed = new IntArrayList();
         casing = null;
         tried = 0;
+        original = null;
         HatchElementBuilder<?> builder = builderOf(element, Collections.newSetFromMap(new IdentityHashMap<>()));
         hint = builder == null ? 0 : builder.getHint();
         if (builder != null && !builder.getDisallowedDirection()
@@ -144,6 +149,57 @@ public class ProjectorHatchProbe {
         } else if (tile == null || tile instanceof IGregTechTileEntity) {
             trial = Trial.OFFERED;
             ids = offered.toIntArray();
+            if (builder != null && simulation.trigger.stackSize < ProjectorPlan.MAX_MASTER) addManualTiers(element);
+        }
+    }
+
+    // A series may start above the survival trigger tier. Keep the original roles and automatic choices,
+    // but let the builder and the element check decide which implementations can fill those roles.
+    private void addManualTiers(IStructureElement<Object> element) {
+        Set<Object> roles = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int id : ids) roles.add(role(id));
+        Predicate<ItemStack> filter = null;
+        IntArrayList extra = new IntArrayList();
+        int next = 0;
+        for (int id : ProjectorMachines.hatches()) {
+            if (next < ids.length && ids[next] == id) {
+                next++;
+                continue;
+            }
+            if (ProjectorMachines.tier(id) <= simulation.trigger.stackSize || !roles.contains(role(id))) continue;
+            if (filter == null) {
+                filter = manualFilter(element);
+                if (filter == null) return;
+            }
+            if (accepts(filter, ProjectorMachines.stackOf(id))) extra.add(id);
+        }
+        if (extra.isEmpty()) return;
+        original = ids;
+        extra.addAll(offered);
+        ids = extra.toIntArray();
+        Arrays.sort(ids);
+    }
+
+    private static Object role(int id) {
+        HatchElement kind = ProjectorMachines.kindOf(id);
+        return kind != null ? kind
+            : ProjectorMachines.prototype(id)
+                .getClass();
+    }
+
+    private Predicate<ItemStack> manualFilter(IStructureElement<Object> element) {
+        ItemStack trigger = simulation.trigger;
+        ItemStack probe = trigger.copy();
+        // Pin inherited subchannels (e.g. glass tier) before varying the master count.
+        for (String channel : simulation.channels) {
+            ChannelDataAccessor.setChannelData(probe, channel, ChannelDataAccessor.getChannelData(trigger, channel));
+        }
+        probe.stackSize = ProjectorPlan.MAX_MASTER;
+        try {
+            BlocksToPlace blocks = element.getBlocksToPlace(simulation.machine, world, atX, atY, atZ, probe, placement);
+            return blocks == null ? null : blocks.getPredicate();
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
@@ -208,6 +264,13 @@ public class ProjectorHatchProbe {
             if (ProjectorMachines.allowedAt(id, spotKinds, simulation.machine)) allowed.add(id);
         }
         if (allowed.isEmpty()) return -1;
+        if (original != null && trial != Trial.ALL) {
+            int[] defaults = allowed.intStream()
+                .filter(id -> Arrays.binarySearch(original, id) >= 0)
+                .toArray();
+            if (defaults.length == 0) return -1;
+            automatic.put(simulation.hatchSlots.size(), defaults);
+        }
         simulation.hatchSlots.add(HatchSlot.of(allowed.toIntArray(), accepted.toIntArray(), casing, hint));
         return simulation.hatchSlots.size() - 1;
     }
@@ -260,8 +323,10 @@ public class ProjectorHatchProbe {
     }
 
     private int preferred(int slot, int tier) {
-        int[] candidates = simulation.hatchSlots.get(slot)
-            .candidates();
+        int[] candidates = automatic.getOrDefault(
+            slot,
+            simulation.hatchSlots.get(slot)
+                .candidates());
         int best = candidates[0];
         for (int id : candidates) if (ProjectorMachines.compareHatches(id, best, tier) < 0) best = id;
         return best;

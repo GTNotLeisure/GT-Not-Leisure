@@ -440,8 +440,9 @@ public class ProjectorSpotScreen extends ModularScreen {
     private static List<Row> levelRows(ProjectorHatchPage hatches, Supplier<List<Integer>> levels,
         IntFunction<String> name, IntConsumer choose, Runnable confirm) {
         List<Integer> ids = ProjectorHatchPage.CASING.equals(hatches.kind()) ? List.of() : levels.get();
-        if (ids.size() < 2)
+        if (ids.isEmpty())
             return List.of(Row.item(null, StatCollector.translateToLocal(LANG + "no_tier"), null, false, null));
+        if (ids.size() == 1) return List.of(Row.item(null, name.apply(ids.get(0)), null, true, null));
         List<Row> rows = new ArrayList<>();
         int held = hatches.held();
         for (int id : ids) rows.add(

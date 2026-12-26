@@ -3,6 +3,7 @@ package com.science.gtnl.client.projector;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,6 +16,8 @@ import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
@@ -36,6 +39,8 @@ import com.science.gtnl.common.projector.ProjectorStructure.Problem;
 import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ClientConfig.Projector.LayerStart;
 
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.ModContainer;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.enums.GTValues;
@@ -57,6 +62,13 @@ public class ProjectorHatchPage {
     private static final String LANG = ProjectorGui.LANG;
     public static final int NOTICE_TICKS = 60;
     private static final String[] DEPTH = { "back", "", "front" }, SIDE = { "left", "", "right" };
+    private static final String VOLTAGES = String.join("|", GTValues.VN)
+        .replace("+", "\\+");
+    private static final Pattern RATING = Pattern
+        .compile("(?<![a-z0-9@])(?:" + VOLTAGES + "|[0-9]+ *[kmg]?a)(?![a-z0-9+])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TIER_SUFFIX = Pattern
+        .compile("[（(](?:" + VOLTAGES + ")[）)]$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SPACES = Pattern.compile("\\s+");
     private static final Object2IntOpenHashMap<Object> REMEMBERED = new Object2IntOpenHashMap<>();
 
     private final Supplier<ProjectorStructure> structure;
@@ -77,6 +89,10 @@ public class ProjectorHatchPage {
     private LayerStart orderedFrom;
     private int[] spotIndex = new int[0];
     private HatchSlot groupedFor;
+    private final Map<Class<?>, String> owners = new HashMap<>();
+    private final Int2ObjectOpenHashMap<String> sources = new Int2ObjectOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<String> names = new Int2ObjectOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<String> modelKeys = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<ItemStack> hatchIcons = new Int2ObjectOpenHashMap<>();
     private final Int2BooleanOpenHashMap retiredHatches = new Int2BooleanOpenHashMap();
     private final String retiredPrefix = StatCollector.translateToLocalFormatted("GT5U.MBTT.Deprecated", "");
@@ -263,7 +279,7 @@ public class ProjectorHatchPage {
         if (kind instanceof HatchElement element) return element.getDisplayName();
         HatchSlot slot = slot();
         Map<String, IntArrayList> variants = slot == null ? null : groups(slot).get(kind);
-        return variants == null ? "" : variantName(firstOf(variants));
+        return variants == null ? "" : nameOf(firstOf(variants));
     }
 
     public ItemStack hatchIcon(int id) {
@@ -308,7 +324,8 @@ public class ProjectorHatchPage {
             tierOptions = ProjectorEnergyHatches.tierChoices(model, held);
             ampereOptions = ProjectorEnergyHatches.amperesChoices(model, held);
         } else {
-            tierOptions = model == null ? List.of() : model;
+            boolean tiered = model != null && (model.size() > 1 || ProjectorMachines.seriesOf(held) != null);
+            tierOptions = tiered ? model : List.of();
             ampereOptions = List.of();
         }
     }
@@ -642,10 +659,19 @@ public class ProjectorHatchPage {
     }
 
     public String variantLabel(int id) {
-        String model = ProjectorEnergyHatches.flowOf(id) == null ? null : ProjectorEnergyHatches.modelOf(id);
+        String name = modelName(ProjectorEnergyHatches.modelOf(id), id);
+        String source = sources.get(id);
+        return source == null ? name : name + " [" + source + "]";
+    }
+
+    private String modelName(String model, int id) {
         if (ProjectorEnergyHatches.WIRED.equals(model) || ProjectorEnergyHatches.WIRELESS.equals(model))
             return StatCollector.translateToLocal(LANG + model);
-        return variantName(id);
+        return nameOf(id);
+    }
+
+    private String nameOf(int id) {
+        return names.computeIfAbsent(id, ProjectorHatchPage::variantName);
     }
 
     public String variantOption(int id) {
@@ -671,12 +697,47 @@ public class ProjectorHatchPage {
 
     public CompletableFuture<List<Integer>> searchKinds(String query, List<Integer> options) {
         if (kindSearch == null) kindSearch = searchIndex(options, true);
-        return kindSearch.find(query);
+        return searchHatches(kindSearch, query);
     }
 
     public CompletableFuture<List<Integer>> searchModels(String query, List<Integer> options) {
         if (modelSearch == null) modelSearch = searchIndex(options, false);
-        return modelSearch.find(query);
+        return searchHatches(modelSearch, query);
+    }
+
+    // Resolve electrical ratings against actual slot IDs. Leave compound NEI expressions intact.
+    private CompletableFuture<List<Integer>> searchHatches(ProjectorChoiceSearch<Integer> index, String query) {
+        HatchSlot slot = slot();
+        if (slot == null) return CompletableFuture.completedFuture(List.of());
+        Matcher rating = RATING.matcher(query);
+        if (!rating.find() || !query.chars()
+            .allMatch(c -> Character.isLetterOrDigit(c) || c == ' ' || c == '@' || c == '+')) return index.find(query);
+        String tier = null, amps = null;
+        do {
+            String value = rating.group()
+                .replace(" ", "");
+            if (Character.isDigit(value.charAt(0))) {
+                if (amps != null) return index.find(query);
+                amps = value;
+            } else {
+                if (tier != null) return index.find(query);
+                tier = value;
+            }
+        } while (rating.find());
+        String voltage = tier, current = amps;
+        return index.find(
+            rating.replaceAll("")
+                .trim(),
+            id -> matchesRating(id, voltage, current));
+    }
+
+    private static boolean matchesRating(int id, String tier, String amps) {
+        if (id <= 0) return false;
+        if (tier != null) {
+            int level = ProjectorMachines.tier(id);
+            if (level < 0 || level >= GTValues.VN.length || !tier.equalsIgnoreCase(GTValues.VN[level])) return false;
+        }
+        return amps == null || ProjectorEnergyHatches.matchesAmperes(id, amps);
     }
 
     // Snapshot one slot. Alternative order breaks ties between matches of the same model.
@@ -863,6 +924,7 @@ public class ProjectorHatchPage {
 
     private Map<Object, Map<String, IntArrayList>> groups(HatchSlot slot) {
         if (slot == groupedFor) return grouped;
+        sources.clear();
         Map<Object, Map<String, IntArrayList>> kinds = new LinkedHashMap<>();
         if (slot.casing() != null) kinds.put(CASING, null);
         IntArrayList candidates = new IntArrayList(slot.candidates());
@@ -878,11 +940,44 @@ public class ProjectorHatchPage {
             boolean energy = kind.getKey() instanceof Flow;
             for (IntArrayList ids : variants.values())
                 ids.sort(energy ? ProjectorEnergyHatches.order() : Comparator.comparingInt(ProjectorMachines::tier));
+            if (variants.size() > 1) distinguishNames(variants);
             if (energy) kind.setValue(plainModelsFirst(variants));
         }
         groupedFor = slot;
         grouped = kinds;
         return kinds;
+    }
+
+    // All GT meta tiles share an item. Resolve the implementing mod only for colliding display names.
+    private void distinguishNames(Map<String, IntArrayList> variants) {
+        Map<String, IntArrayList> seen = new HashMap<>();
+        variants.forEach((key, ids) -> {
+            String name = EnumChatFormatting.getTextWithoutFormattingCodes(modelName(key, ids.getInt(0)));
+            IntArrayList first = seen.putIfAbsent(name, ids);
+            if (first == null) return;
+            markSource(first);
+            markSource(ids);
+        });
+    }
+
+    private void markSource(IntArrayList ids) {
+        int first = ids.getInt(0);
+        Class<?> type = ProjectorMachines.prototype(first)
+            .getClass();
+        String source = ProjectorMachines.isOwn(first) ? StatCollector.translateToLocal(LANG + "own")
+            : owners.computeIfAbsent(type, ProjectorHatchPage::owner);
+        for (int id : ids) sources.put(id, source);
+    }
+
+    private static String owner(Class<?> type) {
+        String pkg = type.getPackage()
+            .getName();
+        for (ModContainer mod : Loader.instance()
+            .getActiveModList()) {
+            if (mod.getOwnedPackages()
+                .contains(pkg)) return mod.getModId();
+        }
+        return type.getSimpleName();
     }
 
     private static Map<String, IntArrayList> plainModelsFirst(Map<String, IntArrayList> variants) {
@@ -904,18 +999,17 @@ public class ProjectorHatchPage {
         return prototype == null ? Integer.valueOf(id) : prototype.getClass();
     }
 
-    // GT gives some hatches of one class different names, such as the auto maintenance hatch; those are not tiers.
-    private static String modelKey(int id) {
-        String energy = ProjectorEnergyHatches.flowOf(id) == null ? null : ProjectorEnergyHatches.modelOf(id);
+    private String modelKey(int id) {
+        return modelKeys.computeIfAbsent(id, this::resolveModel);
+    }
+
+    private String resolveModel(int id) {
+        String energy = ProjectorEnergyHatches.modelOf(id);
         if (energy != null) return energy;
         String series = ProjectorMachines.seriesOf(id);
         if (series != null) return series;
-        IMetaTileEntity prototype = ProjectorMachines.prototype(id);
-        return (prototype == null ? ""
-            : prototype.getClass()
-                .getName())
-            + "|"
-            + variantName(id);
+        // A shared translation is not evidence that two distinct registrations are interchangeable.
+        return Integer.toString(id);
     }
 
     private static int firstOf(Map<String, IntArrayList> variants) {
@@ -941,10 +1035,14 @@ public class ProjectorHatchPage {
         if (stack == null) return "";
         String name = stack.getDisplayName();
         int tier = ProjectorMachines.tier(id);
+        // A legacy display suffix can disagree with the registered voltage. The selector shows the real tier.
+        if (ProjectorMachines.seriesOf(id) != null) name = TIER_SUFFIX.matcher(name)
+            .replaceFirst("");
         if (tier >= 0 && tier < GTValues.VN.length) name = name.replace(GTValues.VN[tier], "");
-        return name.replace("()", "")
-            .replace("（）", "")
-            .replaceAll("\\s+", " ")
+        return SPACES.matcher(
+            name.replace("()", "")
+                .replace("（）", ""))
+            .replaceAll(" ")
             .trim();
     }
 

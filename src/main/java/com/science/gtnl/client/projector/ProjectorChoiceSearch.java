@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
@@ -41,19 +42,24 @@ public class ProjectorChoiceSearch<T> {
     }
 
     public CompletableFuture<List<T>> find(String query) {
+        return find(query, value -> true);
+    }
+
+    public CompletableFuture<List<T>> find(String query, Predicate<T> allowed) {
         ItemFilter filter = SearchField.getFilter(query);
         boolean plain = !query.isEmpty() && !SearchField.searchParser.hasRedefinedPrefix(query.charAt(0))
             && query.chars()
                 .allMatch(c -> Character.isLetterOrDigit(c) || c == ' ');
         String term = plain ? normalize(query).trim() : "";
-        return CompletableFuture.supplyAsync(() -> matches(filter, term), ItemList.forkJoinPool);
+        return CompletableFuture.supplyAsync(() -> matches(filter, term, allowed), ItemList.forkJoinPool);
     }
 
-    private List<T> matches(ItemFilter filter, String term) {
+    private List<T> matches(ItemFilter filter, String term, Predicate<T> allowed) {
         List<Hit<T>> hits = new ArrayList<>();
         for (List<Option<T>> row : rows) {
             Hit<T> best = null;
             for (Option<T> option : row) {
+                if (!allowed.test(option.value)) continue;
                 int rank = rank(option, filter, term);
                 if (rank < 0 || best != null && best.rank <= rank) continue;
                 best = new Hit<>(option.value, rank);

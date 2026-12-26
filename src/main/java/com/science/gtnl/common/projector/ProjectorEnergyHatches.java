@@ -1,5 +1,7 @@
 package com.science.gtnl.common.projector;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -7,21 +9,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
-import gregtech.api.metatileentity.MetaTileEntity;
-import gregtech.api.metatileentity.implementations.MTEHatchDynamo;
-import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
-import gregtech.api.metatileentity.implementations.MTEWirelessEnergy;
-import gregtech.api.util.ExoticEnergyInputHelper;
-import it.unimi.dsi.fastutil.ints.Int2IntRBTreeMap;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import gregtech.api.GregTechAPI;
+import gregtech.api.enums.HatchElement;
+import gregtech.api.metatileentity.implementations.MTEHatch;
+import gregtech.api.metatileentity.implementations.MTEHatch.ConnectionType;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntComparator;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import tectech.mechanics.pipe.IConnectsToEnergyTunnel;
-import tectech.thing.metaTileEntity.hatch.MTEHatchDynamoMulti;
-import tectech.thing.metaTileEntity.hatch.MTEHatchEnergyMulti;
-import tectech.thing.metaTileEntity.hatch.MTEHatchWirelessDynamoMulti;
-import tectech.thing.metaTileEntity.hatch.MTEHatchWirelessMulti;
 
 public class ProjectorEnergyHatches {
 
@@ -33,40 +31,132 @@ public class ProjectorEnergyHatches {
         OUTPUT
     }
 
-    private record Key(Flow flow, int tier, long amperes, boolean wireless, boolean laser) {}
+    private record Family(Class<?> type, Flow flow, boolean wireless, boolean laser) {}
 
-    private static Int2ObjectOpenHashMap<String> models;
+    private record Rating(Flow flow, boolean wireless, boolean laser, int tier, long amps) {}
+
+    private record Entry(Rating rating, String model, double logAmps, String rawAmps, String displayAmps) {}
+
+    private static final Entry[] ENTRIES = classify();
 
     private ProjectorEnergyHatches() {}
 
+    private static Entry[] classify() {
+        Entry[] entries = new Entry[GregTechAPI.METATILEENTITIES.length];
+        Rating[] ratings = new Rating[entries.length];
+        Map<Family, IntArrayList> groups = new HashMap<>();
+        for (int id : ProjectorMachines.hatches()) {
+            MTEHatch hatch = (MTEHatch) ProjectorMachines.prototype(id);
+            Flow flow = flow(hatch);
+            if (flow == null || ProjectorMachines.isCreative(id)) continue;
+            ConnectionType connection = hatch.getConnectionType();
+            boolean wireless = connection == ConnectionType.WIRELESS;
+            boolean laser = connection == ConnectionType.LASER || hatch instanceof IConnectsToEnergyTunnel;
+            long amps = flow == Flow.INPUT ? hatch.maxWorkingAmperesIn() : hatch.maxAmperesOut();
+            ratings[id] = new Rating(flow, wireless, laser, hatch.mTier, amps);
+            Family family = new Family(hatch.getClass(), flow, wireless, laser);
+            groups.computeIfAbsent(family, key -> new IntArrayList())
+                .add(id);
+        }
+
+        // Resolve base implementations first. A collision disqualifies the whole extension, including
+        // its unique end tiers, so a buffered hatch cannot silently replace an ordinary one.
+        List<Family> families = new ArrayList<>(groups.keySet());
+        families.sort(
+            Comparator.comparingInt((Family f) -> depth(f.type))
+                .thenComparingInt(
+                    f -> groups.get(f)
+                        .getInt(0)));
+        Set<Rating> occupied = new HashSet<>();
+        Map<Family, LongOpenHashSet> standard = new HashMap<>();
+        for (Family family : families) {
+            IntArrayList ids = groups.get(family);
+            boolean plain = interchangeable(family, ids, ratings, occupied, standard);
+            for (int id : ids) {
+                Rating rating = ratings[id];
+                String model = plain ? (family.wireless ? WIRELESS : WIRED) : ProjectorMachines.seriesOf(id);
+                if (model == null) model = family.type.getName() + "|"
+                    + ProjectorMachines.prototype(id)
+                        .getMetaName();
+                long amps = rating.amps;
+                entries[id] = new Entry(rating, model, Math.log(Math.max(1, amps)), amps + "A", amperesLabel(amps));
+            }
+        }
+        return entries;
+    }
+
+    private static Flow flow(MTEHatch hatch) {
+        if (HatchElement.Energy.matchesHatch(hatch) || HatchElement.ExoticEnergy.matchesHatch(hatch)) return Flow.INPUT;
+        if (HatchElement.Dynamo.matchesHatch(hatch) || HatchElement.ExoticDynamo.matchesHatch(hatch))
+            return Flow.OUTPUT;
+        return null;
+    }
+
+    private static int depth(Class<?> type) {
+        int depth = 0;
+        for (; type != null; type = type.getSuperclass()) depth++;
+        return depth;
+    }
+
+    private static boolean interchangeable(Family family, IntArrayList ids, Rating[] all, Set<Rating> occupied,
+        Map<Family, LongOpenHashSet> standard) {
+        Set<Rating> ratings = new HashSet<>();
+        IntOpenHashSet tiers = new IntOpenHashSet();
+        LongOpenHashSet amps = new LongOpenHashSet();
+        for (int id : ids) {
+            Rating rating = all[id];
+            if (occupied.contains(rating) || !ratings.add(rating)
+                || ProjectorMachines.prototype(id)
+                    .getSizeInventory() > 0)
+                return false;
+            tiers.add(rating.tier);
+            amps.add(rating.amps);
+        }
+        // A subclass can extend an existing amperage to new tiers or introduce a multi-amp series.
+        // Unrelated singleton ratings on an established connection retain their own names.
+        for (Class<?> parent = family.type.getSuperclass(); parent != null; parent = parent.getSuperclass()) {
+            LongOpenHashSet inherited = standard.get(new Family(parent, family.flow, family.wireless, family.laser));
+            if (inherited == null) continue;
+            if (tiers.size() == ids.size() && Collections.disjoint(inherited, amps)) return false;
+            break;
+        }
+        occupied.addAll(ratings);
+        standard.put(family, amps);
+        return true;
+    }
+
+    private static Entry entry(int id) {
+        return id > 0 && id < ENTRIES.length ? ENTRIES[id] : null;
+    }
+
     public static Flow flowOf(int id) {
-        IMetaTileEntity prototype = ProjectorMachines.prototype(id);
-        if (prototype instanceof MTEHatchEnergy || ExoticEnergyInputHelper.isExoticEnergyInput(prototype))
-            return Flow.INPUT;
-        return prototype instanceof MTEHatchDynamo ? Flow.OUTPUT : null;
+        Entry entry = entry(id);
+        return entry == null ? null : entry.rating.flow;
     }
 
     public static long amperes(int id) {
-        IMetaTileEntity prototype = ProjectorMachines.prototype(id);
-        if (prototype instanceof MTEHatchEnergyMulti multi) return multi.maxAmperes;
-        if (prototype instanceof MTEHatchDynamoMulti multi) return multi.maxAmperes;
-        if (!(prototype instanceof MetaTileEntity tile)) return 0;
-        return flowOf(id) == Flow.INPUT ? tile.maxAmperesIn() : tile.maxAmperesOut();
+        Entry entry = entry(id);
+        return entry == null ? 0 : entry.rating.amps;
+    }
+
+    public static boolean matchesAmperes(int id, String text) {
+        Entry entry = entry(id);
+        return entry != null && (text.equalsIgnoreCase(entry.rawAmps) || text.equalsIgnoreCase(entry.displayAmps));
     }
 
     public static boolean isWireless(int id) {
-        IMetaTileEntity prototype = ProjectorMachines.prototype(id);
-        return prototype instanceof MTEWirelessEnergy || prototype instanceof MTEHatchWirelessMulti
-            || prototype instanceof MTEHatchWirelessDynamoMulti;
+        Entry entry = entry(id);
+        return entry != null && entry.rating.wireless;
     }
 
     public static boolean isLaser(int id) {
-        if (isWireless(id)) return amperes(id) > 64;
-        return ProjectorMachines.prototype(id) instanceof IConnectsToEnergyTunnel;
+        Entry entry = entry(id);
+        return entry != null && entry.rating.laser;
     }
 
     public static String modelOf(int id) {
-        return models().get(id);
+        Entry entry = entry(id);
+        return entry == null ? null : entry.model;
     }
 
     public static String amperesLabel(long amperes) {
@@ -76,61 +166,6 @@ public class ProjectorEnergyHatches {
         return (amperes % unit == 0 ? "" : "~") + Math.round(amperes / (double) unit) + suffix + "A";
     }
 
-    // The class with the most hatches is the plain one; mana, tap and similar hatches get models of their own.
-    private static synchronized Int2ObjectOpenHashMap<String> models() {
-        if (models == null) {
-            Object2IntOpenHashMap<Class<?>> popularity = new Object2IntOpenHashMap<>();
-            Map<Key, IntArrayList> byKey = new HashMap<>();
-            for (int id : ProjectorMachines.hatches()) {
-                Flow flow = flowOf(id);
-                if (flow == null || ProjectorMachines.isCreative(id)) continue;
-                popularity.addTo(
-                    ProjectorMachines.prototype(id)
-                        .getClass(),
-                    1);
-                byKey.computeIfAbsent(key(flow, id), key -> new IntArrayList())
-                    .add(id);
-            }
-            Int2ObjectOpenHashMap<String> found = new Int2ObjectOpenHashMap<>();
-            Comparator<Integer> plainFirst = Comparator
-                .comparingInt(
-                    (Integer id) -> -popularity.getInt(
-                        ProjectorMachines.prototype(id)
-                            .getClass()))
-                .thenComparingInt(ProjectorEnergyHatches::depth)
-                .thenComparingInt(id -> id);
-            Set<Class<?>> plain = new HashSet<>();
-            for (IntArrayList ids : byKey.values()) {
-                ids.sort(plainFirst);
-                plain.add(
-                    ProjectorMachines.prototype(ids.getInt(0))
-                        .getClass());
-            }
-            for (Map.Entry<Key, IntArrayList> entry : byKey.entrySet()) {
-                String plainModel = entry.getKey()
-                    .wireless() ? WIRELESS : WIRED;
-                for (int id : entry.getValue()) {
-                    Class<?> type = ProjectorMachines.prototype(id)
-                        .getClass();
-                    found.put(id, plain.contains(type) ? plainModel : type.getName());
-                }
-            }
-            models = found;
-        }
-        return models;
-    }
-
-    private static Key key(Flow flow, int id) {
-        return new Key(flow, ProjectorMachines.tier(id), amperes(id), isWireless(id), isLaser(id));
-    }
-
-    private static int depth(int id) {
-        int depth = 0;
-        for (Class<?> type = ProjectorMachines.prototype(id)
-            .getClass(); type != null; type = type.getSuperclass()) depth++;
-        return depth;
-    }
-
     public static Comparator<Integer> order() {
         return Comparator.comparingInt(ProjectorMachines::tier)
             .thenComparingLong(ProjectorEnergyHatches::amperes)
@@ -138,30 +173,31 @@ public class ProjectorEnergyHatches {
     }
 
     public static List<Integer> tierChoices(List<Integer> ids, int current) {
-        Int2IntRBTreeMap tiers = new Int2IntRBTreeMap();
+        Int2IntOpenHashMap tiers = new Int2IntOpenHashMap();
         for (int id : ids) {
-            int tier = ProjectorMachines.tier(id);
+            int tier = ENTRIES[id].rating.tier;
             int best = tiers.get(tier);
             if (best == 0 || compareAmperesFirst(id, best, current) < 0) tiers.put(tier, id);
         }
-        return new IntArrayList(tiers.values());
+        IntArrayList choices = new IntArrayList(tiers.values());
+        choices.sort((IntComparator) (a, b) -> Integer.compare(ENTRIES[a].rating.tier, ENTRIES[b].rating.tier));
+        return choices;
     }
 
     public static List<Integer> amperesChoices(List<Integer> ids, int current) {
-        IntArrayList sorted = new IntArrayList(ids);
-        sorted.sort(
-            Comparator.comparingLong(ProjectorEnergyHatches::amperes)
-                .thenComparing(ProjectorEnergyHatches::isLaser));
-        IntArrayList choices = new IntArrayList();
-        int best = 0;
-        for (int id : sorted) {
-            if (best != 0 && (amperes(best) != amperes(id) || isLaser(best) != isLaser(id))) {
-                choices.add(best);
-                best = 0;
-            }
-            if (best == 0 || compareTierFirst(id, best, current) < 0) best = id;
+        Long2IntOpenHashMap amps = new Long2IntOpenHashMap();
+        for (int id : ids) {
+            Rating rating = ENTRIES[id].rating;
+            // Keep laser and cable variants distinct even at the same amperage.
+            long key = rating.laser ? ~rating.amps : rating.amps;
+            int best = amps.get(key);
+            if (best == 0 || compareTierFirst(id, best, current) < 0) amps.put(key, id);
         }
-        if (best != 0) choices.add(best);
+        IntArrayList choices = new IntArrayList(amps.values());
+        choices.sort((IntComparator) (a, b) -> {
+            int rank = Long.compare(amperes(a), amperes(b));
+            return rank != 0 ? rank : Boolean.compare(isLaser(a), isLaser(b));
+        });
         return choices;
     }
 
@@ -193,7 +229,8 @@ public class ProjectorEnergyHatches {
     }
 
     private static double amperesDistance(int id, int current) {
-        double distance = Math.abs(Math.log(Math.max(1, amperes(id))) - Math.log(Math.max(1, amperes(current))));
-        return isLaser(id) == isLaser(current) ? distance : distance + 0.5;
+        Entry a = ENTRIES[id], b = ENTRIES[current];
+        double distance = Math.abs(a.logAmps - b.logAmps);
+        return a.rating.laser == b.rating.laser ? distance : distance + 0.5;
     }
 }

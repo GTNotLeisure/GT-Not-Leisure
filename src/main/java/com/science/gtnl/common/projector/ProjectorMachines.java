@@ -2,6 +2,7 @@ package com.science.gtnl.common.projector;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -23,23 +24,15 @@ import com.science.gtnl.common.machine.multiblock.wireless.PhaseChangeCube;
 import goodgenerator.blocks.tileEntity.AntimatterForge;
 import goodgenerator.blocks.tileEntity.AntimatterOutputHatch;
 import gregtech.api.GregTechAPI;
+import gregtech.api.enums.GTValues;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.interfaces.tileentity.RecipeMapWorkable;
 import gregtech.api.metatileentity.implementations.MTEHatch;
-import gregtech.api.metatileentity.implementations.MTEHatchDataAccess;
-import gregtech.api.metatileentity.implementations.MTEHatchDynamo;
-import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
 import gregtech.api.metatileentity.implementations.MTEHatchEnergyDebug;
-import gregtech.api.metatileentity.implementations.MTEHatchInput;
-import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
 import gregtech.api.metatileentity.implementations.MTEHatchInputBusDebug;
 import gregtech.api.metatileentity.implementations.MTEHatchInputDebug;
-import gregtech.api.metatileentity.implementations.MTEHatchMaintenance;
-import gregtech.api.metatileentity.implementations.MTEHatchMuffler;
-import gregtech.api.metatileentity.implementations.MTEHatchOutput;
-import gregtech.api.metatileentity.implementations.MTEHatchOutputBus;
 import gregtech.api.metatileentity.implementations.MTETieredMachineBlock;
 import gregtech.common.tileentities.machines.IDualInputHatch;
 import gregtech.common.tileentities.machines.MTEHatchPatternProvider;
@@ -69,16 +62,10 @@ import tectech.thing.metaTileEntity.hatch.MTEHatchDebugDataAccess;
 
 public class ProjectorMachines {
 
-    private static final Class<?>[] PROBE_TYPES = { MTEHatchEnergy.class, MTEHatchDynamo.class, MTEHatchInputBus.class,
-        MTEHatchOutputBus.class, MTEHatchInput.class, MTEHatchOutput.class, MTEHatchMaintenance.class,
-        MTEHatchMuffler.class, MTEHatchDataAccess.class };
-    private static final Class<?>[] TIERED_TYPES = { MTEHatchEnergy.class, MTEHatchDynamo.class, MTEHatchInputBus.class,
-        MTEHatchOutputBus.class, MTEHatchInput.class, MTEHatchOutput.class };
-    // Buses before hatches: ME crafting inputs are listed under both and belong with the buses.
-    private static final HatchElement[] KINDS = { HatchElement.InputBus, HatchElement.OutputBus,
-        HatchElement.SolidifierHatch, HatchElement.CryotheumHatch, HatchElement.PyrotheumHatch, HatchElement.InputHatch,
-        HatchElement.OutputHatch, HatchElement.Energy, HatchElement.ExoticEnergy, HatchElement.Dynamo,
-        HatchElement.LaserSource, HatchElement.Maintenance, HatchElement.Muffler };
+    private static final HatchElement[] KINDS = HatchElement.values();
+
+    private record HatchInfo(HatchElement kind, int depth, int tier, String series, boolean creative,
+        boolean special) {}
 
     private record Owner(Class<? extends IMetaTileEntity> hatch, List<Class<? extends IMetaTileEntity>> machines) {}
 
@@ -97,13 +84,11 @@ public class ProjectorMachines {
     private static final Class<?>[] CREATIVE = { MTEHatchInputDebug.class, MTEHatchInputBusDebug.class,
         MTEHatchEnergyDebug.class, MTEHatchCustomFluidBaseDebug.class, DebugEnergyHatch.class,
         MTEHatchCreativeData.class, MTEHatchCreativeUncertainty.class, MTEHatchDebugDataAccess.class };
-    private static final HatchElement[] SERIES_KINDS = { HatchElement.InputBus, HatchElement.OutputBus,
-        HatchElement.InputHatch, HatchElement.OutputHatch };
     private static final String OWN_PACKAGE = "com.science.gtnl.";
     private static final Int2ObjectOpenHashMap<int[]> PROBES = new Int2ObjectOpenHashMap<>();
-    private static int[] supported, hatches;
-    private static byte[] kinds;
-    private static Int2ObjectOpenHashMap<String> series;
+    private static int[] supported;
+    private static volatile HatchInfo[] catalog;
+    private static int[] hatches;
     private static Map<String, HatchElement> kindsByKey;
 
     private ProjectorMachines() {}
@@ -115,11 +100,12 @@ public class ProjectorMachines {
 
     public static boolean allowedAt(int id, List<String> spotKinds, IMetaTileEntity machine) {
         IMetaTileEntity prototype = prototype(id);
-        if (prototype == null || isAny(prototype, CREATIVE)) return false;
-        if (!isSpecial(prototype.getClass()) || isOwnedBy(prototype, machine)) return true;
+        HatchInfo info = hatchInfo(id);
+        if (info == null || info.creative) return false;
+        if (!info.special || isOwnedBy(prototype, machine)) return true;
         boolean matched = false;
         for (String key : spotKinds) {
-            HatchElement kind = kindsByKey().get(key);
+            HatchElement kind = kindsByKey.get(key);
             if (kind == null || !kind.matchesHatch(prototype)) continue;
             if (namesSpecial(kind, prototype)) return true;
             matched = true;
@@ -128,8 +114,8 @@ public class ProjectorMachines {
     }
 
     public static boolean isCreative(int id) {
-        IMetaTileEntity prototype = prototype(id);
-        return prototype != null && isAny(prototype, CREATIVE);
+        HatchInfo info = hatchInfo(id);
+        return info != null && info.creative;
     }
 
     private static boolean isSpecial(Class<?> type) {
@@ -137,7 +123,7 @@ public class ProjectorMachines {
             if (owner.hatch()
                 .isAssignableFrom(type)) return true;
         }
-        for (HatchElement kind : HatchElement.values()) {
+        for (HatchElement kind : KINDS) {
             for (Class<?> blacklisted : kind.mteBlacklist()) {
                 if (blacklisted.isAssignableFrom(type)) return true;
             }
@@ -177,17 +163,6 @@ public class ProjectorMachines {
         return false;
     }
 
-    private static synchronized Map<String, HatchElement> kindsByKey() {
-        if (kindsByKey == null) {
-            Map<String, HatchElement> keys = new HashMap<>();
-            for (HatchElement kind : HatchElement.values()) {
-                for (String key : kind.getDescriptionLangKeys()) keys.put(key, kind);
-            }
-            kindsByKey = keys;
-        }
-        return kindsByKey;
-    }
-
     public static IMetaTileEntity prototype(int id) {
         return id > 0 && id < GregTechAPI.METATILEENTITIES.length ? GregTechAPI.METATILEENTITIES[id] : null;
     }
@@ -221,45 +196,91 @@ public class ProjectorMachines {
         return supported;
     }
 
-    public static synchronized int[] hatches() {
-        if (hatches == null) {
-            IntArrayList ids = new IntArrayList();
-            for (int id = 1; id < GregTechAPI.METATILEENTITIES.length; id++) {
-                if (GregTechAPI.METATILEENTITIES[id] instanceof MTEHatch) ids.add(id);
-            }
-            hatches = ids.toIntArray();
-        }
+    public static int[] hatches() {
+        if (catalog == null) indexHatches();
         return hatches;
     }
 
-    public static String seriesOf(int id) {
-        return series().get(id);
+    private static HatchInfo hatchInfo(int id) {
+        HatchInfo[] all = catalog;
+        if (all == null) all = indexHatches();
+        return id > 0 && id < all.length ? all[id] : null;
     }
 
-    private static synchronized Int2ObjectOpenHashMap<String> series() {
-        if (series == null) {
-            Map<String, IntArrayList> byKey = new HashMap<>();
-            for (int id : hatches()) {
-                if (!Arrays.asList(SERIES_KINDS)
-                    .contains(kindOf(id)) || isCreative(id)) continue;
-                byKey.computeIfAbsent(seriesKey(id), key -> new IntArrayList())
-                    .add(id);
-            }
-            Int2ObjectOpenHashMap<String> found = new Int2ObjectOpenHashMap<>();
-            for (Map.Entry<String, IntArrayList> entry : byKey.entrySet()) {
-                IntOpenHashSet tiers = new IntOpenHashSet();
-                boolean repeats = false;
-                for (int id : entry.getValue()) repeats |= !tiers.add(tier(id));
-                if (repeats) continue;
-                for (int id : entry.getValue()) found.put(id, entry.getKey());
-            }
-            series = found;
+    // Publish only after every series has been resolved. Both the client and the simulation read this index.
+    private static synchronized HatchInfo[] indexHatches() {
+        if (catalog != null) return catalog;
+        HatchInfo[] all = new HatchInfo[GregTechAPI.METATILEENTITIES.length];
+        IntArrayList ids = new IntArrayList();
+        Map<String, IntArrayList> groups = new HashMap<>();
+        Map<Class<?>, Boolean> special = new HashMap<>();
+        Map<String, HatchElement> names = new HashMap<>();
+        for (HatchElement kind : KINDS) {
+            for (String key : kind.getDescriptionLangKeys()) names.put(key, kind);
         }
-        return series;
+        for (int id = 1; id < all.length; id++) {
+            if (!(prototype(id) instanceof MTEHatch hatch)) continue;
+            ids.add(id);
+            boolean creative = isAny(hatch, CREATIVE);
+            String prefix = creative ? null : tierPrefix(hatch);
+            String key = prefix == null ? null : seriesKey(hatch) + "|" + prefix;
+            if (key != null) groups.computeIfAbsent(key, k -> new IntArrayList())
+                .add(id);
+            int depth = 0;
+            for (Class<?> type = hatch.getClass(); type != null; type = type.getSuperclass()) depth++;
+            all[id] = new HatchInfo(
+                resolveKind(hatch),
+                depth,
+                hatch.mTier,
+                key,
+                creative,
+                special.computeIfAbsent(hatch.getClass(), ProjectorMachines::isSpecial));
+        }
+        for (IntArrayList group : groups.values()) {
+            if (group.size() > 1 && uniqueTiers(group)) continue;
+            for (int id : group) {
+                HatchInfo h = all[id];
+                all[id] = new HatchInfo(h.kind, h.depth, h.tier, null, h.creative, h.special);
+            }
+        }
+        kindsByKey = names;
+        hatches = ids.toIntArray();
+        catalog = all;
+        return all;
     }
 
-    private static String seriesKey(int id) {
-        IMetaTileEntity prototype = prototype(id);
+    public static String seriesOf(int id) {
+        HatchInfo info = hatchInfo(id);
+        return info == null ? null : info.series;
+    }
+
+    private static boolean uniqueTiers(IntArrayList ids) {
+        IntOpenHashSet tiers = new IntOpenHashSet();
+        for (int id : ids) if (!tiers.add(tier(id))) return false;
+        return true;
+    }
+
+    private static String tierPrefix(MTEHatch hatch) {
+        String name = hatch.getMetaName();
+        int tier = hatch.mTier;
+        if (tier < 0 || tier >= GTValues.VN.length) return null;
+        String voltage = GTValues.VN[tier];
+        int start = name.length() - voltage.length();
+        if (start > 0 && name.regionMatches(true, start, voltage, 0, voltage.length())) return name.substring(0, start);
+        int end = name.length();
+        while (end > 0 && Character.isDigit(name.charAt(end - 1))) end--;
+        if (end == 0 || end == name.length()) return null;
+        // Module numbers may start at T1 for ZPM. Only siblings with the same offset form a series.
+        int number = 0;
+        for (int i = end; i < name.length(); i++) {
+            number = number * 10 + Character.digit(name.charAt(i), 10);
+            if (number > GTValues.VN.length) return null;
+        }
+        int offset = tier - number;
+        return name.substring(0, end) + "#" + offset;
+    }
+
+    private static String seriesKey(IMetaTileEntity prototype) {
         String key = prototype.getClass()
             .getName();
         if (!(prototype instanceof IDualInputHatch dual)) return key;
@@ -267,39 +288,57 @@ public class ProjectorMachines {
     }
 
     public static HatchElement kindOf(int id) {
-        byte[] all = kinds();
-        return id > 0 && id < all.length && all[id] >= 0 ? KINDS[all[id]] : null;
+        HatchInfo info = hatchInfo(id);
+        return info == null ? null : info.kind;
     }
 
-    private static synchronized byte[] kinds() {
-        if (kinds == null) {
-            byte[] all = new byte[GregTechAPI.METATILEENTITIES.length];
-            Arrays.fill(all, (byte) -1);
-            for (int id : hatches()) {
-                IMetaTileEntity prototype = prototype(id);
-                for (int kind = 0; kind < KINDS.length; kind++) {
-                    if (!KINDS[kind].matchesHatch(prototype) || isBlacklisted(KINDS[kind], prototype)) continue;
-                    all[id] = (byte) kind;
-                    break;
+    // Prefer a dedicated role over a broad one that accepts several unrelated implementations.
+    private static HatchElement resolveKind(MTEHatch hatch) {
+        HatchElement best = null;
+        int width = Integer.MAX_VALUE;
+        Class<?> closest = null;
+        for (HatchElement kind : KINDS) {
+            if (!kind.matchesHatch(hatch) || isBlacklisted(kind, hatch)) continue;
+            List<? extends Class<?>> types = kind.mteClasses();
+            for (Class<?> type : types) {
+                if (!type.isInstance(hatch)) continue;
+                if (types.size() < width
+                    || types.size() == width && closest != type && closest.isAssignableFrom(type)) {
+                    width = types.size();
+                    best = kind;
+                    closest = type;
                 }
             }
-            kinds = all;
         }
-        return kinds;
+        return best;
     }
 
     public static synchronized int[] probeHatches(int preferredTier) {
         int[] cached = PROBES.get(preferredTier);
         if (cached != null) return cached;
-        IntArrayList probes = new IntArrayList(PROBE_TYPES.length);
-        for (int type = 0; type < PROBE_TYPES.length; type++) {
+        Map<Object, IntArrayList> roles = new LinkedHashMap<>();
+        for (int id : hatches()) {
+            HatchInfo info = catalog[id];
+            if (info.special) continue;
+            Object role = info.kind;
+            if (role == null) {
+                Class<?> type = prototype(id).getClass();
+                while (type.getSuperclass() != MTEHatch.class) type = type.getSuperclass();
+                role = type;
+            }
+            roles.computeIfAbsent(role, key -> new IntArrayList())
+                .add(id);
+        }
+        IntArrayList probes = new IntArrayList();
+        roles.forEach((role, ids) -> {
+            if (role instanceof Class<?> && ids.size() == 1) return;
             int best = 0;
-            for (int id : hatches()) {
-                if (!PROBE_TYPES[type].isInstance(prototype(id))) continue;
+            for (int id : ids) {
+                if (catalog[id].creative) continue;
                 if (best == 0 || compareHatches(id, best, preferredTier) < 0) best = id;
             }
             if (best != 0) probes.add(best);
-        }
+        });
         int[] ids = probes.toIntArray();
         PROBES.put(preferredTier, ids);
         return ids;
@@ -307,33 +346,15 @@ public class ProjectorMachines {
 
     // Kind before tier, so a spot shared by several kinds gets the same kind at every tier.
     public static int compareHatches(int first, int second, int preferredTier) {
-        int depth = Integer.compare(depth(first), depth(second));
+        HatchInfo a = hatchInfo(first), b = hatchInfo(second);
+        int depth = Integer.compare(a.depth, b.depth);
         if (depth != 0) return depth;
-        int kind = Integer.compare(kindIndex(first), kindIndex(second));
+        int kind = Integer.compare(
+            a.kind == null ? KINDS.length : a.kind.ordinal(),
+            b.kind == null ? KINDS.length : b.kind.ordinal());
         if (kind != 0) return kind;
-        int tier = Integer.compare(tierDistance(first, preferredTier), tierDistance(second, preferredTier));
+        int tier = Integer.compare(Math.abs(a.tier - preferredTier), Math.abs(b.tier - preferredTier));
         return tier != 0 ? tier : Integer.compare(first, second);
-    }
-
-    private static int kindIndex(int id) {
-        byte[] all = kinds();
-        return id > 0 && id < all.length && all[id] >= 0 ? all[id] : KINDS.length;
-    }
-
-    private static int tierDistance(int id, int preferredTier) {
-        IMetaTileEntity prototype = prototype(id);
-        for (Class<?> type : TIERED_TYPES) {
-            if (type.isInstance(prototype)) return Math.abs(tier(id) - preferredTier);
-        }
-        return 0;
-    }
-
-    private static int depth(int id) {
-        int depth = 0;
-        IMetaTileEntity prototype = prototype(id);
-        for (Class<?> type = prototype == null ? null : prototype.getClass(); type != null; type = type.getSuperclass())
-            depth++;
-        return depth;
     }
 
     public static boolean isHatch(int id) {
@@ -341,6 +362,8 @@ public class ProjectorMachines {
     }
 
     public static int tier(int id) {
+        HatchInfo[] all = catalog;
+        if (all != null && id > 0 && id < all.length && all[id] != null) return all[id].tier;
         return prototype(id) instanceof MTETieredMachineBlock tiered ? tiered.mTier : -1;
     }
 
