@@ -1,7 +1,9 @@
 package com.science.gtnl.common.projector;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
@@ -35,7 +37,7 @@ public class ProjectorFormation {
     private final int dimension;
     private final ProjectorPlan.Settings settings;
     private final int[] controllers;
-    private final List<StructureError> errors = new ArrayList<>();
+    private final Set<StructureError> errors = new LinkedHashSet<>();
     private int ticks, unformed;
 
     private ProjectorFormation(UUID owner, int dimension, ProjectorSite site) {
@@ -75,29 +77,27 @@ public class ProjectorFormation {
             int x = controllers[i], y = controllers[i + 1], z = controllers[i + 2];
             if (world.blockExists(x, y, z)) inspect(world, x, y, z);
         }
-        if (unformed > 0)
-            ScienceNotLeisure.network.sendTo(new ProjectorUnformedPacket(settings.machine(), unformed, errors), player);
+        if (unformed > 0) ScienceNotLeisure.network
+            .sendTo(new ProjectorUnformedPacket(settings.machine(), unformed, new ArrayList<>(errors)), player);
     }
 
     private void inspect(World world, int x, int y, int z) {
         Block block = world.getBlock(x, y, z);
         if (ProjectorContainers.needsWand(settings.machine(), block, world.getBlockMetadata(x, y, z))) {
             unformed++;
-            add(StructureErrors.of(ProjectorServer.LANG + "wand", TranslatableText.itemName(new ItemStack(block))));
+            errors.add(
+                StructureErrors.of(ProjectorServer.LANG + "wand", TranslatableText.itemName(new ItemStack(block))));
             return;
         }
         TileEntity tile = world.getTileEntity(x, y, z);
         if (!(tile instanceof IGregTechTileEntity base)
+            || base.getMetaTileID() != settings.machine()
             || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)
             || machine.mMachine) return;
         unformed++;
         List<StructureError> found = ((AccessorMTEMultiBlockBase) machine).gtnl$structureErrors();
-        if (found.isEmpty()) add(StructureErrorRegistry.UNKNOWN_STRUCTURE_ERROR);
-        for (StructureError error : found) add(explain(machine, error));
-    }
-
-    private void add(StructureError error) {
-        if (!errors.contains(error)) errors.add(error);
+        if (found.isEmpty()) errors.add(StructureErrorRegistry.UNKNOWN_STRUCTURE_ERROR);
+        for (StructureError error : found) errors.add(explain(machine, error));
     }
 
     // Until it has its chip, this machine asks for the blocks of its first tier.

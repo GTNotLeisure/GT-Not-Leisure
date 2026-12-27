@@ -1,9 +1,16 @@
 package com.science.gtnl.client.projector;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -54,13 +61,6 @@ import it.unimi.dsi.fastutil.longs.LongArrays;
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
-import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorHatchPage {
@@ -99,7 +99,7 @@ public class ProjectorHatchPage {
     private LayerStart orderedFrom;
     private int[] spotIndex = new int[0];
     private HatchSlot groupedFor;
-    private final Map<Class<?>, String> owners = new Reference2ObjectOpenHashMap<>();
+    private final Map<Class<?>, String> owners = new IdentityHashMap<>();
     private final Int2ObjectOpenHashMap<String> sources = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<String> names = new Int2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<String> modelKeys = new Int2ObjectOpenHashMap<>();
@@ -112,29 +112,70 @@ public class ProjectorHatchPage {
     private List<Integer> tierOptions = List.of(), ampereOptions = List.of();
     private int levelId = -1;
     private Choice indexedChoice;
-    private final Map<String, ItemStack> blockIndex = new Object2ObjectLinkedOpenHashMap<>();
+    private final Map<String, ItemStack> blockIndex = new LinkedHashMap<>();
     private List<Choice> countedChoices;
     private final Object2IntOpenHashMap<String> groupSizes = new Object2IntOpenHashMap<>();
-    private Map<Object, Map<String, IntArrayList>> grouped = Object2ObjectMaps.emptyMap();
+    private Map<Object, Map<String, IntArrayList>> grouped = Collections.emptyMap();
     private ProjectorStructure missingIn;
     private String missing = "";
     private ProjectorStructure kindsIn, lacksIn;
-    private Map<Object, Map<String, IntArrayList>> machineKinds = Object2ObjectMaps.emptyMap();
-    private final List<Lack> lacks = new ObjectArrayList<>();
+    private Map<Object, Map<String, IntArrayList>> machineKinds = Collections.emptyMap();
+    private final List<Lack> lacks = new ArrayList<>();
     private boolean fillable;
+    private ProjectorPlan.Settings checkedSettings;
+    private boolean upToDate;
 
     private record Lack(String name, IntArrayList hatches, int count) {}
 
-    private record FreeSpot(int cell, boolean enclosed, boolean substitute, int used, int kinds, int height,
-        long distance) {
+    private record FreeSpot(int cell, boolean enclosed, int height, long distance) {
 
         private static final Comparator<FreeSpot> ORDER = Comparator.comparing(FreeSpot::enclosed)
-            .thenComparing(FreeSpot::substitute)
-            .thenComparingInt(FreeSpot::used)
-            .thenComparingInt(FreeSpot::kinds)
             .thenComparingInt(FreeSpot::height)
-            .thenComparingLong(FreeSpot::distance);
+            .thenComparingLong(FreeSpot::distance)
+            .thenComparingInt(FreeSpot::cell);
     }
+
+    // All requests sharing a slot draw from the same bounded set of distinct positions.
+    private static class Positions {
+
+        private final PriorityQueue<FreeSpot> nearest = new PriorityQueue<>(FreeSpot.ORDER.reversed());
+        private final IntArrayList occupied = new IntArrayList();
+        private int limit;
+        private FreeSpot[] sorted;
+        private int next;
+
+        private FreeSpot first() {
+            if (sorted == null) {
+                sorted = new FreeSpot[nearest.size()];
+                for (int i = sorted.length - 1; i >= 0; i--) sorted[i] = nearest.remove();
+            }
+            return next < sorted.length ? sorted[next] : null;
+        }
+    }
+
+    private static class Option {
+
+        private static final Comparator<Option> ORDER = Comparator
+            .comparing((Option option) -> option.positions.first().enclosed)
+            .thenComparing(option -> option.substitute)
+            .thenComparingInt(option -> option.used)
+            .thenComparingInt(option -> option.kinds)
+            .thenComparing(option -> option.positions.first(), FreeSpot.ORDER);
+
+        private final Positions positions;
+        private final int id, kinds;
+        private final boolean substitute;
+        private int used;
+
+        private Option(Positions positions, int id, int kinds, boolean substitute) {
+            this.positions = positions;
+            this.id = id;
+            this.kinds = kinds;
+            this.substitute = substitute;
+        }
+    }
+
+    private record Demand(Lack lack, List<Option> options) {}
 
     public static void forget() {
         REMEMBERED.clear();
@@ -232,7 +273,8 @@ public class ProjectorHatchPage {
     private static Object2IntLinkedOpenHashMap<String> missingHatches(ProjectorStructure structure) {
         Object2IntLinkedOpenHashMap<String> counts = new Object2IntLinkedOpenHashMap<>();
         if (structure != null) for (Problem problem : structure.problems)
-            if (problem.hatch() != null) counts.put(problem.hatch(), problem.count());
+            if (problem.hatch() != null && problem.count() > counts.getInt(problem.hatch()))
+                counts.put(problem.hatch(), problem.count());
         return counts;
     }
 
@@ -240,7 +282,7 @@ public class ProjectorHatchPage {
         ProjectorStructure current = structure.get();
         if (current == kindsIn) return machineKinds;
         kindsIn = current;
-        machineKinds = new Object2ObjectLinkedOpenHashMap<>();
+        machineKinds = new LinkedHashMap<>();
         if (current == null) return machineKinds;
         IntOpenHashSet offered = new IntOpenHashSet();
         for (HatchSlot slot : current.hatchSlots) for (int id : slot.candidates()) offered.add(id);
@@ -248,33 +290,57 @@ public class ProjectorHatchPage {
         return machineKinds;
     }
 
-    private List<Lack> lacks() {
-        ProjectorStructure current = structure.get();
+    private List<Lack> lacks(ProjectorStructure current) {
         if (current == lacksIn) return lacks;
         lacksIn = current;
+        checkedSettings = null;
         lacks.clear();
         fillable = false;
         for (Object2IntMap.Entry<String> missing : missingHatches(current).object2IntEntrySet()) {
             IntArrayList hatches = hatchesNamed(missing.getKey());
-            if (hatches.isEmpty()) continue;
-            lacks.add(new Lack(missing.getKey(), hatches, missing.getIntValue()));
-            fillable |= freeSpot(current, hatches, usedSlots(current, hatches)) >= 0;
+            if (!hatches.isEmpty()) lacks.add(new Lack(missing.getKey(), hatches, missing.getIntValue()));
         }
+        if (!lacks.isEmpty()) fillable = hasFreeSpot(current);
         return lacks;
+    }
+
+    private boolean hasFreeSpot(ProjectorStructure current) {
+        if (working.settings().hatches().size() >= ProjectorPlan.MAX_HATCHES) return false;
+        IntOpenHashSet wanted = new IntOpenHashSet();
+        for (Lack lack : lacks) wanted.addAll(lack.hatches);
+        boolean[] allowed = new boolean[current.hatchSlots.size()];
+        for (int i = 0; i < allowed.length; i++) {
+            for (int id : current.hatchSlots.get(i).candidates()) {
+                if (wanted.contains(id)) {
+                    allowed[i] = true;
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < current.slotCells(); i++) {
+            int cell = current.slotCell(i), slot = current.slots[cell];
+            if (slot >= 0 && allowed[slot] && effectiveId(current, cell, current.hatchSlots.get(slot)) <= 0
+                && working.canSetHatch(current.positionOf(cell))) return true;
+        }
+        return false;
     }
 
     // A machine may ask for a kind of its own, for one model, or for a role that several kinds share.
     private IntArrayList hatchesNamed(String name) {
-        IntArrayList kinds = new IntArrayList(), models = new IntArrayList();
+        IntArrayList result = new IntArrayList();
+        for (Map<String, IntArrayList> variants : kindsOfMachine().values()) {
+            if (name.equals(kindName(firstOf(variants))))
+                for (IntArrayList ids : variants.values()) result.addAll(ids);
+        }
+        if (!result.isEmpty()) return result;
         HatchElement role = null;
         for (HatchElement element : HatchElement.values()) if (name.equals(element.getDisplayName())) role = element;
-        for (Map<String, IntArrayList> variants : kindsOfMachine().values())
+        for (Map<String, IntArrayList> variants : machineKinds.values())
             for (IntArrayList ids : variants.values()) for (int id : ids) {
-                if (name.equals(kindName(id))) kinds.add(id);
-                else if (name.equals(hatchIcon(id).getDisplayName())
-                    || role != null && role.matchesHatch(ProjectorMachines.prototype(id))) models.add(id);
+                if (role != null && role.matchesHatch(ProjectorMachines.prototype(id))
+                    || name.equals(hatchIcon(id).getDisplayName())) result.add(id);
             }
-        return kinds.isEmpty() ? models : kinds;
+        return result;
     }
 
     private boolean reports(String key) {
@@ -284,94 +350,156 @@ public class ProjectorHatchPage {
     }
 
     public boolean canFill() {
-        lacks();
-        return fillable;
+        ProjectorStructure current = structure.get();
+        if (current == null || !current.checked || current.formed) return false;
+        lacks(current);
+        if (!fillable) return false;
+        ProjectorPlan.Settings settings = working.settings();
+        if (checkedSettings != settings) {
+            checkedSettings = settings;
+            upToDate = current.settings == settings || current.settings.equals(settings);
+        }
+        return upToDate;
     }
 
     public void fill() {
-        ProjectorStructure current = structure.get();
-        for (Lack lack : lacks()) {
-            Reference2IntOpenHashMap<HatchSlot> used = usedSlots(current, lack.hatches);
-            for (int i = 0; i < lack.count; i++) if (!place(current, lack.hatches, used)) break;
-        }
-        fillable = false;
+        if (canFill()) place(lacksIn, lacks);
     }
 
     private void add(IntArrayList hatches) {
         ProjectorStructure current = structure.get();
-        if (current == null || !place(current, hatches, usedSlots(current, hatches)))
-            full.accept(StatCollector.translateToLocal(LANG + "no_free_spot"));
+        if (current != null) place(current, List.of(new Lack("", hatches, 1)));
     }
 
-    private boolean place(ProjectorStructure current, IntArrayList hatches, Reference2IntOpenHashMap<HatchSlot> used) {
-        int cell = freeSpot(current, hatches, used);
-        if (cell < 0) return false;
-        HatchSlot slot = current.slotAt(cell);
-        IntArrayList fitting = new IntArrayList();
-        for (int id : hatches) if (slot.offers(id)) fitting.add(id);
-        if (put(current, cell, preferred(fitting))) select.accept(cell);
-        else report(1);
-        return true;
+    private void place(ProjectorStructure current, List<Lack> requests) {
+        Positions[] pools = new Positions[current.hatchSlots.size()];
+        int remaining = ProjectorPlan.MAX_HATCHES - working.settings().hatches().size();
+        if (remaining == 0) {
+            report(1);
+            return;
+        }
+        List<Demand> demands = new ArrayList<>();
+        for (Lack lack : requests) {
+            List<Option> options = new ArrayList<>();
+            for (int i = 0; i < pools.length; i++) {
+                HatchSlot slot = current.hatchSlots.get(i);
+                IntArrayList fitting = new IntArrayList();
+                for (int id : lack.hatches) if (slot.offers(id)) fitting.add(id);
+                if (fitting.isEmpty()) continue;
+                if (pools[i] == null) pools[i] = new Positions();
+                pools[i].limit += Math.min(remaining - pools[i].limit, lack.count);
+                boolean substitute = fitting.size() * 2 < lack.hatches.size();
+                options.add(new Option(pools[i], preferred(fitting), slot.candidates().length, substitute));
+            }
+            if (!options.isEmpty()) demands.add(new Demand(lack, options));
+        }
+        collect(current, pools);
+        // Give specialized hatches a chance before a general one takes their only compatible slot.
+        for (Demand demand : demands) demand.options.removeIf(option -> option.positions.first() == null);
+        demands.sort(Comparator.comparingInt(demand -> demand.options.size()));
+        int last = -1, refused = 0;
+        for (Demand demand : demands) {
+            IntOpenHashSet wanted = new IntOpenHashSet(demand.lack.hatches);
+            for (Option option : demand.options) {
+                for (int id : option.positions.occupied) if (wanted.contains(id)) option.used++;
+            }
+            for (int n = 0; n < demand.lack.count; n++) {
+                if (remaining == 0) {
+                    refused += demand.lack.count - n;
+                    break;
+                }
+                Option best = null;
+                for (Option option : demand.options) {
+                    if (option.positions.first() != null && (best == null || Option.ORDER.compare(option, best) < 0))
+                        best = option;
+                }
+                if (best == null) break;
+                Positions pool = best.positions;
+                int cell = pool.first().cell;
+                if (!put(current, cell, best.id)) {
+                    remaining = 0;
+                    refused += demand.lack.count - n;
+                    break;
+                }
+                remaining--;
+                pool.next++;
+                pool.occupied.add(best.id);
+                best.used++;
+                last = cell;
+            }
+        }
+        if (last >= 0) select.accept(last);
+        if (refused > 0) report(refused);
+        else if (last < 0) full.accept(StatCollector.translateToLocal(LANG + "no_free_spot"));
     }
 
     private int preferred(IntArrayList hatches) {
-        Map<Object, Map<String, IntArrayList>> kinds = new Object2ObjectLinkedOpenHashMap<>();
-        group(new IntArrayList(hatches), kinds);
-        Map.Entry<Object, Map<String, IntArrayList>> first = kinds.entrySet()
-            .iterator()
-            .next();
-        return preferred(first.getKey(), first.getValue());
-    }
-
-    private Reference2IntOpenHashMap<HatchSlot> usedSlots(ProjectorStructure current, IntArrayList hatches) {
-        Reference2IntOpenHashMap<HatchSlot> used = new Reference2IntOpenHashMap<>();
-        IntOpenHashSet wanted = new IntOpenHashSet(hatches);
-        for (int i = 0; i < current.slotCells(); i++) {
-            int cell = current.slotCell(i);
-            HatchSlot slot = current.slotAt(cell);
-            if (slot != null && wanted.contains(effectiveId(current, cell, slot))) used.addTo(slot, 1);
+        int first = hatches.getInt(0);
+        for (int id : hatches) if (ProjectorMachines.compareHatches(id, first, 0) < 0) first = id;
+        Object kind = kindKey(first);
+        int last = REMEMBERED.getInt(kind);
+        String model = last != 0 && ProjectorMachines.prototype(last) != null ? modelKey(last) : null;
+        IntArrayList similar = model == null ? null : new IntArrayList();
+        int best = first;
+        for (int id : hatches) {
+            if (!kind.equals(kindKey(id))) continue;
+            if (id == last) return last;
+            if (model != null && model.equals(modelKey(id))) similar.add(id);
+            if (ProjectorMachines.compareHatches(id, best, working.hatchTier) < 0) best = id;
         }
-        return used;
+        return similar == null || similar.isEmpty() ? best : closest(similar, last);
     }
 
-    private int freeSpot(ProjectorStructure current, IntArrayList hatches, Reference2IntOpenHashMap<HatchSlot> used) {
-        FreeSpot best = null;
-        int[] offset = new int[3];
-        Reference2IntOpenHashMap<HatchSlot> fitting = new Reference2IntOpenHashMap<>();
-        for (HatchSlot slot : current.hatchSlots) for (int id : hatches) if (slot.offers(id)) fitting.addTo(slot, 1);
-        for (int i = 0; i < current.slotCells(); i++) {
-            int cell = current.slotCell(i);
-            HatchSlot slot = current.slotAt(cell);
-            if (slot == null || !fitting.containsKey(slot) || effectiveId(current, cell, slot) > 0) continue;
-            working.facing.getWorldOffset(new int[] { current.a[cell], current.b[cell], current.c[cell] }, offset);
-            FreeSpot spot = new FreeSpot(
-                cell,
-                !isReachable(current, cell),
-                // A place for fluids also takes a pattern hatch that counts as a bus.
-                fitting.getInt(slot) * 2 < hatches.size(),
-                used.getInt(slot),
-                slot.candidates().length,
-                Math.abs(offset[1]),
-                (long) offset[0] * offset[0] + (long) offset[2] * offset[2]);
-            if (best == null || FreeSpot.ORDER.compare(spot, best) < 0) best = spot;
-        }
-        return best == null ? -1 : best.cell;
-    }
-
-    private boolean isReachable(ProjectorStructure current, int cell) {
-        int[] step = new int[3], world = new int[3];
+    private void collect(ProjectorStructure current, Positions[] pools) {
+        boolean noOverrides = working.settings().hatches().isEmpty() && current.settings.hatches().isEmpty();
+        int[] local = new int[3], world = new int[3];
+        ForgeDirection down = ForgeDirection.UNKNOWN;
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
-            step[0] = side.offsetX;
-            step[1] = side.offsetY;
-            step[2] = side.offsetZ;
-            working.facing.getWorldOffset(step, world);
-            // The machine usually stands on the ground.
-            if (world[1] < 0) continue;
+            local[0] = side.offsetX;
+            local[1] = side.offsetY;
+            local[2] = side.offsetZ;
+            working.facing.getWorldOffset(local, world);
+            if (world[1] < 0) {
+                down = side;
+                break;
+            }
+        }
+        for (int i = 0; i < current.slotCells(); i++) {
+            int cell = current.slotCell(i), slot = current.slots[cell];
+            if (slot < 0 || pools[slot] == null) continue;
+            Positions pool = pools[slot];
+            int held = noOverrides ? current.machines[cell] : effectiveId(current, cell, current.hatchSlots.get(slot));
+            if (held > 0) {
+                pool.occupied.add(held);
+                continue;
+            }
+            // ExtendedFacing only permutes and reflects axes. Horizontal distance is invariant under yaw.
+            int a = current.a[cell], b = current.b[cell], c = current.c[cell];
+            int height = Math.abs(a * down.offsetX + b * down.offsetY + c * down.offsetZ);
+            long distance = (long) a * a + (long) b * b + (long) c * c - (long) height * height;
+            FreeSpot worst = pool.nearest.size() == pool.limit ? pool.nearest.element() : null;
+            // A farther position cannot displace an accessible one, even if it is accessible too.
+            if (worst != null && !worst.enclosed
+                && (height > worst.height || height == worst.height && distance >= worst.distance)) continue;
+            if (!working.canSetHatch(current.positionOf(cell))) continue;
+            boolean enclosed = !isReachable(current, cell, down);
+            if (worst != null) {
+                if (enclosed && (!worst.enclosed || height > worst.height
+                    || height == worst.height && distance >= worst.distance)) continue;
+                pool.nearest.remove();
+            }
+            pool.nearest.add(new FreeSpot(cell, enclosed, height, distance));
+        }
+    }
+
+    private static boolean isReachable(ProjectorStructure current, int cell, ForgeDirection down) {
+        for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+            if (side == down) continue;
             int a = current.a[cell], b = current.b[cell], c = current.c[cell];
             do {
-                a += step[0];
-                b += step[1];
-                c += step[2];
+                a += side.offsetX;
+                b += side.offsetY;
+                c += side.offsetZ;
                 if (a < current.minA || a > current.maxA
                     || b < current.minB
                     || b > current.maxB
@@ -383,11 +511,11 @@ public class ProjectorHatchPage {
     }
 
     public List<Row> addRows() {
-        List<Row> rows = new ObjectArrayList<>(), others = new ObjectArrayList<>();
+        List<Row> rows = new ArrayList<>(), others = new ArrayList<>();
         if (structure.get() == null || kindsOfMachine().isEmpty()) return rows;
         rows.add(Row.header(StatCollector.translateToLocal(LANG + "add_hatches")));
-        ObjectOpenHashSet<String> named = new ObjectOpenHashSet<>();
-        for (Lack lack : lacks()) {
+        Set<String> named = new HashSet<>();
+        for (Lack lack : lacks(structure.get())) {
             named.add(lack.name);
             rows.add(addRow(lack.name, lack.hatches, true));
         }
@@ -626,7 +754,7 @@ public class ProjectorHatchPage {
 
     public List<ItemStack> casings() {
         Choice channel = channelChoice();
-        if (channel != null) return new ObjectArrayList<>(
+        if (channel != null) return new ArrayList<>(
             ProjectorChannels.tiers(channel)
                 .values());
         Choice choice = choice();
@@ -706,14 +834,14 @@ public class ProjectorHatchPage {
     }
 
     public List<String> casingKeys() {
-        List<String> keys = new ObjectArrayList<>();
+        List<String> keys = new ArrayList<>();
         for (ItemStack casing : casings()) keys.add(ProjectorPlan.blockKey(casing));
         return keys;
     }
 
     public List<String> blockKeys() {
         Choice choice = choice();
-        List<String> keys = new ObjectArrayList<>();
+        List<String> keys = new ArrayList<>();
         if (choice == null) return keys;
         if (choice.air()) keys.add(ProjectorPlan.AIR);
         keys.addAll(index(choice).keySet());
@@ -777,7 +905,7 @@ public class ProjectorHatchPage {
     }
 
     public List<Row> choiceRows() {
-        List<Row> casings = new ObjectArrayList<>(), blocks = new ObjectArrayList<>();
+        List<Row> casings = new ArrayList<>(), blocks = new ArrayList<>();
         ProjectorStructure current = structure.get();
         if (current == null) return casings;
         int cell = selected.getAsInt();
@@ -809,7 +937,7 @@ public class ProjectorHatchPage {
                 .onRightClick(() -> working.clearChoice(entry.getKey()));
             (current.slots[first] >= 0 ? casings : blocks).add(row);
         }
-        List<Row> rows = new ObjectArrayList<>();
+        List<Row> rows = new ArrayList<>();
         if (!casings.isEmpty()) {
             rows.add(Row.header(StatCollector.translateToLocalFormatted(LANG + "changed_casings", casings.size())));
             rows.addAll(casings);
@@ -1006,7 +1134,7 @@ public class ProjectorHatchPage {
     }
 
     public List<Row> spotRows(UnaryOperator<Row> header, int nameWidth) {
-        List<Row> rows = new ObjectArrayList<>();
+        List<Row> rows = new ArrayList<>();
         ProjectorStructure current = structure.get();
         if (current == null) return rows;
         Int2ObjectLinkedOpenHashMap<IntArrayList> kinds = new Int2ObjectLinkedOpenHashMap<>();
@@ -1036,7 +1164,7 @@ public class ProjectorHatchPage {
                 place = place(current, first, "slot_layer");
             return spotRow(current, first, item, name, place);
         }
-        List<Row> places = new ObjectArrayList<>();
+        List<Row> places = new ArrayList<>();
         for (int i = 0; i < cells.size(); i++) {
             int cell = cells.getInt(i);
             places.add(spotRow(current, cell, null, place(current, cell, "slot_place_short"), ""));
@@ -1140,7 +1268,7 @@ public class ProjectorHatchPage {
     private Map<Object, Map<String, IntArrayList>> groups(HatchSlot slot) {
         if (slot == groupedFor) return grouped;
         sources.clear();
-        Map<Object, Map<String, IntArrayList>> kinds = new Object2ObjectLinkedOpenHashMap<>();
+        Map<Object, Map<String, IntArrayList>> kinds = new LinkedHashMap<>();
         if (slot.casing() != null) kinds.put(CASING, null);
         group(new IntArrayList(slot.candidates()), kinds);
         for (Map.Entry<Object, Map<String, IntArrayList>> kind : kinds.entrySet()) {
@@ -1160,7 +1288,7 @@ public class ProjectorHatchPage {
     private void group(IntArrayList ids, Map<Object, Map<String, IntArrayList>> kinds) {
         ids.sort((IntComparator) (first, second) -> ProjectorMachines.compareHatches(first, second, 0));
         for (int id : ids) {
-            kinds.computeIfAbsent(kindKey(id), key -> new Object2ObjectLinkedOpenHashMap<>())
+            kinds.computeIfAbsent(kindKey(id), key -> new LinkedHashMap<>())
                 .computeIfAbsent(modelKey(id), key -> new IntArrayList())
                 .add(id);
         }
@@ -1168,7 +1296,7 @@ public class ProjectorHatchPage {
 
     // All GT meta tiles share an item. Resolve the implementing mod only for colliding display names.
     private void distinguishNames(Map<String, IntArrayList> variants) {
-        Map<String, IntArrayList> seen = new Object2ObjectOpenHashMap<>();
+        Map<String, IntArrayList> seen = new HashMap<>();
         variants.forEach((key, ids) -> {
             String name = EnumChatFormatting.getTextWithoutFormattingCodes(modelName(key, ids.getInt(0)));
             IntArrayList first = seen.putIfAbsent(name, ids);
@@ -1199,7 +1327,7 @@ public class ProjectorHatchPage {
     }
 
     private static Map<String, IntArrayList> plainModelsFirst(Map<String, IntArrayList> variants) {
-        Map<String, IntArrayList> ordered = new Object2ObjectLinkedOpenHashMap<>();
+        Map<String, IntArrayList> ordered = new LinkedHashMap<>();
         for (String model : new String[] { ProjectorEnergyHatches.WIRED, ProjectorEnergyHatches.WIRELESS }) {
             if (variants.containsKey(model)) ordered.put(model, variants.get(model));
         }

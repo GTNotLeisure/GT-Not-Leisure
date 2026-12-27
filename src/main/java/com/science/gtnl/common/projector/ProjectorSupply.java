@@ -272,7 +272,7 @@ public class ProjectorSupply {
         }
     }
 
-    private static boolean isPlain(ItemStack stack) {
+    public static boolean isPlain(ItemStack stack) {
         return stack.stackTagCompound == null || stack.stackTagCompound.hasNoTags();
     }
 

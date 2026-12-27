@@ -10,6 +10,7 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.text;
 import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.StringJoiner;
@@ -86,7 +87,6 @@ import com.science.gtnl.config.ConfigRegistry;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorGui extends ModularPanel {
@@ -118,7 +118,7 @@ public class ProjectorGui extends ModularPanel {
     private final int location;
     private ProjectorPlan stored;
     private ProjectorPlan placement;
-    private final ObjectArrayList<NBTTagCompound> sent = new ObjectArrayList<>();
+    private final List<NBTTagCompound> sent = new ArrayList<>();
     private NBTTagCompound seen;
     private final ProjectorHistory history;
     private String themeId;
@@ -1102,7 +1102,7 @@ public class ProjectorGui extends ModularPanel {
             way[1] = -world[1];
             way[2] = -world[0] * front.offsetX - world[2] * front.offsetZ;
         }
-        List<String> steps = new ObjectArrayList<>();
+        List<String> steps = new ArrayList<>();
         addStep(steps, way[0], "right", "left");
         addStep(steps, way[1], "down", "up");
         addStep(steps, way[2], "back", "front");

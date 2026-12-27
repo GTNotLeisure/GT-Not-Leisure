@@ -11,7 +11,7 @@ import io.netty.buffer.ByteBuf;
 
 public class ProjectorTaskPacket extends ClientboundPacket {
 
-    public static final byte IDLE = 0, RUNNING = 1, ORDER = 2;
+    public static final byte IDLE = 0, RUNNING = 1, ORDER = 2, BUILT = 3;
     private byte task;
     private long taskId;
 

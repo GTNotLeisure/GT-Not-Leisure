@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -531,9 +532,11 @@ public class ProjectorSimulation {
                     null,
                     0));
         }
+        if (found.isEmpty()) return;
+        Set<Problem> seen = new HashSet<>(problems);
         for (StructureError error : found) {
             Problem problem = problemOf(error);
-            if (!problems.contains(problem)) problems.add(problem);
+            if (seen.add(problem)) problems.add(problem);
         }
     }
 
@@ -553,6 +556,7 @@ public class ProjectorSimulation {
             if (hatch != null) count = missingCount((TranslatableStructureError) error, hatch);
             if (count <= 0) hatch = null;
         } catch (RuntimeException | LinkageError e) {
+            hatch = null;
             line = error.getId()
                 .name();
         }

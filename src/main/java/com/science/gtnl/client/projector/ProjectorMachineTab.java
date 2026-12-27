@@ -5,6 +5,7 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 
 import java.text.CollationKey;
 import java.text.Collator;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
@@ -40,7 +41,6 @@ import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorMachineTab {
@@ -224,7 +224,7 @@ public class ProjectorMachineTab {
     }
 
     private static Int2ObjectLinkedOpenHashMap<Machine> readMachines(Collator collator) {
-        List<Machine> machines = new ObjectArrayList<>();
+        List<Machine> machines = new ArrayList<>();
         for (int id : ProjectorMachines.supported()) {
             ItemStack stack = ProjectorMachines.stackOf(id);
             String name = stack.getDisplayName();
@@ -265,7 +265,7 @@ public class ProjectorMachineTab {
     }
 
     private void toggleFavorite(int id, boolean keepPlace) {
-        List<String> favorites = new ObjectArrayList<>(Arrays.asList(ClientConfig.projector.favoriteMachines));
+        List<String> favorites = new ArrayList<>(Arrays.asList(ClientConfig.projector.favoriteMachines));
         String key = ProjectorMachines.keyOf(id);
         if (!favorites.remove(key)) favorites.add(key);
         ClientConfig.projector.favoriteMachines = favorites.toArray(new String[0]);
@@ -279,7 +279,7 @@ public class ProjectorMachineTab {
         String alias = search.toLowerCase(Locale.ROOT);
         boolean metaId = plain && search.chars()
             .allMatch(Character::isDigit);
-        List<Machine> matches = new ObjectArrayList<>();
+        List<Machine> matches = new ArrayList<>();
         for (Machine machine : machines.values()) {
             boolean local = metaId ? machine.aliases()
                 .contains(alias)
@@ -310,7 +310,7 @@ public class ProjectorMachineTab {
         for (String name : ClientConfig.projector.favoriteMachines) favorites.add(ProjectorMachines.byKey(name));
         if (!query.isEmpty()) {
             List<Machine> visible = results.visible();
-            List<Row> matches = new ObjectArrayList<>(visible.size());
+            List<Row> matches = new ArrayList<>(visible.size());
             int selectedRow = selectedIndex();
             for (Machine machine : visible) {
                 int count = carried.get(machine.id());
@@ -324,8 +324,8 @@ public class ProjectorMachineTab {
         Int2ObjectLinkedOpenHashMap<Machine> matchingMachines = machineOrder();
         IntOpenHashSet listed = new IntOpenHashSet(carried.keySet());
         listed.addAll(favorites);
-        List<Row> carriedRows = new ObjectArrayList<>(), favoriteRows = new ObjectArrayList<>(),
-            recentRows = new ObjectArrayList<>(), allRows = new ObjectArrayList<>();
+        List<Row> carriedRows = new ArrayList<>(), favoriteRows = new ArrayList<>(),
+            recentRows = new ArrayList<>(), allRows = new ArrayList<>();
         for (Int2IntLinkedOpenHashMap.Entry entry : carried.int2IntEntrySet()) {
             Machine machine = matchingMachines.get(entry.getIntKey());
             if (machine != null)
@@ -342,7 +342,7 @@ public class ProjectorMachineTab {
             if (favorite) favoriteRows.add(row(machine, "", true, false));
             allRows.add(row(machine, "", favorite, true));
         }
-        List<Row> rows = new ObjectArrayList<>();
+        List<Row> rows = new ArrayList<>();
         addSection(rows, "carried", carriedRows);
         addSection(rows, "favorites", favoriteRows);
         addSection(rows, "recent", recentRows);

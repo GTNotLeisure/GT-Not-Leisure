@@ -5,6 +5,7 @@ import static com.science.gtnl.common.projector.ProjectorBuilder.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -66,13 +67,14 @@ public class ProjectorPlacer {
         }
     }
 
-    private static class Replacement {
+    private static class Replacement implements Consumer<ItemStack> {
 
         private BlockSnapshot original;
         private ItemStack drop;
         private List<ItemStack> extra;
 
-        private void keep(ItemStack stack) {
+        @Override
+        public void accept(ItemStack stack) {
             if (drop == null) drop = stack;
             else {
                 if (extra == null) extra = new ArrayList<>();
@@ -180,8 +182,11 @@ public class ProjectorPlacer {
 
     private void turn(int cell) {
         int x = site.x(cell), y = site.y(cell), z = site.z(cell);
-        if (!world.blockExists(x, y, z) || !site.facesWrong(world, cell)) return;
-        if (!ProjectorBlocks.mayChange(player, x, y, z)) job.turnsDenied++;
+        byte state = site.inspect(world, cell, false);
+        if (state == ProjectorSite.CORRECT) return;
+        if (state == ProjectorSite.UNLOADED) job.outcomes[UNLOADED]++;
+        else if (!site.facesWrong(world, cell)) job.outcomes[FAILED]++;
+        else if (!ProjectorBlocks.mayChange(player, x, y, z)) job.turnsDenied++;
         else if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
             ProjectorBlocks.face(tile, site.facing);
         else if (!ProjectorContainers.face(world.getTileEntity(x, y, z), site.facing, player)) job.turnsDenied++;
@@ -190,18 +195,23 @@ public class ProjectorPlacer {
     private boolean clear(int cell) {
         int x = site.x(cell), y = site.y(cell), z = site.z(cell), outcome;
         try {
-            outcome = site.inspect(world, cell, false) == ProjectorSite.WRONG && site.canClear(world, cell)
-                ? harvest.clear(player, x, y, z, this::refund, cleared)
-                : EXISTING;
+            byte state = site.inspect(world, cell, false);
+            if (state == ProjectorSite.CORRECT) return true;
+            if (state == ProjectorSite.UNLOADED) outcome = UNLOADED;
+            else if (state != ProjectorSite.WRONG || !site.canClear(world, cell)) outcome = OCCUPIED;
+            else outcome = harvest.clear(player, x, y, z, this::refund, cleared);
         } catch (RuntimeException e) {
             ScienceNotLeisure.LOG.warn("Projector build {} could not clear {} {} {}", job.id, x, y, z, e);
-            return true;
+            outcome = FAILED;
         }
         if (outcome == CLEARED) {
             job.cleared++;
             job.changed.add(CoordinatePacker.pack(x, y, z));
             job.denied = 0;
-        } else if (outcome == BLOCKED || outcome == REFUSED) job.denied++;
+        } else {
+            job.outcomes[outcome == CONTENTS ? OCCUPIED : outcome]++;
+            if (outcome == BLOCKED || outcome == REFUSED) job.denied++;
+        }
         return job.denied < DENIED_LIMIT;
     }
 
@@ -279,7 +289,7 @@ public class ProjectorPlacer {
         try {
             if (replacement != null) {
                 removed.clear();
-                int cleared = harvest.replace(player, x, y, z, replacement::keep, removed);
+                int cleared = harvest.replace(player, x, y, z, replacement, removed);
                 if (cleared != CLEARED) return cleared;
                 // Broken ice leaves water behind, which the new block replaces.
                 if (removed.isEmpty() || !world.getBlock(x, y, z)

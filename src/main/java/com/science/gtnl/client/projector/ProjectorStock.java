@@ -1,5 +1,6 @@
 package com.science.gtnl.client.projector;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -19,13 +20,11 @@ import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.Material;
-import com.science.gtnl.common.wireless.WirelessCardInventory;
+import com.science.gtnl.common.projector.ProjectorSupply;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectLists;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorStock {
@@ -36,7 +35,7 @@ public class ProjectorStock {
     private final int interval;
     private Int2IntOpenHashMap have = new Int2IntOpenHashMap(), quote = new Int2IntOpenHashMap(),
         pending = new Int2IntOpenHashMap();
-    private List<String> terminals = ObjectLists.emptyList();
+    private List<String> terminals = List.of();
     private Long binding;
     private ProjectorStructure structure;
     private ProjectorSite site;
@@ -73,38 +72,55 @@ public class ProjectorStock {
     }
 
     public void carry(EntityPlayer player, int location) {
-        Int2IntOpenHashMap inventory = ProjectorClient.inventory(player);
         Long bound = MultiblockProjector.parseEncryptionKey(ProjectorServer.projectorAt(player, location));
-        List<String> carried = ObjectLists.emptyList();
-        if (bound == null) {
-            carried = new ObjectArrayList<>();
-            for (ItemStack terminal : WirelessCardInventory.carried(player)) {
-                String key = ProjectorNetwork.terminalKey(terminal);
+        Int2IntOpenHashMap inventory = new Int2IntOpenHashMap();
+        List<String> carried = new ArrayList<>();
+        for (ItemStack stack : ProjectorClient.carried(player)) {
+            if (stack.stackSize <= 0) continue;
+            if (ProjectorNetwork.isTerminal(stack)) {
+                if (bound != null) continue;
+                String key = ProjectorNetwork.terminalKey(stack);
                 if (key != null) carried.add(key);
-            }
+            } else if (ProjectorSupply.isPlain(stack)) inventory.addTo(Choice.idOf(stack), stack.stackSize);
         }
-        if (!Objects.equals(binding, bound) || !terminals.equals(carried)) forget();
-        else if (!have.equals(inventory)) revision++;
+        // The server quote already includes carried items. Do not retain it after spending a material.
+        if (!Objects.equals(binding, bound) || !terminals.equals(carried) || materialsChanged(inventory)) forget();
         have = inventory;
         binding = bound;
         terminals = carried;
+    }
+
+    private boolean materialsChanged(Int2IntOpenHashMap inventory) {
+        if (structure == null || have.equals(inventory)) return false;
+        for (Material material : structure.materials) {
+            int id = Choice.idOf(material.stack());
+            if (have.get(id) != inventory.get(id)) return true;
+        }
+        return false;
     }
 
     public void follow(ProjectorPlan plan, ProjectorStructure shown) {
         ProjectorCheck check = ProjectorClient.CHECK;
         ProjectorSite checked = check.scanned && check.structure == shown && check.covers(plan) ? check.site : null;
         if (structure != shown || site != checked || copies != plan.copies()) forget();
-        else if (checked != null && siteRevision != check.revision) revision++;
+        else if (checked != null && siteRevision != check.revision) {
+            if (nextPage != 0 || request != 0 && shown.materials.size() > ProjectorQuote.MAX_KINDS) restartPages();
+            revision++;
+        }
         structure = shown;
         site = checked;
         copies = plan.copies();
         siteRevision = check.revision;
     }
 
-    private void forget() {
+    private void restartPages() {
         request = nextPage = nextRequest = 0;
         reserved = 0;
         pending.clear();
+    }
+
+    private void forget() {
+        restartPages();
         quote.clear();
         revision++;
     }
@@ -115,6 +131,10 @@ public class ProjectorStock {
 
     public void ask(int location) {
         int now = now();
+        if (now < lastAsked) {
+            lastAsked = now - ProjectorServer.QUOTE_COOLDOWN_TICKS;
+            forget();
+        }
         if (now >= expires && !quote.isEmpty()) {
             quote.clear();
             revision++;
@@ -122,6 +142,10 @@ public class ProjectorStock {
         if (structure == null || structure.materials.isEmpty()
             || now < nextRequest
             || now - lastAsked < ProjectorServer.QUOTE_COOLDOWN_TICKS) return;
+        if (onSite()) {
+            ProjectorCheck.Materials counts = ProjectorClient.CHECK.materials;
+            if (counts.missing == 0 && counts.blocked == 0) return;
+        }
         lastAsked = now;
         nextRequest = now + interval;
         if (request == 0) request = ++sequence;

@@ -1,5 +1,6 @@
 package com.science.gtnl.common.projector;
 
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
@@ -30,7 +31,6 @@ import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 public class ProjectorDismantler extends ProjectorSession {
 
@@ -48,14 +48,14 @@ public class ProjectorDismantler extends ProjectorSession {
     private final int[] machineCells;
     private final LongArrayList pools;
     private int poolCursor, occupied;
-    private final List<MTEMultiBlockBase> machines = new ObjectArrayList<>();
-    private final List<TileEntity> frozen = new ObjectArrayList<>();
-    private final List<ItemStack> held = new ObjectArrayList<>();
+    private final List<MTEMultiBlockBase> machines = new ArrayList<>();
+    private final List<TileEntity> frozen = new ArrayList<>();
+    private final List<ItemStack> held = new ArrayList<>();
     private final Int2ObjectOpenHashMap<Material> returnedStacks = new Int2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ProjectorLedger.Kind> removed = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ProjectorLedger.Kind> gone;
     // What the machines put back, such as rings they had turned into an animation; nobody was told of these yet.
-    private final List<BlockSnapshot> returned = new ObjectArrayList<>(), notifications = new ObjectArrayList<>();
+    private final List<BlockSnapshot> returned = new ArrayList<>(), notifications = new ArrayList<>();
     private final ProjectorLedger.Build returnedRecord = new ProjectorLedger.Build();
     private ProjectorNetwork.Link network;
     private int nextReturned, recalled, heldItems, networkTick = -1, retryTick, denied, reported = -1, toNetwork,
@@ -237,7 +237,7 @@ public class ProjectorDismantler extends ProjectorSession {
     private void recall(World world, MTEMultiBlockBase machine, List<BlockSnapshot> changes) {
         IGregTechTileEntity base = machine.getBaseMetaTileEntity();
         if (base == null || base.isDead() || world.captureBlockSnapshots) return;
-        List<BlockSnapshot> placed = new ObjectArrayList<>();
+        List<BlockSnapshot> placed = new ArrayList<>();
         int first = world.capturedBlockSnapshots.size();
         world.captureBlockSnapshots = true;
         try {
@@ -307,7 +307,7 @@ public class ProjectorDismantler extends ProjectorSession {
             return changed(from, i);
         }
         List<BlockSnapshot> placed = from.kind(i)
-            .machine() < 0 ? changes : new ObjectArrayList<>();
+            .machine() < 0 ? changes : new ArrayList<>();
         int result;
         try {
             result = ProjectorBlocks.dismantle(player, x, y, z, cell.stack(), this::keep, placed);

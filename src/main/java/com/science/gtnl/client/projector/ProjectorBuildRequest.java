@@ -36,6 +36,7 @@ public class ProjectorBuildRequest {
     private static ItemStack armedTool;
     private static byte task;
     private static long taskId;
+    private static ProjectorPlan.Settings requested;
 
     private ProjectorBuildRequest() {}
 
@@ -44,6 +45,11 @@ public class ProjectorBuildRequest {
     }
 
     public static void task(byte state, long id) {
+        if (state == ProjectorTaskPacket.BUILT) {
+            rememberBuilt(id);
+            return;
+        }
+        if (state == ProjectorTaskPacket.IDLE) requested = null;
         task = state;
         taskId = id;
         reset();
@@ -163,9 +169,20 @@ public class ProjectorBuildRequest {
     public static void send(int location) {
         if (location == 0) location = ProjectorClient.activeSlot();
         if (location == Integer.MIN_VALUE || location != ProjectorClient.activeSlot() || !canBuild()) return;
+        requested = ProjectorClient.plan.settings();
         ScienceNotLeisure.network.sendToServer(new ProjectorBuildPacket(location));
-        ProjectorDesigns.get()
-            .built(ProjectorClient.plan);
+    }
+
+    private static void rememberBuilt(long id) {
+        if (requested == null || id == 0) return;
+        // A long-running build may finish after the player switches tools or edits the design.
+        for (ItemStack stack : ProjectorClient.carried(Minecraft.getMinecraft().thePlayer)) {
+            if (ProjectorServer.taskId(stack) != id) continue;
+            ProjectorPlan plan = ProjectorPlan.read(stack);
+            if (requested.equals(plan.settings())) ProjectorDesigns.get().built(plan);
+            break;
+        }
+        requested = null;
     }
 
     public static void unformed(int machine, int count, List<StructureError> errors, int total) {

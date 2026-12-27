@@ -1,6 +1,9 @@
 package com.science.gtnl.client.projector;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -48,8 +51,6 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @SideOnly(Side.CLIENT)
 @EventBusSubscriber(side = Side.CLIENT)
@@ -60,7 +61,7 @@ public class ProjectorClient {
         BLOCK_PREVIEW_LIMIT = 20_000;
     private static final int CLICK_GAP = 6, MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5, NOTICE_TICKS = 60;
     private static final int[] SINGLE = new int[3];
-    private static final ObjectArrayFIFOQueue<NBTTagCompound> inFlight = new ObjectArrayFIFOQueue<>();
+    private static final Deque<NBTTagCompound> inFlight = new ArrayDeque<>();
 
     public static int location = Integer.MIN_VALUE;
     public static ProjectorPlan plan;
@@ -240,12 +241,12 @@ public class ProjectorClient {
     private static boolean isEcho(NBTTagCompound tag) {
         if (tag == null) inFlight.clear();
         if (inFlight.isEmpty()) return false;
-        if (tag.equals(inFlight.last())) {
+        if (tag.equals(inFlight.getLast())) {
             inFlight.clear();
             return true;
         }
         while (!inFlight.isEmpty()) {
-            if (inFlight.dequeue()
+            if (inFlight.removeFirst()
                 .equals(tag)) return true;
         }
         return false;
@@ -275,8 +276,8 @@ public class ProjectorClient {
             ProjectorBuildRequest.reset();
             plan = next;
             planTag = written;
-            inFlight.enqueue(snapshot);
-            if (inFlight.size() > MAX_IN_FLIGHT) inFlight.dequeue();
+            inFlight.addLast(snapshot);
+            if (inFlight.size() > MAX_IN_FLIGHT) inFlight.removeFirst();
         }
         ScienceNotLeisure.network.sendToServer(new ProjectorPlanPacket(slot, snapshot));
         return true;
@@ -615,7 +616,7 @@ public class ProjectorClient {
     }
 
     public static List<ItemStack> carried(EntityPlayer player) {
-        List<ItemStack> stacks = new ObjectArrayList<>();
+        List<ItemStack> stacks = new ArrayList<>();
         if (player == null) return stacks;
         for (ItemStack stack : player.inventory.mainInventory) {
             if (stack != null && stack.getItem() != null) stacks.add(stack);

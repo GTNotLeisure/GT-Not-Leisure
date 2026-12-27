@@ -1065,6 +1065,7 @@ gtnl.projector.gui.channel_zero=0: default (%s)
 gtnl.projector.gui.materials_total=%s kinds · %s blocks
 gtnl.projector.gui.materials_site=%s kinds · %s/%s placed · %s blocked
 gtnl.projector.gui.materials_placed=%s kinds · %s/%s placed
+gtnl.projector.gui.materials_unloaded=Shortages and bookmarks include only loaded chunks. The server checks the site again when you order.
 gtnl.projector.gui.materials_missing_only=Missing only
 gtnl.projector.gui.bookmark=Add missing materials to NEI bookmarks
 gtnl.projector.gui.bookmarked=Added to NEI bookmarks

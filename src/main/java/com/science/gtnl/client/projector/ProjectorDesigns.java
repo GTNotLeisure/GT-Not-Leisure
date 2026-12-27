@@ -35,6 +35,7 @@ public class ProjectorDesigns {
     private static ProjectorDesigns instance;
 
     private final Path file;
+    private boolean loadFailed;
     private final Int2ObjectLinkedOpenHashMap<ProjectorPlan> edited = new Int2ObjectLinkedOpenHashMap<>(EDITED_KEPT);
     private final Int2ObjectOpenHashMap<ProjectorPlan> built = new Int2ObjectOpenHashMap<>();
     // Machines of a mod that is not installed right now stay in the file.
@@ -79,7 +80,8 @@ public class ProjectorDesigns {
         ProjectorPlan design = new ProjectorPlan();
         design.useDesign(plan);
         design.clearStack();
-        edited.remove(plan.machine);
+        ProjectorPlan draft = edited.get(plan.machine);
+        if (draft != null && draft.settings().equals(design.settings())) edited.remove(plan.machine);
         ProjectorPlan last = built.get(plan.machine);
         if (last == null ? !design.hasDesign()
             : last.settings()
@@ -110,11 +112,14 @@ public class ProjectorDesigns {
                 } else unknown.add(tag);
             }
         } catch (IOException | RuntimeException e) {
-            ScienceNotLeisure.LOG.warn("Could not read the projector designs from {}", file, e);
+            loadFailed = true;
+            ScienceNotLeisure.LOG
+                .warn("Could not read the projector designs from {}. Keeping the original file.", file, e);
         }
     }
 
     private void save() {
+        if (loadFailed) return;
         NBTTagList designs = new NBTTagList();
         for (ProjectorPlan design : built.values()) designs.appendTag(design.writeToNBT());
         for (NBTTagCompound tag : unknown) designs.appendTag(tag);

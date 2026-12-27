@@ -1,6 +1,6 @@
 package com.science.gtnl.client.projector;
 
-import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
@@ -19,8 +19,6 @@ import com.science.gtnl.common.projector.ProjectorStructure.Material;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectLists;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorShortage extends Widget<ProjectorShortage> {
@@ -28,8 +26,8 @@ public class ProjectorShortage extends Widget<ProjectorShortage> {
     private static final int COUNT_TICKS = 10, QUOTE_TICKS = 100, PITCH = 19, SHOWN = 8, LABEL_TOP = 9,
         LABEL_OVERHANG = 2, LABEL_COLOR = 0xFFFFFF;
     private static ProjectorStock stock = new ProjectorStock(QUOTE_TICKS);
-    private static List<Lack> lacks = ObjectLists.emptyList();
-    private static int waited;
+    private static List<Lack> lacks = List.of();
+    private static int waited, kinds, countedRevision = -1;
 
     private final ItemDrawable icon = new ItemDrawable();
 
@@ -46,12 +44,14 @@ public class ProjectorShortage extends Widget<ProjectorShortage> {
     }
 
     public static int kinds() {
-        return lacks.size();
+        return kinds;
     }
 
     public static void clear() {
         stock = new ProjectorStock(QUOTE_TICKS);
-        lacks = ObjectLists.emptyList();
+        lacks = List.of();
+        kinds = waited = 0;
+        countedRevision = -1;
     }
 
     public static void quoted(int request, int[] kinds, int[] available, long reserved) {
@@ -61,13 +61,6 @@ public class ProjectorShortage extends Widget<ProjectorShortage> {
     public static boolean update() {
         if (++waited < COUNT_TICKS) return false;
         waited = 0;
-        List<Lack> found = count();
-        if (found.equals(lacks)) return false;
-        lacks = found;
-        return true;
-    }
-
-    private static List<Lack> count() {
         EntityPlayer player = Minecraft.getMinecraft().thePlayer;
         ProjectorPlan plan = ProjectorClient.plan;
         ProjectorStructure structure = ProjectorClient.structure;
@@ -77,34 +70,51 @@ public class ProjectorShortage extends Widget<ProjectorShortage> {
             || plan.state != ProjectorPlan.State.LOCKED
             || structure == null
             || !check.scanned
-            || check.missing == 0) return ObjectLists.emptyList();
+            || check.materials.missing == 0 && check.materials.blocked == 0
+            || check.structure != structure) return hide();
+        stock.follow(plan, structure);
+        if (!stock.onSite()) return hide();
         int location = ProjectorClient.activeSlot();
         stock.carry(player, location);
-        stock.follow(plan, structure);
         if (stock.hasNetwork()) stock.ask(location);
-        List<Lack> found = new ObjectArrayList<>();
+        if (countedRevision == stock.revision()) return false;
+        countedRevision = stock.revision();
+        int total = 0;
+        List<Lack> found = new ArrayList<>(SHOWN);
         for (Material material : structure.materials) {
             long shortfall = stock.shortfall(material);
-            if (shortfall > 0) found.add(new Lack(material.stack(), shortfall));
+            if (shortfall <= 0) continue;
+            total++;
+            // Keep ties in material order and count even the kinds beyond the visible row.
+            int at = found.size();
+            while (at > 0 && found.get(at - 1).count < shortfall) at--;
+            if (at == SHOWN) continue;
+            if (found.size() == SHOWN) found.remove(SHOWN - 1);
+            found.add(at, new Lack(material.stack(), shortfall));
         }
-        found.sort(
-            Comparator.comparingLong(Lack::count)
-                .reversed());
-        return found;
+        if (total == kinds && found.equals(lacks)) return false;
+        kinds = total;
+        lacks = found;
+        return true;
+    }
+
+    private static boolean hide() {
+        boolean visible = kinds > 0;
+        if (countedRevision != -1) clear();
+        return visible;
     }
 
     @Override
     public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
         FontRenderer font = Minecraft.getMinecraft().fontRenderer;
-        int shown = Math.min(SHOWN, lacks.size()),
-            left = (getArea().width - (shown - 1) * PITCH - ProjectorHud.ICON) / 2;
+        int shown = lacks.size(), left = (getArea().width - (shown - 1) * PITCH - ProjectorHud.ICON) / 2;
         for (int i = 0; i < shown; i++) {
             Lack lack = lacks.get(i);
             int x = left + i * PITCH;
             icon.setItem(lack.stack())
                 .draw(context, x, 0, ProjectorHud.ICON, ProjectorHud.ICON, widgetTheme.getTheme());
             GlStateManager.disableDepth();
-            String label = i == SHOWN - 1 && lacks.size() > SHOWN ? ProjectorHud.ELLIPSIS : lack.label();
+            String label = i == SHOWN - 1 && kinds > SHOWN ? ProjectorHud.ELLIPSIS : lack.label();
             int right = x + ProjectorHud.ICON + LABEL_OVERHANG;
             font.drawStringWithShadow(label, right - font.getStringWidth(label), LABEL_TOP, LABEL_COLOR);
             GlStateManager.enableDepth();

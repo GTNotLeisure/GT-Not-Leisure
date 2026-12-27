@@ -1,5 +1,6 @@
 package com.science.gtnl.common.projector;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,6 +16,7 @@ import net.minecraftforge.common.DimensionManager;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnllib.utils.HotbarMessages;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.packet.ProjectorTaskPacket;
 import com.science.gtnl.common.packet.StructureAnimationStatePacket;
 import com.science.gtnl.common.projector.ProjectorArrangement.Cell;
 import com.science.gtnl.common.projector.ProjectorBroadcast.Box;
@@ -26,7 +28,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 public class ProjectorBuilder extends ProjectorSession {
 
@@ -35,8 +36,8 @@ public class ProjectorBuilder extends ProjectorSession {
     public static final int PLACED = 0, EXISTING = 1, SHORT = 2, BLOCKED = 3, REFUSED = 4, FAILED = 5, OCCUPIED = 6,
         UNLOADED = 7, OBSTRUCTED = 8, OUTCOMES = 9;
     public static final int CLEARED = -1, CONTENTS = -2;
-    private static final List<Curtain> CURTAINS = new ObjectArrayList<>();
-    private static final List<Curtain> LEFT_OPEN = new ObjectArrayList<>();
+    private static final List<Curtain> CURTAINS = new ArrayList<>();
+    private static final List<Curtain> LEFT_OPEN = new ArrayList<>();
 
     public final ProjectorSite site;
     public final Cell[] cells;
@@ -93,7 +94,7 @@ public class ProjectorBuilder extends ProjectorSession {
                     key -> new LongArrayList())
                     .add(position);
             }
-            chunks = new ObjectArrayList<>(byChunk.values());
+            chunks = new ArrayList<>(byChunk.values());
         }
 
         // Marking every block would compare each one with all those marked before it in its chunk.
@@ -128,6 +129,7 @@ public class ProjectorBuilder extends ProjectorSession {
         site = preparation.site;
         coversAll = preparation.coversAll();
         lacking = preparation.lacking();
+        outcomes[UNLOADED] = preparation.unloaded();
         cells = arrangement == null ? new Cell[0] : arrangement.cells;
         fluidStart = arrangement == null ? 0 : arrangement.fluidStart;
         clears = preparation.clears.toIntArray();
@@ -284,17 +286,22 @@ public class ProjectorBuilder extends ProjectorSession {
                 end == End.DONE ? StructureAnimationStatePacket.DONE : StructureAnimationStatePacket.ABORTED,
                 next,
                 end == End.DONE ? skipped.toIntArray() : new int[0]));
-        if (end == End.DONE && coversAll && settled == outcomes[PLACED] + outcomes[EXISTING])
-            ProjectorFormation.watch(owner, dimension, site);
+        boolean failed = hasFailures();
+        boolean complete = end == End.DONE && coversAll && turnsDenied == 0 && !failed
+            && cells.length == outcomes[PLACED] + outcomes[EXISTING];
+        if (complete) ProjectorFormation.watch(owner, dimension, site);
         if (player == null) return;
-        if (settled > 0) player.addChatMessage(result());
+        if (complete && outcomes[PLACED] > 0) ScienceNotLeisure.network
+            .sendTo(new ProjectorTaskPacket(ProjectorTaskPacket.BUILT, ProjectorServer.taskId(projector)), player);
+        IChatComponent summary = result(complete);
+        if (settled > 0 || failed) player.addChatMessage(summary);
         if (turnsDenied > 0) ProjectorServer.refuse(player, "turn_denied");
         switch (end) {
             case DONE -> HotbarMessages.send(
                 player,
-                cells.length == 0
-                    ? new ChatComponentTranslation(ProjectorServer.LANG + "cleared", cleared, clearsDone - cleared)
-                    : result());
+                cells.length == 0 && lacking == 0 && !failed
+                    ? new ChatComponentTranslation(ProjectorServer.LANG + "cleared", cleared, 0)
+                    : summary);
             case CANCELLED -> ProjectorServer.refuse(player, "cancelled", outcomes[PLACED]);
             case DENIED -> ProjectorServer.refuse(player, "denied");
             case ERROR -> ProjectorServer.refuse(player, "error");
@@ -302,7 +309,12 @@ public class ProjectorBuilder extends ProjectorSession {
         }
     }
 
-    private IChatComponent result() {
+    private boolean hasFailures() {
+        for (int i = SHORT; i < OUTCOMES; i++) if (outcomes[i] > 0) return true;
+        return false;
+    }
+
+    private IChatComponent result(boolean complete) {
         IChatComponent placed = new ChatComponentTranslation(ProjectorServer.LANG + "placed", outcomes[PLACED]);
         IChatComponent line = ProjectorServer.counted(placed, "placed.short", lacking + outcomes[SHORT]);
         line = ProjectorServer.counted(line, "placed.denied", outcomes[BLOCKED]);
@@ -311,10 +323,9 @@ public class ProjectorBuilder extends ProjectorSession {
         line = ProjectorServer.counted(line, "placed.occupied", outcomes[OCCUPIED]);
         line = ProjectorServer.counted(line, "placed.unloaded", outcomes[UNLOADED]);
         line = ProjectorServer.counted(line, "placed.obstructed", outcomes[OBSTRUCTED]);
-        EnumChatFormatting color = line == placed ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW;
         line = ProjectorServer.counted(line, "placed.cleared", cleared);
         line.getChatStyle()
-            .setColor(color);
+            .setColor(complete ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW);
         return line;
     }
 
@@ -327,6 +338,7 @@ public class ProjectorBuilder extends ProjectorSession {
             if (!world.blockExists(x, y, z)) continue;
             // One in each tick, as a check of the whole structure cannot be split.
             if (world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile
+                && tile.getMetaTileID() == site.structure.settings.machine()
                 && tile.getMetaTileEntity() instanceof MTEMultiBlockBase machine) {
                 machine.setStructureUpdateTime(copy + 1);
                 if (machine.mStartUpCheck > 0) machine.mStartUpCheck += copy;

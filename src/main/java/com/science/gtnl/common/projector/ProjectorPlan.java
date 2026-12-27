@@ -229,13 +229,17 @@ public class ProjectorPlan {
         return hatchAt(position) != CASING;
     }
 
+    public boolean canSetHatch(long position) {
+        return fits(position) && (hatches.size() < MAX_HATCHES || hatches.containsKey(position));
+    }
+
     public boolean setHatch(long position, int id) {
         if (id <= CASING) {
             if (hatches.remove(position) != CASING) settings = null;
             return true;
         }
         if (hatches.get(position) == id) return true;
-        if (!fits(position) || hatches.size() >= MAX_HATCHES && !hatches.containsKey(position)) return false;
+        if (!canSetHatch(position)) return false;
         hatches.put(position, id);
         settings = null;
         return true;

@@ -101,14 +101,15 @@ public class ProjectorBlocks {
         Block block = world.getBlock(x, y, z);
         if (block.isAir(world, x, y, z)) return ProjectorBuilder.CLEARED;
         int meta = world.getBlockMetadata(x, y, z);
-        TileEntity tile = block.hasTileEntity(meta) ? world.getTileEntity(x, y, z) : null;
+        boolean hasTile = block.hasTileEntity(meta);
+        TileEntity tile = hasTile ? world.getTileEntity(x, y, z) : null;
         if (isUnbreakable(world, block, x, y, z) || protect && isProtected(tile)) return ProjectorBuilder.OCCUPIED;
-        if (block.hasTileEntity(meta) && StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID
-            && !ProjectorFluids.isDisplay(block, tile)) return ProjectorBuilder.OCCUPIED;
+        boolean fluid = StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID;
+        if (hasTile && fluid && !ProjectorFluids.isDisplay(block, tile)) return ProjectorBuilder.OCCUPIED;
         int denied = denial(player, block, tile, x, y, z);
         if (denied != ProjectorBuilder.CLEARED) return denied;
         if (world.getBlock(x, y, z) != block || world.getBlockMetadata(x, y, z) != meta
-            || block.hasTileEntity(meta) && world.getTileEntity(x, y, z) != tile) return ProjectorBuilder.REFUSED;
+            || hasTile && world.getTileEntity(x, y, z) != tile) return ProjectorBuilder.REFUSED;
         if (tile != null && hasContents(tile)) return ProjectorBuilder.CONTENTS;
         // A controller may put blocks back while it goes.
         boolean capture = deferred != null && (tile == null || isMultiblock(tile));
@@ -116,9 +117,9 @@ public class ProjectorBlocks {
         world.captureBlockSnapshots = capture;
         try {
             // Flag 2 does not tell the neighbours, so the fluid next to this one does not flow into its place.
-            if (StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID)
+            if (fluid)
                 return world.setBlock(x, y, z, Blocks.air, 0, 2) ? ProjectorBuilder.CLEARED : ProjectorBuilder.FAILED;
-            return harvest(player, collector, x, y, z, block, meta, placedFrom, sink);
+            return harvest(player, collector, x, y, z, block, meta, hasTile, placedFrom, sink);
         } finally {
             if (capture) finishCapture(world, first, deferred);
         }
@@ -151,9 +152,9 @@ public class ProjectorBlocks {
 
     // Same order as a player mining the block; many blocks drop their contents in only one of these calls.
     private static int harvest(EntityPlayerMP player, EntityPlayerMP collector, int x, int y, int z, Block block,
-        int meta, ItemStack placedFrom, Consumer<ItemStack> sink) {
+        int meta, boolean hasTile, ItemStack placedFrom, Consumer<ItemStack> sink) {
         World world = player.worldObj;
-        boolean refund = placedFrom != null && !block.hasTileEntity(meta),
+        boolean refund = placedFrom != null && !hasTile,
             harvest = !refund && !player.capabilities.isCreativeMode;
         int before = world.loadedEntityList.size();
         List<ItemStack> drops = null;
@@ -166,21 +167,20 @@ public class ProjectorBlocks {
             // Keeps harvestBlock from exhausting the player, who would starve after thousands of blocks.
             boolean exempt = collector.capabilities.disableDamage;
             // Forge collects ordinary drops before they allocate and spawn one entity per block.
-            boolean collect = !block.hasTileEntity(meta);
-            if (collect) block.captureDrops(true);
+            if (!hasTile) block.captureDrops(true);
             collector.capabilities.disableDamage = true;
             try {
                 block.harvestBlock(world, collector, x, y, z, meta);
             } finally {
                 collector.capabilities.disableDamage = exempt;
-                if (collect) drops = block.captureDrops(false);
+                if (!hasTile) drops = block.captureDrops(false);
             }
         }
         // Count the new entities before the sink runs, as it may drop items at the player's feet too.
         int after = world.loadedEntityList.size();
         List<EntityItem> spilled = after > before ? spilled(world, before, after) : null;
         if (drops != null) {
-            for (ItemStack drop : drops) sink.accept(drop);
+            for (int i = 0; i < drops.size(); i++) sink.accept(drops.get(i));
             drops.clear();
         }
         if (spilled != null) for (EntityItem item : spilled) {

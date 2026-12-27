@@ -172,7 +172,13 @@ public class ProjectorHud {
                 }
             }
         }
-        if (active && ClientConfig.projector.compactHud && ProjectorShortage.update()) floatingWidth = -1;
+        if (active && ClientConfig.projector.compactHud) {
+            boolean hadShortage = ProjectorShortage.kinds() > 0;
+            if (ProjectorShortage.update()) {
+                stale = true;
+                if (hadShortage != (ProjectorShortage.kinds() > 0)) floatingWidth = -1;
+            }
+        }
         if (floating != null && active) floating.onUpdate();
         change = active && ProjectorInput.canChangeTarget() ? ProjectorInput.changeHint() : null;
     }

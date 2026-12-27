@@ -7,6 +7,7 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.overlay;
 import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -38,7 +39,6 @@ import com.science.gtnl.common.projector.ProjectorPlan;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorHatchTab {
@@ -229,7 +229,7 @@ public class ProjectorHatchTab {
 
     private class PickHint extends Widget<PickHint> {
 
-        private final List<String> lines = new ObjectArrayList<>();
+        private final List<String> lines = new ArrayList<>();
 
         private PickHint(int width) {
             size(width, UNSELECTED_HEIGHT - HEADER_HEIGHT - 2);

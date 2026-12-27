@@ -1,5 +1,6 @@
 package com.science.gtnl.client.projector;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.gui.GuiScreen;
@@ -27,8 +28,6 @@ import codechicken.nei.BookmarkPanel;
 import codechicken.nei.ItemPanels;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectLists;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorMaterialTab {
@@ -43,7 +42,7 @@ public class ProjectorMaterialTab {
     private int rowFocus;
     private boolean rowFilter;
     private boolean missingOnly;
-    private final ObjectArrayList<ItemStack> lacking = new ObjectArrayList<>();
+    private final List<ItemStack> lacking = new ArrayList<>();
     private long missingItems;
     public int focusKind = -1;
 
@@ -127,7 +126,12 @@ public class ProjectorMaterialTab {
         ProjectorStructure structure = gui.finishedStructure();
         if (structure == null || structure.materials.isEmpty() || !stock.hasNetwork() || !isPlaced()) return false;
         if (craftBlocked() != null) return false;
-        return GuiScreen.isShiftKeyDown() || lacksMaterials();
+        // The server can see more of the site than the client's render distance permits.
+        return GuiScreen.isShiftKeyDown() || lacksMaterials() || hasUnloadedMaterials();
+    }
+
+    private boolean hasUnloadedMaterials() {
+        return stock.onSite() && ProjectorClient.CHECK.materials.unloaded > 0;
     }
 
     private String craftBlocked() {
@@ -137,7 +141,7 @@ public class ProjectorMaterialTab {
 
     private void bookmark() {
         if (lacksMaterials()
-            && ItemPanels.bookmarkPanel.addGroup(lacking.clone(), BookmarkPanel.BookmarkViewMode.TODO_LIST, false))
+            && ItemPanels.bookmarkPanel.addGroup(new ArrayList<>(lacking), BookmarkPanel.BookmarkViewMode.TODO_LIST, false))
             gui.info("bookmarked");
     }
 
@@ -176,13 +180,13 @@ public class ProjectorMaterialTab {
             tooltip.addLine(StatCollector.translateToLocal(LANG + "materials_craft_all_hint"));
             tooltip.addLine(
                 EnumChatFormatting.GRAY + StatCollector.translateToLocal(LANG + "materials_craft_release_shift"));
-        } else if (!lacksMaterials()) {
-            tooltip.addLine(
-                EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "materials_craft_none_missing"));
-            tooltip
-                .addLine(EnumChatFormatting.GRAY + StatCollector.translateToLocal(LANG + "materials_craft_shift_hint"));
         } else {
-            tooltip.addLine(StatCollector.translateToLocal(LANG + "materials_craft_missing_hint"));
+            if (lacksMaterials() || hasUnloadedMaterials()) {
+                tooltip.addLine(StatCollector.translateToLocal(LANG + "materials_craft_missing_hint"));
+                if (hasUnloadedMaterials()) tooltip
+                    .addLine(EnumChatFormatting.YELLOW + StatCollector.translateToLocal(LANG + "materials_unloaded"));
+            } else tooltip
+                .addLine(EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "materials_craft_none_missing"));
             tooltip
                 .addLine(EnumChatFormatting.GRAY + StatCollector.translateToLocal(LANG + "materials_craft_shift_hint"));
         }
@@ -198,13 +202,13 @@ public class ProjectorMaterialTab {
 
     private List<Row> rows() {
         ProjectorStructure structure = gui.finishedStructure();
-        if (structure == null) return ObjectLists.emptyList();
+        if (structure == null) return List.of();
         count(structure);
         if (cachedRows != null && rowFocus == focusKind && rowFilter == missingOnly) return cachedRows;
         rowFocus = focusKind;
         rowFilter = missingOnly;
         ProjectorCheck.Materials counts = ProjectorClient.CHECK.materials;
-        List<Row> rows = new ObjectArrayList<>(structure.materials.size() + 2);
+        List<Row> rows = new ArrayList<>(structure.materials.size() + 3);
         rows.add(
             Row.header(
                 stock.onSite()
@@ -212,12 +216,15 @@ public class ProjectorMaterialTab {
                         LANG + (counts.blocked > 0 ? "materials_site" : "materials_placed"),
                         structure.materials.size(),
                         counts.placed,
-                        counts.placed + counts.missing + counts.blocked,
+                        counts.placed + counts.missing + counts.blocked + counts.unloaded,
                         counts.blocked)
                     : StatCollector.translateToLocalFormatted(
                         LANG + "materials_total",
                         structure.materials.size(),
                         (long) structure.size * gui.working.copies())));
+        if (hasUnloadedMaterials()) rows.add(
+            Row.header(StatCollector.translateToLocalFormatted(ProjectorClient.LANG + "locked.unloaded", counts.unloaded))
+                .withTooltip(StatCollector.translateToLocal(LANG + "materials_unloaded")));
         rows.add(
             Row.checkbox(
                 StatCollector.translateToLocalFormatted(LANG + "materials_shortfall", lacking.size(), missingItems),

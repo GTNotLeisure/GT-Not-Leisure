@@ -1,6 +1,9 @@
 package com.science.gtnl.common.projector;
 
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,9 +41,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 public class ProjectorPreparation {
 
@@ -72,7 +72,7 @@ public class ProjectorPreparation {
 
     public static final int HEARTBEAT_TICKS = 20, STALL_TICKS = 200, SHOWN_SHORTAGES = 8, SCAN_BATCH = 256,
         COLLECT_BATCH = 64;
-    private static final Map<UUID, ProjectorPreparation> WAITING = new Object2ObjectLinkedOpenHashMap<>();
+    private static final Map<UUID, ProjectorPreparation> WAITING = new LinkedHashMap<>();
 
     public final Kind kind;
     public final UUID owner;
@@ -82,13 +82,13 @@ public class ProjectorPreparation {
     public final Viewpoint viewpoint;
     public ProjectorSite site;
     public final IntArrayList candidates = new IntArrayList(), clears = new IntArrayList(), turns = new IntArrayList();
-    public final List<Cell> found = new ObjectArrayList<>();
+    public final List<Cell> found = new ArrayList<>();
     public final LongArrayList pools = new LongArrayList();
     public final ProjectorLedger.Build record = new ProjectorLedger.Build(), leftover = new ProjectorLedger.Build();
     private ProjectorLedger.Build undone;
     private final ProjectorChunks chunks = new ProjectorChunks();
     private final Int2IntLinkedOpenHashMap wanted = new Int2IntLinkedOpenHashMap();
-    private final Map<ItemStack, Material> palette = new Reference2ObjectOpenHashMap<>();
+    private final Map<ItemStack, Material> palette = new IdentityHashMap<>();
     private final Int2ObjectOpenHashMap<Material> kinds = new Int2ObjectOpenHashMap<>();
     private final LongArrayList positions = new LongArrayList();
     private Long2ObjectOpenHashMap<ProjectorLedger.Kind> accepted;
@@ -102,11 +102,11 @@ public class ProjectorPreparation {
     private List<ItemStack> requirements;
     private ProjectorOrders.Request order;
     private final Int2IntOpenHashMap available = new Int2IntOpenHashMap();
-    private final List<ItemStack> missing = new ObjectArrayList<>();
+    private final List<ItemStack> missing = new ArrayList<>();
     private final ProjectorSupply.Estimate estimate = new ProjectorSupply.Estimate(0);
     private int admitted, lacking;
     private Box area;
-    private int cursor, checked, sorted, collected, recordedBuild, recordedCell, existing, occupied, unloaded, ticks,
+    private int cursor, checked, sorted, collected, recordedBuild, recordedCell, unloaded, ticks,
         idle;
     private int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE,
         maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
@@ -376,6 +376,10 @@ public class ProjectorPreparation {
             return;
         }
         byte state = site.inspect(world, cell, kind.builds());
+        if (state == ProjectorSite.UNLOADED) {
+            unloaded++;
+            return;
+        }
         if (!placeable) {
             if (state == ProjectorSite.WRONG && kind.builds()
                 && (!site.isBlock(cell) || site.structure.blocks[site.local(cell)] == Blocks.air)) {
@@ -389,19 +393,14 @@ public class ProjectorPreparation {
             return;
         }
         switch (state) {
-            case ProjectorSite.CORRECT -> existing++;
-            case ProjectorSite.UNLOADED -> unloaded++;
             case ProjectorSite.MISSING -> {
-                if (isHidden(cell)) existing++;
-                else candidate(cell, stack);
+                if (!isHidden(cell)) candidate(cell, stack);
             }
             case ProjectorSite.WRONG -> {
                 if (site.facesWrong(world, cell)) turns.add(cell);
-                else if (isHidden(cell)) existing++;
-                else {
+                else if (!isHidden(cell)) {
                     if (kind.builds()) site.rememberObstruction(world, cell);
                     candidate(cell, stack);
-                    occupied++;
                 }
             }
             default -> {}
@@ -480,7 +479,7 @@ public class ProjectorPreparation {
     }
 
     private List<ItemStack> needs() {
-        List<ItemStack> needs = new ObjectArrayList<>(wanted.size());
+        List<ItemStack> needs = new ArrayList<>(wanted.size());
         for (Int2IntLinkedOpenHashMap.Entry entry : wanted.int2IntEntrySet()) needs.add(
             ProjectorBlocks.single(
                 kinds.get(entry.getIntKey())
@@ -520,9 +519,10 @@ public class ProjectorPreparation {
     private void arrangeBuild(EntityPlayerMP player) {
         if (admitted == 0) {
             ended = true;
-            if (clears.isEmpty() && turns.isEmpty())
-                ProjectorServer.refuse(player, missing.isEmpty() ? "nothing" : "no_materials");
-            else new ProjectorBuilder(player, this, null).begin(player);
+            if (clears.isEmpty() && turns.isEmpty()) {
+                if (unloaded > 0) ProjectorServer.refuse(player, "placed.unloaded", unloaded);
+                else ProjectorServer.refuse(player, missing.isEmpty() ? "nothing" : "no_materials");
+            } else new ProjectorBuilder(player, this, null).begin(player);
             return;
         }
         arrange(
@@ -533,8 +533,12 @@ public class ProjectorPreparation {
         return lacking;
     }
 
+    public int unloaded() {
+        return unloaded;
+    }
+
     public boolean coversAll() {
-        return missing.isEmpty() && occupied == 0 && unloaded == 0;
+        return missing.isEmpty() && unloaded == 0;
     }
 
     private void tell(EntityPlayerMP player) {

@@ -1065,6 +1065,7 @@ gtnl.projector.gui.channel_zero=0：跟随默认（%s）
 gtnl.projector.gui.materials_total=%s 种 · %s 格
 gtnl.projector.gui.materials_site=%s 种 · 已放 %s/%s 格 · 被挡 %s
 gtnl.projector.gui.materials_placed=%s 种 · 已放 %s/%s 格
+gtnl.projector.gui.materials_unloaded=缺料和书签只统计已加载的区块。下单时由服务器重新核对。
 gtnl.projector.gui.materials_missing_only=只看缺少的材料
 gtnl.projector.gui.bookmark=缺料加入 NEI 书签
 gtnl.projector.gui.bookmarked=已加入 NEI 书签

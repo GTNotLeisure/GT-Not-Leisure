@@ -1065,6 +1065,7 @@ gtnl.projector.gui.channel_zero=0: как общий (%s)
 gtnl.projector.gui.materials_total=Видов: %s · блоков: %s
 gtnl.projector.gui.materials_site=Видов: %s · на месте: %s/%s · помех: %s
 gtnl.projector.gui.materials_placed=Видов: %s · на месте: %s/%s
+gtnl.projector.gui.materials_unloaded=Нехватка и закладки учитывают только загруженные чанки. При заказе сервер заново проверит постройку.
 gtnl.projector.gui.materials_missing_only=Только недостающие
 gtnl.projector.gui.bookmark=Добавить недостающее в закладки NEI
 gtnl.projector.gui.bookmarked=Добавлено в закладки NEI

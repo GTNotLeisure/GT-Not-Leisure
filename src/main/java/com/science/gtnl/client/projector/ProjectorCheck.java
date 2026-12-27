@@ -53,7 +53,7 @@ public class ProjectorCheck {
 
     public static class Materials {
 
-        public int placed, missing, blocked;
+        public int placed, missing, blocked, unloaded;
         private final Int2IntOpenHashMap needs = new Int2IntOpenHashMap();
 
         public int needed(int kind) {
@@ -61,7 +61,7 @@ public class ProjectorCheck {
         }
 
         private void clear() {
-            placed = missing = blocked = 0;
+            placed = missing = blocked = unloaded = 0;
             needs.clear();
         }
 
@@ -75,12 +75,14 @@ public class ProjectorCheck {
         }
 
         private void count(int kind, byte state, int delta) {
-            if (state == UNKNOWN) return;
-            if (state == CORRECT) placed += delta;
-            else {
-                if (state == WRONG) blocked += delta;
-                else missing += delta;
-                needs.addTo(kind, delta);
+            switch (state) {
+                case CORRECT -> placed += delta;
+                case UNLOADED -> unloaded += delta;
+                case MISSING, WRONG -> {
+                    if (state == WRONG) blocked += delta;
+                    else missing += delta;
+                    needs.addTo(kind, delta);
+                }
             }
         }
     }
