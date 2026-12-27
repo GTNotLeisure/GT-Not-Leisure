@@ -106,7 +106,7 @@ public class ProjectorSettings extends Flow {
         String shake = "gtnl.gui.config.client.structure_landing_shake";
         toggleRow(
             width,
-            shake,
+            ProjectorGui.LANG + "landing_shake",
             shake + ".tooltip",
             () -> ClientConfig.structureLandingShake,
             () -> ClientConfig.structureLandingShake = !ClientConfig.structureLandingShake);

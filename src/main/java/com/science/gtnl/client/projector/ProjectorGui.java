@@ -5,12 +5,11 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.CONTROL;
 import static com.science.gtnl.client.projector.ProjectorWidgets.LINE;
 import static com.science.gtnl.client.projector.ProjectorWidgets.MENU;
 import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
+import static com.science.gtnl.client.projector.ProjectorWidgets.WARNING;
 import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.text;
 import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.StringJoiner;
@@ -37,12 +36,14 @@ import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.api.widget.Interactable;
+import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.factory.PlayerInventoryGuiData;
 import com.cleanroommc.modularui.factory.inventory.InventoryTypes;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
+import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widget.ParentWidget;
@@ -85,6 +86,7 @@ import com.science.gtnl.config.ConfigRegistry;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorGui extends ModularPanel {
@@ -116,7 +118,7 @@ public class ProjectorGui extends ModularPanel {
     private final int location;
     private ProjectorPlan stored;
     private ProjectorPlan placement;
-    private final ArrayDeque<NBTTagCompound> sent = new ArrayDeque<>();
+    private final ObjectArrayList<NBTTagCompound> sent = new ObjectArrayList<>();
     private NBTTagCompound seen;
     private final ProjectorHistory history;
     private String themeId;
@@ -131,6 +133,7 @@ public class ProjectorGui extends ModularPanel {
     private boolean hasSelection, displayChosen, savedOnExit;
     private int selectedA, selectedB, selectedC;
     private int errorIndex = -1;
+    private StatusStrip strip;
 
     public ProjectorGui(PlayerInventoryGuiData data) {
         super(NAME);
@@ -194,13 +197,14 @@ public class ProjectorGui extends ModularPanel {
 
     private void themeMenus() {
         int channelMenus = ProjectorParameterTab.CHANNEL_MENUS;
-        String[] menus = new String[channelMenus + 5];
+        String[] menus = new String[channelMenus + 6];
         for (int i = 0; i < channelMenus; i++) menus[i] = MENU + "channel_" + i;
         menus[channelMenus] = MENU + "hatch_tier";
         menus[channelMenus + 1] = MENU + "kind";
         menus[channelMenus + 2] = MENU + "variant";
         menus[channelMenus + 3] = MENU + "casing";
         menus[channelMenus + 4] = MENU + "block";
+        menus[channelMenus + 5] = MENU + "build_style";
         AE2Theme.useMenuTheme(themeId, ScienceNotLeisure.MODID, NAME, menus);
     }
 
@@ -253,6 +257,8 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private IWidget previewColumn() {
+        strip = new StatusStrip();
+        preview.covered(strip::shows);
         return column().size(PREVIEW_WIDTH, BODY_HEIGHT)
             .childPadding(4)
             .child(
@@ -265,7 +271,9 @@ public class ProjectorGui extends ModularPanel {
                             .right(4)
                             .bottom(4)
                             .height(12))
-                    .child(statusIcon()))
+                    .child(guide().setEnabledIf(w -> !working.hasMachine()))
+                    .child(statusIcon().setEnabledIf(w -> !strip.shows()))
+                    .child(strip))
             .child(
                 Flow.row()
                     .size(PREVIEW_WIDTH, BUTTON)
@@ -284,6 +292,21 @@ public class ProjectorGui extends ModularPanel {
                                 this::cycleDisplay)
                             .expanded()
                             .height(BUTTON)));
+    }
+
+    private Widget<?> guide() {
+        Flow lines = column().childPadding(4)
+            .coverChildren()
+            .center();
+        for (int step = 1; step <= ProjectorHud.GUIDE_STEPS; step++) {
+            int line = step;
+            lines.child(
+                IKey.dynamic(() -> ProjectorHud.guideLine(line))
+                    .asWidget()
+                    .color(muted)
+                    .height(LINE));
+        }
+        return lines;
     }
 
     private IconButton layerButton(AE2Icon icon, Runnable step) {
@@ -318,8 +341,7 @@ public class ProjectorGui extends ModularPanel {
                         IKey.dynamic(this::pageTitle)
                             .asWidget()
                             .textAlign(Alignment.CenterLeft)
-                            .sizeRel(1f))
-                    .child(onPage(missingHatches(), HATCHES)))
+                            .sizeRel(1f)))
             .child(pages)
             .child(
                 Flow.row()
@@ -336,49 +358,25 @@ public class ProjectorGui extends ModularPanel {
                                     .available(this::canBuild),
                                 null,
                                 this::guiBuildBlocked)
-                            .width(42)
-                            .height(BUTTON))
-                    .child(
-                        ProjectorWidgets
-                            .mode(
-                                () -> ProjectorWidgets.styleName(working.buildStyle),
-                                step -> working.buildStyle = ProjectorPlan.cycle(working.buildStyle, step))
-                            .width(40)
-                            .height(BUTTON))
-                    .child(
-                        new IconButton(
-                            () -> ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN) ? AE2Icon.CHECKMARK
-                                : AE2Icon.CLOSE,
-                            this::clearPlan)
-                                .selected(() -> ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN))
-                                .tooltipAutoUpdate(true)
-                                .tooltipBuilder(
-                                    lines -> lines.addLine(
-                                        StatCollector.translateToLocal(
-                                            ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN)
-                                                ? ProjectorHud.LANG + "confirm"
-                                                : LANG + "clear")))
-                                .size(BUTTON, BUTTON)));
+                            .expanded()
+                            .height(BUTTON)));
+    }
+
+    public Widget<?> clearButton() {
+        return new IconButton(
+            () -> ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN) ? AE2Icon.CHECKMARK : AE2Icon.CLOSE,
+            this::clearPlan).selected(() -> ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN))
+                .tooltipAutoUpdate(true)
+                .tooltipBuilder(
+                    lines -> lines.addLine(
+                        StatCollector.translateToLocal(
+                            ProjectorBuildRequest.armed(ProjectorBuildRequest.CLEAR_PLAN)
+                                ? ProjectorHud.LANG + "confirm"
+                                : LANG + "clear")));
     }
 
     private String pageTitle() {
         return StatCollector.translateToLocal(LANG + TAB_NAMES[activePage()]);
-    }
-
-    private Widget<?> missingHatches() {
-        return IKey.dynamic(() -> {
-            FontRenderer font = Minecraft.getMinecraft().fontRenderer;
-            int room = RIGHT_WIDTH - font.getStringWidth(pageTitle()) - PAD;
-            String line = hatches.missingLine();
-            return font.getStringWidth(line) <= room ? line : trim(line, room - font.getStringWidth(CUT)) + CUT;
-        })
-            .asWidget()
-            .color(variant == null ? look.bad() : variant.colors.warning())
-            .textAlign(Alignment.CenterRight)
-            .sizeRel(1f)
-            .tooltipAutoUpdate(true)
-            .tooltipBuilder(
-                lines -> { for (Problem problem : hatches.missingHatches()) lines.addLine(problem.text()); });
     }
 
     private void buildTabs() {
@@ -404,6 +402,12 @@ public class ProjectorGui extends ModularPanel {
             ClientConfig.projector.theme = ProjectorPlan.cycle(ClientConfig.projector.theme, step);
             configChanged = true;
         }, () -> false));
+        tools.child(
+            option(
+                AE2Icon.GEAR,
+                () -> StatCollector.translateToLocal(LANG + "settings"),
+                step -> toggleSettings(),
+                () -> activePage() == SETTINGS));
         child(tools.pos(x, top));
     }
 
@@ -523,10 +527,6 @@ public class ProjectorGui extends ModularPanel {
                         history.record(working);
                     })
                     .selected(() -> working.centerPivot))
-            .gap()
-            .add(
-                new IconButton(() -> AE2Icon.GEAR, this::toggleSettings).selected(() -> activePage() == SETTINGS)
-                    .addTooltipLine(StatCollector.translateToLocal(LANG + "settings")))
             .pos(0, 0);
     }
 
@@ -644,7 +644,7 @@ public class ProjectorGui extends ModularPanel {
         takeServerEdits(player);
         history.recordDesign(working);
         if (++ticks % REFRESH_TICKS == 0) refreshInventory(player);
-        if (activePage() == MATERIALS) materials.tick(ticks);
+        if (activePage() == MATERIALS) materials.tick();
     }
 
     @Override
@@ -707,6 +707,7 @@ public class ProjectorGui extends ModularPanel {
         ModularScreen screen = ModularScreen.getCurrent();
         if (screen != null && screen.getMainPanel() instanceof ProjectorGui gui)
             gui.materials.quoted(request, kinds, available, reserved);
+        ProjectorShortage.quoted(request, kinds, available, reserved);
     }
 
     public ProjectorStructure structure() {
@@ -824,8 +825,8 @@ public class ProjectorGui extends ModularPanel {
         }
         stored = next;
         seen = planTag(ProjectorServer.projectorAt(Minecraft.getMinecraft().thePlayer, location));
-        sent.addLast(seen);
-        if (sent.size() > SENT_KEPT) sent.removeFirst();
+        sent.add(seen);
+        if (sent.size() > SENT_KEPT) sent.remove(0);
         return true;
     }
 
@@ -944,25 +945,109 @@ public class ProjectorGui extends ModularPanel {
         return new ButtonWidget<>().size(AE2Theme.ICON_SIZE, AE2Theme.ICON_SIZE)
             .top(STATUS_INSET)
             .right(STATUS_INSET)
-            .onMousePressed(button -> {
-                ProjectorStructure structure = finishedStructure();
-                if (button > 1 || structure == null || structure.errorPositions.length == 0) return false;
-                if (GuiScreen.isShiftKeyDown()) {
-                    int count = structure.errorPositions.length;
-                    errorIndex = Math
-                        .floorMod((errorIndex < 0 && button == 1 ? 0 : errorIndex) + (button == 0 ? 1 : -1), count);
-                    ClientConfig.projector.errorOutlines = true;
-                    preview.focusError(structure.errorPositions[errorIndex]);
-                } else ClientConfig.projector.errorOutlines = !ClientConfig.projector.errorOutlines;
-                configChanged = true;
-                return true;
-            })
+            .onMousePressed(this::stepError)
             // Sibling backgrounds are all drawn before the preview, which would paint over this one.
             .overlay(icon)
             .disableThemeBackground(true)
             .disableHoverThemeBackground(true)
             .tooltipAutoUpdate(true)
             .tooltipBuilder(this::statusTooltip);
+    }
+
+    private boolean stepError(int button) {
+        ProjectorStructure structure = finishedStructure();
+        if (button > 1 || structure == null || structure.errorPositions.length == 0) return false;
+        if (GuiScreen.isShiftKeyDown()) {
+            int count = structure.errorPositions.length;
+            errorIndex = Math
+                .floorMod((errorIndex < 0 && button == 1 ? 0 : errorIndex) + (button == 0 ? 1 : -1), count);
+            ClientConfig.projector.errorOutlines = true;
+            preview.focusError(structure.errorPositions[errorIndex]);
+        } else ClientConfig.projector.errorOutlines = !ClientConfig.projector.errorOutlines;
+        configChanged = true;
+        return true;
+    }
+
+    private class StatusStrip extends ParentWidget<StatusStrip> implements Interactable {
+
+        private static final int INSET = 4, GAP = 3, MAX_LINES = 2, BUTTON_PADDING = 12, BACK = 0xC0101018;
+        private final int fillWidth;
+        private List<String> lines = List.of();
+        private String wrapped = "";
+        private int wrappedTo;
+
+        private StatusStrip() {
+            String fill = StatCollector.translateToLocal(LANG + "fill");
+            fillWidth = Minecraft.getMinecraft().fontRenderer.getStringWidth(fill) + BUTTON_PADDING;
+            left(1).right(1)
+                .top(1)
+                .height(ProjectorPreviewWidget.STRIP_HEIGHT);
+            child(
+                new AE2Button(() -> fill, hatches::fill)
+                    .addTooltipLine(StatCollector.translateToLocal(LANG + "fill_hint"))
+                    .size(fillWidth, SMALL)
+                    .right(INSET)
+                    .top((ProjectorPreviewWidget.STRIP_HEIGHT - SMALL) / 2)
+                    .setEnabledIf(w -> hatches.canFill()));
+            setEnabledIf(w -> shows());
+            tooltipAutoUpdate(true).tooltipBuilder(ProjectorGui.this::statusTooltip);
+        }
+
+        private String line() {
+            ProjectorStructure structure = finishedStructure();
+            if (structure == null) return "";
+            if (!structure.failure.isEmpty()) return StatCollector
+                .translateToLocalFormatted(LANG + "failure", StatCollector.translateToLocal(structure.failure));
+            if (!structure.limit.isEmpty()) return StatCollector.translateToLocal(LANG + "limit." + structure.limit);
+            if (!structure.checked || structure.formed) return "";
+            String missing = hatches.missingLine();
+            return !missing.isEmpty() || structure.problems.isEmpty() ? missing
+                : problemLine(structure.problems.get(0));
+        }
+
+        private boolean shows() {
+            return !line().isEmpty();
+        }
+
+        private List<String> lines() {
+            String line = line();
+            FontRenderer font = Minecraft.getMinecraft().fontRenderer;
+            int room = getArea().width - 2 * INSET
+                - AE2Theme.ICON_SIZE
+                - GAP
+                - (hatches.canFill() ? fillWidth + GAP : 0);
+            if (!line.equals(wrapped) || room != wrappedTo) {
+                wrapped = line;
+                wrappedTo = room;
+                List<String> all = font.listFormattedStringToWidth(line, room);
+                lines = all.size() <= MAX_LINES ? all
+                    : List.of(all.get(0), trim(all.get(1), room - font.getStringWidth(CUT)) + CUT);
+            }
+            return lines;
+        }
+
+        @Override
+        public boolean canHover() {
+            return true;
+        }
+
+        @Override
+        public Result onMousePressed(int button) {
+            return stepError(button) ? Result.SUCCESS : Result.STOP;
+        }
+
+        @Override
+        public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
+            int height = getArea().height;
+            GuiDraw.drawRect(0, 0, getArea().width, height, BACK);
+            AE2Draw.drawTintedIcon(AE2Icon.EXCLAMATION, INSET, (height - AE2Theme.ICON_SIZE) / 2, WARNING);
+            List<String> lines = lines();
+            int y = (height - lines.size() * LINE) / 2 + 1;
+            for (String line : lines) {
+                AE2Draw.text(line, INSET + AE2Theme.ICON_SIZE + GAP, y, WARNING, false);
+                y += LINE;
+            }
+        }
     }
 
     public ProjectorStructure finishedStructure() {
@@ -1017,7 +1102,7 @@ public class ProjectorGui extends ModularPanel {
             way[1] = -world[1];
             way[2] = -world[0] * front.offsetX - world[2] * front.offsetZ;
         }
-        List<String> steps = new ArrayList<>();
+        List<String> steps = new ObjectArrayList<>();
         addStep(steps, way[0], "right", "left");
         addStep(steps, way[1], "down", "up");
         addStep(steps, way[2], "back", "front");

@@ -1,9 +1,6 @@
 package com.science.gtnl.common.projector;
 
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,6 +14,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.world.World;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -40,6 +38,9 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 public class ProjectorPreparation {
 
@@ -71,7 +72,7 @@ public class ProjectorPreparation {
 
     public static final int HEARTBEAT_TICKS = 20, STALL_TICKS = 200, SHOWN_SHORTAGES = 8, SCAN_BATCH = 256,
         COLLECT_BATCH = 64;
-    private static final Map<UUID, ProjectorPreparation> WAITING = new LinkedHashMap<>();
+    private static final Map<UUID, ProjectorPreparation> WAITING = new Object2ObjectLinkedOpenHashMap<>();
 
     public final Kind kind;
     public final UUID owner;
@@ -81,13 +82,13 @@ public class ProjectorPreparation {
     public final Viewpoint viewpoint;
     public ProjectorSite site;
     public final IntArrayList candidates = new IntArrayList(), clears = new IntArrayList(), turns = new IntArrayList();
-    public final List<Cell> found = new ArrayList<>();
+    public final List<Cell> found = new ObjectArrayList<>();
     public final LongArrayList pools = new LongArrayList();
     public final ProjectorLedger.Build record = new ProjectorLedger.Build(), leftover = new ProjectorLedger.Build();
     private ProjectorLedger.Build undone;
     private final ProjectorChunks chunks = new ProjectorChunks();
     private final Int2IntLinkedOpenHashMap wanted = new Int2IntLinkedOpenHashMap();
-    private final Map<ItemStack, Material> palette = new IdentityHashMap<>();
+    private final Map<ItemStack, Material> palette = new Reference2ObjectOpenHashMap<>();
     private final Int2ObjectOpenHashMap<Material> kinds = new Int2ObjectOpenHashMap<>();
     private final LongArrayList positions = new LongArrayList();
     private Long2ObjectOpenHashMap<ProjectorLedger.Kind> accepted;
@@ -101,7 +102,7 @@ public class ProjectorPreparation {
     private List<ItemStack> requirements;
     private ProjectorOrders.Request order;
     private final Int2IntOpenHashMap available = new Int2IntOpenHashMap();
-    private final List<ItemStack> missing = new ArrayList<>();
+    private final List<ItemStack> missing = new ObjectArrayList<>();
     private final ProjectorSupply.Estimate estimate = new ProjectorSupply.Estimate(0);
     private int admitted, lacking;
     private Box area;
@@ -479,7 +480,7 @@ public class ProjectorPreparation {
     }
 
     private List<ItemStack> needs() {
-        List<ItemStack> needs = new ArrayList<>(wanted.size());
+        List<ItemStack> needs = new ObjectArrayList<>(wanted.size());
         for (Int2IntLinkedOpenHashMap.Entry entry : wanted.int2IntEntrySet()) needs.add(
             ProjectorBlocks.single(
                 kinds.get(entry.getIntKey())
@@ -501,7 +502,7 @@ public class ProjectorPreparation {
             }
             if (cursor < requirements.size() && System.nanoTime() >= deadline) return;
         }
-        tell(player, admitted, lacking, missing);
+        tell(player);
         // An ordered build must not order again if the network cannot craft a material.
         if (!missing.isEmpty() && kind == Kind.BUILD) {
             order = new ProjectorOrders.Request(location, projector, plan, requirements, true);
@@ -528,20 +529,22 @@ public class ProjectorPreparation {
             () -> ProjectorArrangement.ofBuild(site, candidates, area, available, palette, plan.buildStyle, viewpoint));
     }
 
+    public int lacking() {
+        return lacking;
+    }
+
     public boolean coversAll() {
         return missing.isEmpty() && occupied == 0 && unloaded == 0;
     }
 
-    private void tell(EntityPlayerMP player, int admitted, int lacking, List<ItemStack> missing) {
-        player.addChatMessage(
-            new ChatComponentTranslation(
-                ProjectorServer.LANG + "summary",
-                admitted,
-                existing,
-                lacking,
-                occupied + clears.size(),
-                unloaded));
+    private void tell(EntityPlayerMP player) {
         if (missing.isEmpty()) return;
+        ChatComponentTranslation title = new ChatComponentTranslation(
+            ProjectorServer.LANG + "short_title",
+            missing.size());
+        title.getChatStyle()
+            .setColor(EnumChatFormatting.YELLOW);
+        player.addChatMessage(title);
         for (int i = 0; i < missing.size() && i < SHOWN_SHORTAGES; i++) {
             ItemStack stack = missing.get(i);
             player.addChatMessage(
@@ -552,7 +555,6 @@ public class ProjectorPreparation {
         }
         if (missing.size() > SHOWN_SHORTAGES) player.addChatMessage(
             new ChatComponentTranslation(ProjectorServer.LANG + "short_more", missing.size() - SHOWN_SHORTAGES));
-        player.addChatMessage(new ChatComponentTranslation(ProjectorServer.LANG + "short_note"));
     }
 
     // Each check is a machine's full one, so a tick does one copy.

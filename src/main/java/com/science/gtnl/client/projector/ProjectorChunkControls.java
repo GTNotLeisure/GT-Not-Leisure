@@ -1,10 +1,8 @@
 package com.science.gtnl.client.projector;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.util.MathHelper;
-import net.minecraft.util.StatCollector;
 
 import org.lwjgl.opengl.GL11;
 
@@ -65,11 +63,8 @@ public class ProjectorChunkControls {
         return PLANE;
     }
 
-    public void draw(int mouseX, int mouseY, int[] box, int[] sections, int color) {
+    public void draw(int mouseX, int mouseY) {
         for (int i = 0; i < 3; i++) drawHandle(i, mouseX, mouseY);
-        FontRenderer font = Minecraft.getMinecraft().fontRenderer;
-        drawSize(font, box, 1, "chunk_blocks", (int) middleY - 11, color);
-        drawSize(font, sections, 16, "chunk_area", (int) middleY + 3, color);
     }
 
     private void drawHandle(int axis, int mouseX, int mouseY) {
@@ -94,29 +89,6 @@ public class ProjectorChunkControls {
         AE2Draw.drawTintedIcon(AE2Icon.ARROW_UP, -8, -8, active ? 0xFFFFFF : COLORS[axis]);
         GL11.glPopMatrix();
         AE2Draw.text(AXES[axis], (int) x + 5, (int) y - 4, 0xFF000000 | COLORS[axis], false);
-    }
-
-    private void drawSize(FontRenderer font, int[] box, int unit, String key, int y, int color) {
-        String label = " " + StatCollector.translateToLocal(ProjectorGui.LANG + key);
-        String separator = " × ";
-        int gap = font.getStringWidth(separator);
-        String x = Integer.toString((box[3] - box[0] + 1) / unit);
-        String z = Integer.toString((box[5] - box[2] + 1) / unit);
-        String h = unit == 1 ? Integer.toString(box[4] - box[1] + 1) : "";
-        int size = font.getStringWidth(x) + gap + font.getStringWidth(z) + font.getStringWidth(label);
-        if (!h.isEmpty()) size += gap + font.getStringWidth(h);
-        int left = (int) Math.round(middleX - size * 0.5);
-        if (left + size <= 2 || left >= width - 2 || y + font.FONT_HEIGHT <= 2 || y >= height - 2) return;
-        left = Math.max(2, Math.min(left, width - size - 2));
-        y = Math.max(2, Math.min(y, height - font.FONT_HEIGHT - 2));
-        for (int i = 0; i < 3; i++) {
-            if (i == 1 && h.isEmpty()) continue;
-            String value = i == 0 ? x : i == 1 ? h : z;
-            AE2Draw.text(value, left, y, 0xFF000000 | COLORS[i], false);
-            left += font.getStringWidth(value);
-            AE2Draw.text(i == 2 ? label : separator, left, y, color, false);
-            left += gap;
-        }
     }
 
     public void begin(int x, int y, int[] controller, int[] raw, int[] box, ProjectorPlan plan) {

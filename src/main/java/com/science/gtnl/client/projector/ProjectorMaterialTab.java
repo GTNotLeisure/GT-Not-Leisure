@@ -1,63 +1,49 @@
 package com.science.gtnl.client.projector;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.screen.RichTooltip;
 import com.cleanroommc.modularui.widget.Widget;
+import com.cleanroommc.modularui.widgets.layout.Flow;
+import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.widget.AE2Button;
+import com.gtnllib.gui.widget.IconButton;
 import com.gtnllib.gui.widget.IconRowList;
 import com.gtnllib.gui.widget.IconRowList.Row;
 import com.science.gtnl.ScienceNotLeisure;
-import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.packet.ProjectorCraftPacket;
-import com.science.gtnl.common.packet.ProjectorQuotePacket;
-import com.science.gtnl.common.projector.ProjectorNetwork;
 import com.science.gtnl.common.projector.ProjectorPlan;
-import com.science.gtnl.common.projector.ProjectorQuote;
-import com.science.gtnl.common.projector.ProjectorServer;
-import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.Material;
-import com.science.gtnl.common.wireless.WirelessCardInventory;
 
+import codechicken.nei.BookmarkPanel;
+import codechicken.nei.ItemPanels;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectLists;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorMaterialTab {
 
     private static final String LANG = ProjectorGui.LANG;
-    private static final int QUOTE_TICKS = 40, EXPIRES = 100;
-    private static int sequence;
+    private static final int QUOTE_TICKS = 40;
 
     private final ProjectorGui gui;
-    private Int2IntOpenHashMap quote = new Int2IntOpenHashMap(), pending = new Int2IntOpenHashMap();
-    private List<String> terminals = List.of();
-    private Long binding;
-    private long reserved;
-    private int currentTick;
-    private ProjectorStructure quotedStructure;
-    private ProjectorSite quotedSite;
-    private int quotedCopies, request, nextPage, nextRequest, expires, lastRequest = -QUOTE_TICKS;
+    private final ProjectorStock stock = new ProjectorStock(QUOTE_TICKS);
+    private int countedRevision = -1;
     private List<Row> cachedRows;
     private int rowFocus;
     private boolean rowFilter;
-    private Int2IntOpenHashMap have = new Int2IntOpenHashMap();
-    private int siteRevision = -1;
     private boolean missingOnly;
-    private boolean counted;
-    private int missingKinds;
+    private final ObjectArrayList<ItemStack> lacking = new ObjectArrayList<>();
     private long missingItems;
     public int focusKind = -1;
 
@@ -69,12 +55,21 @@ public class ProjectorMaterialTab {
         AE2Button craftButton = new AE2Button(this::craftLabel, this::requestCraft).available(this::canCraft)
             .tooltipAutoUpdate(true)
             .tooltipBuilder(this::craftTooltip)
-            .widthRel(1f)
+            .expanded()
             .height(ProjectorWidgets.BUTTON);
+        IconButton bookmark = new IconButton(() -> AE2Icon.COPY, this::bookmark).available(this::lacksMaterials);
+        bookmark.addTooltipLine(StatCollector.translateToLocal(LANG + "bookmark"))
+            .size(ProjectorWidgets.BUTTON, ProjectorWidgets.BUTTON);
         return ProjectorWidgets.column()
             .sizeRel(1f)
             .childPadding(4)
-            .child(craftButton)
+            .child(
+                Flow.row()
+                    .widthRel(1f)
+                    .height(ProjectorWidgets.BUTTON)
+                    .childPadding(2)
+                    .child(craftButton)
+                    .child(bookmark))
             .child(
                 new IconRowList(this::rows).reuseRows()
                     .smoothScroll()
@@ -84,99 +79,41 @@ public class ProjectorMaterialTab {
     }
 
     public void refreshInventory(EntityPlayer player) {
-        Int2IntOpenHashMap inventory = ProjectorClient.inventory(player);
-        Long bound = MultiblockProjector.parseEncryptionKey(ProjectorServer.projectorAt(player, gui.location()));
-        List<String> carried = bound != null ? List.of()
-            : WirelessCardInventory.carried(player)
-                .stream()
-                .map(ProjectorNetwork::terminalKey)
-                .filter(Objects::nonNull)
-                .toList();
-        if (have.equals(inventory) && Objects.equals(binding, bound) && terminals.equals(carried)) return;
-        have = inventory;
-        binding = bound;
-        terminals = carried;
-        resetQuote();
+        stock.carry(player, gui.location());
     }
 
-    private void resetQuote() {
-        request = nextPage = nextRequest = 0;
-        reserved = 0;
-        pending.clear();
-        quote.clear();
-        invalidateCounts();
-    }
-
-    public void tick(int ticks) {
-        currentTick = ticks;
+    public void tick() {
         ProjectorStructure structure = gui.finishedStructure();
-        updateContext(structure);
-        if (ticks >= expires && !quote.isEmpty()) {
-            quote.clear();
-            invalidateCounts();
-        }
-        if (structure == null || structure.materials.isEmpty()
-            || ticks < nextRequest
-            || ticks - lastRequest < ProjectorServer.QUOTE_COOLDOWN_TICKS) return;
-        lastRequest = ticks;
-        nextRequest = ticks + QUOTE_TICKS;
-        if (request == 0) request = ++sequence;
-        int size = Math.min(structure.materials.size() - nextPage, ProjectorQuote.MAX_KINDS);
-        int[] items = new int[size], damages = new int[size], counts = new int[size];
-        for (int i = 0; i < size; i++) {
-            Material material = structure.materials.get(nextPage + i);
-            ItemStack stack = material.stack();
-            items[i] = Item.getIdFromItem(stack.getItem());
-            damages[i] = stack.getItemDamage();
-            counts[i] = (int) Math.min(Integer.MAX_VALUE, needed(material, quotedSite != null));
-        }
-        ScienceNotLeisure.network
-            .sendToServer(new ProjectorQuotePacket(request, gui.location(), items, damages, counts, reserved));
+        count(structure);
+        stock.ask(gui.location());
     }
 
     public void quoted(int id, int[] kinds, int[] available, long charge) {
-        updateContext(gui.finishedStructure());
-        if (request == 0 || id != request || quotedStructure == null) return;
-        request = 0;
-        for (int i = 0; i < kinds.length; i++) if (kinds[i] >= 0) pending.put(kinds[i], available[i]);
-        nextPage += kinds.length;
-        if (nextPage < quotedStructure.materials.size()) {
-            reserved = charge;
-            nextRequest = lastRequest + ProjectorServer.QUOTE_COOLDOWN_TICKS;
-            return;
-        }
-        if (!quote.equals(pending)) {
-            Int2IntOpenHashMap previous = quote;
-            quote = pending;
-            pending = previous;
-            invalidateCounts();
-        }
-        pending.clear();
-        int extraPages = (nextPage - 1) / ProjectorQuote.MAX_KINDS;
-        expires = currentTick + EXPIRES + extraPages * QUOTE_TICKS;
-        nextPage = 0;
-        reserved = 0;
+        stock.quoted(id, kinds, available, charge);
     }
 
-    private boolean updateContext(ProjectorStructure structure) {
-        ProjectorCheck check = ProjectorClient.CHECK;
-        ProjectorSite site = check.scanned && check.structure == structure && check.covers(gui.working) ? check.site
-            : null;
-        int copies = gui.working.copies();
-        if (quotedStructure != structure || quotedSite != site
-            || quotedCopies != copies
-            || site != null && siteRevision != check.revision) {
-            quotedStructure = structure;
-            quotedSite = site;
-            quotedCopies = copies;
-            siteRevision = check.revision;
-            resetQuote();
+    private void count(ProjectorStructure structure) {
+        stock.follow(gui.working, structure);
+        if (countedRevision == stock.revision()) return;
+        countedRevision = stock.revision();
+        cachedRows = null;
+        lacking.clear();
+        missingItems = 0;
+        if (structure == null) return;
+        for (Material material : structure.materials) {
+            long shortfall = stock.shortfall(material);
+            if (shortfall <= 0) continue;
+            ItemStack stack = material.stack()
+                .copy();
+            stack.stackSize = (int) Math.min(Integer.MAX_VALUE, shortfall);
+            lacking.add(stack);
+            missingItems += shortfall;
         }
-        return site != null;
     }
 
-    private boolean hasNetwork() {
-        return !terminals.isEmpty() || binding != null;
+    private boolean lacksMaterials() {
+        count(gui.finishedStructure());
+        return !lacking.isEmpty();
     }
 
     private boolean isPlaced() {
@@ -188,9 +125,9 @@ public class ProjectorMaterialTab {
 
     private boolean canCraft() {
         ProjectorStructure structure = gui.finishedStructure();
-        if (structure == null || structure.materials.isEmpty() || !hasNetwork() || !isPlaced()) return false;
+        if (structure == null || structure.materials.isEmpty() || !stock.hasNetwork() || !isPlaced()) return false;
         if (craftBlocked() != null) return false;
-        return GuiScreen.isShiftKeyDown() || hasMissing(structure);
+        return GuiScreen.isShiftKeyDown() || lacksMaterials();
     }
 
     private String craftBlocked() {
@@ -198,24 +135,10 @@ public class ProjectorMaterialTab {
         return task != null ? task : ProjectorBuildRequest.structureBlocked(gui.working, false);
     }
 
-    private void invalidateCounts() {
-        cachedRows = null;
-        counted = false;
-    }
-
-    private boolean hasMissing(ProjectorStructure structure) {
-        boolean onSite = updateContext(structure);
-        if (counted) return missingKinds > 0;
-        missingKinds = 0;
-        missingItems = 0;
-        for (Material material : structure.materials) {
-            long shortfall = needed(material, onSite) - available(Choice.idOf(material.stack()));
-            if (shortfall <= 0) continue;
-            missingKinds++;
-            missingItems += shortfall;
-        }
-        counted = true;
-        return missingKinds > 0;
+    private void bookmark() {
+        if (lacksMaterials()
+            && ItemPanels.bookmarkPanel.addGroup(lacking.clone(), BookmarkPanel.BookmarkViewMode.TODO_LIST, false))
+            gui.info("bookmarked");
     }
 
     private String craftLabel() {
@@ -229,7 +152,7 @@ public class ProjectorMaterialTab {
             tooltip.addLine(StatCollector.translateToLocal(ProjectorHud.LANG + "blocked." + task));
             return;
         }
-        if (!hasNetwork()) {
+        if (!stock.hasNetwork()) {
             tooltip.addLine(EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + "materials_craft_no_ae"));
             return;
         }
@@ -253,7 +176,7 @@ public class ProjectorMaterialTab {
             tooltip.addLine(StatCollector.translateToLocal(LANG + "materials_craft_all_hint"));
             tooltip.addLine(
                 EnumChatFormatting.GRAY + StatCollector.translateToLocal(LANG + "materials_craft_release_shift"));
-        } else if (!hasMissing(structure)) {
+        } else if (!lacksMaterials()) {
             tooltip.addLine(
                 EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "materials_craft_none_missing"));
             tooltip
@@ -273,29 +196,20 @@ public class ProjectorMaterialTab {
         gui.info(full ? "materials_craft_all_sent" : "materials_craft_missing_sent");
     }
 
-    private long needed(Material material, boolean onSite) {
-        return onSite ? ProjectorClient.CHECK.materials.needed(Choice.idOf(material.stack()))
-            : (long) material.count() * gui.working.copies();
-    }
-
-    private long available(int kind) {
-        return quote.getOrDefault(kind, have.get(kind));
-    }
-
     private List<Row> rows() {
         ProjectorStructure structure = gui.finishedStructure();
-        boolean onSite = updateContext(structure);
-        if (structure == null) return List.of();
+        if (structure == null) return ObjectLists.emptyList();
+        count(structure);
         if (cachedRows != null && rowFocus == focusKind && rowFilter == missingOnly) return cachedRows;
         rowFocus = focusKind;
         rowFilter = missingOnly;
         ProjectorCheck.Materials counts = ProjectorClient.CHECK.materials;
-        List<Row> rows = new ArrayList<>(structure.materials.size() + 2);
+        List<Row> rows = new ObjectArrayList<>(structure.materials.size() + 2);
         rows.add(
             Row.header(
-                onSite
+                stock.onSite()
                     ? StatCollector.translateToLocalFormatted(
-                        LANG + "materials_site",
+                        LANG + (counts.blocked > 0 ? "materials_site" : "materials_placed"),
                         structure.materials.size(),
                         counts.placed,
                         counts.placed + counts.missing + counts.blocked,
@@ -304,18 +218,17 @@ public class ProjectorMaterialTab {
                         LANG + "materials_total",
                         structure.materials.size(),
                         (long) structure.size * gui.working.copies())));
-        hasMissing(structure);
         rows.add(
             Row.checkbox(
-                StatCollector.translateToLocalFormatted(LANG + "materials_shortfall", missingKinds, missingItems),
+                StatCollector.translateToLocalFormatted(LANG + "materials_shortfall", lacking.size(), missingItems),
                 missingOnly,
                 () -> missingOnly = !missingOnly)
                 .withTooltip(StatCollector.translateToLocal(LANG + "materials_missing_only")));
         for (Material material : structure.materials) {
             ItemStack stack = material.stack();
             int kind = Choice.idOf(stack);
-            long needed = needed(material, onSite);
-            long owned = available(kind);
+            long needed = stock.needed(material);
+            long owned = stock.available(kind);
             if (missingOnly && owned >= needed) continue;
             rows.add(
                 Row.item(
@@ -329,7 +242,7 @@ public class ProjectorMaterialTab {
                             LANG + "materials_details",
                             needed,
                             owned,
-                            Math.max(0, needed - owned)))
+                            stock.shortfall(material)))
                     .withDetailColor(owned >= needed ? IconRowList.GOOD : IconRowList.BAD));
         }
         cachedRows = rows;

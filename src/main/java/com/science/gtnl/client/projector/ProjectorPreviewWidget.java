@@ -68,7 +68,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 @SideOnly(Side.CLIENT)
 public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> implements Interactable {
 
-    public static final int ALL_LAYERS = Integer.MIN_VALUE;
+    public static final int ALL_LAYERS = Integer.MIN_VALUE, STRIP_HEIGHT = 28;
     private static final int[] SINGLE_COPY = new int[3];
     private static final float ISOMETRIC_PITCH = 30f, MIN_ZOOM = 1f, MAX_ZOOM = 2000f, ZOOM_STEP = 1.12f,
         FRAME_PADDING = 23f, EYE_MARGIN = 16f;
@@ -113,7 +113,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private final OutlineList slots = new OutlineList(), focus = new OutlineList();
     private int focusedKind = -1;
     private IntConsumer onSelect = cell -> {};
-    private BooleanSupplier showOutlines = () -> false;
+    private BooleanSupplier showOutlines = () -> false, covered = () -> false;
     private ProjectorPlan plan = new ProjectorPlan();
     private ProjectorPlan.Settings markedSettings;
     private boolean markersShown, markersMerged;
@@ -177,6 +177,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     public ProjectorPreviewWidget hoverText(Supplier<String> hoverText) {
         this.hoverText = hoverText;
+        return this;
+    }
+
+    public ProjectorPreviewWidget covered(BooleanSupplier covered) {
+        this.covered = covered;
         return this;
     }
 
@@ -394,8 +399,12 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
         float width = getArea().width - 2 * edge, height = getArea().height - 2 * edge;
         double horizontal = across / Math.max(1, width - 2 * FRAME_PADDING);
-        double vertical = up / Math.max(1, height - 2 * FRAME_PADDING);
+        double vertical = up / Math.max(1, height - topRoom() - 2 * FRAME_PADDING);
         return Math.max(MIN_ZOOM, (float) (Math.max(horizontal, vertical) * height));
+    }
+
+    private int topRoom() {
+        return chunks ? 0 : STRIP_HEIGHT;
     }
 
     private float eyeDistance() {
@@ -477,7 +486,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
         int textColor = variant == null ? PLAIN_TEXT : variant.colors.text();
         if (chunks && structure != null && !structure.isEmpty() && canSlice()) {
-            controls.draw(context.getMouseX(), context.getMouseY(), volume, chunkBounds, textColor);
+            controls.draw(context.getMouseX(), context.getMouseY());
         }
         if (!canSlice()) {
             String tooBig = font.trimStringToWidth(
@@ -494,7 +503,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         if (!text.isEmpty()) {
             int maxWidth = Math.max(0, getArea().width - 28);
             String shown = font.trimStringToWidth(text, maxWidth);
-            drawLabel(shown, AE2Theme.INSET_EDGE, AE2Theme.INSET_TOP, labelWidth(font, shown), NAME_HEIGHT, variant);
+            int top = AE2Theme.INSET_TOP + (covered.getAsBoolean() ? STRIP_HEIGHT : 0);
+            drawLabel(shown, AE2Theme.INSET_EDGE, top, labelWidth(font, shown), NAME_HEIGHT, variant);
         }
         drawFrameRate(font, variant);
         ProjectorStructures.stepFrame(frameStart);
@@ -508,7 +518,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             frames = 0;
             rateSince = now;
         }
-        if (frameRate == 0) return;
+        if (frameRate == 0 || structure == null) return;
         String text = StatCollector.translateToLocalFormatted(ProjectorGui.LANG + "fps", frameRate);
         int width = labelWidth(font, text), border = Math.max(edge, 1) + 2 * LABEL_PADDING;
         int x = getArea().width - border - width, y = getArea().height - border - DIGIT_HEIGHT;
@@ -613,7 +623,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPushMatrix();
         GL11.glLoadIdentity();
-        GL11.glOrtho(-zoom * aspect, zoom * aspect, -zoom, zoom, 0.05, depth * 2);
+        float lowered = zoom * topRoom() / (getArea().height - 2 * edge);
+        GL11.glOrtho(-zoom * aspect, zoom * aspect, lowered - zoom, lowered + zoom, 0.05, depth * 2);
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         GL11.glPushMatrix();
         GL11.glLoadIdentity();

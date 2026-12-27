@@ -1,11 +1,12 @@
 package com.science.gtnl.common.projector;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
@@ -25,6 +26,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 public class ProjectorBuilder extends ProjectorSession {
 
@@ -33,8 +35,8 @@ public class ProjectorBuilder extends ProjectorSession {
     public static final int PLACED = 0, EXISTING = 1, SHORT = 2, BLOCKED = 3, REFUSED = 4, FAILED = 5, OCCUPIED = 6,
         UNLOADED = 7, OBSTRUCTED = 8, OUTCOMES = 9;
     public static final int CLEARED = -1, CONTENTS = -2;
-    private static final List<Curtain> CURTAINS = new ArrayList<>();
-    private static final List<Curtain> LEFT_OPEN = new ArrayList<>();
+    private static final List<Curtain> CURTAINS = new ObjectArrayList<>();
+    private static final List<Curtain> LEFT_OPEN = new ObjectArrayList<>();
 
     public final ProjectorSite site;
     public final Cell[] cells;
@@ -49,6 +51,7 @@ public class ProjectorBuilder extends ProjectorSession {
     private final ProjectorPlacer placer;
     private final Curtain curtain;
     private final boolean coversAll;
+    private final int lacking;
     private int reportedBuilt = -1, reportedSent = -1, recorded;
 
     private static class Curtain {
@@ -90,7 +93,7 @@ public class ProjectorBuilder extends ProjectorSession {
                     key -> new LongArrayList())
                     .add(position);
             }
-            chunks = new ArrayList<>(byChunk.values());
+            chunks = new ObjectArrayList<>(byChunk.values());
         }
 
         // Marking every block would compare each one with all those marked before it in its chunk.
@@ -124,6 +127,7 @@ public class ProjectorBuilder extends ProjectorSession {
         super(player, preparation.projector, arrangement == null ? null : arrangement.box, showOf(arrangement));
         site = preparation.site;
         coversAll = preparation.coversAll();
+        lacking = preparation.lacking();
         cells = arrangement == null ? new Cell[0] : arrangement.cells;
         fluidStart = arrangement == null ? 0 : arrangement.fluidStart;
         clears = preparation.clears.toIntArray();
@@ -283,31 +287,35 @@ public class ProjectorBuilder extends ProjectorSession {
         if (end == End.DONE && coversAll && settled == outcomes[PLACED] + outcomes[EXISTING])
             ProjectorFormation.watch(owner, dimension, site);
         if (player == null) return;
-        if (settled > 0) player.addChatMessage(
-            new ChatComponentTranslation(
-                ProjectorServer.LANG + "result",
-                outcomes[PLACED],
-                outcomes[SHORT],
-                outcomes[BLOCKED],
-                outcomes[REFUSED],
-                outcomes[FAILED],
-                outcomes[OCCUPIED],
-                outcomes[UNLOADED],
-                outcomes[EXISTING],
-                outcomes[OBSTRUCTED],
-                cleared));
+        if (settled > 0) player.addChatMessage(result());
         if (turnsDenied > 0) ProjectorServer.refuse(player, "turn_denied");
         switch (end) {
             case DONE -> HotbarMessages.send(
                 player,
                 cells.length == 0
                     ? new ChatComponentTranslation(ProjectorServer.LANG + "cleared", cleared, clearsDone - cleared)
-                    : new ChatComponentTranslation(ProjectorServer.LANG + "done", outcomes[PLACED]));
+                    : result());
             case CANCELLED -> ProjectorServer.refuse(player, "cancelled", outcomes[PLACED]);
             case DENIED -> ProjectorServer.refuse(player, "denied");
             case ERROR -> ProjectorServer.refuse(player, "error");
             case LEFT -> ProjectorServer.refuse(player, "left");
         }
+    }
+
+    private IChatComponent result() {
+        IChatComponent placed = new ChatComponentTranslation(ProjectorServer.LANG + "placed", outcomes[PLACED]);
+        IChatComponent line = ProjectorServer.counted(placed, "placed.short", lacking + outcomes[SHORT]);
+        line = ProjectorServer.counted(line, "placed.denied", outcomes[BLOCKED]);
+        line = ProjectorServer.counted(line, "placed.protected", outcomes[REFUSED]);
+        line = ProjectorServer.counted(line, "placed.failed", outcomes[FAILED]);
+        line = ProjectorServer.counted(line, "placed.occupied", outcomes[OCCUPIED]);
+        line = ProjectorServer.counted(line, "placed.unloaded", outcomes[UNLOADED]);
+        line = ProjectorServer.counted(line, "placed.obstructed", outcomes[OBSTRUCTED]);
+        EnumChatFormatting color = line == placed ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW;
+        line = ProjectorServer.counted(line, "placed.cleared", cleared);
+        line.getChatStyle()
+            .setColor(color);
+        return line;
     }
 
     private void updateControllers() {

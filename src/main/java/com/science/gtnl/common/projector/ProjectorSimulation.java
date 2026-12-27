@@ -528,7 +528,8 @@ public class ProjectorSimulation {
                             .getSimpleName()),
                     0,
                     Collections.emptyList(),
-                    null));
+                    null,
+                    0));
         }
         for (StructureError error : found) {
             Problem problem = problemOf(error);
@@ -542,17 +543,20 @@ public class ProjectorSimulation {
             long position = relativePosition(x, y, z);
             errorPositions.add(position);
             IStructureElement<Object> element = spots.at(x, y, z);
-            return new Problem(null, position, element == null ? Collections.emptyList() : describe(element), null);
+            return new Problem(null, position, element == null ? Collections.emptyList() : describe(element), null, 0);
         }
         String line, hatch = null;
+        int count = 0;
         try {
             line = error.getDisplayString();
             hatch = missingHatch(error);
+            if (hatch != null) count = missingCount((TranslatableStructureError) error, hatch);
+            if (count <= 0) hatch = null;
         } catch (RuntimeException | LinkageError e) {
             line = error.getId()
                 .name();
         }
-        return new Problem(line, 0, Collections.emptyList(), hatch);
+        return new Problem(line, 0, Collections.emptyList(), hatch, count);
     }
 
     private String missingHatch(StructureError error) {
@@ -563,8 +567,15 @@ public class ProjectorSimulation {
         TranslatableText[] args = text.gtnl$args();
         String name = args[exact ? 1 : 0].translate();
         // Several kinds joined into one have no name of their own.
-        if (name.startsWith("hatch_type_")) return null;
-        return exact && placedHatches(name) >= Integer.parseInt(args[0].translate()) ? null : name;
+        return name.startsWith("hatch_type_") ? null : name;
+    }
+
+    private int missingCount(TranslatableStructureError error, String name) {
+        AccessorLangText text = (AccessorLangText) error.message();
+        TranslatableText[] args = text.gtnl$args();
+        if (EXACT_HATCHES_KEY.equals(text.gtnl$key()))
+            return Integer.parseInt(args[0].translate()) - placedHatches(name);
+        return args.length < 3 ? 1 : Integer.parseInt(args[1].translate()) - Integer.parseInt(args[2].translate());
     }
 
     private int placedHatches(String name) {

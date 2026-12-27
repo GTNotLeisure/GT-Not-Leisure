@@ -48,8 +48,10 @@ public class ProjectorStructure {
         }
     }
 
-    /** One thing the machine's own check complains about; {@code hatch} names a hatch it still lacks. */
-    public record Problem(String text, long position, List<String> expected, String hatch) {}
+    /**
+     * One thing the machine's own check complains about; {@code hatch} names a hatch of which it lacks {@code count}.
+     */
+    public record Problem(String text, long position, List<String> expected, String hatch, int count) {}
 
     public record Material(ItemStack stack, IntList cells) {
 

@@ -22,12 +22,15 @@ import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
+import com.gtnllib.gui.theme.ae2.AE2Look;
+import com.gtnllib.gui.theme.ae2.AE2Variant;
 import com.gtnllib.gui.theme.ae2.IconSource;
 import com.gtnllib.gui.widget.AE2Button;
 import com.gtnllib.gui.widget.CycleDropdown;
 import com.gtnllib.gui.widget.IconButton;
 import com.gtnllib.gui.widget.ListRow;
 import com.gtnllib.gui.widget.VerticalButtonBar;
+import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 import com.science.gtnl.config.ClientConfig;
@@ -39,7 +42,8 @@ import cpw.mods.fml.relauncher.SideOnly;
 public class ProjectorWidgets {
 
     public static final String MENU = "multiblock_projector_menu_", POSE = "gtnl.projector.pose.";
-    public static final int ROW = 18, BUTTON = 20, SMALL = 16, LINE = 10, CONTROL = 84, MENU_WIDTH = 150;
+    public static final int ROW = 18, BUTTON = 20, SMALL = 16, LINE = 10, CONTROL = 84, MENU_WIDTH = 150,
+        WARNING = 0xFFFFB84D;
 
     /** A change of facing, given the facings the machine allows. */
     public interface Turn {
@@ -61,8 +65,8 @@ public class ProjectorWidgets {
             .height(LINE);
     }
 
-    public static ParentWidget<?> overlay(Widget<?> first, Widget<?> second) {
-        return new ParentWidget<>().size(CONTROL, SMALL)
+    public static ParentWidget<?> overlay(int width, Widget<?> first, Widget<?> second) {
+        return new ParentWidget<>().size(width, SMALL)
             .child(first.pos(0, 0))
             .child(second.pos(0, 0));
     }
@@ -99,6 +103,12 @@ public class ProjectorWidgets {
                         if (casing.getAsBoolean()) hatches.toggleSameCasing();
                         else hatches.toggleSameKind();
                     });
+    }
+
+    public static int listWarning() {
+        AE2Variant variant = AE2Look.ofTheme(ScreenThemes.projector())
+            .variant();
+        return variant == null ? WARNING : variant.colors.warning();
     }
 
     public static String styleName(StructureAnimationStyle style) {

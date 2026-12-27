@@ -3,7 +3,6 @@ package com.science.gtnl.common.item.items;
 import static net.minecraft.util.EnumChatFormatting.AQUA;
 import static net.minecraft.util.EnumChatFormatting.GRAY;
 import static net.minecraft.util.EnumChatFormatting.GREEN;
-import static net.minecraft.util.EnumChatFormatting.RED;
 import static net.minecraft.util.EnumChatFormatting.YELLOW;
 
 import java.util.List;
@@ -183,7 +182,7 @@ public class MultiblockProjector extends Item
                 GREEN + (name.isEmpty() ? StatCollector.translateToLocal(LANG + "ae_linked")
                     : StatCollector.translateToLocalFormatted(LANG + "ae_linked_named", name)));
         } else {
-            tooltip.add(RED + StatCollector.translateToLocal(LANG + "ae_unlinked"));
+            tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "ae_unlinked"));
         }
         tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "bauble_hint"));
         if (GuiScreen.isShiftKeyDown()) {

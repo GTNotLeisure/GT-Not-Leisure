@@ -1,5 +1,6 @@
 package com.science.gtnl.client.projector;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -26,6 +27,8 @@ import org.lwjgl.opengl.GL11;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.Interactable;
+import com.cleanroommc.modularui.drawable.DynamicDrawable;
+import com.cleanroommc.modularui.drawable.ItemDrawable;
 import com.cleanroommc.modularui.drawable.Stencil;
 import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.screen.ModularPanel;
@@ -46,7 +49,9 @@ import com.gtnllib.gui.layout.PanelScale;
 import com.gtnllib.gui.theme.ae2.AE2Icon;
 import com.gtnllib.gui.theme.ae2.AE2Look;
 import com.gtnllib.gui.theme.ae2.AE2PanelPainter;
+import com.gtnllib.gui.theme.ae2.AE2Variant;
 import com.gtnllib.gui.widget.AE2Button;
+import com.gtnllib.gui.widget.IconButton;
 import com.gtnllib.gui.widget.NumberEntryWidget;
 import com.gtnllib.gui.widget.VerticalButtonBar;
 import com.science.gtnl.ScienceNotLeisure;
@@ -73,9 +78,10 @@ public class ProjectorHud {
 
     public static final String LANG = "gtnl.projector.hud.", ELLIPSIS = "...";
     public static final int WIDTH = 164, PAD = 6, LINE = 12, FIELD = 14, SMALL = 24, AXIS = 8, GAP = 2, BUTTON = 16,
-        SHIFT_STEP = 10, HELP_LINES = 6, CHANGE_TOP = 12, CHANGE_COLOR = 0xFFFFFF, HIDDEN_MOUSE = -10_000,
-        WORLD_EDGE = 30_000_000, BODY = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP, INNER = WIDTH - PAD * 2,
-        NAME = INNER - SMALL * 2 - GAP, COORDINATE = INNER - AXIS - SMALL * 2 - GAP * 3;
+        SHIFT_STEP = 10, ICON = 16, HEAD = ICON + 6, HELP_LINES = 5, GUIDE_STEPS = 3, CHANGE_TOP = 12,
+        CHANGE_COLOR = 0xFFFFFF, HIDDEN_MOUSE = -10_000, WORLD_EDGE = 30_000_000,
+        BODY = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP, INNER = WIDTH - PAD * 2,
+        COORDINATE = INNER - AXIS - SMALL * 2 - GAP * 3;
     public static final KeyBinding HOLD = new KeyBinding(
         "key.gtnl.projector_hud",
         Keyboard.KEY_LMENU,
@@ -159,12 +165,14 @@ public class ProjectorHud {
             else {
                 PanelState state = PanelState.current();
                 if (!state.equals(pictured)) {
+                    floatingWidth = -1;
                     pictured = state;
                     pictureRevision++;
                     stale = true;
                 }
             }
         }
+        if (active && ClientConfig.projector.compactHud && ProjectorShortage.update()) floatingWidth = -1;
         if (floating != null && active) floating.onUpdate();
         change = active && ProjectorInput.canChangeTarget() ? ProjectorInput.changeHint() : null;
     }
@@ -310,18 +318,33 @@ public class ProjectorHud {
             .padding(PAD)
             .childPadding(GAP)
             .child(
-                row(LINE).child(
-                    IKey.dynamic(new CachedText(ProjectorHud::machineName))
-                        .asWidget()
-                        .size(NAME, LINE))
+                Flow.row()
+                    .width(INNER)
+                    .coverChildrenHeight()
+                    .childPadding(HEAD - ICON)
+                    .child(machineIcon())
                     .child(
-                        IKey.dynamic(new CachedText(ProjectorHud::stateLabel))
-                            .asWidget()
-                            .textAlign(Alignment.CenterRight)
-                            .size(SMALL * 2, LINE)));
+                        Flow.column()
+                            .width(INNER - HEAD)
+                            .coverChildrenHeight()
+                            .crossAxisAlignment(Alignment.CrossAxis.START)
+                            .collapseDisabledChild()
+                            .child(headLine(() -> nameLine(0)))
+                            .childIf(
+                                !interactive || !nameLine(1).isEmpty(),
+                                () -> headLine(() -> nameLine(1)).setEnabledIf(w -> !nameLine(1).isEmpty()))
+                            .child(headLine(ProjectorHud::stateLine).color(ProjectorHud::stateColor))));
         if (!interactive && ClientConfig.projector.compactHud) {
-            content.child(hintLine(ProjectorHud::nextStep, muted))
-                .child(hintLine(ProjectorHud::keyHint, muted));
+            content.child(hintLine(() -> stepLine(0), muted).color(() -> stepColor(muted)))
+                .child(
+                    hintLine(() -> stepLine(1), muted).color(() -> stepColor(muted))
+                        .setEnabledIf(w -> !stepLine(1).isEmpty()))
+                .child(
+                    hintLine(ProjectorHud::shortLine, muted).color(() -> variant().colors.warning())
+                        .setEnabledIf(w -> ProjectorShortage.kinds() > 0))
+                .child(new ProjectorShortage().setEnabledIf(w -> ProjectorShortage.kinds() > 0))
+                .child(hintLine(ProjectorHud::keyHint, muted))
+                .collapseDisabledChild();
             panel.child(content)
                 .child(
                     new PanelShape().pos(0, 0)
@@ -360,6 +383,9 @@ public class ProjectorHud {
                         null,
                         ProjectorHud::buildBlocked),
                     ProjectorWidgets.mode(ProjectorHud::styleLabel, ProjectorHud::cycleStyle)
+                        .tooltipBuilder(
+                            lines -> lines.addLine(IKey.lang(ProjectorGui.LANG + "build_style"))
+                                .addLine(IKey.lang(ProjectorGui.LANG + "mode_hint")))
                         .available(ProjectorHud::editable)))
             .child(
                 row(BUTTON).child(action(ProjectorActionPacket.UNDO, "undo"))
@@ -382,9 +408,15 @@ public class ProjectorHud {
                 new ParentWidget<>().widthRel(1f)
                     .height(2 * (LINE - 2) + GAP)
                     .child(snaps)
-                    .child(hintLine(ProjectorHud::nextStep, muted).setEnabledIf(w -> !hasChunkSnap())));
+                    .child(
+                        hintLine(() -> stepLine(0), muted).color(() -> stepColor(muted))
+                            .setEnabledIf(w -> !hasChunkSnap()))
+                    .child(
+                        hintLine(() -> stepLine(1), muted).color(() -> stepColor(muted))
+                            .top(LINE)
+                            .setEnabledIf(w -> !hasChunkSnap())));
         } else {
-            content.child(hintLine(ProjectorHud::nextStep, muted))
+            content.child(hintLine(ProjectorHud::nextStep, muted).color(() -> stepColor(muted)))
                 .child(hintLine(ProjectorHud::keyHint, muted));
         }
         DragBar drag = new DragBar().pos(BODY, 0)
@@ -592,12 +624,13 @@ public class ProjectorHud {
         if (ProjectorClient.stackShrunk())
             return EnumChatFormatting.RED + StatCollector.translateToLocal(LANG + "stack_shrunk");
         int[] bounds = structure.worldBounds(ProjectorClient.facing);
-        return StatCollector.translateToLocalFormatted(
-            LANG + "stack_summary",
-            plan.copies(),
+        String size = StatCollector.translateToLocalFormatted(
+            LANG + "machine_size",
             bounds[3] - bounds[0] + 1,
             bounds[4] - bounds[1] + 1,
             bounds[5] - bounds[2] + 1);
+        return plan.copies() == 1 ? size
+            : ProjectorClient.joined(StatCollector.translateToLocalFormatted(LANG + "copies", plan.copies()), size);
     }
 
     private static VerticalButtonBar toolbar(Flow content, Flow options) {
@@ -610,23 +643,23 @@ public class ProjectorHud {
                         () -> StatCollector.translateToLocal(ProjectorGui.LANG + "ground_snap"),
                         step -> toggleGround())
                     .selected(() -> ProjectorClient.plan != null && ProjectorClient.plan.groundSnap))
-            .button(
-                () -> AE2Icon.CLOSE,
-                () -> StatCollector.translateToLocal(LANG + "stack_clear"),
-                ProjectorHud::clearStack)
-            .button(() -> AE2Icon.HELP, tooltip -> {
-                if (!content.isEnabled()) {
-                    tooltip.addLine(IKey.lang(LANG + "back"));
-                    return;
-                }
-                tooltip.addLine(IKey.lang(ProjectorGui.LANG + "settings"));
-                for (int line = 0; line < HELP_LINES; line++) tooltip.addLine(helpLine(line));
-            }, mouse -> {
-                if (options == null || mouse != 0 && mouse != 1) return false;
+            .add(
+                new IconButton(() -> AE2Icon.CLOSE, ProjectorHud::clearStack)
+                    .addTooltipLine(StatCollector.translateToLocal(LANG + "stack_clear"))
+                    .setEnabledIf(w -> ProjectorClient.plan != null && ProjectorClient.plan.isStacked()))
+            .add(new IconButton(() -> AE2Icon.GEAR, () -> {
+                if (options == null) return;
                 options.setEnabled(content.isEnabled());
                 content.setEnabled(!options.isEnabled());
-                return true;
-            })
+            }).selected(() -> !content.isEnabled())
+                .tooltipAutoUpdate(true)
+                .tooltipBuilder(
+                    lines -> lines
+                        .addLine(IKey.lang(content.isEnabled() ? ProjectorGui.LANG + "settings" : LANG + "back"))))
+            .button(
+                () -> AE2Icon.HELP,
+                tooltip -> { for (int line = 0; line < HELP_LINES; line++) tooltip.addLine(helpLine(line)); },
+                mouse -> false)
             // MUI2 refuses recipe viewer exclusion areas on screens drawn as overlays, which the floating panel is.
             .excludeAreaInRecipeViewer(options != null)
             .pos(0, 0);
@@ -721,11 +754,15 @@ public class ProjectorHud {
         return StatCollector.translateToLocal(LANG + (locked ? "follow" : "lock"));
     }
 
-    private static String machineName() {
+    private static ItemStack machine() {
         ProjectorPlan plan = ProjectorClient.plan;
-        ItemStack stack = plan == null || !plan.hasMachine() ? null : ProjectorMachines.stackOf(plan.machine);
-        if (stack == null) return "";
-        return fit(stack.getDisplayName(), NAME);
+        return plan == null || !plan.hasMachine() ? null : ProjectorMachines.stackOf(plan.machine);
+    }
+
+    private static Widget<?> machineIcon() {
+        ItemDrawable icon = new ItemDrawable();
+        return new DynamicDrawable(() -> icon.setItem(machine())).asWidget()
+            .size(ICON);
     }
 
     private static String fit(String text, int width) {
@@ -734,15 +771,55 @@ public class ProjectorHud {
         return font.trimStringToWidth(text, width - font.getStringWidth(ELLIPSIS)) + ELLIPSIS;
     }
 
-    private static String stateLabel() {
+    private static TextWidget<?> headLine(Supplier<String> text) {
+        return IKey.dynamic(new CachedText(text))
+            .asWidget()
+            .size(INNER - HEAD, LINE);
+    }
+
+    private static String nameLine(int line) {
+        ItemStack machine = machine();
+        return machine == null ? "" : wrapped(machine.getDisplayName(), INNER - HEAD, line);
+    }
+
+    private static String wrapped(String text, int width, int line) {
+        List<String> lines = Minecraft.getMinecraft().fontRenderer.listFormattedStringToWidth(text, width);
+        return line >= lines.size() ? ""
+            : line == 0 ? lines.get(0) : fit(String.join(" ", lines.subList(1, lines.size())), width);
+    }
+
+    private static String stateLine() {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan == null) return "";
-        EnumChatFormatting color = plan.state == ProjectorPlan.State.FOLLOW ? EnumChatFormatting.YELLOW
-            : EnumChatFormatting.GREEN;
-        return color + StatCollector.translateToLocal(
-            LANG + "state."
+        return StatCollector.translateToLocal(
+            LANG + "projection."
                 + plan.state.name()
                     .toLowerCase(Locale.ROOT));
+    }
+
+    private static String shortLine() {
+        return StatCollector.translateToLocalFormatted(LANG + "short", ProjectorShortage.kinds());
+    }
+
+    private static String stepLine(int line) {
+        return wrapped(nextStep(), INNER, line);
+    }
+
+    private static int stepColor(int normal) {
+        String missing = missingHatches();
+        return missing.isEmpty() || !missing.equals(nextStep()) ? normal : variant().colors.warning();
+    }
+
+    private static AE2Variant variant() {
+        AE2Variant variant = AE2Look.ofTheme(ScreenThemes.projector())
+            .variant();
+        return variant == null ? AE2Variant.LIGHT : variant;
+    }
+
+    private static int stateColor() {
+        ProjectorPlan plan = ProjectorClient.plan;
+        return plan != null && plan.state == ProjectorPlan.State.FOLLOW ? variant().colors.warning()
+            : variant().colors.good();
     }
 
     private static TextWidget<?> hintLine(Supplier<String> text, int color) {
@@ -764,6 +841,18 @@ public class ProjectorHud {
             : StatCollector.translateToLocalFormatted(LANG + key, GameSettings.getKeyDisplayString(code));
     }
 
+    public static String guideLine(int step) {
+        int code = HOLD.getKeyCode();
+        String key = LANG + "guide." + step;
+        return step < GUIDE_STEPS ? StatCollector.translateToLocal(key)
+            : code == Keyboard.KEY_NONE ? StatCollector.translateToLocal(key + "_unbound")
+                : StatCollector.translateToLocalFormatted(key, GameSettings.getKeyDisplayString(code));
+    }
+
+    private static String missingHatches() {
+        return ProjectorHatchPage.missingLine(ProjectorClient.structure);
+    }
+
     private static String nextStep() {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan == null) return "";
@@ -782,7 +871,11 @@ public class ProjectorHud {
         else if (check.missing == 0 && check.wrong == 0) step = check.unloaded > 0 ? "unloaded" : "complete";
         else if (!check.buildable()) step = "kept";
         else if (check.missing == 0) step = "blocked";
-        else step = "build";
+        else {
+            String hatches = missingHatches();
+            if (!hatches.isEmpty()) return hatches;
+            step = "ready";
+        }
         return StatCollector.translateToLocal(LANG + "next." + step);
     }
 

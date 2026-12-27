@@ -1,8 +1,5 @@
 package com.science.gtnl.common.projector;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -16,6 +13,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldSavedData;
 import net.minecraftforge.common.DimensionManager;
@@ -38,6 +36,9 @@ import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerRespawnEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 @EventBusSubscriber(phase = Phase.PRE)
 public class ProjectorServer {
@@ -53,9 +54,9 @@ public class ProjectorServer {
     public static final Cooldown BUILDS = new Cooldown(BUILD_COOLDOWN_TICKS), READS = new Cooldown(READ_COOLDOWN_TICKS),
         QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), PLANS = new Cooldown(PLAN_COOLDOWN_TICKS),
         HIDDEN = new Cooldown(HIDDEN_COOLDOWN_TICKS);
-    private static final Map<UUID, Map<ItemStack, NBTTagCompound>> LATE_PLANS = new HashMap<>();
+    private static final Map<UUID, Map<ItemStack, NBTTagCompound>> LATE_PLANS = new Object2ObjectOpenHashMap<>();
     private static final String TASK_TAG = "ProjectorTask";
-    private static final Map<UUID, Task> TASKS = new HashMap<>();
+    private static final Map<UUID, Task> TASKS = new Object2ObjectOpenHashMap<>();
 
     private record Task(byte state, long id) {}
 
@@ -284,7 +285,7 @@ public class ProjectorServer {
 
     // Must run before the last save, so what a job still holds is saved with its player or the world.
     public static void stopping() {
-        for (UUID id : new ArrayList<>(LATE_PLANS.keySet())) {
+        for (UUID id : new ObjectArrayList<>(LATE_PLANS.keySet())) {
             EntityPlayerMP player = playerOf(id);
             if (player != null) writePlans(player);
         }
@@ -326,13 +327,13 @@ public class ProjectorServer {
         ItemStack stack = projectorAt(player, location);
         if (stack == null) return;
         UUID id = player.getUniqueID();
-        LATE_PLANS.computeIfAbsent(id, key -> new IdentityHashMap<>())
+        LATE_PLANS.computeIfAbsent(id, key -> new Reference2ObjectOpenHashMap<>())
             .put(stack, tag);
         if (PLANS.pass(id)) writePlans(player);
     }
 
     private static void writeDuePlans() {
-        for (UUID id : new ArrayList<>(LATE_PLANS.keySet())) {
+        for (UUID id : new ObjectArrayList<>(LATE_PLANS.keySet())) {
             if (!PLANS.pass(id)) continue;
             EntityPlayerMP player = playerOf(id);
             if (player == null) LATE_PLANS.remove(id);
@@ -374,6 +375,14 @@ public class ProjectorServer {
 
     public static void refuse(EntityPlayerMP player, String reason, Object... args) {
         player.addChatMessage(new ChatComponentTranslation(LANG + reason, args));
+    }
+
+    public static IChatComponent counted(IChatComponent line, String key, int count) {
+        return count == 0 ? line
+            : new ChatComponentTranslation(
+                "gtnl.projector.joined",
+                line,
+                new ChatComponentTranslation(LANG + key, count));
     }
 
     public static EntityPlayerMP playerOf(UUID id) {

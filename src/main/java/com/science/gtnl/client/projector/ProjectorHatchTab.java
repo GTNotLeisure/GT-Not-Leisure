@@ -1,6 +1,5 @@
 package com.science.gtnl.client.projector;
 
-import static com.science.gtnl.client.projector.ProjectorWidgets.CONTROL;
 import static com.science.gtnl.client.projector.ProjectorWidgets.MENU_WIDTH;
 import static com.science.gtnl.client.projector.ProjectorWidgets.ROW;
 import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
@@ -8,7 +7,6 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import static com.science.gtnl.client.projector.ProjectorWidgets.overlay;
 import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -40,13 +38,15 @@ import com.science.gtnl.common.projector.ProjectorPlan;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorHatchTab {
 
     private static final String LANG = ProjectorGui.LANG;
     private static final int HEADER_HEIGHT = 26, CARD_HEIGHT = HEADER_HEIGHT + 5 * ROW + 2, NAME_Y = 9, TEXT_INSET = 17,
-        ICON_WIDTH = 19, NEVER = -1, CLEAR_WIDTH = 44, HINT_Y = 25, HINT_LINE = 12, HINT_INSET = 4, KIND_MARGIN = 36;
+        ICON_WIDTH = 19, NEVER = -1, CLEAR_WIDTH = 44, HINT_Y = 4, HINT_LINE = 12, HINT_INSET = 4, KIND_MARGIN = 36,
+        UNSELECTED_HEIGHT = 58, WIDE_CONTROL = 112;
 
     private final String searchHint = StatCollector.translateToLocal(LANG + "search_blocks"),
         noResults = StatCollector.translateToLocal(LANG + "no_matches");
@@ -56,7 +56,7 @@ public class ProjectorHatchTab {
     private final AE2Button clear = new AE2Button(ProjectorHatchTab::clearLabel, this::clearHatches);
     private final ItemDrawable spotIcon = new ItemDrawable();
     private List<Row> rows = Collections.emptyList();
-    private int rowsVersion = NEVER;
+    private int rowsVersion = NEVER, cardHeight = UNSELECTED_HEIGHT;
 
     public ProjectorHatchTab(ProjectorGui gui) {
         this.gui = gui;
@@ -71,7 +71,7 @@ public class ProjectorHatchTab {
             casings = () -> casing.getAsBoolean() && hatches.casings()
                 .size() > 1,
             any = () -> editable.getAsBoolean() || block.getAsBoolean();
-        Flow card = new CollapsingColumn().size(cardWidth, CARD_HEIGHT)
+        Flow card = new CollapsingColumn().size(cardWidth, cardHeight)
             .padding(0, 0, 1, 1)
             .background(gui.fullWell())
             .child(new SpotHeader(cardWidth))
@@ -82,18 +82,20 @@ public class ProjectorHatchTab {
                         .width(cardWidth)
                         .control(
                             overlay(
+                                WIDE_CONTROL,
                                 kindDropdown().setEnabledIf(w -> editable.getAsBoolean()),
                                 blockDropdown().setEnabledIf(w -> block.getAsBoolean())),
-                            CONTROL,
+                            WIDE_CONTROL,
                             SMALL)
                         .setEnabledIf(w -> any.getAsBoolean()))
             .child(
                 new ListRow(() -> StatCollector.translateToLocal(LANG + "hatch_variant")).width(cardWidth)
                     .control(
                         overlay(
+                            WIDE_CONTROL,
                             variantDropdown().setEnabledIf(w -> model.getAsBoolean()),
                             casingDropdown().setEnabledIf(w -> casings.getAsBoolean())),
-                        CONTROL,
+                        WIDE_CONTROL,
                         SMALL)
                     .setEnabledIf(w -> model.getAsBoolean() || casings.getAsBoolean()))
             .child(
@@ -101,8 +103,8 @@ public class ProjectorHatchTab {
                     .control(
                         new ValueStepper(hatches::tierLabel, hatches::stepTier).wheel(true)
                             .available(hatches::hasTiers)
-                            .size(CONTROL, SMALL),
-                        CONTROL,
+                            .size(WIDE_CONTROL, SMALL),
+                        WIDE_CONTROL,
                         SMALL)
                     .setEnabledIf(
                         w -> model.getAsBoolean() && !hatches.tiers()
@@ -112,8 +114,8 @@ public class ProjectorHatchTab {
                     .control(
                         new ValueStepper(hatches::amperesLabel, hatches::stepAmperes).wheel(true)
                             .available(hatches::hasAmperes)
-                            .size(CONTROL, SMALL),
-                        CONTROL,
+                            .size(WIDE_CONTROL, SMALL),
+                        WIDE_CONTROL,
                         SMALL)
                     .setEnabledIf(
                         w -> model.getAsBoolean() && !hatches.amperes()
@@ -133,12 +135,21 @@ public class ProjectorHatchTab {
         return column().size(width, height)
             .childPadding(4)
             .child(card)
-            .child(hatchList.size(width, height - CARD_HEIGHT - 4));
+            .child(hatchList.size(width, height - cardHeight - 4))
+            .onUpdateListener(page -> {
+                int needed = hatches.unselected() ? UNSELECTED_HEIGHT : CARD_HEIGHT;
+                if (needed == cardHeight) return;
+                cardHeight = needed;
+                card.height(needed);
+                hatchList.height(height - needed - 4);
+                page.scheduleResize();
+            });
     }
 
     private <T> CycleDropdown<T> options(CycleDropdown<T> dropdown, Supplier<List<T>> choices) {
         int[] shown = { NEVER };
-        return dropdown.menuWidth(MENU_WIDTH)
+        return dropdown.width(WIDE_CONTROL)
+            .menuWidth(MENU_WIDTH)
             .onUpdateListener(widget -> {
                 int version = hatches.version();
                 if (shown[0] == version) return;
@@ -201,6 +212,7 @@ public class ProjectorHatchTab {
             rowsVersion = version;
             rows = hatches.spotRows(title -> title.withControl(clear, CLEAR_WIDTH), gui.wellWidth - KIND_MARGIN);
             rows.addAll(hatches.choiceRows());
+            rows.addAll(hatches.addRows());
         }
         return rows;
     }
@@ -217,10 +229,10 @@ public class ProjectorHatchTab {
 
     private class PickHint extends Widget<PickHint> {
 
-        private final List<String> lines = new ArrayList<>();
+        private final List<String> lines = new ObjectArrayList<>();
 
         private PickHint(int width) {
-            size(width, CARD_HEIGHT - HEADER_HEIGHT - 2);
+            size(width, UNSELECTED_HEIGHT - HEADER_HEIGHT - 2);
             FontRenderer font = Minecraft.getMinecraft().fontRenderer;
             for (int part = 0; part < 2; part++) {
                 String text = StatCollector.translateToLocal(LANG + "pick_hint." + part);

@@ -1,6 +1,5 @@
 package com.science.gtnl.common.projector;
 
-import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
@@ -10,6 +9,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.BlockSnapshot;
@@ -30,6 +30,7 @@ import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 public class ProjectorDismantler extends ProjectorSession {
 
@@ -47,14 +48,14 @@ public class ProjectorDismantler extends ProjectorSession {
     private final int[] machineCells;
     private final LongArrayList pools;
     private int poolCursor, occupied;
-    private final List<MTEMultiBlockBase> machines = new ArrayList<>();
-    private final List<TileEntity> frozen = new ArrayList<>();
-    private final List<ItemStack> held = new ArrayList<>();
+    private final List<MTEMultiBlockBase> machines = new ObjectArrayList<>();
+    private final List<TileEntity> frozen = new ObjectArrayList<>();
+    private final List<ItemStack> held = new ObjectArrayList<>();
     private final Int2ObjectOpenHashMap<Material> returnedStacks = new Int2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ProjectorLedger.Kind> removed = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ProjectorLedger.Kind> gone;
     // What the machines put back, such as rings they had turned into an animation; nobody was told of these yet.
-    private final List<BlockSnapshot> returned = new ArrayList<>(), notifications = new ArrayList<>();
+    private final List<BlockSnapshot> returned = new ObjectArrayList<>(), notifications = new ObjectArrayList<>();
     private final ProjectorLedger.Build returnedRecord = new ProjectorLedger.Build();
     private ProjectorNetwork.Link network;
     private int nextReturned, recalled, heldItems, networkTick = -1, retryTick, denied, reported = -1, toNetwork,
@@ -236,7 +237,7 @@ public class ProjectorDismantler extends ProjectorSession {
     private void recall(World world, MTEMultiBlockBase machine, List<BlockSnapshot> changes) {
         IGregTechTileEntity base = machine.getBaseMetaTileEntity();
         if (base == null || base.isDead() || world.captureBlockSnapshots) return;
-        List<BlockSnapshot> placed = new ArrayList<>();
+        List<BlockSnapshot> placed = new ObjectArrayList<>();
         int first = world.capturedBlockSnapshots.size();
         world.captureBlockSnapshots = true;
         try {
@@ -306,7 +307,7 @@ public class ProjectorDismantler extends ProjectorSession {
             return changed(from, i);
         }
         List<BlockSnapshot> placed = from.kind(i)
-            .machine() < 0 ? changes : new ArrayList<>();
+            .machine() < 0 ? changes : new ObjectArrayList<>();
         int result;
         try {
             result = ProjectorBlocks.dismantle(player, x, y, z, cell.stack(), this::keep, placed);
@@ -443,20 +444,14 @@ public class ProjectorDismantler extends ProjectorSession {
     }
 
     private void tell(EntityPlayerMP player, End end) {
-        if (processed() > 0) player.addChatMessage(
-            player.capabilities.isCreativeMode && toNetwork + toPlayer == 0
-                ? new ChatComponentTranslation(
-                    ProjectorServer.LANG + "dismantled_creative",
-                    outcomes[REMOVED],
-                    gone.size(),
-                    outcomes[DENIED])
-                : new ChatComponentTranslation(
-                    ProjectorServer.LANG + "dismantled",
-                    outcomes[REMOVED],
-                    gone.size(),
-                    outcomes[DENIED],
-                    toNetwork,
-                    toPlayer));
+        if (processed() > 0) {
+            IChatComponent line = new ChatComponentTranslation(ProjectorServer.LANG + "removed", outcomes[REMOVED]);
+            line = ProjectorServer.counted(line, "removed.network", toNetwork);
+            line = ProjectorServer.counted(line, "removed.player", toPlayer);
+            line = ProjectorServer.counted(line, "removed.changed", gone.size());
+            line = ProjectorServer.counted(line, "removed.denied", outcomes[DENIED]);
+            player.addChatMessage(line);
+        }
         if (occupied > 0) ProjectorServer.refuse(player, "dismantle_contents", occupied);
         if (keepsShell) ProjectorServer.refuse(player, "dismantle_fluid");
         switch (end) {

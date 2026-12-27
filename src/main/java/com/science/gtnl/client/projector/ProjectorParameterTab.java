@@ -27,16 +27,19 @@ import com.gtnllib.gui.widget.ListRow;
 import com.gtnllib.gui.widget.NumberEntryWidget;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorStructure;
+import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2ObjectSortedMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectList;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorParameterTab {
 
     public static final int CHANNEL_MENUS = 16;
+    private static final int ROWS_ABOVE_CHANNELS = 4;
     private static final String LANG = ProjectorGui.LANG;
 
     private final ProjectorGui gui;
@@ -83,7 +86,7 @@ public class ProjectorParameterTab {
                 if (index >= 0) parameterList.getScrollData()
                     .scrollTo(
                         parameterList.getScrollArea(),
-                        (index + 3) * ROW - (parameterList.getArea().height - ROW) / 2);
+                        (index + ROWS_ABOVE_CHANNELS) * ROW - (parameterList.getArea().height - ROW) / 2);
             }
             return;
         }
@@ -98,6 +101,18 @@ public class ProjectorParameterTab {
         add.accept(
             gui.controlRow(LANG + "hatch_tier", hatchTierDropdown())
                 .addTooltipLine(IKey.lang(LANG + "hatch_tier_hint")));
+        add.accept(
+            gui.controlRow(
+                LANG + "build_style",
+                ProjectorWidgets
+                    .dropdown(
+                        "build_style",
+                        StructureAnimationStyle.class,
+                        () -> working.buildStyle,
+                        style -> working.buildStyle = style,
+                        style -> CycleDropdown
+                            .iconOption(null, style == null ? "" : ProjectorWidgets.styleName(style), Alignment.Center))
+                    .choices(ObjectList.of(StructureAnimationStyle.values()))));
         if (!layout.channels()
             .isEmpty()) {
             add.accept(gui.header(LANG + "channels"));
