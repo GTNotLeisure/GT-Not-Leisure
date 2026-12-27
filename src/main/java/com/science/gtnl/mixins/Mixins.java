@@ -138,6 +138,10 @@ public enum Mixins implements IMixins {
             "structureLib.MixinSurvivalBuildStructureWalker")
         .setPhase(Phase.LATE)),
 
+    PROJECTOR_FORMATION(new MixinBuilder("Projector reads why a machine did not form")
+        .addCommonMixins("gregtech.AccessorMTEMultiBlockBase")
+        .setPhase(Phase.LATE)),
+
     PROJECTOR_LIGHT(new MixinBuilder("Projector works out the light once its blocks stand")
         .addCommonMixins("minecraft.MixinWorldProjectorLight")
         .setPhase(Phase.EARLY)),

@@ -17,10 +17,10 @@ public class StructurePlaceLayersTest {
     }
 
     @Test
-    void fluidsUpwards() {
+    void orderFluids() {
         byte[] layers = { S, W, W, W };
         int[] order = { 0, 1, 2, 3 };
-        StructurePlaceLayers.fluidsUpwards(order, layers, new int[] { 9, 7, 5, 7 });
+        StructurePlaceLayers.orderFluids(order, layers, new int[] { 9, 7, 5, 7 });
         assertArrayEquals(new int[] { 0, 2, 1, 3 }, order, "fluids fill from the bottom");
     }
 }

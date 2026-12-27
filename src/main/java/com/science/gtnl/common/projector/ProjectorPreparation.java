@@ -528,6 +528,10 @@ public class ProjectorPreparation {
             () -> ProjectorArrangement.ofBuild(site, candidates, area, available, palette, plan.buildStyle, viewpoint));
     }
 
+    public boolean coversAll() {
+        return missing.isEmpty() && occupied == 0 && unloaded == 0;
+    }
+
     private void tell(EntityPlayerMP player, int admitted, int lacking, List<ItemStack> missing) {
         player.addChatMessage(
             new ChatComponentTranslation(

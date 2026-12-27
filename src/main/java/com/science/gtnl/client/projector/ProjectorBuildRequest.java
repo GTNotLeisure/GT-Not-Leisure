@@ -1,7 +1,14 @@
 package com.science.gtnl.client.projector;
 
+import java.util.List;
+
 import net.minecraft.client.Minecraft;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
 
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.client.structureanimation.StructureAnimations;
@@ -9,6 +16,7 @@ import com.science.gtnl.common.packet.ProjectorActionPacket;
 import com.science.gtnl.common.packet.ProjectorBuildPacket;
 import com.science.gtnl.common.packet.ProjectorTaskPacket;
 import com.science.gtnl.common.projector.ProjectorBuilder;
+import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorServer;
 import com.science.gtnl.common.projector.ProjectorStructure;
@@ -16,6 +24,7 @@ import com.science.gtnl.config.MachineConfig;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import gregtech.api.structure.error.StructureError;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorBuildRequest {
@@ -155,5 +164,34 @@ public class ProjectorBuildRequest {
         if (location == 0) location = ProjectorClient.activeSlot();
         if (location == Integer.MIN_VALUE || location != ProjectorClient.activeSlot() || !canBuild()) return;
         ScienceNotLeisure.network.sendToServer(new ProjectorBuildPacket(location));
+        ProjectorDesigns.get()
+            .built(ProjectorClient.plan);
+    }
+
+    public static void unformed(int machine, int count, List<StructureError> errors, int total) {
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        if (player == null || !ProjectorMachines.isSupported(machine)) return;
+        IChatComponent title = new ChatComponentTranslation(
+            ProjectorServer.LANG + (count > 1 ? "unformed_many" : "unformed"),
+            ProjectorMachines.stackOf(machine)
+                .getDisplayName(),
+            count);
+        title.getChatStyle()
+            .setColor(EnumChatFormatting.YELLOW);
+        player.addChatMessage(title);
+        for (StructureError error : errors) {
+            for (String line : reasonOf(error).split("\n")) player.addChatMessage(new ChatComponentText("  " + line));
+        }
+        if (total > errors.size()) player.addChatMessage(
+            new ChatComponentTranslation(ProjectorServer.LANG + "unformed_more", total - errors.size()));
+    }
+
+    private static String reasonOf(StructureError error) {
+        try {
+            return error.getDisplayString();
+        } catch (RuntimeException | LinkageError e) {
+            return error.getId()
+                .name();
+        }
     }
 }

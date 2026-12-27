@@ -48,6 +48,7 @@ public class ProjectorBuilder extends ProjectorSession {
     private final ProjectorLedger.Site ledgerSite;
     private final ProjectorPlacer placer;
     private final Curtain curtain;
+    private final boolean coversAll;
     private int reportedBuilt = -1, reportedSent = -1, recorded;
 
     private static class Curtain {
@@ -122,6 +123,7 @@ public class ProjectorBuilder extends ProjectorSession {
     public ProjectorBuilder(EntityPlayerMP player, ProjectorPreparation preparation, ProjectorArrangement arrangement) {
         super(player, preparation.projector, arrangement == null ? null : arrangement.box, showOf(arrangement));
         site = preparation.site;
+        coversAll = preparation.coversAll();
         cells = arrangement == null ? new Cell[0] : arrangement.cells;
         fluidStart = arrangement == null ? 0 : arrangement.fluidStart;
         clears = preparation.clears.toIntArray();
@@ -278,6 +280,8 @@ public class ProjectorBuilder extends ProjectorSession {
                 end == End.DONE ? StructureAnimationStatePacket.DONE : StructureAnimationStatePacket.ABORTED,
                 next,
                 end == End.DONE ? skipped.toIntArray() : new int[0]));
+        if (end == End.DONE && coversAll && settled == outcomes[PLACED] + outcomes[EXISTING])
+            ProjectorFormation.watch(owner, dimension, site);
         if (player == null) return;
         if (settled > 0) player.addChatMessage(
             new ChatComponentTranslation(

@@ -11,6 +11,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 
+import com.google.common.primitives.Ints;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -165,6 +166,17 @@ public class ProjectorMachines {
 
     public static IMetaTileEntity prototype(int id) {
         return id > 0 && id < GregTechAPI.METATILEENTITIES.length ? GregTechAPI.METATILEENTITIES[id] : null;
+    }
+
+    // For files: the ids of StructureLib's machines come from block ids, which differ between worlds.
+    public static String keyOf(int id) {
+        return id < ProjectorContainers.FIRST_ID ? Integer.toString(id) : ProjectorContainers.className(id);
+    }
+
+    public static int byKey(String key) {
+        Integer id = Ints.tryParse(key);
+        if (id == null) return ProjectorContainers.idOf(key);
+        return id < ProjectorContainers.FIRST_ID ? id : 0;
     }
 
     public static boolean isSupported(int id) {

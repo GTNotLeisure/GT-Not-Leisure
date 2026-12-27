@@ -6,11 +6,13 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.column;
 import java.text.CollationKey;
 import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
@@ -38,7 +40,6 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 
 @SideOnly(Side.CLIENT)
@@ -247,19 +248,23 @@ public class ProjectorMachineTab {
     }
 
     public void remember(int id) {
-        IntArrayList recent = new IntArrayList(ClientConfig.projector.recentMachines);
-        if (id <= 0 || !recent.isEmpty() && recent.getInt(0) == id) return;
-        recent.rem(id);
-        recent.add(0, id);
-        if (recent.size() > RECENT_KEPT) recent.size(RECENT_KEPT);
-        ClientConfig.projector.recentMachines = recent.toIntArray();
+        String[] recent = ClientConfig.projector.recentMachines;
+        String key = ProjectorMachines.keyOf(id);
+        if (id <= 0 || recent.length > 0 && recent[0].equals(key)) return;
+        ClientConfig.projector.recentMachines = Stream.concat(
+            Stream.of(key),
+            Arrays.stream(recent)
+                .filter(other -> !other.equals(key)))
+            .limit(RECENT_KEPT)
+            .toArray(String[]::new);
         gui.configChanged = true;
     }
 
     private void toggleFavorite(int id, boolean keepPlace) {
-        IntArrayList favorites = new IntArrayList(ClientConfig.projector.favoriteMachines);
-        if (!favorites.rem(id)) favorites.add(id);
-        ClientConfig.projector.favoriteMachines = favorites.toIntArray();
+        List<String> favorites = new ArrayList<>(Arrays.asList(ClientConfig.projector.favoriteMachines));
+        String key = ProjectorMachines.keyOf(id);
+        if (!favorites.remove(key)) favorites.add(key);
+        ClientConfig.projector.favoriteMachines = favorites.toArray(new String[0]);
         gui.configChanged = true;
         this.keepPlace = keepPlace;
         version++;
@@ -297,7 +302,8 @@ public class ProjectorMachineTab {
         machineRowsKey = key;
         if (results.pending())
             return machineRows = List.of(Row.header(StatCollector.translateToLocal(LANG + "searching")));
-        IntOpenHashSet favorites = new IntOpenHashSet(ClientConfig.projector.favoriteMachines);
+        IntOpenHashSet favorites = new IntOpenHashSet();
+        for (String name : ClientConfig.projector.favoriteMachines) favorites.add(ProjectorMachines.byKey(name));
         if (!query.isEmpty()) {
             List<Machine> visible = results.visible();
             List<Row> matches = new ArrayList<>(visible.size());
@@ -321,7 +327,8 @@ public class ProjectorMachineTab {
             if (machine != null)
                 carriedRows.add(row(machine, "x" + entry.getIntValue(), favorites.contains(machine.id()), false));
         }
-        for (int id : ClientConfig.projector.recentMachines) {
+        for (String name : ClientConfig.projector.recentMachines) {
+            int id = ProjectorMachines.byKey(name);
             Machine machine = matchingMachines.get(id);
             if (recentRows.size() < RECENT_SHOWN && !listed.contains(id) && machine != null)
                 recentRows.add(row(machine, "", false, false));

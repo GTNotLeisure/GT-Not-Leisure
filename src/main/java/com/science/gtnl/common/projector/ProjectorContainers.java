@@ -28,6 +28,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import mods.railcraft.common.blocks.machine.TileMachineBase;
 import vazkii.botania.common.block.ModBlocks;
+import vazkii.botania.common.block.tile.TileAlfPortal;
 import vazkii.botania.common.block.tile.TileEnchanter;
 import vazkii.botania.common.core.handler.ConfigHandler;
 
@@ -36,7 +37,7 @@ public class ProjectorContainers {
     public static final int FIRST_ID = 1 << 16;
     private static final Int2ObjectLinkedOpenHashMap<Controller> CONTROLLERS = new Int2ObjectLinkedOpenHashMap<>();
     private static final Object2IntOpenHashMap<String> BY_CLASS = new Object2IntOpenHashMap<>();
-    private static int enchanter = -1;
+    private static int enchanter = -1, portal = -1;
     private static Block flowerHint;
     private static Choice flowers;
 
@@ -87,6 +88,7 @@ public class ProjectorContainers {
             }
             flowers = Choice.of(options.get(0), options, false, null, new int[0]);
         }
+        if (Mods.Botania.isModLoaded() && tile instanceof TileAlfPortal) portal = id;
         CONTROLLERS.put(id, new Controller(name, stack));
         BY_CLASS.put(name, id);
     }
@@ -122,6 +124,10 @@ public class ProjectorContainers {
 
     public static boolean dormant(int id, Block block) {
         return id == enchanter && block == Blocks.lapis_block;
+    }
+
+    public static boolean needsWand(int id, Block block, int meta) {
+        return dormant(id, block) || id == portal && block == ModBlocks.alfPortal && meta == 0;
     }
 
     public static boolean accepts(int id, Block expected, Block actual, boolean dismantling) {

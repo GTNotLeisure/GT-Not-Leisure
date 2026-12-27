@@ -65,6 +65,7 @@ public class ProjectorLightTest {
             for (int tile = 0; tile < tiles; tile++) {
                 int chunkX = tile * TILE_CHUNKS + TILE_CHUNKS / 2, chunkZ = TILE_CHUNKS / 2;
                 Chunk chunk = new Chunk(world, chunkX, chunkZ);
+                chunk.isChunkLoaded = true;
                 chunk.getBlockStorageArray()[0] = new ExtendedBlockStorage(0, true);
                 chunks.put(ChunkCoordIntPair.chunkXZ2Int(chunkX, chunkZ), chunk);
             }

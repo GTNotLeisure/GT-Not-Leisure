@@ -6,7 +6,7 @@ import com.gtnewhorizon.gtnhlib.config.Config.DefaultBoolean;
 import com.gtnewhorizon.gtnhlib.config.Config.DefaultDouble;
 import com.gtnewhorizon.gtnhlib.config.Config.DefaultEnum;
 import com.gtnewhorizon.gtnhlib.config.Config.DefaultInt;
-import com.gtnewhorizon.gtnhlib.config.Config.DefaultIntList;
+import com.gtnewhorizon.gtnhlib.config.Config.DefaultStringList;
 import com.gtnewhorizon.gtnhlib.config.Config.LangKey;
 import com.gtnewhorizon.gtnhlib.config.Config.RangeDouble;
 import com.gtnewhorizon.gtnhlib.config.Config.RangeInt;
@@ -423,15 +423,15 @@ public class ClientConfig {
         @DefaultBoolean(false)
         public boolean sameCasing = false;
 
-        @Comment("Projector: MetaIDs of the machines marked as favorites in the machine list")
+        @Comment("Projector: Machines marked as favorites in the machine list")
         @LangKey("gtnl.gui.config.client.projector_favorite_machines")
-        @DefaultIntList({})
-        public int[] favoriteMachines = {};
+        @DefaultStringList({})
+        public String[] favoriteMachines = {};
 
-        @Comment("Projector: MetaIDs of the machines used last, newest first")
+        @Comment("Projector: Machines used last, newest first")
         @LangKey("gtnl.gui.config.client.projector_recent_machines")
-        @DefaultIntList({})
-        public int[] recentMachines = {};
+        @DefaultStringList({})
+        public String[] recentMachines = {};
 
         @Comment("Maximum view distance in blocks for a following projector. A miss targets the end of the ray.")
         @LangKey("gtnl.gui.config.client.projector_reach")

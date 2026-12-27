@@ -158,6 +158,7 @@ public class ProjectorServer {
             slowTicks = turn = 0;
         }
         guarded(share -> ProjectorChunks.tick(), null);
+        guarded(share -> ProjectorFormation.tick(), null);
         guarded(share -> ProjectorBuilder.openCurtains(), null);
         guarded(share -> ProjectorLight.send(), null);
         if (!TASKS.isEmpty()) syncTasks();
@@ -296,6 +297,7 @@ public class ProjectorServer {
         ProjectorLight.stopping();
         ProjectorBuilder.clearCurtains();
         ProjectorNeighbours.clear();
+        ProjectorFormation.clear();
         ProjectorChunks.clear();
         ProjectorOrders.stopping();
         ProjectorReading.clear();

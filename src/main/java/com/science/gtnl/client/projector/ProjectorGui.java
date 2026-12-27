@@ -85,7 +85,6 @@ import com.science.gtnl.config.ConfigRegistry;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 
 @SideOnly(Side.CLIENT)
 public class ProjectorGui extends ModularPanel {
@@ -97,7 +96,7 @@ public class ProjectorGui extends ModularPanel {
     private static final int WIDTH = MultiblockProjector.GUI_WIDTH, HEIGHT = MultiblockProjector.GUI_HEIGHT;
     private static final int BODY_LEFT = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP,
         BODY_RIGHT = AE2Theme.PAGE_TAB_SIZE - AE2Theme.PAGE_TAB_INSET, PAD = 8, TOP = 6, TABS_TOP = 22,
-        STATUS_INSET = 5, REFRESH_TICKS = 20, NOTICE_MILLIS = 3000, DESIGNS_KEPT = 16, SENT_KEPT = 4;
+        STATUS_INSET = 5, REFRESH_TICKS = 20, NOTICE_MILLIS = 3000, SENT_KEPT = 4;
     private static final int CONTENT_WIDTH = WIDTH - BODY_LEFT - BODY_RIGHT - 2 * PAD,
         CONTENT_HEIGHT = HEIGHT - TOP - PAD, BODY_HEIGHT = CONTENT_HEIGHT - LINE - 4;
     public static final int RIGHT_WIDTH = 176, PAGE_HEIGHT = BODY_HEIGHT - LINE - BUTTON - 8;
@@ -105,8 +104,6 @@ public class ProjectorGui extends ModularPanel {
     private static final String[] TAB_NAMES = { "tab_machines", "tab_parameters", "tab_hatches", "tab_materials",
         "settings", "tab_chunks" };
     private static final AE2Icon[] TAB_ICONS = { AE2Icon.BLOCK, AE2Icon.EDIT, AE2Icon.PROCESSOR, AE2Icon.FILE };
-    private static final Int2ObjectLinkedOpenHashMap<ProjectorPlan> DESIGNS = new Int2ObjectLinkedOpenHashMap<>(
-        DESIGNS_KEPT);
     private static LayerStart lastLayerStart;
     private static int lastPage = -1, lastLayerMachine, lastLayer = ProjectorPreviewWidget.ALL_LAYERS;
 
@@ -733,11 +730,9 @@ public class ProjectorGui extends ModularPanel {
     private boolean switchMachine(int id) {
         ProjectorBuildRequest.reset();
         if (working.machine == stored.machine) placement = working.copy();
-        if (working.hasDesign()) {
-            DESIGNS.putAndMoveToLast(working.machine, working.copy());
-            if (DESIGNS.size() > DESIGNS_KEPT) DESIGNS.removeFirst();
-        } else DESIGNS.remove(working.machine);
-        ProjectorPlan known = DESIGNS.getAndMoveToLast(id);
+        ProjectorDesigns designs = ProjectorDesigns.get();
+        designs.edited(working);
+        ProjectorPlan known = designs.find(id);
         if (known == null) working.selectMachine(id);
         else working.useDesign(known);
         if (id == stored.machine && placement != null) {
@@ -750,7 +745,7 @@ public class ProjectorGui extends ModularPanel {
         history.reset(working);
         hasSelection = false;
         machines.showMachine();
-        return known != null;
+        return known != null && known.hasDesign();
     }
 
     public int location() {
@@ -814,10 +809,6 @@ public class ProjectorGui extends ModularPanel {
         getScreen().close();
     }
 
-    public static void forgetDesigns() {
-        DESIGNS.clear();
-    }
-
     // Call before any server action: the server acts on the plan it knows, without the edits made here.
     public boolean sendEdits() {
         return working.writeToNBT()
@@ -845,7 +836,8 @@ public class ProjectorGui extends ModularPanel {
 
     private void clearPlan() {
         if (!ProjectorBuildRequest.confirm(ProjectorBuildRequest.CLEAR_PLAN)) return;
-        DESIGNS.remove(working.machine);
+        ProjectorDesigns.get()
+            .remove(working.machine);
         working.clear();
         history.reset(working);
         hasSelection = false;

@@ -158,6 +158,7 @@ public class ProjectorClient {
     private static void disconnected() {
         connected = false;
         reset();
+        ProjectorDesigns.leftWorld();
         ProjectorSimulation.clearShared();
     }
 
@@ -173,7 +174,6 @@ public class ProjectorClient {
         CHECK.clear();
         GROUND.clear();
         ProjectorStructures.clear();
-        ProjectorGui.forgetDesigns();
         ProjectorHatchPage.forget();
         ProjectorRenderer.release();
         ProjectorMesh.releaseAll();
