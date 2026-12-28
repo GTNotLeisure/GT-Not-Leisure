@@ -305,12 +305,15 @@ public class ProjectorHatchPage {
     }
 
     private boolean hasFreeSpot(ProjectorStructure current) {
-        if (working.settings().hatches().size() >= ProjectorPlan.MAX_HATCHES) return false;
+        if (working.settings()
+            .hatches()
+            .size() >= ProjectorPlan.MAX_HATCHES) return false;
         IntOpenHashSet wanted = new IntOpenHashSet();
         for (Lack lack : lacks) wanted.addAll(lack.hatches);
         boolean[] allowed = new boolean[current.hatchSlots.size()];
         for (int i = 0; i < allowed.length; i++) {
-            for (int id : current.hatchSlots.get(i).candidates()) {
+            for (int id : current.hatchSlots.get(i)
+                .candidates()) {
                 if (wanted.contains(id)) {
                     allowed[i] = true;
                     break;
@@ -319,7 +322,8 @@ public class ProjectorHatchPage {
         }
         for (int i = 0; i < current.slotCells(); i++) {
             int cell = current.slotCell(i), slot = current.slots[cell];
-            if (slot >= 0 && allowed[slot] && effectiveId(current, cell, current.hatchSlots.get(slot)) <= 0
+            if (slot >= 0 && allowed[slot]
+                && effectiveId(current, cell, current.hatchSlots.get(slot)) <= 0
                 && working.canSetHatch(current.positionOf(cell))) return true;
         }
         return false;
@@ -329,8 +333,7 @@ public class ProjectorHatchPage {
     private IntArrayList hatchesNamed(String name) {
         IntArrayList result = new IntArrayList();
         for (Map<String, IntArrayList> variants : kindsOfMachine().values()) {
-            if (name.equals(kindName(firstOf(variants))))
-                for (IntArrayList ids : variants.values()) result.addAll(ids);
+            if (name.equals(kindName(firstOf(variants)))) for (IntArrayList ids : variants.values()) result.addAll(ids);
         }
         if (!result.isEmpty()) return result;
         HatchElement role = null;
@@ -373,7 +376,9 @@ public class ProjectorHatchPage {
 
     private void place(ProjectorStructure current, List<Lack> requests) {
         Positions[] pools = new Positions[current.hatchSlots.size()];
-        int remaining = ProjectorPlan.MAX_HATCHES - working.settings().hatches().size();
+        int remaining = ProjectorPlan.MAX_HATCHES - working.settings()
+            .hatches()
+            .size();
         if (remaining == 0) {
             report(1);
             return;
@@ -451,7 +456,11 @@ public class ProjectorHatchPage {
     }
 
     private void collect(ProjectorStructure current, Positions[] pools) {
-        boolean noOverrides = working.settings().hatches().isEmpty() && current.settings.hatches().isEmpty();
+        boolean noOverrides = working.settings()
+            .hatches()
+            .isEmpty()
+            && current.settings.hatches()
+                .isEmpty();
         int[] local = new int[3], world = new int[3];
         ForgeDirection down = ForgeDirection.UNKNOWN;
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {

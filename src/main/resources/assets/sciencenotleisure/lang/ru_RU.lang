@@ -4444,6 +4444,7 @@ item.gtnl.part_beam_former.name=ME Beam бывший
 gtnl.machine.beam_former.beam.hidden=Скрывающий луч.
 gtnl.machine.beam_former.beam.shown=Показываю луч.
 
+gtnl.block.projector_station.name=Автономная станция проектора
 gtnl.block.beam_former.name=ME Beam бывший
 
 tile.blockGiantBrickuoiaSapling.name=§cСаженец гигантской брикуойи

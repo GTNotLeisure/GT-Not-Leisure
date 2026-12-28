@@ -74,6 +74,7 @@ public enum GTNLItemList implements IItemContainer {
     PartUniversalExportBus,
     SuperDenseEnergyCell,
     BlockBeamFormer,
+    ProjectorStation,
 
     BronzeBrickCasing,
     SteelBrickCasing,

@@ -122,6 +122,21 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.LATE)
         .addRequiredMod(ModList.AppliedEnergistics)),
 
+    PROJECTOR_SPATIAL_STORAGE(new MixinBuilder("Keep the station port with its shell during spatial IO")
+        .addCommonMixins("appliedEnergistics.MixinMovableTileRegistry")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(ModList.AppliedEnergistics)),
+
+    PROJECTOR_FRAME_MOVEMENT(new MixinBuilder("Prevent frame motors from splitting a projector station")
+        .addCommonMixins("relocation.MixinMovementManager")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(ModList.ForgeRelocation)),
+
+    PROJECTOR_WITCHERY_MOVEMENT(new MixinBuilder("Keep projector stations fixed during terrain rituals")
+        .addCommonMixins("witchery.MixinBlockUtil")
+        .setPhase(Phase.LATE)
+        .addRequiredMod(ModList.Witchery)),
+
     PROJECTOR_CHUNK_CHECK(new MixinBuilder("Projector block check after chunk data")
         .addClientMixins("minecraft.MixinNetHandlerPlayClientProjector")
         .setPhase(Phase.EARLY)),

@@ -140,8 +140,8 @@ public class ProjectorMaterialTab {
     }
 
     private void bookmark() {
-        if (lacksMaterials()
-            && ItemPanels.bookmarkPanel.addGroup(new ArrayList<>(lacking), BookmarkPanel.BookmarkViewMode.TODO_LIST, false))
+        if (lacksMaterials() && ItemPanels.bookmarkPanel
+            .addGroup(new ArrayList<>(lacking), BookmarkPanel.BookmarkViewMode.TODO_LIST, false))
             gui.info("bookmarked");
     }
 
@@ -185,8 +185,8 @@ public class ProjectorMaterialTab {
                 tooltip.addLine(StatCollector.translateToLocal(LANG + "materials_craft_missing_hint"));
                 if (hasUnloadedMaterials()) tooltip
                     .addLine(EnumChatFormatting.YELLOW + StatCollector.translateToLocal(LANG + "materials_unloaded"));
-            } else tooltip
-                .addLine(EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "materials_craft_none_missing"));
+            } else tooltip.addLine(
+                EnumChatFormatting.GREEN + StatCollector.translateToLocal(LANG + "materials_craft_none_missing"));
             tooltip
                 .addLine(EnumChatFormatting.GRAY + StatCollector.translateToLocal(LANG + "materials_craft_shift_hint"));
         }
@@ -223,7 +223,8 @@ public class ProjectorMaterialTab {
                         structure.materials.size(),
                         (long) structure.size * gui.working.copies())));
         if (hasUnloadedMaterials()) rows.add(
-            Row.header(StatCollector.translateToLocalFormatted(ProjectorClient.LANG + "locked.unloaded", counts.unloaded))
+            Row.header(
+                StatCollector.translateToLocalFormatted(ProjectorClient.LANG + "locked.unloaded", counts.unloaded))
                 .withTooltip(StatCollector.translateToLocal(LANG + "materials_unloaded")));
         rows.add(
             Row.checkbox(

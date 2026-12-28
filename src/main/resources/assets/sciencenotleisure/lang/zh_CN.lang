@@ -4444,6 +4444,7 @@ item.gtnl.part_beam_former.name=ME光束成型器
 gtnl.machine.beam_former.beam.hidden=已隐藏光束。
 gtnl.machine.beam_former.beam.shown=已显示光束。
 
+gtnl.block.projector_station.name=投影仪离线代理站
 gtnl.block.beam_former.name=ME光束成型器
 
 tile.blockGiantBrickuoiaSapling.name=§c巨型红砖树苗

@@ -31,6 +31,7 @@ import com.science.gtnl.common.block.blocks.BlockNanoPhagocytosisPlantRender;
 import com.science.gtnl.common.block.blocks.BlockPigmeeFumo;
 import com.science.gtnl.common.block.blocks.BlockPlayerDoll;
 import com.science.gtnl.common.block.blocks.BlockPlayerLeash;
+import com.science.gtnl.common.block.blocks.BlockProjectorStation;
 import com.science.gtnl.common.block.blocks.BlockSaplingBrickuoia;
 import com.science.gtnl.common.block.blocks.BlockSearedLadder;
 import com.science.gtnl.common.block.blocks.BlockShimmerFluid;
@@ -54,6 +55,7 @@ import com.science.gtnl.common.block.blocks.item.ItemBlockNanoPhagocytosisPlantR
 import com.science.gtnl.common.block.blocks.item.ItemBlockPigmeeFumo;
 import com.science.gtnl.common.block.blocks.item.ItemBlockPlayerDoll;
 import com.science.gtnl.common.block.blocks.item.ItemBlockPlayerLeash;
+import com.science.gtnl.common.block.blocks.item.ItemBlockProjectorStation;
 import com.science.gtnl.common.block.blocks.item.ItemBlockSearedLadder;
 import com.science.gtnl.common.block.blocks.item.ItemBlockSuperDualInterface;
 import com.science.gtnl.common.block.blocks.item.ItemBlockSuperInterface;
@@ -72,6 +74,7 @@ import com.science.gtnl.common.block.blocks.tile.TileEntityMultiEssentiaTube;
 import com.science.gtnl.common.block.blocks.tile.TileEntityNanoPhagocytosisPlant;
 import com.science.gtnl.common.block.blocks.tile.TileEntityPigmeeFumo;
 import com.science.gtnl.common.block.blocks.tile.TileEntityPlayerDoll;
+import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
 import com.science.gtnl.common.block.blocks.tile.TileEntitySearedLadder;
 import com.science.gtnl.common.block.blocks.tile.TileEntitySuperDenseEnergyCell;
 import com.science.gtnl.common.block.blocks.tile.TileEntitySuperDualInterface;
@@ -119,6 +122,7 @@ public class BlockLoader {
     public static BlockSuperDualInterface superDualInterface;
     public static BlockSuperDenseEnergyCell superDenseEnergyCell;
     public static BlockBeamFormer beamFormer;
+    public static BlockProjectorStation projectorStation;
     public static BlockNanoPhagocytosisPlantRender nanoPhagocytosisPlantRender;
     public static BlockEternalGregTechWorkshopRender eternalGregTechWorkshopRender;
     public static BlockDimensionRespawnAnchor dimensionRespawnAnchor;
@@ -202,6 +206,12 @@ public class BlockLoader {
             .texture(RESOURCE_ROOT_ID + ":beam_former/beam_former_block_model")
             .tile(TileEntityBeamFormer.class, "beam_former_tile_entity")
             .bind(GTNLItemList.BlockBeamFormer::set)
+            .register();
+        projectorStation = BLOCKS.block("projector_station", new BlockProjectorStation())
+            .itemBlock(ItemBlockProjectorStation.class)
+            .texture(RESOURCE_ROOT_ID + ":projector_station/particle")
+            .tile(TileEntityProjectorStation.class, "gtnl.projector_station")
+            .bind(GTNLItemList.ProjectorStation::set)
             .register();
         cardboardBox = BLOCKS.block("cardboard_box", new BlockCardboardBox())
             .itemBlock(ItemBlockCardboardBox.class)

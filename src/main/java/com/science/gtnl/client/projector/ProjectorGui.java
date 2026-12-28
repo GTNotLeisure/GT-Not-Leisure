@@ -71,6 +71,7 @@ import com.gtnllib.gui.widget.ListRow;
 import com.gtnllib.gui.widget.PageTabs;
 import com.gtnllib.gui.widget.VerticalButtonBar;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.client.projector.ProjectorGuide.Action;
 import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.projector.ProjectorMachines;
@@ -310,7 +311,8 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private IconButton layerButton(AE2Icon icon, Runnable step) {
-        return new IconButton(() -> icon, step).repeat()
+        return preview.guide.bind(icon == AE2Icon.ADD ? Action.HIGHER : Action.LOWER, new IconButton(() -> icon, step))
+            .repeat()
             .available(this::canStepLayers)
             .tooltipAutoUpdate(true)
             .tooltipBuilder(lines -> {
@@ -498,49 +500,63 @@ public class ProjectorGui extends ModularPanel {
                     }))
             .add(preview.guidesButton())
             .add(
-                ProjectorWidgets.mode(
-                    () -> AE2Icon.LAYERS,
-                    () -> StatCollector
-                        .translateToLocal(LANG + "layer_start." + ClientConfig.projector.layerStart.name()),
-                    step -> {
-                        ClientConfig.projector.layerStart = ProjectorPlan
-                            .cycle(ClientConfig.projector.layerStart, step);
-                        preview.showAllLayers();
-                        configChanged = true;
-                    })
-                    .selected(() -> preview.layer() != ProjectorPreviewWidget.ALL_LAYERS))
+                preview.guide.bind(
+                    Action.LAYER,
+                    ProjectorWidgets.mode(
+                        () -> AE2Icon.LAYERS,
+                        () -> StatCollector
+                            .translateToLocal(LANG + "layer_start." + ClientConfig.projector.layerStart.name()),
+                        step -> {
+                            ClientConfig.projector.layerStart = ProjectorPlan
+                                .cycle(ClientConfig.projector.layerStart, step);
+                            preview.showAllLayers();
+                            configChanged = true;
+                        })
+                        .selected(() -> preview.layer() != ProjectorPreviewWidget.ALL_LAYERS)))
             .gap()
             .add(heightButton(AE2Icon.ARROW_UP, 1, "raise_one"))
             .add(heightButton(AE2Icon.ARROW_DOWN, -1, "lower_one"))
             .add(
-                ProjectorWidgets
-                    .mode(() -> AE2Icon.DOWNLOAD, () -> StatCollector.translateToLocal(LANG + "ground_snap"), step -> {
-                        working.toggleGroundSnap();
-                        history.record(working);
-                    })
-                    .selected(() -> working.groundSnap));
-        return ProjectorWidgets.poseButtons(bar, () -> working.facing.getDirection(), this::turnMachine)
+                preview.guide.bind(
+                    Action.GROUND,
+                    ProjectorWidgets.mode(
+                        () -> AE2Icon.DOWNLOAD,
+                        () -> StatCollector.translateToLocal(LANG + "ground_snap"),
+                        step -> {
+                            working.toggleGroundSnap();
+                            history.record(working);
+                        })
+                        .selected(() -> working.groundSnap)));
+        return ProjectorWidgets
+            .poseButtons(bar, () -> working.facing.getDirection(), this::turnMachine, preview.guide::bind)
             .add(
-                ProjectorWidgets
-                    .mode(() -> AE2Icon.MINIMIZE, () -> StatCollector.translateToLocal(LANG + "center_pivot"), step -> {
-                        working.centerPivot = !working.centerPivot;
-                        history.record(working);
-                    })
-                    .selected(() -> working.centerPivot))
+                preview.guide.bind(
+                    Action.PIVOT,
+                    ProjectorWidgets.mode(
+                        () -> AE2Icon.MINIMIZE,
+                        () -> StatCollector.translateToLocal(LANG + "center_pivot"),
+                        step -> {
+                            working.centerPivot = !working.centerPivot;
+                            history.record(working);
+                        })
+                        .selected(() -> working.centerPivot)))
             .pos(0, 0);
     }
 
     private IconButton heightButton(AE2Icon icon, int step, String hint) {
-        return new IconButton(() -> icon, () -> setHeight(height() + step)) {
+        return preview.guide
+            .bind(step > 0 ? Action.UP : Action.DOWN, new IconButton(() -> icon, () -> setHeight(height() + step)) {
 
-            @Override
-            public Result onMousePressed(int button) {
-                if (button != 1) return super.onMousePressed(button);
-                setHeight(working.isPlaced() ? MathHelper.floor_double(Minecraft.getMinecraft().thePlayer.posY) : 0);
-                Interactable.playButtonClickSound();
-                return Result.SUCCESS;
-            }
-        }.repeat()
+                @Override
+                public Result onMousePressed(int button) {
+                    if (button != 1) return super.onMousePressed(button);
+                    setHeight(
+                        working.isPlaced() ? MathHelper.floor_double(Minecraft.getMinecraft().thePlayer.posY) : 0);
+                    Interactable.playButtonClickSound();
+                    return Result.SUCCESS;
+                }
+            })
+            .repeat()
             .tooltipAutoUpdate(true)
             .tooltipBuilder(lines -> {
                 lines.addLine(StatCollector.translateToLocal(LANG + hint));

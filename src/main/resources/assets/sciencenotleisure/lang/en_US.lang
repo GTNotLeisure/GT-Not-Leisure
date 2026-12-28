@@ -4444,6 +4444,7 @@ item.gtnl.part_beam_former.name=ME Beam Former
 gtnl.machine.beam_former.beam.hidden=Hiding beam.
 gtnl.machine.beam_former.beam.shown=Showing beam.
 
+gtnl.block.projector_station.name=Projector Proxy Station
 gtnl.block.beam_former.name=ME Beam Former
 
 tile.blockGiantBrickuoiaSapling.name=§cGiant Brickuoia Sapling

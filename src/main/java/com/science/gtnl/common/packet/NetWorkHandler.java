@@ -99,6 +99,7 @@ public class NetWorkHandler {
         registerClientbound(ProjectorHiddenResultPacket.class);
         registerClientbound(ProjectorTaskPacket.class);
         registerClientbound(ProjectorUnformedPacket.class);
+        registerClientbound(ProjectorStationBreakPacket.class);
     }
 
     public static <T extends ClientboundPacket> void registerClientbound(Class<T> packet) {

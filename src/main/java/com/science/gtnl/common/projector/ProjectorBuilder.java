@@ -287,7 +287,9 @@ public class ProjectorBuilder extends ProjectorSession {
                 next,
                 end == End.DONE ? skipped.toIntArray() : new int[0]));
         boolean failed = hasFailures();
-        boolean complete = end == End.DONE && coversAll && turnsDenied == 0 && !failed
+        boolean complete = end == End.DONE && coversAll
+            && turnsDenied == 0
+            && !failed
             && cells.length == outcomes[PLACED] + outcomes[EXISTING];
         if (complete) ProjectorFormation.watch(owner, dimension, site);
         if (player == null) return;

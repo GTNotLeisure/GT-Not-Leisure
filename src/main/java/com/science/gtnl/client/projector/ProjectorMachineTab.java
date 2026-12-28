@@ -324,8 +324,8 @@ public class ProjectorMachineTab {
         Int2ObjectLinkedOpenHashMap<Machine> matchingMachines = machineOrder();
         IntOpenHashSet listed = new IntOpenHashSet(carried.keySet());
         listed.addAll(favorites);
-        List<Row> carriedRows = new ArrayList<>(), favoriteRows = new ArrayList<>(),
-            recentRows = new ArrayList<>(), allRows = new ArrayList<>();
+        List<Row> carriedRows = new ArrayList<>(), favoriteRows = new ArrayList<>(), recentRows = new ArrayList<>(),
+            allRows = new ArrayList<>();
         for (Int2IntLinkedOpenHashMap.Entry entry : carried.int2IntEntrySet()) {
             Machine machine = matchingMachines.get(entry.getIntKey());
             if (machine != null)

@@ -90,8 +90,7 @@ public class ProjectorFormation {
             return;
         }
         TileEntity tile = world.getTileEntity(x, y, z);
-        if (!(tile instanceof IGregTechTileEntity base)
-            || base.getMetaTileID() != settings.machine()
+        if (!(tile instanceof IGregTechTileEntity base) || base.getMetaTileID() != settings.machine()
             || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)
             || machine.mMachine) return;
         unformed++;

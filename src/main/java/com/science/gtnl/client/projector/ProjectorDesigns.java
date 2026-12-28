@@ -81,7 +81,8 @@ public class ProjectorDesigns {
         design.useDesign(plan);
         design.clearStack();
         ProjectorPlan draft = edited.get(plan.machine);
-        if (draft != null && draft.settings().equals(design.settings())) edited.remove(plan.machine);
+        if (draft != null && draft.settings()
+            .equals(design.settings())) edited.remove(plan.machine);
         ProjectorPlan last = built.get(plan.machine);
         if (last == null ? !design.hasDesign()
             : last.settings()

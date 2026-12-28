@@ -88,6 +88,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private static final double RAINBOW_BLOCKS = 2.8, CONTROLLER_BOX = 1.14;
     private static final int LABEL_PADDING = 2, NAME_HEIGHT = 8, DIGIT_HEIGHT = 7;
 
+    protected final ProjectorGuide guide = new ProjectorGuide();
     private final Supplier<ProjectorStructure> source;
     private final FxBlockMesh mesh = new ProjectorMesh();
     private final FxSnapshot picture = new FxSnapshot();
@@ -693,6 +694,19 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 sliced ? start.axis : -1,
                 sliced ? layerCoordinate(start) : 0,
                 focusedError);
+            guide.draw(
+                facing,
+                plan.centerPivot,
+                bounds,
+                centerX,
+                centerY,
+                centerZ,
+                yawRadians,
+                pitchRadians,
+                getArea().width - 2 * edge,
+                getArea().height - 2 * edge,
+                topRoom(),
+                zoom);
             GL11.glDepthMask(true);
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
         } finally {

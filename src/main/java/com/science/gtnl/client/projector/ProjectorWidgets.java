@@ -1,5 +1,6 @@
 package com.science.gtnl.client.projector;
 
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -133,34 +134,49 @@ public class ProjectorWidgets {
 
     public static VerticalButtonBar poseButtons(VerticalButtonBar bar, Supplier<ForgeDirection> front,
         Consumer<Turn> turn) {
-        return bar
-            .add(
+        return poseButtons(bar, front, turn, (action, button) -> button);
+    }
+
+    public static VerticalButtonBar poseButtons(VerticalButtonBar bar, Supplier<ForgeDirection> front,
+        Consumer<Turn> turn, BiFunction<ProjectorGuide.Action, IconButton, IconButton> bind) {
+        return bar.add(
+            bind.apply(
+                ProjectorGuide.Action.TURN,
                 mode(
                     () -> AE2Icon.SHIFT_BACKWARD,
                     () -> StatCollector.translateToLocal(ProjectorGui.LANG + "turn"),
                     step -> turn.accept((facing, valid) -> ProjectorOrientation.rotateY(facing, step, valid)))
                         .tooltipBuilder(
-                            lines -> lines.addLine(StatCollector.translateToLocal(ProjectorGui.LANG + "turn_hint"))))
+                            lines -> lines.addLine(StatCollector.translateToLocal(ProjectorGui.LANG + "turn_hint")))))
             .add(
-                mode(
-                    () -> GuiScreen.isShiftKeyDown() ? AE2Icon.FLIP_VERTICAL : AE2Icon.MIRROR_HORIZONTAL,
-                    () -> StatCollector.translateToLocal(POSE + (GuiScreen.isShiftKeyDown() ? "flip" : "mirror")),
-                    step -> turn.accept(
-                        GuiScreen.isShiftKeyDown() ? ProjectorOrientation::flipVertical : ProjectorOrientation::mirror))
-                            .tooltipBuilder(
-                                lines -> lines.addLine(StatCollector.translateToLocal(POSE + "mirror_hint"))))
+                bind.apply(
+                    ProjectorGuide.Action.MIRROR,
+                    mode(
+                        () -> GuiScreen.isShiftKeyDown() ? AE2Icon.FLIP_VERTICAL : AE2Icon.MIRROR_HORIZONTAL,
+                        () -> StatCollector.translateToLocal(POSE + (GuiScreen.isShiftKeyDown() ? "flip" : "mirror")),
+                        step -> turn.accept(
+                            GuiScreen.isShiftKeyDown() ? ProjectorOrientation::flipVertical
+                                : ProjectorOrientation::mirror)).tooltipBuilder(
+                                    lines -> lines.addLine(StatCollector.translateToLocal(POSE + "mirror_hint")))))
             .add(
-                mode(
-                    () -> frontIcon(front.get()),
-                    () -> ProjectorClient.frontLabel(front.get()),
-                    step -> turn.accept(
-                        (facing, valid) -> ProjectorOrientation
-                            .withFront(facing, ProjectorOrientation.nextFront(facing.getDirection(), step), valid))))
+                bind.apply(
+                    ProjectorGuide.Action.FRONT,
+                    mode(
+                        () -> frontIcon(front.get()),
+                        () -> ProjectorClient.frontLabel(front.get()),
+                        step -> turn.accept(
+                            (facing, valid) -> ProjectorOrientation.withFront(
+                                facing,
+                                ProjectorOrientation.nextFront(facing.getDirection(), step),
+                                valid)))))
             .add(
-                mode(
-                    () -> AE2Icon.REFRESH,
-                    () -> StatCollector.translateToLocal(POSE + "rotate"),
-                    step -> turn.accept((facing, valid) -> ProjectorOrientation.nextRotation(facing, valid, step))));
+                bind.apply(
+                    ProjectorGuide.Action.ROLL,
+                    mode(
+                        () -> AE2Icon.REFRESH,
+                        () -> StatCollector.translateToLocal(POSE + "rotate"),
+                        step -> turn
+                            .accept((facing, valid) -> ProjectorOrientation.nextRotation(facing, valid, step)))));
     }
 
     public static AE2Icon frontIcon(ForgeDirection front) {

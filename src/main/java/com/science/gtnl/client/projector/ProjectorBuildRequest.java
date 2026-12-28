@@ -179,7 +179,8 @@ public class ProjectorBuildRequest {
         for (ItemStack stack : ProjectorClient.carried(Minecraft.getMinecraft().thePlayer)) {
             if (ProjectorServer.taskId(stack) != id) continue;
             ProjectorPlan plan = ProjectorPlan.read(stack);
-            if (requested.equals(plan.settings())) ProjectorDesigns.get().built(plan);
+            if (requested.equals(plan.settings())) ProjectorDesigns.get()
+                .built(plan);
             break;
         }
         requested = null;

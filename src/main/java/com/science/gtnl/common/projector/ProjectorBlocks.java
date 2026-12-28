@@ -29,6 +29,7 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.utils.GameUtils;
 import com.mojang.authlib.GameProfile;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.block.blocks.BlockProjectorStation;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 
 import gregtech.api.enums.Mods;
@@ -103,7 +104,8 @@ public class ProjectorBlocks {
         int meta = world.getBlockMetadata(x, y, z);
         boolean hasTile = block.hasTileEntity(meta);
         TileEntity tile = hasTile ? world.getTileEntity(x, y, z) : null;
-        if (isUnbreakable(world, block, x, y, z) || protect && isProtected(tile)) return ProjectorBuilder.OCCUPIED;
+        if (block instanceof BlockProjectorStation || isUnbreakable(world, block, x, y, z)
+            || protect && isProtected(tile)) return ProjectorBuilder.OCCUPIED;
         boolean fluid = StructurePlaceLayers.of(block) == StructurePlaceLayers.FLUID;
         if (hasTile && fluid && !ProjectorFluids.isDisplay(block, tile)) return ProjectorBuilder.OCCUPIED;
         int denied = denial(player, block, tile, x, y, z);
@@ -154,8 +156,7 @@ public class ProjectorBlocks {
     private static int harvest(EntityPlayerMP player, EntityPlayerMP collector, int x, int y, int z, Block block,
         int meta, boolean hasTile, ItemStack placedFrom, Consumer<ItemStack> sink) {
         World world = player.worldObj;
-        boolean refund = placedFrom != null && !hasTile,
-            harvest = !refund && !player.capabilities.isCreativeMode;
+        boolean refund = placedFrom != null && !hasTile, harvest = !refund && !player.capabilities.isCreativeMode;
         int before = world.loadedEntityList.size();
         List<ItemStack> drops = null;
         block.onBlockHarvested(world, x, y, z, meta, player);
