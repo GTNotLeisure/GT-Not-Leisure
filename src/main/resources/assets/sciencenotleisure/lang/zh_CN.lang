@@ -133,6 +133,8 @@ gtnl.gui.config.client.enable_railgun_bloom=电磁炮泛光特效
 gtnl.gui.config.client.enable_railgun_bloom.tooltip=启用柔和泛光、蓄力光球与飞行弹道。关闭后仅保留基础光束
 
 gtnl.gui.config.client.enable_railgun_shaders=电磁炮着色器特效
+gtnl.gui.config.client.black_hole_quality=黑洞特效
+gtnl.gui.config.client.black_hole_quality.tooltip=0 关闭特效，1 精简细节并禁用引力透镜，2 自动调节引力透镜。均质仪的引力拉扯和视角震动不受此选项影响。
 gtnl.gui.config.client.enable_railgun_shaders.tooltip=为光束、蓄力光球与蓄力屏幕效果启用 GLSL 着色器。着色器编译失败时自动回退到贴图特效
 gtnl.gui.config.client.enable_railgun_show_others_fx=显示他人的电磁炮特效
 gtnl.gui.config.client.enable_railgun_show_others_fx.tooltip=显示其他玩家电磁炮的光束、蓄力光球、电弧与命中特效。关闭后仍能听到声音

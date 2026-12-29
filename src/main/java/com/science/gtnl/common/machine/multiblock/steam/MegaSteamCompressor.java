@@ -5,9 +5,11 @@ import static gregtech.api.recipe.RecipeMaps.compressorRecipes;
 
 import java.util.List;
 
-import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.StatCollector;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
@@ -18,13 +20,18 @@ import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
+import com.science.gtnl.api.BoundedMachineRenderer;
+import com.science.gtnl.client.blackhole.BlackHoleRenderer;
 import com.science.gtnl.common.machine.multiMachineBase.SteamMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
+import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.enums.BlockIcons;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.GregTechAPI;
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.HatchElement;
@@ -35,7 +42,6 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.logic.ProcessingLogic;
 import gregtech.api.recipe.RecipeMap;
-import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTRecipe;
@@ -45,7 +51,8 @@ import gregtech.common.tileentities.render.RenderingTileEntityBlackhole;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
-public class MegaSteamCompressor extends SteamMultiMachineBase<MegaSteamCompressor> implements ISurvivalConstructable {
+public class MegaSteamCompressor extends SteamMultiMachineBase<MegaSteamCompressor>
+    implements ISurvivalConstructable, BoundedMachineRenderer {
 
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String SMC_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/steam_mega_compressor";
@@ -54,7 +61,17 @@ public class MegaSteamCompressor extends SteamMultiMachineBase<MegaSteamCompress
     private static final int VERTICAL_OFF_SET = 27;
     private static final int DEPTH_OFF_SET = 10;
 
-    private RenderingTileEntityBlackhole rendererTileEntity = null;
+    private static final int CORE_DEPTH = 7;
+    private static final int CORE_HEIGHT = 11;
+    private static final int RENDER_RADIUS = 9;
+    private static final double RENDER_DISTANCE = 128 + Math.hypot(CORE_DEPTH, CORE_HEIGHT);
+    private static final int SCALE_TICKS = 20;
+    private static final String LEGACY_RENDER_CHECKED = "legacyBlackHoleChecked";
+
+    private boolean checkLegacyRender;
+
+    @SideOnly(Side.CLIENT)
+    private int scaleTicks, previousScaleTicks;
 
     public MegaSteamCompressor(String aName) {
         super(aName);
@@ -150,20 +167,6 @@ public class MegaSteamCompressor extends SteamMultiMachineBase<MegaSteamCompress
                     .setEUtDiscount(getEUtDiscount())
                     .setDurationModifier(getDurationModifier());
             }
-
-            @NotNull
-            @Override
-            public CheckRecipeResult onRecipeStart(@NotNull GTRecipe recipe) {
-                createRenderBlock();
-                return super.onRecipeStart(recipe);
-            }
-
-            @NotNull
-            @Override
-            public GTNLProcessingLogic clear() {
-                destroyRenderBlock();
-                return super.clear();
-            }
         }.setMaxParallelSupplier(this::getTrueParallel);
     }
 
@@ -175,12 +178,6 @@ public class MegaSteamCompressor extends SteamMultiMachineBase<MegaSteamCompress
     @Override
     public int getMaxParallelRecipes() {
         return 256;
-    }
-
-    @Override
-    public void onBlockDestroyed() {
-        destroyRenderBlock();
-        super.onBlockDestroyed();
     }
 
     @Override
@@ -246,38 +243,108 @@ public class MegaSteamCompressor extends SteamMultiMachineBase<MegaSteamCompress
         return tt;
     }
 
-    // Returns true if render was actually created
-    private boolean createRenderBlock() {
-        if (!mMachine) return false;
-        IGregTechTileEntity base = this.getBaseMetaTileEntity();
-        ForgeDirection opposite = getDirection().getOpposite();
-        int x = 7 * opposite.offsetX;
-        int z = 7 * opposite.offsetZ;
-        int y = 11;
+    @Override
+    public void loadNBTData(NBTTagCompound nbt) {
+        super.loadNBTData(nbt);
+        checkLegacyRender = nbt.hasKey("mTotalRunTime") && !nbt.getBoolean(LEGACY_RENDER_CHECKED);
+    }
 
-        base.getWorld()
-            .setBlock(base.getXCoord() + x, base.getYCoord() + y, base.getZCoord() + z, Blocks.air);
-        base.getWorld()
-            .setBlock(base.getXCoord() + x, base.getYCoord() + y, base.getZCoord() + z, GregTechAPI.sBlackholeRender);
-        rendererTileEntity = (RenderingTileEntityBlackhole) base.getWorld()
-            .getTileEntity(base.getXCoord() + x, base.getYCoord() + y, base.getZCoord() + z);
+    @Override
+    public void saveNBTData(NBTTagCompound nbt) {
+        super.saveNBTData(nbt);
+        nbt.setBoolean(LEGACY_RENDER_CHECKED, !checkLegacyRender);
+    }
 
-        rendererTileEntity.startScaleChange(true);
-        rendererTileEntity.toggleLaser(true);
-        rendererTileEntity.setLaserColor(6, 6, 6);
-        rendererTileEntity.setStability(0);
+    @Override
+    protected void onStructureCheckFinished(IGregTechTileEntity base) {
+        super.onStructureCheckFinished(base);
+        if (!checkLegacyRender || !mMachine || !base.isServerSide()) return;
+        World world = base.getWorld();
+        ForgeDirection back = getDirection().getOpposite();
+        int x = base.getXCoord() + CORE_DEPTH * back.offsetX;
+        int y = base.getYCoord() + CORE_HEIGHT;
+        int z = base.getZCoord() + CORE_DEPTH * back.offsetZ;
+        if (!world.blockExists(x, y, z)) return;
+
+        // Legacy tiles have no owner. Match all settings written by this compressor before removal.
+        if (world.getBlock(x, y, z) == GregTechAPI.sBlackholeRender
+            && world.getTileEntity(x, y, z) instanceof RenderingTileEntityBlackhole legacy
+            && legacy.getScaling()
+            && legacy.getLaserRender()
+            && legacy.getLaserR() == 6
+            && legacy.getLaserG() == 6
+            && legacy.getLaserB() == 6
+            && legacy.getStability() == 0) {
+            if (!world.setBlockToAir(x, y, z)) return;
+        }
+        checkLegacyRender = false;
+        markDirty();
+    }
+
+    @Override
+    public boolean needsClientTick() {
         return true;
     }
 
-    private void destroyRenderBlock() {
-        IGregTechTileEntity base = this.getBaseMetaTileEntity();
-        ForgeDirection opposite = getDirection().getOpposite();
-        int x = 7 * opposite.offsetX;
-        int z = 7 * opposite.offsetZ;
-        int y = 11;
+    @Override
+    public void onPostTick(IGregTechTileEntity base, long tick) {
+        super.onPostTick(base, tick);
+        if (base.isClientSide()) updateScale(base);
+    }
 
-        this.getBaseMetaTileEntity()
-            .getWorld()
-            .setBlock(base.getXCoord() + x, base.getYCoord() + y, base.getZCoord() + z, Blocks.air);
+    @SideOnly(Side.CLIENT)
+    private void updateScale(IGregTechTileEntity base) {
+        previousScaleTicks = scaleTicks;
+        if (base.isActive()) {
+            // A running save may reach the client before its first server structure check.
+            if (scaleTicks == 0) {
+                ForgeDirection back = getDirection().getOpposite();
+                int x = base.getXCoord() + CORE_DEPTH * back.offsetX;
+                int y = base.getYCoord() + CORE_HEIGHT;
+                int z = base.getZCoord() + CORE_DEPTH * back.offsetZ;
+                World world = base.getWorld();
+                if (!world.blockExists(x, y, z) || world.getBlock(x, y, z) == GregTechAPI.sBlackholeRender) return;
+            }
+            scaleTicks = Math.min(SCALE_TICKS, scaleTicks + 1);
+        } else {
+            scaleTicks = Math.max(0, scaleTicks - 1);
+        }
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public void renderTESR(double x, double y, double z, float partialTicks) {
+        if (ClientConfig.blackHoleQuality == 0 || (scaleTicks == 0 && previousScaleTicks == 0)) return;
+        ForgeDirection back = getDirection().getOpposite();
+        float t = (previousScaleTicks + (scaleTicks - previousScaleTicks) * partialTicks) / SCALE_TICKS;
+        ForgeDirection up = getExtendedFacing().getRelativeUpInWorld();
+        BlackHoleRenderer.renderSteam(
+            x + 0.5 + CORE_DEPTH * back.offsetX + CORE_HEIGHT * up.offsetX,
+            y + 0.5 + CORE_HEIGHT * up.offsetY,
+            z + 0.5 + CORE_DEPTH * back.offsetZ + CORE_HEIGHT * up.offsetZ,
+            partialTicks,
+            getExtendedFacing(),
+            t * t * (3 - 2 * t));
+    }
+
+    @Override
+    public AxisAlignedBB getRenderBoundingBox(int x, int y, int z) {
+        ForgeDirection back = getDirection().getOpposite();
+        ForgeDirection up = getExtendedFacing().getRelativeUpInWorld();
+        double cx = x + 0.5 + CORE_DEPTH * back.offsetX + CORE_HEIGHT * up.offsetX;
+        double cy = y + 0.5 + CORE_HEIGHT * up.offsetY;
+        double cz = z + 0.5 + CORE_DEPTH * back.offsetZ + CORE_HEIGHT * up.offsetZ;
+        return AxisAlignedBB.getBoundingBox(
+            cx - RENDER_RADIUS,
+            cy - RENDER_RADIUS,
+            cz - RENDER_RADIUS,
+            cx + RENDER_RADIUS,
+            cy + RENDER_RADIUS,
+            cz + RENDER_RADIUS);
+    }
+
+    @Override
+    public double getMaxRenderDistanceSquared() {
+        return RENDER_DISTANCE * RENDER_DISTANCE;
     }
 }

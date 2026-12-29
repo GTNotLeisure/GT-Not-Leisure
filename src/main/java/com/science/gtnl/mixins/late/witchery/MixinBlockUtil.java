@@ -14,7 +14,11 @@ import com.science.gtnl.common.block.blocks.BlockProjectorStation;
 @Mixin(targets = "com.emoniph.witchery.util.BlockUtil", remap = false)
 public abstract class MixinBlockUtil {
 
-    @Inject(method = "isImmovableBlock(Lnet/minecraft/block/Block;)Z", at = @At("HEAD"), cancellable = true, require = 1)
+    @Inject(
+        method = "isImmovableBlock(Lnet/minecraft/block/Block;)Z",
+        at = @At("HEAD"),
+        cancellable = true,
+        require = 1)
     private static void gtnl$keepStation(Block block, CallbackInfoReturnable<Boolean> result) {
         if (block instanceof BlockProjectorStation) result.setReturnValue(true);
     }

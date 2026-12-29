@@ -48,6 +48,12 @@ public class ClientConfig {
     @DefaultBoolean(true)
     public static boolean enableRailgunShaders = true;
 
+    @Comment("Machine black holes: 0 off, 1 reduced detail without lensing, 2 automatic lensing")
+    @LangKey("gtnl.gui.config.client.black_hole_quality")
+    @DefaultInt(2)
+    @RangeInt(min = 0, max = 2)
+    public static int blackHoleQuality = 2;
+
     @Comment("Show beams, charge orbs, arcs and impact effects of other players' railguns")
     @LangKey("gtnl.gui.config.client.enable_railgun_show_others_fx")
     @DefaultBoolean(true)

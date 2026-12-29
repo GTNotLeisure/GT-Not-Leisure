@@ -133,6 +133,8 @@ gtnl.gui.config.client.enable_railgun_bloom=Свечение рельсотро�
 gtnl.gui.config.client.enable_railgun_bloom.tooltip=Отображать мягкое свечение, сферу заряда и летящий выстрел. При отключении остаётся только обычный луч.
 
 gtnl.gui.config.client.enable_railgun_shaders=GLSL-шейдеры рельсотрона
+gtnl.gui.config.client.black_hole_quality=Эффекты чёрных дыр
+gtnl.gui.config.client.black_hole_quality.tooltip=0 отключает эффекты, 1 снижает детализацию и отключает гравитационное линзирование, 2 автоматически регулирует линзирование. Эта настройка не влияет на притяжение игрока гомогенизатором и тряску камеры.
 gtnl.gui.config.client.enable_railgun_shaders.tooltip=Процедурные шейдеры луча, сферы заряда и наложения зарядки рельсотрона. При ошибке компиляции шейдера используются текстурированные спрайты.
 gtnl.gui.config.client.enable_railgun_show_others_fx=Эффекты рельсотронов других игроков
 gtnl.gui.config.client.enable_railgun_show_others_fx.tooltip=Отображать лучи, сферы заряда, дуги и эффекты попаданий рельсотронов других игроков. Звуки воспроизводятся и при отключении.

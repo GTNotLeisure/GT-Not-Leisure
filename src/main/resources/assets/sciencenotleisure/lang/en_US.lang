@@ -133,6 +133,8 @@ gtnl.gui.config.client.enable_railgun_bloom=Railgun Glow Effects
 gtnl.gui.config.client.enable_railgun_bloom.tooltip=Render the soft bloom, the charge orb and the travelling shot. Disable to keep the plain beam only.
 
 gtnl.gui.config.client.enable_railgun_shaders=Railgun GLSL Shaders
+gtnl.gui.config.client.black_hole_quality=Black hole effects
+gtnl.gui.config.client.black_hole_quality.tooltip=0 hides the effects, 1 reduces detail and disables lensing, 2 adjusts lensing automatically. The homogenizer still pulls you and shakes your view.
 gtnl.gui.config.client.enable_railgun_shaders.tooltip=Procedural shaders for the railgun beam, charge orb and charge overlay. Falls back to the textured sprites when a shader fails to compile.
 gtnl.gui.config.client.enable_railgun_show_others_fx=Show Others' Railgun Effects
 gtnl.gui.config.client.enable_railgun_show_others_fx.tooltip=Show beams, charge orbs, arcs and impact effects of other players' railguns. Sounds still play when this is off.
