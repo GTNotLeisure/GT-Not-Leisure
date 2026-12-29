@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 import java.util.function.Supplier;
@@ -74,7 +75,8 @@ public class ProjectorStationGui extends ModularPanel {
     private static final int LIST = 252, DETAIL = 168, TAB_X = WIDTH - AE2Theme.PAGE_TAB_SIZE;
     private final StationWindows windows = new StationWindows(this);
     private final Supplier<NBTTagCompound> source;
-    private final LongConsumer cancel, delegate;
+    private final LongConsumer cancel;
+    private final BiConsumer<Long, Boolean> delegate;
     private NBTTagCompound snapshot;
     private StationView view;
     private Page page = Page.ORDERS;
@@ -89,7 +91,8 @@ public class ProjectorStationGui extends ModularPanel {
     private int muted;
     private String elapsed = "";
 
-    public ProjectorStationGui(Supplier<NBTTagCompound> snapshot, LongConsumer cancel, LongConsumer delegate) {
+    public ProjectorStationGui(Supplier<NBTTagCompound> snapshot, LongConsumer cancel,
+        BiConsumer<Long, Boolean> delegate) {
         super("projector_station");
         source = snapshot;
         this.cancel = cancel;
@@ -403,12 +406,14 @@ public class ProjectorStationGui extends ModularPanel {
     private static String taskStatus(NBTTagCompound row) {
         String suffix = row.getBoolean("Delegated") && !"DELEGATED".equals(row.getString("Phase"))
             ? "  " + tr("status.DELEGATED") : "";
-        return status(row) + "  " + progress(row) + suffix;
+        return status(row) + "  " + progress(row) + suffix + (row.getBoolean("SU") ? "  SU" : "");
     }
 
     private void taskDetail(NBTTagCompound row) {
         elapsed = orderTime(row);
         boolean cancellable = row.getBoolean("Cancellable");
+        Widget<?> statusLine = label(taskStatus(row), 0, 172, DETAIL);
+        if (row.hasKey("Reason")) statusLine.addTooltipLine(StationView.reason(row));
         detail.child(machine(row, DETAIL).pos(0, 0));
         if (shownPlan == null) {
             detail.child(
@@ -422,7 +427,7 @@ public class ProjectorStationGui extends ModularPanel {
         detail.child(caption(tr("owner"), 0, 139, 62))
             .child(player(row, 102).pos(66, 137))
             .child(label(number(row), 0, 156, DETAIL))
-            .child(label(taskStatus(row), 0, 172, DETAIL))
+            .child(statusLine)
             .child(caption(coordinates(row), 0, 188, DETAIL))
             .child(
                 IKey.dynamic(() -> elapsed)
@@ -448,23 +453,38 @@ public class ProjectorStationGui extends ModularPanel {
     private void confirm(NBTTagCompound row, boolean delegating) {
         long task = row.getLong("Task");
         String permission = delegating ? "CanDelegate" : "Cancellable";
-        int bottom = delegating ? 126 : 86;
-        windows.open(290, bottom + 30, window -> {
-            window.child(machine(row, 244).pos(9, 7))
-                .child(label(number(row), 10, 28, 268))
+        boolean su = delegating && !snapshot.getString("SU").isEmpty();
+        int width = su ? 350 : 290;
+        int bottom = su ? 157 : delegating ? 126 : 86;
+        int buttonWidth = su ? 108 : 132;
+        BooleanSupplier valid = () -> view.orders().stream()
+            .anyMatch(entry -> entry.getLong("Task") == task && entry.getBoolean(permission));
+        windows.open(width, bottom + 30, window -> {
+            window.child(machine(row, width - 46).pos(9, 7))
+                .child(label(number(row), 10, 28, width - 22))
                 .child(
                     IKey.str(tr(delegating ? "delegate_hint" : "cancel_hint"))
                         .asWidget()
                         .textAlign(Alignment.CenterLeft)
-                        .size(268, bottom - 50)
+                        .size(width - 22, su ? 60 : bottom - 50)
                         .pos(10, 43))
-                .child(button("back", 9, bottom, 132, window::closeIfOpen))
-                .child(button(delegating ? "confirm_delegate" : "confirm_cancel", 148, bottom, 132, () -> {
-                    (delegating ? delegate : cancel).accept(task);
+                .child(button("back", 9, bottom, buttonWidth, window::closeIfOpen))
+                .child(
+                    button(delegating ? "confirm_delegate" : "confirm_cancel", su ? 121 : 148, bottom, buttonWidth, () -> {
+                        if (delegating) delegate.accept(task, false);
+                        else cancel.accept(task);
+                        window.closeIfOpen();
+                    }).available(valid));
+            if (su) window.child(
+                IKey.dynamic(() -> snapshot.hasKey("SU") ? tr("su." + snapshot.getString("SU")) : "")
+                    .asWidget()
+                    .textAlign(Alignment.CenterLeft)
+                    .size(width - 22, 46)
+                    .pos(10, 104))
+                .child(button("su.delegate", 233, bottom, buttonWidth, () -> {
+                    delegate.accept(task, true);
                     window.closeIfOpen();
-                }).available(() -> view.orders()
-                    .stream()
-                    .anyMatch(entry -> entry.getLong("Task") == task && entry.getBoolean(permission))));
+                }).available(() -> "ready".equals(snapshot.getString("SU")) && valid.getAsBoolean()));
         });
     }
 

@@ -21,6 +21,7 @@ import net.minecraftforge.common.ForgeChunkManager.Type;
 
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.projector.ProjectorBroadcast.Box;
+import com.science.gtnl.compat.serverutilities.StationChunks;
 
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 
@@ -39,6 +40,7 @@ public class ProjectorChunks {
     private boolean ticketLimit;
 
     public static void register() {
+        StationChunks.register(ProjectorOrders::save);
         ForgeChunkManager.setForcedChunkLoadingCallback(
             ScienceNotLeisure.instance,
             (tickets, world) -> { for (Ticket ticket : tickets) ForgeChunkManager.releaseTicket(ticket); });
@@ -66,7 +68,8 @@ public class ProjectorChunks {
         while (cursor < chunks.size() && started < LOADS_PER_TICK && System.nanoTime() < deadline - reserve) {
             long packed = chunks.getLong(cursor++);
             int chunkX = (int) packed, chunkZ = (int) (packed >> 32);
-            Ticket ticket = ticketIn(world);
+            boolean pinned = owner instanceof StationOperator operator && operator.holds(chunkX, chunkZ);
+            Ticket ticket = pinned ? null : ticketIn(world);
             if (ticket != null) {
                 ForgeChunkManager.forceChunk(ticket, new ChunkCoordIntPair(chunkX, chunkZ));
                 onLastTicket++;
@@ -127,6 +130,7 @@ public class ProjectorChunks {
 
     // Forge drops its own tables with the worlds, so the tickets must not be released here.
     public static void clear() {
+        StationChunks.clear();
         HOLDING.clear();
         RELEASING.clear();
         releasing = null;

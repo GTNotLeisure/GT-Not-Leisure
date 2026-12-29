@@ -19,6 +19,7 @@ import com.google.common.io.ByteStreams;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation.State;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
+import com.science.gtnl.compat.serverutilities.StationChunks;
 import com.science.gtnl.loader.BlockLoader;
 
 import appeng.api.config.SecurityPermissions;
@@ -41,6 +42,7 @@ public class StationSnapshot {
     private final long network;
     private final String viewer;
     private final boolean admin;
+    private boolean canDelegate;
     // Separate budgets keep a large plan from pushing CPU and history rows out of the packet.
     private int cpuBytes = 4096, orderBytes = 16_384, historyBytes = 7168;
 
@@ -91,9 +93,14 @@ public class StationSnapshot {
     }
 
     public static boolean delegate(TileEntityProjectorStation station, EntityPlayerMP viewer, long task) {
+        return delegate(station, viewer, task, false);
+    }
+
+    public static boolean delegate(TileEntityProjectorStation station, EntityPlayerMP viewer, long task,
+        boolean loadStation) {
         if (!station.canUse(viewer) || !BlockLoader.projectorStation.isComplete(station)) return false;
         Access access = access(station, viewer);
-        return access != null && ProjectorOrders.delegate(viewer, station, access.key(), task);
+        return access != null && ProjectorOrders.delegate(viewer, station, access.key(), task, loadStation);
     }
 
     public static boolean cancel(TileEntityProjectorStation station, EntityPlayerMP viewer, long task) {
@@ -111,7 +118,10 @@ public class StationSnapshot {
         snapshot.addCpus(access.grid().getCache(ICraftingGrid.class));
         ProjectorOrders.collect(snapshot);
         // A clock update must not resend every order, plan and material list.
-        if (snapshot.orders.tagCount() > 0) root.setLong("Time", ProjectorOrders.worldTime());
+        if (snapshot.orders.tagCount() > 0) {
+            root.setLong("Time", ProjectorOrders.worldTime());
+            if (snapshot.canDelegate) root.setString("SU", StationChunks.status(station, viewer));
+        }
         return root;
     }
 
@@ -220,6 +230,7 @@ public class StationSnapshot {
         orderBytes = available;
         if (slot != null) cpus.getCompoundTagAt(slot)
             .setLong("Task", row.getLong("Task"));
+        canDelegate |= row.getBoolean("CanDelegate");
         orders.appendTag(row);
     }
 

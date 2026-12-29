@@ -41,6 +41,7 @@ import com.science.gtnl.common.projector.ProjectorServer.Budget;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.StationOperator.Dock;
 import com.science.gtnl.common.wireless.WirelessCardInventory;
+import com.science.gtnl.compat.serverutilities.StationChunks;
 import com.science.gtnl.config.MachineConfig;
 import com.science.gtnl.utils.ECraftingCPUCluster;
 
@@ -202,6 +203,9 @@ public class ProjectorOrders {
         private boolean away, networkFailed, queued, cancelledOnLoad;
         private ItemStack feeding;
         private Dock dock;
+        private StationChunks stationChunks;
+        private ItemStack shortage;
+        private long rescanAt;
         private long retryBuild;
         private String paused;
         private String returnReason;
@@ -253,6 +257,8 @@ public class ProjectorOrders {
             if (phase == Phase.CRAFTING && !cancelledOnLoad) resume(tag);
             if (phase == Phase.DONE) deadline = tag.getLong("BuildUntil");
             if (tag.hasKey("Receipt")) receipt = tag.getCompoundTag("Receipt");
+            if (dock != null && active() && tag.hasKey("StationChunks"))
+                stationChunks = StationChunks.read(tag, plan.dimension);
         }
 
         private void resume(NBTTagCompound tag) {
@@ -280,6 +286,7 @@ public class ProjectorOrders {
             tag.setTag("Plan", plan.writeToNBT());
             tag.setBoolean("Build", build);
             if (dock != null) tag.setTag("Dock", dock.write());
+            if (stationChunks != null) tag.setTag("StationChunks", stationChunks.write());
             if (phase == Phase.DONE || phase == Phase.BUILDING && dock != null) tag.setLong("BuildUntil", deadline);
             if (receipt != null) tag.setTag("Receipt", receipt);
             tag.setBoolean("Partial", partial);
@@ -313,6 +320,7 @@ public class ProjectorOrders {
             row.setInteger("Machine", plan.machine);
             row.setBoolean("Build", build);
             if (dock != null) row.setBoolean("Delegated", true);
+            if (stationChunks != null) row.setBoolean("SU", true);
             row.setInteger("Dimension", plan.dimension);
             row.setInteger("X", plan.x);
             row.setInteger("Y", plan.y);
@@ -949,7 +957,7 @@ public class ProjectorOrders {
             phase = Phase.DONE;
             feeding = null;
             paused = reason;
-            retryBuild = worldTime() + ("station_short".equals(reason) ? PROGRESS_TICKS : RETRY_TICKS);
+            retryBuild = worldTime() + RETRY_TICKS;
             save();
         }
 
@@ -958,19 +966,33 @@ public class ProjectorOrders {
                 reject("disabled");
                 return;
             }
+            if (stationChunks != null && !stationChunks.ready(owner)) {
+                paused = "station_su_wait";
+                retryBuild = now + RETRY_TICKS;
+                return;
+            }
             WorldServer world = dock.online(plan.dimension, grid);
             if (world == null) {
                 paused = "station_wait";
                 retryBuild = now + RETRY_TICKS;
                 return;
             }
+            // Probe one shortage before requesting site tickets and resurveying a large structure.
+            // Periodically resurvey even without stock, since another builder may have filled those cells.
+            if (shortage != null && now < rescanAt
+                && ProjectorNetwork.stored(grid, source(null), shortage) < shortage.stackSize) {
+                paused = "station_short";
+                retryBuild = now + RETRY_TICKS;
+                return;
+            }
             if (ProjectorServer.busy(owner) || !ProjectorServer.BUILDS.pass(owner)) return;
+            shortage = null;
             if (!plan.isPlaced() || !ProjectorMachines.isSupported(plan.machine)
                 || !ProjectorMachines.validFacings(plan.machine).test(plan.facing)) {
                 reject("not_placed");
                 return;
             }
-            StationOperator operator = new StationOperator(world, new GameProfile(owner, ownerName), dock);
+            StationOperator operator = new StationOperator(world, new GameProfile(owner, ownerName), dock, stationChunks);
             feeding = StationOperator.tool(key, taskId);
             ProjectorPreparation.delegate(operator, plan, feeding);
             phase = Phase.BUILDING;
@@ -1111,6 +1133,10 @@ public class ProjectorOrders {
             linkTag = null;
             save();
             dropJob();
+            if (stationChunks != null) {
+                stationChunks.release();
+                stationChunks = null;
+            }
             if (running != null) running.cancel();
         }
 
@@ -1244,7 +1270,7 @@ public class ProjectorOrders {
         return data;
     }
 
-    private static void save() {
+    static void save() {
         if (data != null) data.markDirty();
     }
 
@@ -1279,6 +1305,7 @@ public class ProjectorOrders {
         ISecurityGrid security = node == null ? null : Order.security(node, node.getGrid());
         if (order.dock != null) {
             if (!MachineConfig.projector.buildEnabled) return "disabled";
+            if (order.stationChunks != null && !order.stationChunks.ready(order.owner)) return "station_su_wait";
             if (security == null || order.dock.online(order.plan.dimension, node.getGrid()) != player.worldObj)
                 return "station_wait";
             return order.permitted(security, null) ? null : ProjectorNetwork.NO_PERMISSION;
@@ -1287,10 +1314,20 @@ public class ProjectorOrders {
         return order.permitted(security, player) ? null : ProjectorNetwork.NO_PERMISSION;
     }
 
+    private static boolean waitingForStation(String reason) {
+        return "station_wait".equals(reason) || "station_su_wait".equals(reason);
+    }
+
     static void preparationEnded(ProjectorPreparation preparation, boolean cancelled, String reason, Object... args) {
         Order order = building(preparation.owner, preparation.projector);
         if (order == null) return;
-        if (order.dock != null && !cancelled && ("station_wait".equals(reason) || "station_short".equals(reason))) {
+        if (order.dock != null && !cancelled && (waitingForStation(reason) || "station_short".equals(reason))) {
+            if ("station_short".equals(reason)) {
+                ItemStack need = preparation.shortage();
+                int rest = need.stackSize - order.held(Choice.idOf(need));
+                order.shortage = ProjectorBlocks.single(need, rest);
+                order.rescanAt = worldTime() + 4L * PROGRESS_TICKS;
+            }
             order.pause(reason);
             return;
         }
@@ -1302,8 +1339,8 @@ public class ProjectorOrders {
         Order order = building(builder.owner, builder.projector);
         if (order == null) return;
         if (order.dock != null && (end == ProjectorSession.End.LEFT
-            || end == ProjectorSession.End.DENIED && "station_wait".equals(deniedReason))) {
-            order.pause("station_wait");
+            || end == ProjectorSession.End.DENIED && waitingForStation(deniedReason))) {
+            order.pause(end == ProjectorSession.End.LEFT ? "station_wait" : deniedReason);
             return;
         }
         int placed = order.dock == null ? builder.outcomes[ProjectorBuilder.PLACED] : builder.record.size();
@@ -1453,7 +1490,8 @@ public class ProjectorOrders {
         if (stacks.size() > SHOWN_LINES) ProjectorServer.refuse(player, "short_more", stacks.size() - SHOWN_LINES);
     }
 
-    static boolean delegate(EntityPlayerMP player, TileEntityProjectorStation station, long key, long task) {
+    static boolean delegate(EntityPlayerMP player, TileEntityProjectorStation station, long key, long task,
+        boolean loadStation) {
         Order order = orderOf(player.getUniqueID());
         if (order == null || order.taskId != task || order.key != key || !order.canDelegate()
             || order.plan.dimension != player.dimension || !MachineConfig.projector.buildEnabled) return false;
@@ -1462,6 +1500,10 @@ public class ProjectorOrders {
         if (security == null || !order.permitted(security, null)) return false;
         ProjectorServer.writePlans(player);
         if (order.locate(player) == Integer.MIN_VALUE) return false;
+        if (loadStation) {
+            order.stationChunks = StationChunks.acquire(station, player);
+            if (order.stationChunks == null) return false;
+        }
         order.dock = Dock.of(station);
         station.markDirty();
         save();

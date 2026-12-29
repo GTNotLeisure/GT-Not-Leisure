@@ -14,6 +14,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 import com.mojang.authlib.GameProfile;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation.State;
+import com.science.gtnl.compat.serverutilities.StationChunks;
 import com.science.gtnl.loader.BlockLoader;
 import com.science.gtnl.loader.ItemLoader;
 
@@ -52,10 +53,17 @@ public class StationOperator extends FakePlayer {
         }
     }
 
-    StationOperator(WorldServer world, GameProfile owner, Dock dock) {
+    private final StationChunks chunks;
+
+    StationOperator(WorldServer world, GameProfile owner, Dock dock, StationChunks chunks) {
         super(world, owner);
+        this.chunks = chunks;
         theItemInWorldManager.setGameType(GameType.SURVIVAL);
         setPosition(dock.x() + 0.5, dock.y() + 0.5, dock.z() + 0.5);
+    }
+
+    boolean holds(int x, int z) {
+        return chunks != null && chunks.contains(x, z);
     }
 
     @Override

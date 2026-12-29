@@ -20,7 +20,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 
 public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
 
-    private static final int FULL = 0, PATCH = 1, CANCEL = 2, DELEGATE = 3;
+    private static final int FULL = 0, PATCH = 1, CANCEL = 2, DELEGATE = 3, DELEGATE_SU = 4;
     private static final long READ_LIMIT = 8L * 1024 * 1024;
 
     private final TileEntityProjectorStation station;
@@ -91,19 +91,20 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
     }
 
     @SideOnly(Side.CLIENT)
-    public void delegate(long task) {
-        syncToServer(DELEGATE, buffer -> buffer.writeLong(task));
+    public void delegate(long task, boolean loadStation) {
+        syncToServer(loadStation ? DELEGATE_SU : DELEGATE, buffer -> buffer.writeLong(task));
     }
 
     @Override
     public void readOnServer(int id, PacketBuffer buffer) {
         PanelSyncManager manager = getSyncManager();
-        if (id != CANCEL && id != DELEGATE || buffer.readableBytes() != Long.BYTES
+        if (id != CANCEL && id != DELEGATE && id != DELEGATE_SU || buffer.readableBytes() != Long.BYTES
             || !(manager.getPlayer() instanceof EntityPlayerMP viewer)
             || viewer.openContainer != manager.getContainer()) return;
         long task = buffer.readLong();
-        if (id == DELEGATE) {
-            if (!StationSnapshot.delegate(station, viewer, task)) ProjectorServer.refuse(viewer, "station_refused");
+        if (id == DELEGATE || id == DELEGATE_SU) {
+            if (!StationSnapshot.delegate(station, viewer, task, id == DELEGATE_SU))
+                ProjectorServer.refuse(viewer, id == DELEGATE_SU ? "station_su_refused" : "station_refused");
         } else if (!StationSnapshot.cancel(station, viewer, task)) ProjectorServer.refuse(viewer, "order_stale");
         nextSync = 0;
     }

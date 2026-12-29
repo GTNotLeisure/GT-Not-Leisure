@@ -524,6 +524,10 @@ public class ProjectorPreparation {
         return needs;
     }
 
+    ItemStack shortage() {
+        return requirements.get(cursor - 1);
+    }
+
     private void supply(EntityPlayerMP player, long deadline) {
         ProjectorSupply supply = ProjectorSupply.of(player, projector);
         while (cursor < requirements.size()) {
@@ -532,14 +536,14 @@ public class ProjectorPreparation {
             available.put(Choice.idOf(need), count);
             admitted += count;
             if (count < need.stackSize) {
+                if (operator != null) {
+                    end(player, "station_short");
+                    return;
+                }
                 lacking += need.stackSize - count;
                 missing.add(ProjectorBlocks.single(need, need.stackSize - count));
             }
             if (cursor < requirements.size() && System.nanoTime() >= deadline) return;
-        }
-        if (operator != null && !missing.isEmpty()) {
-            end(player, "station_short");
-            return;
         }
         if (operator == null) tell(player);
         // An ordered build must not order again if the network cannot craft a material.
