@@ -49,6 +49,7 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
         ONLINE
     }
 
+    public static final int POWER = 1024;
     private static final State[] STATES = State.values();
     private volatile State state = State.OFFLINE;
 
@@ -90,7 +91,7 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
 
     @SideOnly(Side.CLIENT)
     private ModularPanel createPanel(ProjectorStationSync sync) {
-        return new ProjectorStationGui(sync::snapshot, sync::cancel, sync::delegate);
+        return new ProjectorStationGui(sync);
     }
 
     @Override
@@ -104,7 +105,7 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
         AENetworkProxy proxy = new AENetworkProxy(this, "proxy", GTNLItemList.ProjectorStation.get(1), true);
         proxy.setFlags(GridFlags.REQUIRE_CHANNEL);
         proxy.setValidSides(EnumSet.noneOf(ForgeDirection.class));
-        proxy.setIdlePowerUsage(1024);
+        proxy.setIdlePowerUsage(POWER);
         return proxy;
     }
 

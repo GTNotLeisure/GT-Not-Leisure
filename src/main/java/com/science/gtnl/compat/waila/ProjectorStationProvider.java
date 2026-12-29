@@ -7,11 +7,13 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 import com.science.gtnl.common.block.blocks.BlockProjectorStation;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation.State;
+import com.science.gtnl.common.packet.StationLoadPacket;
 import com.science.gtnl.loader.BlockLoader;
 
 import appeng.core.localization.WailaText;
@@ -52,6 +54,13 @@ public class ProjectorStationProvider implements IWailaDataProvider {
         State state = station.state();
         boolean powered = state != State.OFFLINE && state != State.UNPOWERED;
         lines.add(WailaText.getPowerState(state == State.ONLINE, powered, state == State.STARTING));
+        if (state == State.ONLINE) {
+            lines.add(StatCollector.translateToLocalFormatted("gtnl.projector.station.energy", TileEntityProjectorStation.POWER));
+            NBTTagCompound tag = StationLoadPacket.query(station);
+            if (tag != null) lines.add(StatCollector.translateToLocalFormatted(
+                "gtnl.projector.station.load_detail", tag.getInteger("Running"), tag.getInteger("Waiting"),
+                tag.getInteger("Blocked")));
+        }
         return lines;
     }
 

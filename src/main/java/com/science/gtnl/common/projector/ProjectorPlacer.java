@@ -157,6 +157,13 @@ public class ProjectorPlacer {
             if (!fill.ready(deadline)) return false;
             index = job.next++;
         }
+        if (player instanceof StationOperator operator) {
+            Cell cell = job.cells[index];
+            if (!operator.mayPlace(cell.x(), cell.z(), cell.stack())) {
+                job.denyStationPlacement();
+                return false;
+            }
+        }
         boolean fluid = index >= job.fluidStart;
         int outcome = placeSafely(index);
         if (outcome == OBSTRUCTED && first) {

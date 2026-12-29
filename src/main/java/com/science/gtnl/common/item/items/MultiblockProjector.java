@@ -18,6 +18,7 @@ import net.minecraft.world.World;
 
 import com.cleanroommc.modularui.api.IGuiHolder;
 import com.cleanroommc.modularui.factory.PlayerInventoryGuiData;
+import com.cleanroommc.modularui.factory.inventory.InventoryTypes;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.screen.UISettings;
@@ -26,6 +27,7 @@ import com.science.gtnl.client.projector.ProjectorClient;
 import com.science.gtnl.client.projector.ProjectorGui;
 import com.science.gtnl.client.projector.ProjectorHud;
 import com.science.gtnl.client.projector.ProjectorInput;
+import com.science.gtnl.common.gui.modularui.ProjectorStationSync;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
 
@@ -50,13 +52,17 @@ public class MultiblockProjector extends Item
 
     @Override
     public ModularPanel buildUI(PlayerInventoryGuiData data, PanelSyncManager syncManager, UISettings settings) {
-        return syncManager.isClient() ? createPanel(data)
+        int index = data.getSlotIndex();
+        int location = data.getInventoryType() == InventoryTypes.BAUBLES ? -index - 1 : index + 1;
+        ProjectorStationSync remote = new ProjectorStationSync(location);
+        syncManager.syncValue("remoteStation", 0, remote);
+        return syncManager.isClient() ? createPanel(data, remote)
             : new ModularPanel("multiblock_projector").size(GUI_WIDTH, GUI_HEIGHT);
     }
 
     @SideOnly(Side.CLIENT)
-    private ModularPanel createPanel(PlayerInventoryGuiData data) {
-        return new ProjectorGui(data);
+    private ModularPanel createPanel(PlayerInventoryGuiData data, ProjectorStationSync remote) {
+        return new ProjectorGui(data, remote);
     }
 
     @Override

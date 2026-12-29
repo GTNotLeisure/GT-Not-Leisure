@@ -98,7 +98,6 @@ public class ProjectorPreparation {
     private LongIterator captured;
     private LongOpenHashSet spares;
     private final StationOperator operator;
-    private boolean obstructed;
     private Stage stage = Stage.WAITING;
     private ProjectorSimulation simulation;
     private CompletableFuture<ProjectorArrangement> arranging;
@@ -264,7 +263,7 @@ public class ProjectorPreparation {
                         end(player, "too_far", range);
                         return true;
                     }
-                    chunks.add(minX, minZ, maxX, maxZ);
+                    if (!reserve(player, minX, minY, minZ, maxX, maxY, maxZ)) return true;
                     record.ensureCapacity(undone.size());
                     stage = Stage.LOADING;
                     return true;
@@ -298,7 +297,10 @@ public class ProjectorPreparation {
                 int size = site.total();
                 do {
                     int end = Math.min(size, cursor + SCAN_BATCH);
-                    while (cursor < end) scan(player.worldObj, cursor++);
+                    while (cursor < end) {
+                        scan(player.worldObj, cursor++);
+                        if (ended) return true;
+                    }
                 } while (cursor < size && System.nanoTime() < deadline);
                 if (cursor >= size) scanned(player);
                 return true;
@@ -361,8 +363,16 @@ public class ProjectorPreparation {
         }
         site = new ProjectorSite(structure, plan.facing, plan.x, plan.y, plan.z, offsets);
         if (kind == Kind.DISMANTLE) accepted = new Long2ObjectOpenHashMap<>(structure.size * site.copies());
-        chunks.add(startX, startZ, endX, endZ);
+        if (kind == Kind.ORDER) chunks.add(startX, startZ, endX, endZ);
+        else if (!reserve(player, startX, plan.y + bounds[1], startZ, endX, plan.y + bounds[4], endZ)) return;
         stage = Stage.LOADING;
+    }
+
+    private boolean reserve(EntityPlayerMP player, int x, int y, int z, int endX, int endY, int endZ) {
+        Box bounds = new Box(x, y, z, endX - x + 1, endY - y + 1, endZ - z + 1);
+        if (chunks.reserve(player, bounds)) return true;
+        end(player, "site_busy");
+        return false;
     }
 
     private void scan(World world, int cell) {
@@ -405,7 +415,7 @@ public class ProjectorPreparation {
         }
         if (operator != null && (state == ProjectorSite.WRONG || state == ProjectorSite.MISSING
             && world.getBlock(site.x(cell), site.y(cell), site.z(cell)) != Blocks.air)) {
-            obstructed = true;
+            end(operator, "station_obstructed");
             return;
         }
         if (!placeable) {
@@ -422,7 +432,12 @@ public class ProjectorPreparation {
         }
         switch (state) {
             case ProjectorSite.MISSING -> {
-                if (!isHidden(cell)) candidate(cell, stack);
+                if (isHidden(cell)) return;
+                if (operator != null && !operator.mayPlace(site.x(cell), site.z(cell), stack)) {
+                    end(operator, "station_su_denied");
+                    return;
+                }
+                candidate(cell, stack);
             }
             case ProjectorSite.WRONG -> {
                 if (site.facesWrong(world, cell)) turns.add(cell);
@@ -469,10 +484,6 @@ public class ProjectorPreparation {
     }
 
     private void scanned(EntityPlayerMP player) {
-        if (obstructed) {
-            end(player, "station_obstructed");
-            return;
-        }
         if (kind == Kind.ORDERED_BUILD && unloaded > 0) {
             end(player, "order_unloaded", unloaded);
             return;
@@ -496,7 +507,7 @@ public class ProjectorPreparation {
                 requirements = needs();
                 if (requirements.isEmpty()) end(player, "nothing");
                 else {
-                    order = new ProjectorOrders.Request(location, projector, plan, requirements, false);
+                    order = new ProjectorOrders.Request(location, projector, plan, requirements, false, site);
                     stage = Stage.ORDERING;
                 }
             }
@@ -548,7 +559,7 @@ public class ProjectorPreparation {
         if (operator == null) tell(player);
         // An ordered build must not order again if the network cannot craft a material.
         if (!missing.isEmpty() && kind == Kind.BUILD) {
-            order = new ProjectorOrders.Request(location, projector, plan, requirements, true);
+            order = new ProjectorOrders.Request(location, projector, plan, requirements, true, site);
             stage = Stage.ORDERING;
             if (System.nanoTime() < deadline) order(player, supply, deadline);
         } else arrangeBuild(player);

@@ -53,7 +53,7 @@ public class ProjectorBuilder extends ProjectorSession {
     private final Curtain curtain;
     private final boolean coversAll, ordered;
     private final int lacking;
-    private String deniedReason = "denied";
+    private String deniedReason;
     private int reportedBuilt = -1, reportedSent = -1, recorded;
 
     private static class Curtain {
@@ -225,6 +225,10 @@ public class ProjectorBuilder extends ProjectorSession {
             && controllersPlaced >= controllers.size();
     }
 
+    void denyStationPlacement() {
+        deniedReason = "station_su_denied";
+    }
+
     @Override
     protected End work(EntityPlayerMP player, long nanos) {
         boolean beat = ticks % HEARTBEAT_TICKS == 0, hiding = hiding(), open = !hiding && isOpen();
@@ -252,7 +256,11 @@ public class ProjectorBuilder extends ProjectorSession {
                 }
             }
             placer.place(player, nanos);
-            if (denied >= DENIED_LIMIT) return End.DENIED;
+            if (deniedReason != null) return End.DENIED;
+            if (denied >= DENIED_LIMIT) {
+                deniedReason = "denied";
+                return End.DENIED;
+            }
             if (!hiding && placedAll()) ProjectorLight.settle(dimension, box);
         } else if (ProjectorLight.settle(dimension, box) && open) return End.DONE;
         if (hiding && (placedAll() || beat && next >= fluidStart)) ProjectorLight.settle(dimension, box);

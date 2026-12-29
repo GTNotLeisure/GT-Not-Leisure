@@ -36,6 +36,7 @@ public class ProjectorBuildRequest {
     private static ItemStack armedTool;
     private static byte task;
     private static long taskId;
+    private static long[] orders = new long[0];
     private static ProjectorPlan.Settings requested;
 
     private ProjectorBuildRequest() {}
@@ -44,12 +45,13 @@ public class ProjectorBuildRequest {
         return ProjectorClient.plan != null && canBuild(ProjectorClient.plan);
     }
 
-    public static void task(byte state, long id) {
+    public static void task(byte state, long id, long... active) {
         if (state == ProjectorTaskPacket.BUILT) {
             rememberBuilt(id);
             return;
         }
         if (state == ProjectorTaskPacket.IDLE) requested = null;
+        orders = active;
         task = state;
         taskId = id;
         reset();
@@ -63,9 +65,10 @@ public class ProjectorBuildRequest {
         if (task == ProjectorTaskPacket.IDLE) return "idle";
         int slot = ProjectorClient.activeSlot();
         if (slot == Integer.MIN_VALUE) return "other_tool";
-        return ProjectorServer.taskId(ProjectorServer.projectorAt(Minecraft.getMinecraft().thePlayer, slot)) == taskId
-            ? null
-            : "other_tool";
+        long id = ProjectorServer.taskId(ProjectorServer.projectorAt(Minecraft.getMinecraft().thePlayer, slot));
+        if (id == taskId) return null;
+        for (long order : orders) if (id == order) return null;
+        return "other_tool";
     }
 
     public static String taskStatus() {

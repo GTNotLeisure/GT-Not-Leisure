@@ -36,6 +36,7 @@ public class ProjectorChunks {
     private final LongArrayList chunks = new LongArrayList();
     private final List<Ticket> tickets = new ArrayList<>();
     private Box area;
+    private Box site;
     private int dimension, cursor, loading, waited, onLastTicket;
     private boolean ticketLimit;
 
@@ -44,6 +45,23 @@ public class ProjectorChunks {
         ForgeChunkManager.setForcedChunkLoadingCallback(
             ScienceNotLeisure.instance,
             (tickets, world) -> { for (Ticket ticket : tickets) ForgeChunkManager.releaseTicket(ticket); });
+    }
+
+    boolean reserve(EntityPlayerMP owner, Box bounds) {
+        dimension = owner.dimension;
+        for (Map.Entry<UUID, ProjectorChunks> entry : HOLDING.entrySet()) {
+            if (entry.getKey().equals(owner.getUniqueID())) continue;
+            ProjectorChunks job = entry.getValue();
+            Box other = job.site;
+            if (other != null && job.dimension == dimension && other.minX() <= bounds.maxX()
+                && other.maxX() >= bounds.minX() && other.minY() <= bounds.maxY()
+                && other.maxY() >= bounds.minY() && other.minZ() <= bounds.maxZ()
+                && other.maxZ() >= bounds.minZ()) return false;
+        }
+        site = bounds;
+        hold(owner);
+        add(bounds.minX(), bounds.minZ(), bounds.maxX(), bounds.maxZ());
+        return true;
     }
 
     public void add(int minX, int minZ, int maxX, int maxZ) {
@@ -56,11 +74,7 @@ public class ProjectorChunks {
 
     // Cold chunks generate synchronously. Use the slowest load in this slice to budget the next one.
     public boolean load(EntityPlayerMP owner, long deadline) {
-        if (cursor == 0) {
-            dimension = owner.dimension;
-            ProjectorChunks before = HOLDING.put(owner.getUniqueID(), this);
-            if (before != null && before != this) RELEASING.addAll(before.tickets);
-        }
+        if (cursor == 0 && site == null) hold(owner);
         WorldServer world = (WorldServer) owner.worldObj;
         ChunkProviderServer provider = world.theChunkProviderServer;
         int started = 0;
@@ -84,6 +98,12 @@ public class ProjectorChunks {
             if (!saved) reserve = Math.max(reserve, System.nanoTime() - began);
         }
         return cursor >= chunks.size() && (loading <= 0 || ++waited > LOAD_TICKS);
+    }
+
+    private void hold(EntityPlayerMP owner) {
+        dimension = owner.dimension;
+        ProjectorChunks before = HOLDING.put(owner.getUniqueID(), this);
+        if (before != null && before != this) RELEASING.addAll(before.tickets);
     }
 
     private Ticket ticketIn(WorldServer world) {

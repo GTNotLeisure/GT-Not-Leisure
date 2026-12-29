@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -20,6 +21,7 @@ import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import gregtech.api.enums.Mods;
 import serverutils.ServerUtilitiesConfig;
+import serverutils.ServerUtilitiesPermissions;
 import serverutils.data.ClaimedChunk;
 import serverutils.data.ClaimedChunks;
 import serverutils.events.chunks.ChunkModifiedEvent;
@@ -57,19 +59,28 @@ public class StationChunks {
 
     public static String status(TileEntityProjectorStation station, EntityPlayerMP viewer) {
         if (!Mods.ServerUtilities.isModLoaded() || !Support.enabled()) return "";
-        return Support.status(station, viewer);
+        return Support.status(station, viewer.getUniqueID());
     }
 
     public static StationChunks acquire(TileEntityProjectorStation station, EntityPlayerMP viewer) {
-        if (!"ready".equals(status(station, viewer))) return null;
+        return acquire(station, viewer.getUniqueID());
+    }
+
+    public static StationChunks acquire(TileEntityProjectorStation station, UUID owner) {
+        if (!Mods.ServerUtilities.isModLoaded() || !Support.enabled()
+            || !"ready".equals(Support.status(station, owner))) return null;
         StationChunks result = new StationChunks();
         boolean success = false;
         try {
-            success = Support.load(station, viewer, result);
+            success = Support.load(station, owner, result);
             return success ? result : null;
         } finally {
             if (!success) result.release();
         }
+    }
+
+    public static boolean mayPlace(EntityPlayerMP actor, int x, int z, Block block) {
+        return !Mods.ServerUtilities.isModLoaded() || Support.mayPlace(actor, x, z, block);
     }
 
     public boolean contains(int x, int z) {
@@ -155,6 +166,17 @@ public class StationChunks {
 
     private static class Support {
 
+        // SU treats Forge fake players as a group. Check the order owner separately from the placement event.
+        private static boolean mayPlace(EntityPlayerMP actor, int x, int z, Block block) {
+            if (!ClaimedChunks.isActive() || !ServerUtilitiesConfig.teams.grief_protection) return true;
+            ClaimedChunks claims = ClaimedChunks.instance;
+            ClaimedChunk chunk = claims.getChunk(new ChunkDimPos(x >> 4, z >> 4, actor.dimension));
+            if (chunk == null) return true;
+            ForgePlayer owner = claims.universe.getPlayer(actor.getUniqueID());
+            return owner != null && (chunk.getTeam().hasStatus(owner, chunk.getData().getEditBlocksStatus())
+                || ServerUtilitiesPermissions.hasBlockEditingPermission(actor, block));
+        }
+
         private static boolean enabled() {
             return ClaimedChunks.isActive() && ServerUtilitiesConfig.world.chunk_loading;
         }
@@ -169,20 +191,20 @@ public class StationChunks {
             return positions;
         }
 
-        private static String status(TileEntityProjectorStation station, EntityPlayerMP viewer) {
+        private static String status(TileEntityProjectorStation station, UUID owner) {
             ClaimedChunks claims = ClaimedChunks.instance;
-            ForgePlayer player = claims.universe.getPlayer(viewer.getUniqueID());
+            ForgePlayer player = claims.universe.getPlayer(owner);
             if (player == null || !player.hasTeam()) return "team";
-            for (ChunkDimPos pos : footprint(station, viewer.dimension)) {
+            for (ChunkDimPos pos : footprint(station, station.getWorldObj().provider.dimensionId)) {
                 if (claims.getChunkTeam(pos) != player.team) return "claim";
             }
             return "ready";
         }
 
-        private static boolean load(TileEntityProjectorStation station, EntityPlayerMP viewer, StationChunks result) {
+        private static boolean load(TileEntityProjectorStation station, UUID owner, StationChunks result) {
             ClaimedChunks claims = ClaimedChunks.instance;
-            ForgePlayer player = claims.universe.getPlayer(viewer.getUniqueID());
-            for (ChunkDimPos pos : footprint(station, viewer.dimension)) {
+            ForgePlayer player = claims.universe.getPlayer(owner);
+            for (ChunkDimPos pos : footprint(station, station.getWorldObj().provider.dimensionId)) {
                 ClaimedChunk chunk = claims.getChunk(pos);
                 if (chunk == null || chunk.getTeam() != player.team) return false;
                 boolean request = !chunk.isLoaded();

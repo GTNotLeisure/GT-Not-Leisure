@@ -1,6 +1,7 @@
 package com.science.gtnl.common.gui.modularui;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.CompressedStreamTools;
@@ -12,20 +13,29 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
 import com.science.gtnl.common.projector.ProjectorServer;
+import com.science.gtnl.common.projector.StationControls.Action;
 import com.science.gtnl.common.projector.StationSnapshot;
 import com.science.gtnl.loader.BlockLoader;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
 
-    private static final int FULL = 0, PATCH = 1, CANCEL = 2, DELEGATE = 3, DELEGATE_SU = 4;
+    private static final int FULL = 0, PATCH = 1, CANCEL = 2, DELEGATE = 3, DELEGATE_SU = 4, MANAGE = 5, WATCH = 6;
     private static final long READ_LIMIT = 8L * 1024 * 1024;
 
     private final TileEntityProjectorStation station;
     private NBTTagCompound snapshot = new NBTTagCompound();
     private long nextSync;
+    private int location;
+    private boolean watching;
+
+    public ProjectorStationSync(int location) {
+        this(null);
+        this.location = location;
+    }
 
     public ProjectorStationSync(TileEntityProjectorStation station) {
         this.station = station;
@@ -41,16 +51,19 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
         PanelSyncManager manager = getSyncManager();
         if (!(manager.getPlayer() instanceof EntityPlayerMP viewer) || viewer.openContainer != manager.getContainer())
             return;
+        if (station == null && !watching) return;
         long now = viewer.worldObj.getTotalWorldTime();
         if (!init && now < nextSync) return;
         nextSync = now + 20;
-        if (!station.canUse(viewer) || !BlockLoader.projectorStation.isComplete(station)) {
+        if (station != null && (!station.canUse(viewer) || !BlockLoader.projectorStation.isComplete(station))) {
             viewer.closeScreen();
             return;
         }
 
-        NBTTagCompound next = StationSnapshot.capture(station, viewer);
-        if (init || !next.func_150296_c()
+        NBTTagCompound next = station == null ? StationSnapshot.remote(viewer, ProjectorServer.projectorAt(viewer, location))
+            : StationSnapshot.capture(station, viewer);
+        if (!init && snapshot.hasNoTags() && next.hasNoTags()) return;
+        if (init || snapshot.hasNoTags() || !next.func_150296_c()
             .containsAll(snapshot.func_150296_c())) {
             send(FULL, next);
         } else {
@@ -95,12 +108,56 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
         syncToServer(loadStation ? DELEGATE_SU : DELEGATE, buffer -> buffer.writeLong(task));
     }
 
+    @SideOnly(Side.CLIENT)
+    public void watch(boolean active) {
+        snapshot = new NBTTagCompound();
+        syncToServer(WATCH, buffer -> buffer.writeBoolean(active));
+    }
+
+    @SideOnly(Side.CLIENT)
+    public void manage(Action action, long[] tasks, String target) {
+        syncToServer(MANAGE, buffer -> {
+            buffer.writeByte(action.ordinal());
+            buffer.writeByte(tasks.length);
+            for (long task : tasks) buffer.writeLong(task);
+            buffer.writeBytes(target.getBytes(StandardCharsets.US_ASCII));
+        });
+    }
+
+    private boolean manage(EntityPlayerMP viewer, PacketBuffer buffer) {
+        if (buffer.readableBytes() < 2) return false;
+        int code = buffer.readUnsignedByte(), count = buffer.readUnsignedByte();
+        int length = buffer.readableBytes() - count * Long.BYTES;
+        if (code >= Action.values().length || count == 0 || count > 32 || length < 0 || length > 64) return false;
+        Action action = Action.values()[code];
+        if (count > 1 && action != Action.PAUSE && action != Action.RESUME && action != Action.CANCEL) return false;
+        LongOpenHashSet ids = new LongOpenHashSet(count);
+        for (int i = 0; i < count; i++) if (!ids.add(buffer.readLong())) return false;
+        byte[] bytes = new byte[length];
+        buffer.readBytes(bytes);
+        return StationSnapshot.manage(station, viewer, ids.toLongArray(), action, new String(bytes, StandardCharsets.US_ASCII));
+    }
+
     @Override
     public void readOnServer(int id, PacketBuffer buffer) {
         PanelSyncManager manager = getSyncManager();
-        if (id != CANCEL && id != DELEGATE && id != DELEGATE_SU || buffer.readableBytes() != Long.BYTES
-            || !(manager.getPlayer() instanceof EntityPlayerMP viewer)
-            || viewer.openContainer != manager.getContainer()) return;
+        if (!(manager.getPlayer() instanceof EntityPlayerMP viewer) || viewer.openContainer != manager.getContainer()) return;
+        if (station == null) {
+            if (id == WATCH && buffer.readableBytes() == 1) {
+                watching = buffer.readBoolean();
+                if (watching) {
+                    snapshot = new NBTTagCompound();
+                    nextSync = 0;
+                }
+            }
+            return;
+        }
+        if (id == MANAGE) {
+            if (!manage(viewer, buffer)) ProjectorServer.refuse(viewer, "order_stale");
+            nextSync = 0;
+            return;
+        }
+        if (id != CANCEL && id != DELEGATE && id != DELEGATE_SU || buffer.readableBytes() != Long.BYTES) return;
         long task = buffer.readLong();
         if (id == DELEGATE || id == DELEGATE_SU) {
             if (!StationSnapshot.delegate(station, viewer, task, id == DELEGATE_SU))

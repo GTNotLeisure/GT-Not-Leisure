@@ -218,6 +218,18 @@ public class MachineConfig {
     @Comment("Multiblock projector")
     public static class Projector {
 
+        @Comment("Maximum active or unsettled projector orders per player across networks.")
+        @LangKey("gtnl.gui.config.machine.projector_player_orders")
+        @DefaultInt(4)
+        @RangeInt(min = 1, max = 32)
+        public int ordersPerPlayer = 4;
+
+        @Comment("Maximum active or unsettled projector orders per ME security network.")
+        @LangKey("gtnl.gui.config.machine.projector_network_orders")
+        @DefaultInt(32)
+        @RangeInt(min = 1, max = 32)
+        public int ordersPerNetwork = 32;
+
         @Comment("Maximum number of cells in a projector job, including stacked copies. Independent of the per-tick budget.")
         @LangKey("gtnl.gui.config.machine.projector_structure_limit")
         @DefaultInt(2_500_000)

@@ -23,6 +23,7 @@ import com.science.gtnl.common.projector.ProjectorPlan;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 @SideOnly(Side.CLIENT)
 public class StationView {
@@ -31,6 +32,7 @@ public class StationView {
     private final List<NBTTagCompound> orders, history, cpus;
     private final Int2ObjectOpenHashMap<NBTTagCompound> assigned = new Int2ObjectOpenHashMap<>();
     private final NBTTagCompound data;
+    private final Long2ObjectOpenHashMap<NBTTagCompound> tasks = new Long2ObjectOpenHashMap<>();
 
     public StationView(NBTTagCompound snapshot) {
         data = snapshot;
@@ -38,6 +40,7 @@ public class StationView {
         history = rows("History");
         cpus = rows("Cpus");
         for (NBTTagCompound row : orders) {
+            tasks.put(row.getLong("Task"), row);
             int cpu = row.getInteger("Cpu");
             if (cpu >= 0) assigned.put(cpu, row);
             players.put(row.getString("Owner"), row);
@@ -50,6 +53,10 @@ public class StationView {
         List<NBTTagCompound> result = new ArrayList<>(tags.tagCount());
         for (int i = 0; i < tags.tagCount(); i++) result.add(tags.getCompoundTagAt(i));
         return result;
+    }
+
+    NBTTagCompound order(long task) {
+        return tasks.get(task);
     }
 
     public List<NBTTagCompound> orders() {

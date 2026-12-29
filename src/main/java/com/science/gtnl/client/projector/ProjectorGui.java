@@ -73,6 +73,7 @@ import com.gtnllib.gui.widget.VerticalButtonBar;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.client.projector.ProjectorGuide.Action;
 import com.science.gtnl.common.gui.ScreenThemes;
+import com.science.gtnl.common.gui.modularui.ProjectorStationSync;
 import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
@@ -136,8 +137,11 @@ public class ProjectorGui extends ModularPanel {
     private int errorIndex = -1;
     private StatusStrip strip;
 
-    public ProjectorGui(PlayerInventoryGuiData data) {
+    private final StationRemote remote;
+
+    public ProjectorGui(PlayerInventoryGuiData data, ProjectorStationSync sync) {
         super(NAME);
+        remote = new StationRemote(this, sync);
         size(WIDTH, HEIGHT);
         PanelScale.bindCentered(this, () -> ClientConfig.projector.guiScale);
         background(AE2PanelPainter.panelBackground(this, BODY_LEFT, BODY_RIGHT)).disableThemeBackground(true)
@@ -390,7 +394,7 @@ public class ProjectorGui extends ModularPanel {
         int x = WIDTH - BODY_RIGHT - AE2Theme.PAGE_TAB_INSET;
         child(tabs.pos(x, TABS_TOP));
         int top = TABS_TOP + TAB_ICONS.length * AE2Theme.PAGE_TAB_PITCH + 8;
-        PageTabs tools = new PageTabs(() -> -1, index -> {}).excludeAreaInRecipeViewer(false);
+        PageTabs tools = new PageTabs(() -> -1, index -> remote.open()).excludeAreaInRecipeViewer(false);
         tools.child(
             option(
                 AE2Icon.CHUNKS,
@@ -410,6 +414,7 @@ public class ProjectorGui extends ModularPanel {
                 () -> StatCollector.translateToLocal(LANG + "settings"),
                 step -> toggleSettings(),
                 () -> activePage() == SETTINGS));
+        tools.tab(() -> AE2Icon.PROCESSOR, () -> ProjectorStationGui.tr("remote"));
         child(tools.pos(x, top));
     }
 
@@ -604,6 +609,7 @@ public class ProjectorGui extends ModularPanel {
 
     @Override
     public boolean onKeyPressed(char typedChar, int keyCode) {
+        if (keyCode == Keyboard.KEY_ESCAPE && remote.escape()) return true;
         if (getContext().isFocused() && (keyCode == Keyboard.KEY_ESCAPE || ProjectorInput.historyKey(keyCode))) {
             super.onKeyPressed(typedChar, keyCode);
             return true;
@@ -646,6 +652,7 @@ public class ProjectorGui extends ModularPanel {
     @Override
     public void onUpdate() {
         super.onUpdate();
+        remote.update();
         if (!getContext().isFocused()) ProjectorHistory.finishTyping();
         // Rebuild here and not in the theme switch: a widget must not be removed while it handles its own click.
         if (!Objects.equals(themeId, ScreenThemes.projector())) {

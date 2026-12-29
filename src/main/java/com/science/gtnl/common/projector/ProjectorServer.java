@@ -53,7 +53,7 @@ public class ProjectorServer {
     private static int slowTicks, turn;
     public static final Cooldown BUILDS = new Cooldown(BUILD_COOLDOWN_TICKS), READS = new Cooldown(READ_COOLDOWN_TICKS),
         QUOTES = new Cooldown(QUOTE_COOLDOWN_TICKS), PLANS = new Cooldown(PLAN_COOLDOWN_TICKS),
-        HIDDEN = new Cooldown(HIDDEN_COOLDOWN_TICKS);
+        HIDDEN = new Cooldown(HIDDEN_COOLDOWN_TICKS), STATION_LOAD = new Cooldown(5);
     private static final Map<UUID, Map<ItemStack, NBTTagCompound>> LATE_PLANS = new HashMap<>();
     private static final String TASK_TAG = "ProjectorTask";
     private static final Map<UUID, Task> TASKS = new HashMap<>();
@@ -136,6 +136,7 @@ public class ProjectorServer {
         QUOTES.prune();
         PLANS.prune();
         HIDDEN.prune();
+        STATION_LOAD.prune();
         if (!LATE_PLANS.isEmpty()) guarded(share -> writeDuePlans(), null);
         int running = ProjectorPreparation.running() + ProjectorSession.running()
             + ProjectorReading.running()
@@ -205,7 +206,7 @@ public class ProjectorServer {
     }
 
     public static void watchTask(UUID id) {
-        TASKS.putIfAbsent(id, null);
+        TASKS.put(id, null);
     }
 
     public static long taskId(ItemStack projector) {
@@ -238,7 +239,7 @@ public class ProjectorServer {
         ItemStack running = workingTool(owner);
         if (projector != null && taskId(projector) == task) {
             if (running != null && taskId(running) == task && ProjectorBuilder.cancel(player)) return;
-            if (ProjectorOrders.taskId(owner) == task && ProjectorOrders.cancel(player, true)) return;
+            if (ProjectorOrders.cancel(player, task, true)) return;
         }
         refuse(player, busy(owner) || ProjectorOrders.has(owner) ? "other_tool" : "nothing_running");
     }
@@ -249,14 +250,14 @@ public class ProjectorServer {
             .removeIf(entry -> {
                 UUID id = entry.getKey();
                 ItemStack running = workingTool(id);
-                byte state = running != null ? ProjectorTaskPacket.RUNNING
-                    : ProjectorOrders.has(id) ? ProjectorTaskPacket.ORDER : ProjectorTaskPacket.IDLE;
                 long task = running == null ? ProjectorOrders.taskId(id) : taskId(running);
+                byte state = running != null ? ProjectorTaskPacket.RUNNING
+                    : task != 0 ? ProjectorTaskPacket.ORDER : ProjectorTaskPacket.IDLE;
                 Task previous = entry.getValue();
                 if (previous == null || previous.state() != state || previous.id() != task) {
                     EntityPlayerMP player = playerOf(id);
                     if (player == null) return true;
-                    ScienceNotLeisure.network.sendTo(new ProjectorTaskPacket(state, task), player);
+                    ScienceNotLeisure.network.sendTo(new ProjectorTaskPacket(state, task, ProjectorOrders.tasks(id)), player);
                     entry.setValue(new Task(state, task));
                 }
                 return state == ProjectorTaskPacket.IDLE;
@@ -316,6 +317,7 @@ public class ProjectorServer {
         ProjectorQuote.clear();
         PLANS.clear();
         HIDDEN.clear();
+        STATION_LOAD.clear();
     }
 
     public static boolean busy(UUID id) {
@@ -406,9 +408,13 @@ public class ProjectorServer {
     }
 
     public static double distanceSq(Entity entity, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-        double dx = Math.max(0, Math.max(minX - entity.posX, entity.posX - maxX - 1));
-        double dy = Math.max(0, Math.max(minY - entity.posY, entity.posY - maxY - 1));
-        double dz = Math.max(0, Math.max(minZ - entity.posZ, entity.posZ - maxZ - 1));
+        return distanceSq(entity.posX, entity.posY, entity.posZ, minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    static double distanceSq(double x, double y, double z, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        double dx = Math.max(0, Math.max(minX - x, x - maxX - 1));
+        double dy = Math.max(0, Math.max(minY - y, y - maxY - 1));
+        double dz = Math.max(0, Math.max(minZ - z, z - maxZ - 1));
         return dx * dx + dy * dy + dz * dz;
     }
 

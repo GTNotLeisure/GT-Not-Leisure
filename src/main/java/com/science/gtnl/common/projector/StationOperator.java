@@ -1,5 +1,6 @@
 package com.science.gtnl.common.projector;
 
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ChunkCoordinates;
@@ -60,6 +61,11 @@ public class StationOperator extends FakePlayer {
         this.chunks = chunks;
         theItemInWorldManager.setGameType(GameType.SURVIVAL);
         setPosition(dock.x() + 0.5, dock.y() + 0.5, dock.z() + 0.5);
+    }
+
+    boolean mayPlace(int x, int z, ItemStack stack) {
+        ItemBlock item = (ItemBlock) stack.getItem();
+        return StationChunks.mayPlace(this, x, z, ProjectorBlocks.source(item.field_150939_a));
     }
 
     boolean holds(int x, int z) {
