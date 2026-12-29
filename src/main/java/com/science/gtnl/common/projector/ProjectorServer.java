@@ -201,7 +201,7 @@ public class ProjectorServer {
     public static void loggedIn(PlayerLoggedInEvent event) {
         if (event.player instanceof EntityPlayerMP player) {
             TASKS.put(player.getUniqueID(), null);
-            ProjectorOrders.playerJoined(player.getUniqueID());
+            ProjectorOrders.playerJoined(player);
         }
     }
 
@@ -300,7 +300,6 @@ public class ProjectorServer {
         load = overrun = 0;
         slowTicks = turn = 0;
         LATE_PLANS.clear();
-        TASKS.clear();
         ProjectorPreparation.clear();
         ProjectorSession.clear();
         ProjectorLight.stopping();
@@ -309,6 +308,7 @@ public class ProjectorServer {
         ProjectorFormation.clear();
         ProjectorChunks.clear();
         ProjectorOrders.stopping();
+        TASKS.clear();
         ProjectorReading.clear();
         ProjectorSimulation.clearShared();
         BUILDS.clear();

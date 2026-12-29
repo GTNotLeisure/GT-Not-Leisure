@@ -130,6 +130,7 @@ public class ProjectorOrders {
         private static final int MAX_HISTORY = 256;
         private final Long2ObjectLinkedOpenHashMap<Order> orders = new Long2ObjectLinkedOpenHashMap<>();
         private final ArrayDeque<NBTTagCompound> history = new ArrayDeque<>();
+        private final Map<UUID, ArrayDeque<String>> mail = new HashMap<>();
         private Order[] schedule;
         private final Map<UUID, Long> firstActive = new HashMap<>();
 
@@ -157,8 +158,25 @@ public class ProjectorOrders {
             super(name);
         }
 
+        // A completed order must not retain its plan and material list just to deliver chat on login.
+        private void enqueue(UUID owner, String message) {
+            ArrayDeque<String> messages = mail.computeIfAbsent(owner, ignored -> new ArrayDeque<>());
+            if (messages.size() == MAX_NOTES) messages.removeFirst();
+            messages.addLast(message);
+        }
+
+        private void readMail(NBTTagCompound entry) {
+            NBTTagList lines = entry.getTagList("Notes", Constants.NBT.TAG_STRING);
+            if (lines.tagCount() == 0) return;
+            UUID owner = UUID.fromString(entry.getString("Owner"));
+            for (int i = 0; i < lines.tagCount(); i++) enqueue(owner, lines.getStringTagAt(i));
+        }
+
         @Override
         public void readFromNBT(NBTTagCompound tag) {
+            mail.clear();
+            NBTTagList inboxes = tag.getTagList("Mail", Constants.NBT.TAG_COMPOUND);
+            for (int i = 0; i < inboxes.tagCount(); i++) readMail(inboxes.getCompoundTagAt(i));
             history.clear();
             NBTTagList receipts = tag.getTagList("History", Constants.NBT.TAG_COMPOUND);
             for (int i = 0; i < Math.min(MAX_HISTORY, receipts.tagCount()); i++)
@@ -169,6 +187,12 @@ public class ProjectorOrders {
             for (int i = 0; i < list.tagCount(); i++) {
                 try {
                     NBTTagCompound saved = list.getCompoundTagAt(i);
+                    if (saved.hasKey("Notes")) {
+                        readMail(saved);
+                        markDirty();
+                    }
+                    if ("CLOSED".equals(saved.getString("Phase")) && !saved.hasKey("Receipt")
+                        && saved.getTagList("Returning", Constants.NBT.TAG_COMPOUND).tagCount() == 0) continue;
                     long id = saved.getLong("Task");
                     if (id == 0 || orders.containsKey(id)) {
                         do {
@@ -193,6 +217,16 @@ public class ProjectorOrders {
             NBTTagList receipts = new NBTTagList();
             for (NBTTagCompound receipt : history) receipts.appendTag(receipt);
             tag.setTag("History", receipts);
+            NBTTagList inboxes = new NBTTagList();
+            mail.forEach((owner, messages) -> {
+                NBTTagCompound inbox = new NBTTagCompound();
+                inbox.setString("Owner", owner.toString());
+                NBTTagList lines = new NBTTagList();
+                for (String message : messages) lines.appendTag(new NBTTagString(message));
+                inbox.setTag("Notes", lines);
+                inboxes.appendTag(inbox);
+            });
+            tag.setTag("Mail", inboxes);
         }
 
         private void remember(NBTTagCompound receipt) {
@@ -225,7 +259,6 @@ public class ProjectorOrders {
         private final ArrayDeque<ItemStack> returning = new ArrayDeque<>();
         private Int2IntOpenHashMap heldCounts;
         private final IntOpenHashSet handed = new IntOpenHashSet();
-        private final List<IChatComponent> notes = new ArrayList<>();
         private Phase phase = Phase.PLANNED;
         private boolean build, partial, overflowed;
         private long deadline, nextTry, nextReturn, nextCpuCheck, rejoined, cancelled, settling;
@@ -286,9 +319,6 @@ public class ProjectorOrders {
             readStacks(tag, "Returning", held);
             returning.addAll(held);
             for (int kind : tag.getIntArray("Handed")) handed.add(kind);
-            NBTTagList lines = tag.getTagList("Notes", Constants.NBT.TAG_STRING);
-            for (int i = 0; i < lines.tagCount(); i++)
-                notes.add(IChatComponent.Serializer.func_150699_a(lines.getStringTagAt(i)));
             phase = Phase.valueOf(tag.getString("Phase"));
             if (tag.hasKey("Dock")) {
                 dock = Dock.read(tag.getCompoundTag("Dock"));
@@ -345,10 +375,6 @@ public class ProjectorOrders {
             tag.setTag("Targets", writeStacks(targets));
             tag.setTag("Returning", writeStacks(returning));
             tag.setIntArray("Handed", handed.toIntArray());
-            NBTTagList lines = new NBTTagList();
-            for (IChatComponent note : notes)
-                lines.appendTag(new NBTTagString(IChatComponent.Serializer.func_150696_a(note)));
-            tag.setTag("Notes", lines);
             boolean calculated = phase == Phase.CALCULATING || phase == Phase.WAITING;
             tag.setString("Phase", (calculated ? Phase.PLANNED : phase).name());
             // During the CPU removal grace period a save must not turn a cancellation into a fresh request.
@@ -449,16 +475,17 @@ public class ProjectorOrders {
         }
 
         private boolean needsTick(long now) {
-            if (controls.suspended() && active() && phase != Phase.CRAFTING && phase != Phase.RETURNING
-                && !controls.expired(now) && !cancelledOnLoad && (notes.isEmpty() || now < nextReturn)) return false;
-            if (!active() && now < nextReturn || phase == Phase.DONE && now < retryBuild && now <= deadline)
-                return false;
+            if (!active()) return now >= nextReturn || returning.isEmpty();
+            if (cancelledOnLoad || controls.expired(now)) return true;
+            if (controls.suspended() && phase != Phase.CRAFTING && phase != Phase.RETURNING) return false;
+            if (phase == Phase.DONE && now < retryBuild && now <= deadline) return false;
+            if (phase == Phase.WAITING && now < nextTry) return false;
             // Preparation and construction already have a budget slot and report their own completion.
             return phase != Phase.BUILDING || feeding == null || ProjectorServer.workingTool(owner) != feeding;
         }
 
         private boolean settled() {
-            return !active() && receipt == null && returning.isEmpty() && notes.isEmpty();
+            return !active() && receipt == null && returning.isEmpty();
         }
 
         private boolean matches(ProjectorPlan other) {
@@ -479,26 +506,24 @@ public class ProjectorOrders {
         private void tell(IChatComponent line) {
             EntityPlayerMP player = ProjectorServer.playerOf(owner);
             if (player != null) player.addChatMessage(line);
-            else if (notes.size() < MAX_NOTES) notes.add(line);
+            else {
+                data.enqueue(owner, IChatComponent.Serializer.func_150696_a(line));
+                save();
+            }
         }
 
         private void tick(long now, long workUntil) {
-            EntityPlayerMP player = ProjectorServer.playerOf(owner);
-            if (player != null && !notes.isEmpty()) {
-                for (IChatComponent note : notes) player.addChatMessage(note);
-                notes.clear();
-                save();
+            if (!active() && returning.isEmpty()) {
+                archive();
+                return;
             }
             if (cancelledOnLoad) {
                 cancelledByNetwork();
                 return;
             }
-            if (controls.suspended() && active() && phase != Phase.CRAFTING && phase != Phase.RETURNING) {
-                if (player == null) nextReturn = now + RETURN_SLOW_TICKS;
-                if (controls.expired(now)) {
-                    tell("pause_expired");
-                    close(Result.EXPIRED, "pause_expired");
-                }
+            if (active() && controls.expired(now)) {
+                tell("pause_expired");
+                close(Result.EXPIRED, "pause_expired");
                 return;
             }
             if (phase == Phase.BUILDING) {
@@ -506,12 +531,8 @@ public class ProjectorOrders {
                 else close(Result.INTERRUPTED, "order_interrupted_build");
                 return;
             }
-            if (!active() && returning.isEmpty()) {
-                archive();
-                nextReturn = now + RETURN_SLOW_TICKS;
-                return;
-            }
             if (planningCancelled()) return;
+            EntityPlayerMP player = ProjectorServer.playerOf(owner);
             if (playerId < 0 && player != null) {
                 playerId = AEApi.instance()
                     .registries()
@@ -865,20 +886,20 @@ public class ProjectorOrders {
             }
             ICraftingGrid crafting = grid.getCache(ICraftingGrid.class);
             CraftingAllow refused = player == null ? CraftingAllow.ONLY_PLAYER : CraftingAllow.ONLY_NONPLAYER;
-            boolean large = false, idle = false;
+            boolean large = false;
             long bytes = job.getByteTotal();
             ICraftingCPU selected = null;
-            for (ICraftingCPU cpu : crafting.getCpus()) {
+            var processors = crafting.getCpus();
+            for (ICraftingCPU cpu : processors) {
                 if (cpu.getAvailableStorage() < bytes || cpu.getCraftingAllowMode() == refused
                     || !controls.accepts(cpu)) continue;
                 large = true;
                 if (!cpu.isBusy()) {
-                    idle = true;
                     selected = cpu;
                     break;
                 }
             }
-            if (idle) {
+            if (selected != null) {
                 link = crafting.submitJob(job, this, controls.filtered() ? selected : null, false, source(player));
                 if (link == null) {
                     if (plans >= MAX_PLANS) reject("craft_error_calc");
@@ -888,7 +909,7 @@ public class ProjectorOrders {
                 job = null;
                 linkTag = new NBTTagCompound();
                 link.writeToNBT(linkTag);
-                cpu = new WeakReference<>(cpuOf(grid));
+                cpu = new WeakReference<>(controls.filtered() ? selected : cpuOf(processors));
                 phase(Phase.CRAFTING);
                 save();
                 tell("craft_submitted", pattern.getCondensedInputs().length);
@@ -919,7 +940,7 @@ public class ProjectorOrders {
                 return;
             }
             if (cpu.get() == null && now >= nextCpuCheck) {
-                cpu = new WeakReference<>(cpuOf(grid));
+                cpu = new WeakReference<>(cpuOf(grid.<ICraftingGrid>getCache(ICraftingGrid.class).getCpus()));
                 nextCpuCheck = now + CANCEL_TICKS;
             }
             // The CPU looks for the pattern in its network, which forgets it over a restart or a merge.
@@ -935,9 +956,8 @@ public class ProjectorOrders {
                     100 * (total - Math.min(total, working.getRemainingItemCount())) / total));
         }
 
-        private ICraftingCPU cpuOf(IGrid grid) {
-            ICraftingGrid crafting = grid.getCache(ICraftingGrid.class);
-            for (ICraftingCPU candidate : crafting.getCpus()) {
+        private ICraftingCPU cpuOf(Iterable<ICraftingCPU> processors) {
+            for (ICraftingCPU candidate : processors) {
                 IAEStack<?> output = candidate.getFinalMultiOutput();
                 if (output != null && output.isSameType((Object) pattern.getOutputs()[0])) return candidate;
             }
@@ -1785,12 +1805,16 @@ public class ProjectorOrders {
         for (Order order : data.orders.values()) order.provide(grid, helper);
     }
 
-    static void playerJoined(UUID owner) {
+    static void playerJoined(EntityPlayerMP player) {
         Saved saved = data();
         if (saved == null) return;
+        UUID owner = player.getUniqueID();
         for (Order order : saved.orders.values()) if (order.owner.equals(owner)) order.nextReturn = 0;
-        EntityPlayerMP player = ProjectorServer.playerOf(owner);
-        if (player == null) return;
+        ArrayDeque<String> messages = saved.mail.remove(owner);
+        if (messages != null) {
+            for (String message : messages) player.addChatMessage(IChatComponent.Serializer.func_150699_a(message));
+            save();
+        }
         String id = owner.toString();
         for (NBTTagCompound receipt : saved.history) {
             if (!receipt.getBoolean("Unseen") || !id.equals(receipt.getString("Owner"))) continue;

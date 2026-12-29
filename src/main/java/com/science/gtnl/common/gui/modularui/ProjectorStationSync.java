@@ -29,7 +29,7 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
     private final TileEntityProjectorStation station;
     private NBTTagCompound snapshot = new NBTTagCompound();
     private long nextSync;
-    private int location;
+    private int location, watchId;
     private boolean watching;
 
     public ProjectorStationSync(int location) {
@@ -62,7 +62,8 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
 
         NBTTagCompound next = station == null ? StationSnapshot.remote(viewer, ProjectorServer.projectorAt(viewer, location))
             : StationSnapshot.capture(station, viewer);
-        if (!init && snapshot.hasNoTags() && next.hasNoTags()) return;
+        // Even a denied subscription needs an initial reply. A late response can belong to an earlier window.
+        if (station == null) next.setInteger("Watch", watchId);
         if (init || snapshot.hasNoTags() || !next.func_150296_c()
             .containsAll(snapshot.func_150296_c())) {
             send(FULL, next);
@@ -89,6 +90,7 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
         byte[] bytes = new byte[buffer.readableBytes()];
         buffer.readBytes(bytes);
         NBTTagCompound next = CompressedStreamTools.func_152457_a(bytes, new NBTSizeTracker(READ_LIMIT));
+        if (station == null && (!watching || (id == FULL ? next : snapshot).getInteger("Watch") != watchId)) return;
         if (id == PATCH) {
             // The GUI treats snapshots as read-only, so unchanged lists can be shared across revisions.
             for (String key : snapshot.func_150296_c()) {
@@ -110,8 +112,11 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
 
     @SideOnly(Side.CLIENT)
     public void watch(boolean active) {
+        if (watching == active) return;
+        watching = active;
+        if (active) watchId++;
         snapshot = new NBTTagCompound();
-        syncToServer(WATCH, buffer -> buffer.writeBoolean(active));
+        syncToServer(WATCH, buffer -> buffer.writeInt(active ? watchId : 0));
     }
 
     @SideOnly(Side.CLIENT)
@@ -143,12 +148,13 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
         PanelSyncManager manager = getSyncManager();
         if (!(manager.getPlayer() instanceof EntityPlayerMP viewer) || viewer.openContainer != manager.getContainer()) return;
         if (station == null) {
-            if (id == WATCH && buffer.readableBytes() == 1) {
-                watching = buffer.readBoolean();
-                if (watching) {
-                    snapshot = new NBTTagCompound();
-                    nextSync = 0;
-                }
+            if (id == WATCH && buffer.readableBytes() == Integer.BYTES) {
+                int requested = buffer.readInt();
+                if (requested == watchId) return;
+                watchId = requested;
+                watching = requested != 0;
+                snapshot = new NBTTagCompound();
+                nextSync = 0;
             }
             return;
         }
