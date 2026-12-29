@@ -30,6 +30,7 @@ import com.science.gtnl.common.projector.ProjectorBroadcast.Viewpoint;
 import com.science.gtnl.common.projector.ProjectorServer.Budget;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
+import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
 import com.science.gtnl.config.MachineConfig;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -96,6 +97,8 @@ public class ProjectorPreparation {
     private LongOpenHashSet[] formed;
     private LongIterator captured;
     private LongOpenHashSet spares;
+    private final StationOperator operator;
+    private boolean obstructed;
     private Stage stage = Stage.WAITING;
     private ProjectorSimulation simulation;
     private CompletableFuture<ProjectorArrangement> arranging;
@@ -115,6 +118,7 @@ public class ProjectorPreparation {
 
     private ProjectorPreparation(EntityPlayerMP player, Kind kind, ProjectorPlan plan, ItemStack projector,
         int location) {
+        operator = player instanceof StationOperator station ? station : null;
         this.kind = kind;
         owner = player.getUniqueID();
         this.plan = plan;
@@ -138,7 +142,21 @@ public class ProjectorPreparation {
     }
 
     public static boolean cancel(UUID id) {
-        return WAITING.remove(id) != null;
+        ProjectorPreparation preparation = WAITING.remove(id);
+        if (preparation == null) return false;
+        if (preparation.kind == Kind.ORDERED_BUILD)
+            ProjectorOrders.preparationEnded(preparation, true, "cancelled", 0);
+        return true;
+    }
+
+    static void left(UUID id) {
+        ProjectorPreparation preparation = WAITING.get(id);
+        if (preparation != null && preparation.operator == null) WAITING.remove(id);
+    }
+
+    static void delegate(StationOperator operator, ProjectorPlan plan, ItemStack tool) {
+        ProjectorPreparation preparation = new ProjectorPreparation(operator, Kind.ORDERED_BUILD, plan, tool, 0);
+        WAITING.put(preparation.owner, preparation);
     }
 
     public static void clear() {
@@ -174,7 +192,8 @@ public class ProjectorPreparation {
         int slot = location == 0 ? player.inventory.currentItem + 1 : location;
         ProjectorPreparation preparation = new ProjectorPreparation(player, kind, plan, projector.copy(), slot);
         if (kind == Kind.UNDO && !preparation.findLastBuild(player)) return;
-        ProjectorServer.startTask(player, projector, preparation.projector);
+        if (kind != Kind.ORDERED_BUILD || ProjectorServer.taskId(projector) == 0)
+            ProjectorServer.startTask(player, projector, preparation.projector);
         WAITING.put(id, preparation);
         HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "preparing"));
     }
@@ -186,17 +205,21 @@ public class ProjectorPreparation {
         while (iterator.hasNext()) {
             Map.Entry<UUID, ProjectorPreparation> entry = iterator.next();
             ProjectorPreparation preparation = entry.getValue();
-            EntityPlayerMP player = ProjectorServer.playerOf(entry.getKey());
+            EntityPlayerMP player = preparation.operator == null ? ProjectorServer.playerOf(entry.getKey())
+                : preparation.operator;
             if (!ProjectorServer.present(player, preparation.dimension)) {
                 iterator.remove();
                 continue;
             }
-            if (++preparation.ticks % HEARTBEAT_TICKS == 0)
+            if (++preparation.ticks % HEARTBEAT_TICKS == 0 && preparation.operator == null)
                 HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "preparing"));
             long share = budget.share();
             if (share <= 0) continue;
             try {
-                preparation.advance(player, share);
+                String error = preparation.operator == null ? null
+                    : ProjectorOrders.buildAccess(preparation.projector, player);
+                if (error == null) preparation.advance(player, share);
+                else preparation.end(player, error);
             } catch (RuntimeException e) {
                 ScienceNotLeisure.LOG.warn("Projector preparation for {} failed", player.getCommandSenderName(), e);
                 preparation.end(player, "error");
@@ -207,7 +230,8 @@ public class ProjectorPreparation {
 
     private void end(EntityPlayerMP player, String reason, Object... args) {
         ended = true;
-        ProjectorServer.refuse(player, reason, args);
+        if (kind == Kind.ORDERED_BUILD) ProjectorOrders.preparationEnded(this, false, reason, args);
+        if (operator == null) ProjectorServer.refuse(player, reason, args);
     }
 
     private void advance(EntityPlayerMP player, long nanos) {
@@ -374,9 +398,14 @@ public class ProjectorPreparation {
             if (placeable) count(stack);
             return;
         }
-        byte state = site.inspect(world, cell, kind.builds());
+        byte state = site.inspect(world, cell, kind.builds() && operator == null);
         if (state == ProjectorSite.UNLOADED) {
             unloaded++;
+            return;
+        }
+        if (operator != null && (state == ProjectorSite.WRONG || state == ProjectorSite.MISSING
+            && world.getBlock(site.x(cell), site.y(cell), site.z(cell)) != Blocks.air)) {
+            obstructed = true;
             return;
         }
         if (!placeable) {
@@ -440,6 +469,14 @@ public class ProjectorPreparation {
     }
 
     private void scanned(EntityPlayerMP player) {
+        if (obstructed) {
+            end(player, "station_obstructed");
+            return;
+        }
+        if (kind == Kind.ORDERED_BUILD && unloaded > 0) {
+            end(player, "order_unloaded", unloaded);
+            return;
+        }
         switch (kind) {
             case DISMANTLE -> {
                 if (unsafeFluid) {
@@ -500,7 +537,11 @@ public class ProjectorPreparation {
             }
             if (cursor < requirements.size() && System.nanoTime() >= deadline) return;
         }
-        tell(player);
+        if (operator != null && !missing.isEmpty()) {
+            end(player, "station_short");
+            return;
+        }
+        if (operator == null) tell(player);
         // An ordered build must not order again if the network cannot craft a material.
         if (!missing.isEmpty() && kind == Kind.BUILD) {
             order = new ProjectorOrders.Request(location, projector, plan, requirements, true);
@@ -519,13 +560,13 @@ public class ProjectorPreparation {
         if (admitted == 0) {
             ended = true;
             if (clears.isEmpty() && turns.isEmpty()) {
-                if (unloaded > 0) ProjectorServer.refuse(player, "placed.unloaded", unloaded);
-                else ProjectorServer.refuse(player, missing.isEmpty() ? "nothing" : "no_materials");
+                if (unloaded > 0) end(player, "placed.unloaded", unloaded);
+                else end(player, missing.isEmpty() ? "nothing" : "no_materials");
             } else new ProjectorBuilder(player, this, null).begin(player);
             return;
         }
-        arrange(
-            () -> ProjectorArrangement.ofBuild(site, candidates, area, available, palette, plan.buildStyle, viewpoint));
+        StructureAnimationStyle style = operator == null ? plan.buildStyle : StructureAnimationStyle.NONE;
+        arrange(() -> ProjectorArrangement.ofBuild(site, candidates, area, available, palette, style, viewpoint));
     }
 
     public int lacking() {

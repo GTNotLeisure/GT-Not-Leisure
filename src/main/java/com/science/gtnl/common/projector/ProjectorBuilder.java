@@ -51,8 +51,9 @@ public class ProjectorBuilder extends ProjectorSession {
     private final ProjectorLedger.Site ledgerSite;
     private final ProjectorPlacer placer;
     private final Curtain curtain;
-    private final boolean coversAll;
+    private final boolean coversAll, ordered;
     private final int lacking;
+    private String deniedReason = "denied";
     private int reportedBuilt = -1, reportedSent = -1, recorded;
 
     private static class Curtain {
@@ -128,6 +129,7 @@ public class ProjectorBuilder extends ProjectorSession {
         super(player, preparation.projector, arrangement == null ? null : arrangement.box, showOf(arrangement));
         site = preparation.site;
         coversAll = preparation.coversAll();
+        ordered = preparation.kind == ProjectorPreparation.Kind.ORDERED_BUILD;
         lacking = preparation.lacking();
         outcomes[UNLOADED] = preparation.unloaded();
         cells = arrangement == null ? new Cell[0] : arrangement.cells;
@@ -135,8 +137,9 @@ public class ProjectorBuilder extends ProjectorSession {
         clears = preparation.clears.toIntArray();
         turns = preparation.turns.toIntArray();
         ledgerSite = ProjectorLedger.Site.of(owner, preparation.plan);
-        record = cells.length == 0 ? new ProjectorLedger.Build() : ProjectorLedger.begin(ledgerSite);
-        record.ensureCapacity(cells.length);
+        long task = player instanceof StationOperator ? ProjectorServer.taskId(projector) : 0;
+        record = cells.length == 0 ? new ProjectorLedger.Build() : ProjectorLedger.begin(ledgerSite, task, cells.length);
+        record.ensureCapacity(record.size() + cells.length);
         changed.ensureCapacity(cells.length + clears.length);
         placer = new ProjectorPlacer(this, arrangement);
         curtain = show == null ? null : new Curtain(dimension, box, arrangement.positions);
@@ -239,8 +242,15 @@ public class ProjectorBuilder extends ProjectorSession {
                 curtain.open((curtain.chunks.size() + RELEASE_TICKS - 1) / RELEASE_TICKS);
             }
         }
-        reportBuilt(player);
+        if (!(player instanceof StationOperator)) reportBuilt(player);
         if (!placedAll()) {
+            if (ordered && nanos > 0) {
+                String error = ProjectorOrders.buildAccess(projector, player);
+                if (error != null) {
+                    deniedReason = error;
+                    return End.DENIED;
+                }
+            }
             placer.place(player, nanos);
             if (denied >= DENIED_LIMIT) return End.DENIED;
             if (!hiding && placedAll()) ProjectorLight.settle(dimension, box);
@@ -291,8 +301,9 @@ public class ProjectorBuilder extends ProjectorSession {
             && turnsDenied == 0
             && !failed
             && cells.length == outcomes[PLACED] + outcomes[EXISTING];
+        if (ordered) ProjectorOrders.buildEnded(this, end, complete, deniedReason);
         if (complete) ProjectorFormation.watch(owner, dimension, site);
-        if (player == null) return;
+        if (player == null || player instanceof StationOperator) return;
         if (complete && outcomes[PLACED] > 0) ScienceNotLeisure.network
             .sendTo(new ProjectorTaskPacket(ProjectorTaskPacket.BUILT, ProjectorServer.taskId(projector)), player);
         IChatComponent summary = result(complete);
@@ -305,7 +316,7 @@ public class ProjectorBuilder extends ProjectorSession {
                     ? new ChatComponentTranslation(ProjectorServer.LANG + "cleared", cleared, 0)
                     : summary);
             case CANCELLED -> ProjectorServer.refuse(player, "cancelled", outcomes[PLACED]);
-            case DENIED -> ProjectorServer.refuse(player, "denied");
+            case DENIED -> ProjectorServer.refuse(player, deniedReason);
             case ERROR -> ProjectorServer.refuse(player, "error");
             case LEFT -> ProjectorServer.refuse(player, "left");
         }

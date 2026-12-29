@@ -1,10 +1,23 @@
 package com.science.gtnl.common.block.blocks.tile;
 
 import java.util.EnumSet;
+import java.util.concurrent.ThreadLocalRandom;
 
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.cleanroommc.modularui.api.IGuiHolder;
+import com.cleanroommc.modularui.factory.PosGuiData;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.ModularScreen;
+import com.cleanroommc.modularui.screen.UISettings;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.client.projector.ProjectorStationGui;
 import com.science.gtnl.common.block.blocks.BlockProjectorStation;
+import com.science.gtnl.common.gui.ScreenThemes;
+import com.science.gtnl.common.gui.modularui.ProjectorStationSync;
 import com.science.gtnl.loader.BlockLoader;
 import com.science.gtnl.utils.enums.GTNLItemList;
 
@@ -22,9 +35,11 @@ import appeng.me.helpers.AENetworkProxy;
 import appeng.tile.TileEvent;
 import appeng.tile.events.TileEventType;
 import appeng.tile.grid.AENetworkTile;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
 
-public class TileEntityProjectorStation extends AENetworkTile {
+public class TileEntityProjectorStation extends AENetworkTile implements IGuiHolder<PosGuiData> {
 
     public enum State {
         OFFLINE,
@@ -36,6 +51,53 @@ public class TileEntityProjectorStation extends AENetworkTile {
 
     private static final State[] STATES = State.values();
     private volatile State state = State.OFFLINE;
+
+    private long stationId = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+
+    public long stationId() {
+        return stationId;
+    }
+
+    @TileEvent(TileEventType.WORLD_NBT_READ)
+    public void readStationId(NBTTagCompound tag) {
+        if (tag.hasKey("StationId")) stationId = tag.getLong("StationId");
+    }
+
+    @TileEvent(TileEventType.WORLD_NBT_WRITE)
+    public void writeStationId(NBTTagCompound tag) {
+        tag.setLong("StationId", stationId);
+    }
+
+    public boolean canUse(EntityPlayer player) {
+        if (isInvalid() || !player.isEntityAlive()
+            || player.worldObj != worldObj
+            || !worldObj.blockExists(xCoord, yCoord, zCoord)
+            || worldObj.getBlock(xCoord, yCoord, zCoord) != BlockLoader.projectorStation
+            || worldObj.getTileEntity(xCoord, yCoord, zCoord) != this) return false;
+        ForgeDirection port = BlockProjectorStation.socket(getBlockMetadata());
+        int x = xCoord - port.offsetX, z = zCoord - port.offsetZ;
+        return port != ForgeDirection.UNKNOWN && player.getDistanceSq(x + 0.5, yCoord + 1.5, z + 0.5) <= 64
+            && worldObj.checkChunksExist(x - 1, yCoord, z - 1, x + 1, yCoord + 2, z + 1);
+    }
+
+    @Override
+    public ModularPanel buildUI(PosGuiData data, PanelSyncManager syncManager, UISettings settings) {
+        settings.canInteractWith(player -> player == data.getPlayer() && canUse(player));
+        ProjectorStationSync sync = new ProjectorStationSync(this);
+        syncManager.syncValue("stationSnapshot", 0, sync);
+        return syncManager.isClient() ? createPanel(sync) : new ModularPanel("projector_station").size(480, 303);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private ModularPanel createPanel(ProjectorStationSync sync) {
+        return new ProjectorStationGui(sync::snapshot, sync::cancel, sync::delegate);
+    }
+
+    @Override
+    @SideOnly(Side.CLIENT)
+    public ModularScreen createScreen(PosGuiData data, ModularPanel panel) {
+        return new ModularScreen(ScienceNotLeisure.MODID, panel).useTheme(ScreenThemes.projector());
+    }
 
     @Override
     public AENetworkProxy createProxy() {

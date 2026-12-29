@@ -279,7 +279,8 @@ public class ProjectorPlacer {
         if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), stack))
             return BLOCKED;
         if (world.getBlock(x, y, z) != Blocks.air
-            && (!site.canClear(world, cell.cell()) || ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))))
+            && (player instanceof StationOperator || !site.canClear(world, cell.cell())
+                || ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))))
             return OCCUPIED;
         Replacement replacement = state == ProjectorSite.WRONG ? new Replacement() : null;
         // Multi-block events expose their list to other mods, so only a single block uses the shared one.
@@ -299,6 +300,13 @@ public class ProjectorPlacer {
                 return OBSTRUCTED;
             boolean placed = fluid ? setFluid(block, meta, cell) : setBlock(item, stack, meta, cell);
             if (!placed || world.getBlock(x, y, z) != block) return FAILED;
+            // A custom ItemBlock can also write to neighboring cells outside the authorized plan.
+            if (player instanceof StationOperator) {
+                if (snapshots.isEmpty()) return REFUSED;
+                for (BlockSnapshot snapshot : snapshots)
+                    if (snapshot.x != x || snapshot.y != y || snapshot.z != z || snapshot.getReplacedBlock() != Blocks.air)
+                        return REFUSED;
+            }
             if (snapshots.size() > 1) snapshots = new ArrayList<>(snapshots);
             TileEntity placedTile = world.getTileEntity(x, y, z);
             int machine = site.structure.machines[site.local(cell.cell())];

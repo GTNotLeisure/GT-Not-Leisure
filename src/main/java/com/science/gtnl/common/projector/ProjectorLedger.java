@@ -77,6 +77,7 @@ public class ProjectorLedger extends WorldSavedData {
         private final IntArrayList codes = new IntArrayList();
         private final List<Kind> kinds = new ArrayList<>();
         private final Object2IntOpenHashMap<Kind> codeOf = new Object2IntOpenHashMap<>();
+        private long stationTask;
         private byte[] packed;
         private CompletableFuture<byte[]> packing;
         public long time = System.currentTimeMillis();
@@ -211,6 +212,7 @@ public class ProjectorLedger extends WorldSavedData {
             }
             NBTTagCompound tag = new NBTTagCompound();
             tag.setLong("Time", time);
+            if (stationTask != 0) tag.setLong("StationTask", stationTask);
             tag.setByteArray("Cells", packed);
             tag.setIntArray("Kinds", palette);
             return tag;
@@ -258,6 +260,7 @@ public class ProjectorLedger extends WorldSavedData {
         public static Build read(NBTTagCompound tag) {
             Build build = new Build();
             build.time = tag.getLong("Time");
+            build.stationTask = tag.getLong("StationTask");
             int[] palette = tag.getIntArray("Kinds");
             // Resolve registry entries once per kind, keeping the on-disk order even after sorting the cells.
             int[] codes = new int[palette.length / 5];
@@ -308,9 +311,20 @@ public class ProjectorLedger extends WorldSavedData {
 
     // A running build writes straight in, so its blocks can be undone even if the server stops before it ends.
     public static Build begin(Site site) {
+        return begin(site, 0, 0);
+    }
+
+    static Build begin(Site site, long stationTask, int incoming) {
         ProjectorLedger ledger = get();
+        if (ledger == null) return new Build();
+        // Resurveying a paused station must not split one undo into multiple unrelated builds.
+        if (stationTask != 0) {
+            Build last = ledger.last(site);
+            if (last != null && last.stationTask == stationTask && last.size() + incoming <= ProjectorBatches.limit())
+                return last;
+        }
         Build build = new Build();
-        if (ledger == null) return build;
+        build.stationTask = stationTask;
         List<Build> list = ledger.builds.remove(site);
         if (list == null) list = new ArrayList<>();
         list.add(build);

@@ -40,6 +40,7 @@ public abstract class ProjectorSession {
     public int ticks;
     private final Set<UUID> arriving = new HashSet<>();
 
+    private final StationOperator operator;
     private long publishNanos;
 
     // Reserve the observed cost of settling this batch without carrying unpublished changes across ticks.
@@ -55,6 +56,7 @@ public abstract class ProjectorSession {
     }
 
     protected ProjectorSession(EntityPlayerMP player, ItemStack projector, Box box, Show show) {
+        operator = player instanceof StationOperator station ? station : null;
         id = ++nextId;
         dimension = player.dimension;
         owner = player.getUniqueID();
@@ -77,6 +79,10 @@ public abstract class ProjectorSession {
         RUNNING.put(owner, this);
     }
 
+    private EntityPlayerMP actor() {
+        return operator == null ? ProjectorServer.playerOf(owner) : operator;
+    }
+
     public static ProjectorSession of(UUID id) {
         return RUNNING.get(id);
     }
@@ -97,7 +103,7 @@ public abstract class ProjectorSession {
             .iterator();
         while (iterator.hasNext()) {
             ProjectorSession session = iterator.next();
-            EntityPlayerMP player = ProjectorServer.playerOf(session.owner);
+            EntityPlayerMP player = session.actor();
             End end = End.LEFT;
             if (ProjectorServer.present(player, session.dimension)) {
                 long share = budget.share();
@@ -142,14 +148,15 @@ public abstract class ProjectorSession {
 
     // Must run before the player's data is saved, so what the job still holds stays with them.
     public static void left(EntityPlayerMP player) {
-        end(player, End.LEFT);
+        ProjectorSession session = of(player.getUniqueID());
+        if (session != null && session.operator == null) end(player, End.LEFT);
         forgetViewer(player.getUniqueID());
     }
 
     private static boolean end(EntityPlayerMP player, End end) {
         ProjectorSession session = RUNNING.remove(player.getUniqueID());
         if (session == null) return false;
-        session.close(player, end);
+        session.close(session.operator == null ? player : session.operator, end);
         return true;
     }
 
@@ -161,8 +168,7 @@ public abstract class ProjectorSession {
     }
 
     public static void clear() {
-        for (ProjectorSession session : RUNNING.values())
-            session.close(ProjectorServer.playerOf(session.owner), End.LEFT);
+        for (ProjectorSession session : RUNNING.values()) session.close(session.actor(), End.LEFT);
         RUNNING.clear();
     }
 

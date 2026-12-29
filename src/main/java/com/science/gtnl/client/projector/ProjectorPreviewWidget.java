@@ -221,8 +221,12 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         return this;
     }
 
+    protected boolean rememberCamera() {
+        return true;
+    }
+
     public void release() {
-        if (!chunks && structure != null && !structure.isEmpty()) {
+        if (rememberCamera() && !chunks && structure != null && !structure.isEmpty()) {
             previousCamera = new Camera(
                 structure.settings.machine(),
                 facing,
@@ -366,6 +370,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private void initialCamera() {
         resetCamera();
+        if (!rememberCamera()) return;
         Camera camera = previousCamera;
         previousCamera = null;
         if (camera == null || chunks

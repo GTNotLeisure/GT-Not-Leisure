@@ -198,7 +198,10 @@ public class ProjectorServer {
 
     @SubscribeEvent
     public static void loggedIn(PlayerLoggedInEvent event) {
-        if (event.player instanceof EntityPlayerMP player) TASKS.put(player.getUniqueID(), null);
+        if (event.player instanceof EntityPlayerMP player) {
+            TASKS.put(player.getUniqueID(), null);
+            ProjectorOrders.playerJoined(player.getUniqueID());
+        }
     }
 
     public static void watchTask(UUID id) {
@@ -211,13 +214,15 @@ public class ProjectorServer {
                 .getLong(TASK_TAG);
     }
 
+    static void setTaskId(ItemStack tool, long id) {
+        tool.getTagCompound().setLong(TASK_TAG, id);
+    }
+
     public static void startTask(EntityPlayerMP player, ItemStack projector, ItemStack snapshot) {
         long id = ThreadLocalRandom.current()
             .nextLong(1, Long.MAX_VALUE);
-        projector.getTagCompound()
-            .setLong(TASK_TAG, id);
-        snapshot.getTagCompound()
-            .setLong(TASK_TAG, id);
+        setTaskId(projector, id);
+        setTaskId(snapshot, id);
         WirelessCardInventory.sync(player, projector);
         watchTask(player.getUniqueID());
     }
@@ -263,7 +268,7 @@ public class ProjectorServer {
         if (!(event.player instanceof EntityPlayerMP player)) return;
         TASKS.remove(player.getUniqueID());
         ProjectorQuote.cancel(player.getUniqueID());
-        ProjectorPreparation.cancel(player.getUniqueID());
+        ProjectorPreparation.left(player.getUniqueID());
         ProjectorSession.left(player);
         writePlans(player);
     }

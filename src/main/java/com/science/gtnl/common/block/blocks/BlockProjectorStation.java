@@ -6,6 +6,7 @@ import java.util.Random;
 import net.minecraft.block.Block;
 import net.minecraft.client.particle.EffectRenderer;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -13,6 +14,7 @@ import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.cleanroommc.modularui.factory.TileEntityGuiFactory;
 import com.github.bsideup.jabel.Desugar;
 import com.science.gtnl.common.block.blocks.item.ItemBlockProjectorStation;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
@@ -132,6 +134,26 @@ public class BlockProjectorStation extends Block implements ILaputaImmobile {
     }
 
     @Override
+    public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX,
+        float hitY, float hitZ) {
+        if (world.isRemote) return true;
+        if (!(player instanceof EntityPlayerMP) || !world.checkChunksExist(x - 2, y, z - 2, x + 2, y, z + 2))
+            return false;
+        TileEntityProjectorStation tile = host(world, x, y, z);
+        if (tile == null || !tile.canUse(player) || !isComplete(tile)) return false;
+        TileEntityGuiFactory.INSTANCE.open(player, tile);
+        return true;
+    }
+
+    public boolean isComplete(TileEntityProjectorStation tile) {
+        ForgeDirection port = socket(tile.getBlockMetadata());
+        World world = tile.getWorldObj();
+        int x = tile.xCoord - port.offsetX, y = tile.yCoord, z = tile.zCoord - port.offsetZ;
+        return port != ForgeDirection.UNKNOWN && world.checkChunksExist(x - 1, y, z - 1, x + 1, y + 2, z + 1)
+            && complete(world, x, y, z, port);
+    }
+
+    @Override
     public void onBlockAdded(World world, int x, int y, int z) {
         if (world.isRemote || world.restoringBlockSnapshots) return;
         // Single-block placement tools can bypass ItemBlock.placeBlockAt.
@@ -148,8 +170,7 @@ public class BlockProjectorStation extends Block implements ILaputaImmobile {
     public boolean verifyStructure(World world, int x, int y, int z, ForgeDirection port) {
         if (!world.checkChunksExist(x - 1, y, z - 1, x + 1, y + 2, z + 1)) return false;
         if (complete(world, x, y, z, port)) return true;
-        if (world.getBlock(x, y, z) == this && world.getBlockMetadata(x, y, z) == SPINE)
-            world.setBlockToAir(x, y, z);
+        if (world.getBlock(x, y, z) == this && world.getBlockMetadata(x, y, z) == SPINE) world.setBlockToAir(x, y, z);
         else clearParts(world, x, y, z);
         return false;
     }
@@ -180,11 +201,7 @@ public class BlockProjectorStation extends Block implements ILaputaImmobile {
     public ArrayList<ItemStack> getDrops(World world, int x, int y, int z, int meta, int fortune) {
         ArrayList<ItemStack> drops = new ArrayList<>(1);
         TileEntityProjectorStation tile = host(world, x, y, z);
-        if (tile == null || tile.isInvalid()) return drops;
-        ForgeDirection port = socket(tile.getBlockMetadata());
-        int cx = tile.xCoord - port.offsetX, cz = tile.zCoord - port.offsetZ;
-        if (port != ForgeDirection.UNKNOWN && complete(world, cx, tile.yCoord, cz, port))
-            drops.add(new ItemStack(this));
+        if (tile != null && !tile.isInvalid() && isComplete(tile)) drops.add(new ItemStack(this));
         return drops;
     }
 

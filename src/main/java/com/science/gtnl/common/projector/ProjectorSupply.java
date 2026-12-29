@@ -184,7 +184,7 @@ public class ProjectorSupply {
             network.taken(taken, Math.max(1, request));
             if (taken > 0) return taken;
         }
-        return takeCarried(stack, wanted, stock.carried);
+        return player instanceof StationOperator ? 0 : takeCarried(stack, wanted, stock.carried);
     }
 
     public long stored(ItemStack stack, int wanted) {
@@ -199,6 +199,7 @@ public class ProjectorSupply {
     }
 
     public int carried(ItemStack stack, int wanted) {
+        if (player instanceof StationOperator) return 0;
         Count carried = stock(stack).carried;
         if (!carried.answers(wanted)) {
             open();
