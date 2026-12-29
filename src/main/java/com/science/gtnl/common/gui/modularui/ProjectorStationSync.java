@@ -23,14 +23,15 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
 
-    private static final int FULL = 0, PATCH = 1, CANCEL = 2, DELEGATE = 3, DELEGATE_SU = 4, MANAGE = 5, WATCH = 6;
+    private static final int FULL = 0, PATCH = 1, CANCEL = 2, DELEGATE = 3, DELEGATE_SU = 4, MANAGE = 5, WATCH = 6,
+        RESYNC = 7;
     private static final long READ_LIMIT = 8L * 1024 * 1024;
 
     private final TileEntityProjectorStation station;
     private NBTTagCompound snapshot = new NBTTagCompound();
     private long nextSync;
-    private int location, watchId;
-    private boolean watching;
+    private int location, watchId, revision;
+    private boolean watching, awaitingFull;
 
     public ProjectorStationSync(int location) {
         this(null);
@@ -80,17 +81,30 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
     }
 
     private void send(int id, NBTTagCompound data) {
-        // MUI frames the payload with a VarInt, avoiding the vanilla NBT packet's signed short length.
-        syncToClient(id, buffer -> buffer.writeBytes(CompressedStreamTools.compress(data)));
+        int next = ++revision;
+        syncToClient(id, buffer -> {
+            buffer.writeInt(watchId);
+            buffer.writeInt(next);
+            buffer.writeBytes(CompressedStreamTools.compress(data));
+        });
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public void readOnClient(int id, PacketBuffer buffer) throws IOException {
+        int window = buffer.readInt();
+        int incoming = buffer.readInt();
+        if (window != watchId || station == null && !watching || incoming <= revision) return;
+        // A delta is valid only against the exact snapshot it was computed from.
+        if (id == PATCH && awaitingFull) return;
+        if (id == PATCH && incoming != revision + 1) {
+            awaitingFull = true;
+            syncToServer(RESYNC, request -> request.writeInt(watchId));
+            return;
+        }
         byte[] bytes = new byte[buffer.readableBytes()];
         buffer.readBytes(bytes);
         NBTTagCompound next = CompressedStreamTools.func_152457_a(bytes, new NBTSizeTracker(READ_LIMIT));
-        if (station == null && (!watching || (id == FULL ? next : snapshot).getInteger("Watch") != watchId)) return;
         if (id == PATCH) {
             // The GUI treats snapshots as read-only, so unchanged lists can be shared across revisions.
             for (String key : snapshot.func_150296_c()) {
@@ -98,6 +112,8 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
             }
         }
         snapshot = next;
+        revision = incoming;
+        awaitingFull = false;
     }
 
     @SideOnly(Side.CLIENT)
@@ -115,8 +131,10 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
         if (watching == active) return;
         watching = active;
         if (active) watchId++;
+        revision = 0;
+        awaitingFull = false;
         snapshot = new NBTTagCompound();
-        syncToServer(WATCH, buffer -> buffer.writeInt(active ? watchId : 0));
+        syncToServer(WATCH, buffer -> buffer.writeInt(active ? watchId : -watchId));
     }
 
     @SideOnly(Side.CLIENT)
@@ -147,12 +165,19 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
     public void readOnServer(int id, PacketBuffer buffer) {
         PanelSyncManager manager = getSyncManager();
         if (!(manager.getPlayer() instanceof EntityPlayerMP viewer) || viewer.openContainer != manager.getContainer()) return;
+        if (id == RESYNC) {
+            if (buffer.readableBytes() == Integer.BYTES && buffer.readInt() == watchId) snapshot = new NBTTagCompound();
+            return;
+        }
         if (station == null) {
             if (id == WATCH && buffer.readableBytes() == Integer.BYTES) {
                 int requested = buffer.readInt();
-                if (requested == watchId) return;
-                watchId = requested;
-                watching = requested != 0;
+                int window = Math.abs(requested);
+                // A close belongs to one subscription and may arrive before its matching open.
+                if (window < watchId || window == watchId && (!watching || requested > 0)) return;
+                watchId = window;
+                watching = requested > 0;
+                revision = 0;
                 snapshot = new NBTTagCompound();
                 nextSync = 0;
             }
