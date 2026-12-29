@@ -1828,6 +1828,7 @@ gtnl.machine.large_crop_breeder.name=Большой селектор расте�
 gtnl.machine.large_crop_breeder.recipe_type=Селектор растений
 gtnl.crop_breeder.run=Работа
 gtnl.crop_breeder.archive=Архив
+gtnl.crop_breeder.recover_seed=ПКМ с пустым курсором — вернуть одно семя из старого сохранения. Запись останется в архиве.
 gtnl.crop_breeder.reachable=Доступные для выведения
 gtnl.crop_breeder.route=Маршрут
 gtnl.crop_breeder.mode_breeding=Режим выведения

@@ -1828,6 +1828,7 @@ gtnl.machine.large_crop_breeder.name=大型作物杂交机
 gtnl.machine.large_crop_breeder.recipe_type=作物杂交机
 gtnl.crop_breeder.run=运行
 gtnl.crop_breeder.archive=档案
+gtnl.crop_breeder.recover_seed=鼠标未持物品时右键取回一颗旧版入档种子（仅一次，保留档案）
 gtnl.crop_breeder.reachable=可育
 gtnl.crop_breeder.route=路线
 gtnl.crop_breeder.mode_breeding=杂交模式

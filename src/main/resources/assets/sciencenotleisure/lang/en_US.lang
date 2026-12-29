@@ -1828,6 +1828,7 @@ gtnl.machine.large_crop_breeder.name=Large Crop Breeder
 gtnl.machine.large_crop_breeder.recipe_type=Crop Breeder
 gtnl.crop_breeder.run=Run
 gtnl.crop_breeder.archive=Archive
+gtnl.crop_breeder.recover_seed=Right-click with an empty cursor to reclaim one seed from an old save. The archive is kept.
 gtnl.crop_breeder.reachable=Breedable
 gtnl.crop_breeder.route=Route
 gtnl.crop_breeder.mode_breeding=Breeding mode
