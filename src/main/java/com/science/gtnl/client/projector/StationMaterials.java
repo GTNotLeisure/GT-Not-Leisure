@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
@@ -15,7 +17,6 @@ import net.minecraftforge.common.util.Constants;
 
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
-import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.utils.Alignment;
@@ -30,6 +31,7 @@ import com.gtnllib.gui.theme.ae2.AE2PanelPainter;
 import com.gtnllib.gui.widget.GTNLListWidget;
 import com.gtnllib.gui.widget.HandleScrollData;
 import com.gtnllib.gui.widget.ListRow;
+import com.science.gtnl.client.projector.StationPages.Tab;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 
 import cpw.mods.fml.relauncher.Side;
@@ -39,16 +41,81 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 @SideOnly(Side.CLIENT)
 public class StationMaterials {
 
-    private static final int WIDTH = 428, PAD = 8, TOP = 40, ITEM_HEIGHT = 18, TASK_HEIGHT = 30;
-    private static final int LIST = WIDTH - PAD * 2, WELL = LIST - AE2Theme.SMALL_SCROLLER_WIDTH - 4;
-    private static final int END = WELL - 4, COLUMN = 80, COUNT = END - COLUMN * 2, OWNER = COUNT - 102;
+    private static final int WIDTH = StationPages.REPORT_WIDTH, TOP = 36, ITEM_HEIGHT = 18, TASK_HEIGHT = 30;
+    private static final int LIST = WIDTH, WELL = LIST - AE2Theme.SMALL_SCROLLER_WIDTH - 4;
+    private static final int END = WELL - 4, COLUMN = 64, COUNT = END - COLUMN * 2, OWNER = COUNT - 81;
     private static final String LANG = "materials.";
 
-    private StationMaterials() {}
+    private final long[] tasks;
+    private final Int2ObjectLinkedOpenHashMap<Material> index = new Int2ObjectLinkedOpenHashMap<>();
+    private List<NBTTagCompound> orders;
+    private ListWidget<IWidget, ?> current;
+    private StationView seen;
+    private int selected, usageScroll;
+    private boolean partial;
 
-    public static void open(StationWindows windows, List<NBTTagCompound> orders) {
-        Int2ObjectLinkedOpenHashMap<Material> index = new Int2ObjectLinkedOpenHashMap<>();
-        boolean partial = false;
+    private StationMaterials(List<NBTTagCompound> orders) {
+        tasks = orders.stream().mapToLong(row -> row.getLong("Task")).toArray();
+        collect(orders);
+    }
+
+    public static void open(StationWindow window, List<NBTTagCompound> orders) {
+        open(window, orders, null);
+    }
+
+    static void open(StationWindow window, List<NBTTagCompound> orders, Supplier<StationView> source) {
+        StationMaterials report = new StationMaterials(orders);
+        window.open(report.height(), pages -> {
+            report.layout(pages);
+            if (source != null) pages.onRefresh(() -> report.refresh(pages, source.get()));
+        });
+    }
+
+    // Keep the original selection even if the main window switches tabs or changes its filter.
+    private void refresh(StationPages pages, StationView view) {
+        if (seen == view) return;
+        seen = view;
+        List<NBTTagCompound> next = new ArrayList<>(tasks.length);
+        for (long task : tasks) {
+            NBTTagCompound row = view.order(task);
+            if (row != null) next.add(row);
+        }
+        if (sameMaterials(next)) return;
+        boolean usage = pages.current() == Tab.USAGE;
+        if (current != null) {
+            int scroll = current.getScrollData().getScroll();
+            if (usage) usageScroll = scroll;
+            else pages.rememberScroll(scroll);
+        }
+        collect(next);
+        pages.resizeReport(height());
+        layout(pages);
+        if (usage && index.containsKey(selected)) usage(pages, index.get(selected));
+    }
+
+    private boolean sameMaterials(List<NBTTagCompound> next) {
+        if (next.size() != orders.size()) return false;
+        for (int i = 0; i < next.size(); i++) {
+            NBTTagCompound old = orders.get(i), row = next.get(i);
+            if (old.getLong("Task") != row.getLong("Task")
+                || old.getBoolean("ItemsTruncated") != row.getBoolean("ItemsTruncated")
+                || !Objects.equals(old.getTag("Items"), row.getTag("Items"))) return false;
+        }
+        return true;
+    }
+
+    private int rows() {
+        return Math.max(1, Math.min(7, index.size()));
+    }
+
+    private int height() {
+        return TOP + Math.max(rows() * ITEM_HEIGHT, Math.min(4, orders.size()) * TASK_HEIGHT) + (partial ? 30 : 17);
+    }
+
+    private void collect(List<NBTTagCompound> orders) {
+        this.orders = orders;
+        index.clear();
+        partial = false;
         for (NBTTagCompound order : orders) {
             partial |= order.getBoolean("ItemsTruncated");
             NBTTagList items = order.getTagList("Items", Constants.NBT.TAG_COMPOUND);
@@ -64,22 +131,24 @@ public class StationMaterials {
                     .add(order, item.getInteger("Count"), item.getInteger("Held"));
             }
         }
+    }
+
+    private void layout(StationPages pages) {
         List<Material> materials = new ArrayList<>(index.values());
-        materials.sort(
-            Comparator.comparingLong((Material m) -> m.count)
-                .reversed());
-        boolean incomplete = partial;
-        int rows = Math.max(2, Math.min(10, materials.size()));
-        windows.open(WIDTH, height(rows, ITEM_HEIGHT, incomplete), panel -> {
+        materials.sort(Comparator.comparingLong((Material m) -> m.count).reversed());
+        int rows = rows();
+        pages.open(Tab.MATERIALS, panel -> {
             if (orders.size() == 1) {
                 NBTTagCompound order = orders.get(0);
                 panel.child(
-                    StationView.machine(order, 164)
-                        .pos(PAD, 6));
-                panel.child(text(tr(LANG + "single", StationView.number(order)), 176, 9, WIDTH - 202, true));
-            } else panel.child(text(tr(LANG + "all", orders.size()), PAD, 9, WIDTH - 36, false));
-            ListWidget<IWidget, ?> list = table(panel, rows, ITEM_HEIGHT);
+                    StationView.machine(order, 128)
+                        .pos(0, 6));
+                panel.child(text(tr(LANG + "single", StationView.number(order)), 134, 9, WIDTH - 156, true));
+            } else panel.child(text(tr(LANG + "all", orders.size()), 0, 9, WIDTH - 36, false));
+            ListWidget<IWidget, ?> list = table(panel, rows, ITEM_HEIGHT, pages.scroll());
+            current = list;
             long count = 0, held = 0;
+            String hint = tr(LANG + "hint");
             for (Material material : materials) {
                 count += material.count;
                 held += material.held;
@@ -87,26 +156,30 @@ public class StationMaterials {
                 row.child(
                     StationWidgets.item(material.stack, COUNT - 8)
                         .pos(4, 1));
-                row.onClick(button -> {
+                row.addTooltipLine(hint).onClick(button -> {
                     if (button != 0) return false;
-                    usage(windows, material, incomplete);
+                    pages.rememberScroll(list.getScrollData().getScroll());
+                    selected = Choice.idOf(material.stack);
+                    usageScroll = 0;
+                    usage(pages, material);
                     return true;
                 });
                 list.child(row);
             }
             if (materials.isEmpty()) list.child(new ListRow(() -> tr(LANG + "empty")).size(WELL, ITEM_HEIGHT));
-            String hint = materials.isEmpty() ? "" : tr(LANG + "hint", materials.size());
-            footer(panel, rows, ITEM_HEIGHT, hint, count, held, incomplete);
+            String types = materials.isEmpty() ? "" : tr(LANG + "types", materials.size());
+            footer(panel, rows, ITEM_HEIGHT, types, count, held, partial);
         });
     }
 
-    private static void usage(StationWindows windows, Material material, boolean partial) {
-        int rows = Math.max(2, Math.min(6, material.uses.size()));
-        windows.open(WIDTH, height(rows, TASK_HEIGHT, partial), panel -> {
+    private void usage(StationPages pages, Material material) {
+        int rows = Math.min(4, material.uses.size());
+        pages.open(Tab.USAGE, panel -> {
             panel.child(
                 StationWidgets.item(material.stack, WIDTH - 36)
-                    .pos(PAD, 6));
-            ListWidget<IWidget, ?> list = table(panel, rows, TASK_HEIGHT);
+                    .pos(0, 6));
+            ListWidget<IWidget, ?> list = table(panel, rows, TASK_HEIGHT, usageScroll);
+            current = list;
             for (Usage use : material.uses) {
                 ListRow row = new AmountRow(use.count, use.held, StationView.number(use.order));
                 row.child(
@@ -122,23 +195,19 @@ public class StationMaterials {
         });
     }
 
-    private static int height(int rows, int rowHeight, boolean partial) {
-        return TOP + rows * rowHeight + 24 + (partial ? 13 : 0);
-    }
-
-    private static ListWidget<IWidget, ?> table(ModularPanel panel, int rows, int rowHeight) {
+    private static ListWidget<IWidget, ?> table(ParentWidget<?> panel, int rows, int rowHeight, int scroll) {
         boolean tasks = rowHeight == TASK_HEIGHT;
-        panel.child(text(tr(LANG + (tasks ? "task" : "item")), PAD + 4, 26, OWNER - 8, false));
-        if (tasks) panel.child(text(tr(LANG + "owner"), PAD + OWNER, 26, COUNT - OWNER, false));
-        panel.child(text(tr(LANG + "count"), PAD + COUNT, 26, COLUMN, true));
-        panel.child(text(tr(LANG + "held"), PAD + COUNT + COLUMN, 26, COLUMN, true));
+        panel.child(text(tr(LANG + (tasks ? "task" : "item")), 4, 26, OWNER - 8, false));
+        if (tasks) panel.child(text(tr(LANG + "owner"), OWNER, 26, COUNT - OWNER, false));
+        panel.child(text(tr(LANG + "count"), COUNT, 26, COLUMN, true));
+        panel.child(text(tr(LANG + "held"), COUNT + COLUMN, 26, COLUMN, true));
         int height = rows * rowHeight;
-        ListWidget<IWidget, ?> list = new GTNLListWidget<>().scrollDirection(new HandleScrollData(true).rows(rowHeight))
+        ListWidget<IWidget, ?> list = new GTNLListWidget<>(scroll).scrollDirection(new HandleScrollData(true).rows(rowHeight))
             .crossAxisAlignment(Alignment.CrossAxis.START)
             .pos(0, 1)
             .size(LIST, height);
         panel.child(
-            new ParentWidget<>().pos(PAD, TOP)
+            new ParentWidget<>().pos(0, TOP)
                 .size(LIST, height + 2)
                 .background(AE2PanelPainter.well(panel, WELL))
                 .disableHoverThemeBackground(true)
@@ -146,13 +215,13 @@ public class StationMaterials {
         return list;
     }
 
-    private static void footer(ModularPanel panel, int rows, int rowHeight, String hint, long count, long held,
+    private static void footer(ParentWidget<?> panel, int rows, int rowHeight, String hint, long count, long held,
         boolean partial) {
-        int top = TOP + rows * rowHeight + 7;
-        panel.child(text(hint, PAD, top, COUNT - 4, false));
-        panel.child(text(amount(count), PAD + COUNT, top, COLUMN, true));
-        panel.child(text(amount(held), PAD + COUNT + COLUMN, top, COLUMN, true));
-        if (partial) panel.child(text(tr(LANG + "partial"), PAD, top + 13, LIST, false));
+        int top = TOP + rows * rowHeight + 3;
+        panel.child(text(hint, 0, top, COUNT - 4, false));
+        panel.child(text(amount(count), COUNT, top, COLUMN, true));
+        panel.child(text(amount(held), COUNT + COLUMN, top, COLUMN, true));
+        if (partial) panel.child(text(tr(LANG + "partial"), 0, top + 13, LIST, false));
     }
 
     private static Widget<?> text(String value, int x, int y, int width, boolean right) {

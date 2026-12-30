@@ -52,6 +52,10 @@ public class ProjectorStationProvider implements IWailaDataProvider {
         var station = resolve(accessor);
         if (station == null) return lines;
         State state = station.state();
+        if (state == State.CONFLICT) {
+            lines.add(StatCollector.translateToLocal("gtnl.projector.station.conflict"));
+            return lines;
+        }
         boolean powered = state != State.OFFLINE && state != State.UNPOWERED;
         lines.add(WailaText.getPowerState(state == State.ONLINE, powered, state == State.STARTING));
         if (state == State.ONLINE) {

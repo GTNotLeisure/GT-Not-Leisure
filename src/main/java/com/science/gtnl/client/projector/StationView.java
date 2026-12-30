@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -75,6 +76,18 @@ public class StationView {
         return cpus;
     }
 
+    List<NBTTagCompound> hosts() {
+        return rows("Hosts");
+    }
+
+    int hostPage() {
+        return data.getInteger("HostPage");
+    }
+
+    int hostPages() {
+        return data.getInteger("HostPages");
+    }
+
     public NBTTagCompound assigned(int index) {
         return assigned.get(index);
     }
@@ -89,7 +102,10 @@ public class StationView {
     }
 
     public static Widget<?> player(NBTTagCompound row, int width) {
-        return StationWidgets.player(UUID.fromString(row.getString("Owner")), name(row), width);
+        // Offline servers can assign the local player a different UUID from the client session.
+        UUID id = row.getBoolean("Self") ? Minecraft.getMinecraft().thePlayer.getUniqueID()
+            : UUID.fromString(row.getString("Owner"));
+        return StationWidgets.player(id, name(row), width);
     }
 
     public static Widget<?> machine(NBTTagCompound row, int width) {
@@ -112,7 +128,13 @@ public class StationView {
     public static String duration(long ticks) {
         if (ticks < 0) return "—";
         long seconds = ticks / 20;
-        return String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+        int fraction = (int) (ticks % 20) * 5;
+        String value = Long.toString(seconds);
+        if (fraction != 0) {
+            if (fraction % 10 == 0) value += "." + fraction / 10;
+            else value += (fraction < 10 ? ".0" : ".") + fraction;
+        }
+        return value + " " + tr("log.seconds");
     }
 
     public static String coordinates(NBTTagCompound row) {

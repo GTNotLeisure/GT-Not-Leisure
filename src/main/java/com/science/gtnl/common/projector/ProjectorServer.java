@@ -125,7 +125,10 @@ public class ProjectorServer {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void beginTick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.START) tickStart = System.nanoTime();
+        if (event.phase == TickEvent.Phase.START) {
+            tickStart = System.nanoTime();
+            StationSnapshot.clearProcessors();
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -219,9 +222,12 @@ public class ProjectorServer {
         tool.getTagCompound().setLong(TASK_TAG, id);
     }
 
+    static long newTaskId() {
+        return ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+    }
+
     public static void startTask(EntityPlayerMP player, ItemStack projector, ItemStack snapshot) {
-        long id = ThreadLocalRandom.current()
-            .nextLong(1, Long.MAX_VALUE);
+        long id = newTaskId();
         setTaskId(projector, id);
         setTaskId(snapshot, id);
         WirelessCardInventory.sync(player, projector);
@@ -238,6 +244,7 @@ public class ProjectorServer {
         ItemStack projector = projectorAt(player, location);
         ItemStack running = workingTool(owner);
         if (projector != null && taskId(projector) == task) {
+            if (ProjectorOrders.reclaiming(owner, task)) return;
             if (running != null && taskId(running) == task && ProjectorBuilder.cancel(player)) return;
             if (ProjectorOrders.cancel(player, task, true)) return;
         }
@@ -251,8 +258,9 @@ public class ProjectorServer {
                 UUID id = entry.getKey();
                 ItemStack running = workingTool(id);
                 long task = running == null ? ProjectorOrders.taskId(id) : taskId(running);
-                byte state = running != null ? ProjectorTaskPacket.RUNNING
-                    : task != 0 ? ProjectorTaskPacket.ORDER : ProjectorTaskPacket.IDLE;
+                byte state = task != 0 ? ProjectorTaskPacket.ORDER : ProjectorTaskPacket.IDLE;
+                if (running != null) state = ProjectorOrders.stationBuilding(id, running)
+                    ? ProjectorTaskPacket.STATION : ProjectorTaskPacket.RUNNING;
                 Task previous = entry.getValue();
                 if (previous == null || previous.state() != state || previous.id() != task) {
                     EntityPlayerMP player = playerOf(id);
@@ -307,6 +315,7 @@ public class ProjectorServer {
         ProjectorNeighbours.clear();
         ProjectorFormation.clear();
         ProjectorChunks.clear();
+        StationSnapshot.clearProcessors();
         ProjectorOrders.stopping();
         TASKS.clear();
         ProjectorReading.clear();

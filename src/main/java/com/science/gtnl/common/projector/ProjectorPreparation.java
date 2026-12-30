@@ -87,6 +87,8 @@ public class ProjectorPreparation {
     public final LongArrayList pools = new LongArrayList();
     public final ProjectorLedger.Build record = new ProjectorLedger.Build(), leftover = new ProjectorLedger.Build();
     private ProjectorLedger.Build undone;
+    private List<ProjectorLedger.Build> newer;
+
     private final ProjectorChunks chunks = new ProjectorChunks();
     private final Int2IntLinkedOpenHashMap wanted = new Int2IntLinkedOpenHashMap();
     private final Map<ItemStack, Material> palette = new IdentityHashMap<>();
@@ -143,7 +145,7 @@ public class ProjectorPreparation {
     public static boolean cancel(UUID id) {
         ProjectorPreparation preparation = WAITING.remove(id);
         if (preparation == null) return false;
-        if (preparation.kind == Kind.ORDERED_BUILD)
+        if (preparation.kind == Kind.ORDERED_BUILD || preparation.operator != null)
             ProjectorOrders.preparationEnded(preparation, true, "cancelled", 0);
         return true;
     }
@@ -156,6 +158,14 @@ public class ProjectorPreparation {
     static void delegate(StationOperator operator, ProjectorPlan plan, ItemStack tool) {
         ProjectorPreparation preparation = new ProjectorPreparation(operator, Kind.ORDERED_BUILD, plan, tool, 0);
         WAITING.put(preparation.owner, preparation);
+    }
+
+    static void reclaim(StationOperator operator, ProjectorPlan plan, ItemStack tool, ProjectorLedger.Build build) {
+        ProjectorPreparation job = new ProjectorPreparation(operator, Kind.UNDO, plan, tool, 0);
+        job.undone = build;
+        List<ProjectorLedger.Build> history = ProjectorLedger.get().builds(ProjectorLedger.Site.of(job.owner, plan));
+        job.newer = new ArrayList<>(history.subList(history.indexOf(build) + 1, history.size()));
+        WAITING.put(job.owner, job);
     }
 
     public static void clear() {
@@ -229,7 +239,7 @@ public class ProjectorPreparation {
 
     private void end(EntityPlayerMP player, String reason, Object... args) {
         ended = true;
-        if (kind == Kind.ORDERED_BUILD) ProjectorOrders.preparationEnded(this, false, reason, args);
+        if (kind == Kind.ORDERED_BUILD || operator != null) ProjectorOrders.preparationEnded(this, false, reason, args);
         if (operator == null) ProjectorServer.refuse(player, reason, args);
     }
 
@@ -253,6 +263,16 @@ public class ProjectorPreparation {
         switch (stage) {
             case WAITING -> {
                 if (kind == Kind.UNDO) {
+                    // A newer build on this site owns its coordinates even if its casing looks identical.
+                    while (newer != null && recordedBuild < newer.size()) {
+                        ProjectorLedger.Build build = newer.get(recordedBuild);
+                        while (recordedCell < build.size()) {
+                            hidden.add(build.position(recordedCell++));
+                            if (recordedCell % SCAN_BATCH == 0 && System.nanoTime() >= deadline) return true;
+                        }
+                        recordedCell = 0;
+                        recordedBuild++;
+                    }
                     while (cursor < undone.size()) {
                         include(undone.x(cursor), undone.y(cursor), undone.z(cursor));
                         if (++cursor % SCAN_BATCH == 0 && System.nanoTime() >= deadline) return true;
@@ -287,12 +307,16 @@ public class ProjectorPreparation {
             }
             case LOADING -> {
                 if (chunks.load(player, deadline)) stage = kind == Kind.UNDO ? Stage.COLLECTING : Stage.SCANNING;
+                else if (chunks.timedOut()) end(player, "stalled");
                 return true;
             }
             case SCANNING -> {
-                while (kind != Kind.DISMANTLE && kind != Kind.FULL_ORDER && checked < site.copies()) {
-                    findHidden(player.worldObj, checked++);
-                    if (System.nanoTime() >= deadline) return true;
+                // Stacked copies can overlap. Resolve all their hidden positions before counting any materials.
+                if (kind.builds() || kind == Kind.ORDER && site.copies() > 1) {
+                    while (checked < site.copies()) {
+                        findHidden(player.worldObj, checked++);
+                        if (System.nanoTime() >= deadline) return true;
+                    }
                 }
                 int size = site.total();
                 do {
@@ -432,7 +456,7 @@ public class ProjectorPreparation {
         }
         switch (state) {
             case ProjectorSite.MISSING -> {
-                if (isHidden(cell)) return;
+                if (isHidden(world, cell)) return;
                 if (operator != null && !operator.mayPlace(site.x(cell), site.z(cell), stack)) {
                     end(operator, "station_su_denied");
                     return;
@@ -441,7 +465,7 @@ public class ProjectorPreparation {
             }
             case ProjectorSite.WRONG -> {
                 if (site.facesWrong(world, cell)) turns.add(cell);
-                else if (!isHidden(cell)) {
+                else if (!isHidden(world, cell)) {
                     if (kind.builds()) site.rememberObstruction(world, cell);
                     candidate(cell, stack);
                 }
@@ -458,7 +482,12 @@ public class ProjectorPreparation {
             && tile.getMetaTileID() == plan.machine) hidden.addAll(ProjectorCapture.hidden(world, x, y, z));
     }
 
-    private boolean isHidden(int cell) {
+    private boolean isHidden(World world, int cell) {
+        // A single-machine shortage query needs the extra GT check only at the first possible discrepancy.
+        if (checked == 0) {
+            if (!site.mayBeHidden(cell)) return false;
+            findHidden(world, checked++);
+        }
         return !hidden.isEmpty() && hidden.contains(CoordinatePacker.pack(site.x(cell), site.y(cell), site.z(cell)))
             && site.mayBeHidden(cell);
     }
@@ -519,6 +548,7 @@ public class ProjectorPreparation {
                     return;
                 }
                 requirements = needs();
+                if (operator != null) ProjectorOrders.surveyed(this, requirements);
                 cursor = 0;
                 stage = Stage.SUPPLYING;
             }
@@ -743,6 +773,10 @@ public class ProjectorPreparation {
         return new Cell(index, x, y, z, material, front);
     }
 
+    ProjectorLedger.Build sourceBuild() {
+        return undone;
+    }
+
     private boolean findLastBuild(EntityPlayerMP player) {
         ProjectorLedger ledger = ProjectorLedger.get();
         undone = ledger == null ? null : ledger.last(ProjectorLedger.Site.of(owner, plan));
@@ -761,6 +795,10 @@ public class ProjectorPreparation {
         World world = player.worldObj;
         while (collected < undone.size()) {
             int i = collected++;
+            if (operator != null && hidden.contains(undone.position(i))) {
+                if (collected % COLLECT_BATCH == 0 && System.nanoTime() >= deadline) return false;
+                continue;
+            }
             if (StructurePlaceLayers.of(
                 Block.getBlockById(
                     undone.kind(i)
@@ -791,7 +829,9 @@ public class ProjectorPreparation {
         formed = null;
         spares = null;
         if (!found.isEmpty()) {
-            arrange(() -> ProjectorArrangement.ofDismantle(found, record, plan, viewpoint));
+            ProjectorPlan removal = operator == null ? plan : plan.copy();
+            if (operator != null) removal.buildStyle = StructureAnimationStyle.NONE;
+            arrange(() -> ProjectorArrangement.ofDismantle(found, record, removal, viewpoint));
             return;
         }
         if (kind == Kind.DISMANTLE) {
@@ -799,7 +839,7 @@ public class ProjectorPreparation {
             return;
         }
         ProjectorLedger ledger = ProjectorLedger.get();
-        if (ledger != null) ledger.replaceLast(ProjectorLedger.Site.of(owner, plan), leftover);
+        if (ledger != null) ledger.replace(ProjectorLedger.Site.of(owner, plan), undone, leftover);
         end(player, leftover.size() > 0 ? "dismantle_far" : "dismantle_changed");
     }
 

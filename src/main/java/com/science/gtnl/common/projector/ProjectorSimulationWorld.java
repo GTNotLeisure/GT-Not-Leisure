@@ -283,8 +283,9 @@ public class ProjectorSimulationWorld extends World {
     public static class ChunkStore implements IChunkProvider {
 
         private final World world;
-        // StructureLib often crosses a chunk edge and immediately comes back to the previous chunk.
-        private final Chunk[] recent = new Chunk[256];
+        // Keep a full 1024-block scan line resident across consecutive StructureLib passes.
+        private static final int CACHE_SIDE = 64;
+        private final Chunk[] recent = new Chunk[CACHE_SIDE * CACHE_SIDE];
         private final Long2ObjectOpenHashMap<Chunk> loaded = new Long2ObjectOpenHashMap<>();
 
         public ChunkStore(World world) {
@@ -298,7 +299,7 @@ public class ProjectorSimulationWorld extends World {
 
         @Override
         public Chunk provideChunk(int x, int z) {
-            int index = (x & 15) << 4 | z & 15;
+            int index = (x & (CACHE_SIDE - 1)) * CACHE_SIDE + (z & (CACHE_SIDE - 1));
             Chunk chunk = recent[index];
             if (chunk != null && chunk.xPosition == x && chunk.zPosition == z) return chunk;
             long key = ChunkCoordIntPair.chunkXZ2Int(x, z);

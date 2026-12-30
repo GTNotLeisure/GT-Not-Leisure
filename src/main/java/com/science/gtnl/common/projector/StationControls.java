@@ -10,6 +10,7 @@ import net.minecraftforge.common.util.Constants;
 
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.security.MachineSource;
+import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 
 public class StationControls {
 
@@ -17,10 +18,12 @@ public class StationControls {
         PREVIOUS, NEXT, PAUSE, RESUME, CANCEL, NOTIFY, AUTO, USE, EXCLUDE, FAILOVER, MOVE
     }
 
+    private static final int MAX_EVENTS = 64;
     private int priority = 1;
     private boolean suspended, silent, failover, exclude;
     private String cpu = "";
     private final ArrayDeque<String> log = new ArrayDeque<>();
+    private boolean clipped;
     private String stage = "";
     private long since, pauseUntil;
     private final NBTTagCompound times = new NBTTagCompound();
@@ -55,9 +58,16 @@ public class StationControls {
 
     // CPU iteration order and display names are not stable identifiers.
     static String identity(ICraftingCPU candidate) {
-        if (candidate.getActionSource() instanceof MachineSource source && source.via instanceof TileEntity tile)
-            return tile.getWorldObj().provider.dimensionId + "/" + tile.xCoord + "/" + tile.yCoord + "/" + tile.zCoord;
-        return "";
+        if (!(candidate.getActionSource() instanceof MachineSource source)) return "";
+        // Virtual processors are replaced after each job. Bind the policy to their persistent host.
+        Object host = source.via;
+        if (host instanceof IMetaTileEntity machine) host = machine.getBaseMetaTileEntity();
+        if (!(host instanceof TileEntity tile) || tile.getWorldObj() == null) return "";
+        return tile.getWorldObj().provider.dimensionId + "/" + tile.xCoord + "/" + tile.yCoord + "/" + tile.zCoord;
+    }
+
+    void resumeForReclaim() {
+        suspended = false;
     }
 
     void change(Action action, String target) {
@@ -88,13 +98,26 @@ public class StationControls {
     }
 
     void event(String action) {
-        if (log.size() == 24) log.removeFirst();
-        log.addLast(ProjectorOrders.worldTime() + " " + action);
+        append(ProjectorOrders.worldTime() + " " + action);
+    }
+
+    private void append(String entry) {
+        if (log.size() == MAX_EVENTS) {
+            log.removeFirst();
+            clipped = true;
+        }
+        log.addLast(entry);
     }
 
     void stage(String next, long now) {
         if (stage.equals(next)) return;
         if (!stage.isEmpty()) times.setLong(stage, times.getLong(stage) + Math.max(0, now - since));
+        // Submission and handover carry their own details, and the receipt records the final result.
+        if (!stage.isEmpty() && switch (next) {
+            case "CALCULATING", "WAITING", "BUILDING", "RECLAIMING", "station_wait", "station_su_wait",
+                "station_short", "site_busy" -> true;
+            default -> false;
+        }) append(now + " STAGE " + next);
         stage = next;
         since = now;
     }
@@ -111,6 +134,7 @@ public class StationControls {
             row.setString("TargetCpu", cpu);
             row.setBoolean("Exclude", exclude);
         }
+        if (clipped) row.setBoolean("EventsClipped", true);
         if (!log.isEmpty()) {
             NBTTagList entries = new NBTTagList();
             for (String item : log) entries.appendTag(new NBTTagString(item));
@@ -133,7 +157,8 @@ public class StationControls {
         since = tag.getLong("Since");
         NBTTagCompound saved = tag.getCompoundTag("Times");
         for (String key : saved.func_150296_c()) times.setLong(key, saved.getLong(key));
+        clipped = tag.getBoolean("EventsClipped");
         NBTTagList entries = tag.getTagList("Events", Constants.NBT.TAG_STRING);
-        for (int i = 0; i < entries.tagCount(); i++) log.addLast(entries.getStringTagAt(i));
+        for (int i = 0; i < entries.tagCount(); i++) append(entries.getStringTagAt(i));
     }
 }

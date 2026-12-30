@@ -2,10 +2,12 @@ package com.science.gtnl.common.projector;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -32,7 +34,6 @@ import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.ISecurityGrid;
 import appeng.me.cache.SecurityCache;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 public class StationSnapshot {
 
@@ -40,23 +41,31 @@ public class StationSnapshot {
     private static final int MAX_PLAN_BYTES = 8192;
     private final NBTTagCompound root;
     private final NBTTagList orders = new NBTTagList(), history = new NBTTagList(), cpus = new NBTTagList();
-    private final Map<ICraftingCPU, Integer> slots = new IdentityHashMap<>();
+    private static final Map<IGrid, Processors> GRIDS = new IdentityHashMap<>();
+    private final Processors processors;
+    private final long[] assignments;
     private final Map<String, String> online = new HashMap<>();
     private final long network;
     private final String viewer;
     private final boolean admin;
     private boolean canDelegate;
     private int pending;
-    private final Long2ObjectOpenHashMap<NBTTagCompound> docks = new Long2ObjectOpenHashMap<>();
+    private final NBTTagCompound dock;
     // Separate budgets keep a large plan from pushing CPU and history rows out of the packet.
-    private int cpuBytes = 8192, orderBytes = 65_536, historyBytes = 32_768;
+    private int orderBytes = 65_536, historyBytes = 32_768;
 
-    private StationSnapshot(NBTTagCompound root, long network, EntityPlayerMP viewer, boolean admin) {
+    private StationSnapshot(NBTTagCompound root, Access access, EntityPlayerMP viewer,
+        TileEntityProjectorStation station) {
         this.root = root;
-        this.network = network;
+        dock = StationOperator.Dock.of(station).write();
+        dock.setInteger("Dimension", station.getWorldObj().provider.dimensionId);
+        root.setTag("Dock", dock);
+        network = access.key();
+        processors = GRIDS.computeIfAbsent(access.grid(), Processors::new);
+        assignments = new long[processors.rows.size()];
         this.viewer = viewer.getUniqueID()
             .toString();
-        this.admin = admin;
+        admin = access.admin();
         for (Object entry : MinecraftServer.getServer()
             .getConfigurationManager().playerEntityList) {
             if (entry instanceof EntityPlayerMP player) online.put(
@@ -100,54 +109,127 @@ public class StationSnapshot {
         return new Access(grid, key, admin);
     }
 
+    public static class Connection {
+
+        private final TileEntityProjectorStation station;
+        private final EntityPlayerMP viewer;
+        private final Access access;
+
+        private Connection(TileEntityProjectorStation station, EntityPlayerMP viewer, Access access) {
+            this.station = station;
+            this.viewer = viewer;
+            this.access = access;
+        }
+
+        public long id() {
+            return station.stationId();
+        }
+
+        public long network() {
+            return access.key();
+        }
+
+        public NBTTagCompound snapshot() {
+            return snapshot(-1);
+        }
+
+        public NBTTagCompound snapshot(int hostPage) {
+            NBTTagCompound root = new NBTTagCompound();
+            root.setString("State", State.ONLINE.name());
+            root.setLong("DockId", id());
+            return capture(station, viewer, root, access, hostPage);
+        }
+
+        public NBTTagCompound timings(long task, int page) {
+            return ProjectorOrders.timings(task, page, network(), viewer.getUniqueID(), access.admin());
+        }
+
+        public boolean delegate(long task, boolean loadStation) {
+            return ProjectorOrders.delegate(viewer, station, network(), task, loadStation);
+        }
+
+        public boolean manage(long[] tasks, Action action, String target, boolean reclaim) {
+            if (action == Action.USE || action == Action.EXCLUDE) {
+                ICraftingGrid crafting = access.grid().getCache(ICraftingGrid.class);
+                if (target.isEmpty() || crafting.getCpus().stream()
+                    .noneMatch(cpu -> target.equals(StationControls.identity(cpu)))) return false;
+            }
+            int applied = 0;
+            for (long task : tasks) {
+                if (ProjectorOrders.manage(viewer, station, network(), task, action, target, reclaim)) applied++;
+            }
+            if (tasks.length > 1) ProjectorServer.refuse(viewer, "order_batch", applied, tasks.length - applied);
+            return applied == tasks.length;
+        }
+    }
+
+    public static Connection local(TileEntityProjectorStation station, EntityPlayerMP viewer) {
+        if (!station.canUse(viewer) || !BlockLoader.projectorStation.isComplete(station)) return null;
+        Access access = access(station, viewer);
+        return access == null ? null : new Connection(station, viewer, access);
+    }
+
+    // Resolve from the server-side tool on every request. Never switch cabinets within an open window.
+    public static Connection connect(EntityPlayerMP viewer, ItemStack tool, long expected) {
+        if (tool == null || !viewer.isEntityAlive()) return null;
+        ProjectorNetwork.Link link = ProjectorNetwork.of(viewer, tool, SecurityPermissions.CRAFT);
+        if (link == null) return null;
+        Access access = access(link.grid(), viewer);
+        if (access == null || access.key() != link.key()) return null;
+        IGridNode node = uniqueNode(link.grid());
+        if (node == null || !node.isActive() || !(node.getMachine() instanceof TileEntityProjectorStation tile)
+            || expected != 0 && tile.stationId() != expected || tile.isInvalid() || tile.state() != State.ONLINE
+            || !BlockLoader.projectorStation.isComplete(tile)) return null;
+        return new Connection(tile, viewer, access);
+    }
+
+    public record Deployment(long task, String reason) {
+
+        public static Deployment refused(String reason) {
+            return new Deployment(0, reason);
+        }
+    }
+
+    public static Deployment deploy(EntityPlayerMP viewer, int location, long expected, boolean loadStation) {
+        if (!MachineConfig.projector.buildEnabled) return Deployment.refused("disabled");
+        if (!ProjectorServer.BUILDS.pass(viewer.getUniqueID())) return Deployment.refused("too_soon");
+        ProjectorServer.writePlans(viewer);
+        ItemStack tool = ProjectorServer.projectorAt(viewer, location);
+        Connection current = connect(viewer, tool, expected);
+        if (current == null || expected == 0) return Deployment.refused("station_refused");
+        return ProjectorOrders.deploy(viewer, tool, location, current.station, current.network(), loadStation);
+    }
+
+    static IGridNode uniqueNode(IGrid grid) {
+        var nodes = grid.getMachines(TileEntityProjectorStation.class);
+        return nodes.size() == 1 ? nodes.iterator().next() : null;
+    }
+
     public static boolean delegate(TileEntityProjectorStation station, EntityPlayerMP viewer, long task) {
         return delegate(station, viewer, task, false);
     }
 
     public static boolean delegate(TileEntityProjectorStation station, EntityPlayerMP viewer, long task,
         boolean loadStation) {
-        if (!station.canUse(viewer) || !BlockLoader.projectorStation.isComplete(station)) return false;
-        Access access = access(station, viewer);
-        return access != null && ProjectorOrders.delegate(viewer, station, access.key(), task, loadStation);
+        Connection current = local(station, viewer);
+        return current != null && current.delegate(task, loadStation);
     }
 
     public static boolean cancel(TileEntityProjectorStation station, EntityPlayerMP viewer, long task) {
-        if (!station.canUse(viewer) || !BlockLoader.projectorStation.isComplete(station)) return false;
-        Access access = access(station, viewer);
-        return access != null && ProjectorOrders.cancelOwned(viewer, access.key(), task);
+        return manage(station, viewer, new long[] { task }, Action.CANCEL, "");
     }
 
     public static boolean manage(TileEntityProjectorStation station, EntityPlayerMP viewer, long[] tasks,
         Action action, String target) {
-        if (!station.canUse(viewer) || !BlockLoader.projectorStation.isComplete(station)) return false;
-        Access access = access(station, viewer);
-        if (access == null) return false;
-        if (action == Action.USE || action == Action.EXCLUDE) {
-            ICraftingGrid crafting = access.grid().getCache(ICraftingGrid.class);
-            if (target.isEmpty() || crafting.getCpus().stream()
-                .noneMatch(cpu -> target.equals(StationControls.identity(cpu)))) return false;
-        }
-        boolean all = true;
-        for (long task : tasks)
-            all &= ProjectorOrders.manage(viewer, station, access.key(), task, action, target);
-        return all;
+        Connection current = local(station, viewer);
+        return current != null && current.manage(tasks, action, target, true);
     }
 
     public static NBTTagCompound remote(EntityPlayerMP viewer, ItemStack tool) {
-        NBTTagCompound root = new NBTTagCompound();
-        if (tool == null) return root;
-        ProjectorNetwork.Link link = ProjectorNetwork.of(viewer, tool, SecurityPermissions.CRAFT);
-        if (link == null) return root;
-        Access access = access(link.grid(), viewer);
-        if (access == null || access.key() != link.key()) return root;
-        for (IGridNode node : link.grid().getMachines(TileEntityProjectorStation.class)) {
-            if (node.isActive() && node.getMachine() instanceof TileEntityProjectorStation station
-                && station.state() == State.ONLINE && BlockLoader.projectorStation.isComplete(station)) {
-                root.setString("State", State.ONLINE.name());
-                root.setBoolean("Remote", true);
-                return capture(null, viewer, root, access);
-            }
-        }
+        Connection current = connect(viewer, tool, 0);
+        if (current == null) return new NBTTagCompound();
+        NBTTagCompound root = current.snapshot();
+        root.setBoolean("Remote", true);
         return root;
     }
 
@@ -157,39 +239,30 @@ public class StationSnapshot {
     }
 
     public static NBTTagCompound capture(TileEntityProjectorStation station, EntityPlayerMP viewer) {
+        return capture(station, viewer, -1);
+    }
+
+    public static NBTTagCompound capture(TileEntityProjectorStation station, EntityPlayerMP viewer, int hostPage) {
         NBTTagCompound root = new NBTTagCompound();
         root.setString("State", station.state().name());
         Access access = access(station, viewer);
         if (access == null) return root;
         root.setLong("DockId", station.stationId());
-        return capture(station, viewer, root, access);
+        return capture(station, viewer, root, access, hostPage);
     }
 
     private static NBTTagCompound capture(TileEntityProjectorStation station, EntityPlayerMP viewer, NBTTagCompound root,
-        Access access) {
-        StationSnapshot snapshot = new StationSnapshot(root, access.key(), viewer, access.admin());
+        Access access, int hostPage) {
+        StationSnapshot snapshot = new StationSnapshot(root, access, viewer, station);
         root.setInteger("PersonalLimit", MachineConfig.projector.ordersPerPlayer);
         root.setInteger("SharedLimit", MachineConfig.projector.ordersPerNetwork);
-        int stations = 0;
-        NBTTagList docks = new NBTTagList();
-        for (IGridNode node : access.grid().getMachines(TileEntityProjectorStation.class)) {
-            if (!node.isActive() || !(node.getMachine() instanceof TileEntityProjectorStation tile)
-                || tile.state() != State.ONLINE) continue;
-            stations++;
-            if (docks.tagCount() >= MAX_ORDERS || !access.admin() && tile != station) continue;
-            NBTTagCompound row = StationOperator.Dock.of(tile).write();
-            row.setInteger("Dimension", tile.getWorldObj().provider.dimensionId);
-            snapshot.docks.put(tile.stationId(), row);
-            docks.appendTag(row);
-        }
-        root.setTag("Docks", docks);
-        root.setInteger("Stations", stations);
-        snapshot.addCpus(access.grid().getCache(ICraftingGrid.class));
-        ProjectorOrders.collect(snapshot);
+        ProjectorOrders.collect(snapshot, access.key());
+        snapshot.addCpus();
+        if (hostPage >= 0) snapshot.processors.addHosts(root, hostPage);
         // A clock update must not resend every order, plan and material list.
         if (snapshot.orders.tagCount() > 0) {
             root.setLong("Time", ProjectorOrders.worldTime());
-            if (station != null && snapshot.canDelegate) root.setString("SU", StationChunks.status(station, viewer));
+            if (snapshot.canDelegate) root.setString("SU", StationChunks.status(station, viewer));
         }
         return root;
     }
@@ -198,30 +271,90 @@ public class StationSnapshot {
         return key == network && (admin || viewer.equals(owner));
     }
 
-    private void addCpus(ICraftingGrid grid) {
-        int total = 0, busy = 0;
-        for (ICraftingCPU cpu : grid.getCpus()) {
-            total++;
-            boolean active = cpu.isBusy();
-            if (active) busy++;
-            if (cpus.tagCount() >= MAX_CPUS || cpuBytes <= 0) continue;
-            NBTTagCompound row = new NBTTagCompound();
-            row.setString("Identity", StationControls.identity(cpu));
+    // The server thread shares only public CPU data, never task IDs, permissions or player-specific rows.
+    static void clearProcessors() {
+        if (!GRIDS.isEmpty()) GRIDS.clear();
+    }
+
+    private static class Processors {
+
+        private final Map<ICraftingCPU, Integer> slots = new IdentityHashMap<>();
+        private final List<NBTTagCompound> rows = new ArrayList<>();
+        private final Iterable<ICraftingCPU> processors;
+        private List<Map.Entry<String, ICraftingCPU>> hosts;
+        private int total, busy;
+
+        private Processors(IGrid grid) {
+            ICraftingGrid crafting = grid.getCache(ICraftingGrid.class);
+            processors = crafting.getCpus();
+            Map<String, Integer> instances = new HashMap<>();
+            int bytes = 8192;
+            for (ICraftingCPU cpu : processors) {
+                total++;
+                boolean active = cpu.isBusy();
+                if (active) busy++;
+                if (rows.size() >= MAX_CPUS || bytes <= 0) continue;
+                NBTTagCompound row = new NBTTagCompound();
+                String identity = StationControls.identity(cpu);
+                row.setString("Identity", identity);
+                row.setInteger("Instance", instances.merge(identity, 1, Integer::sum));
+                name(row, cpu);
+                row.setBoolean("Busy", active);
+                row.setLong("Bytes", cpu.getAvailableStorage());
+                row.setInteger("CoProcessors", cpu.getCoProcessors());
+                row.setLong("Task", 0);
+                row.setInteger("Progress", active ? progress(cpu) : -1);
+                bytes -= size(row);
+                if (bytes < 0) continue;
+                slots.put(cpu, rows.size());
+                rows.add(row);
+            }
+        }
+
+        private static void name(NBTTagCompound row, ICraftingCPU cpu) {
             String name = cpu.getName();
             if (name != null) row.setString("Name", name.substring(0, Math.min(48, name.length())));
-            row.setBoolean("Busy", active);
-            row.setLong("Bytes", cpu.getAvailableStorage());
-            row.setInteger("CoProcessors", cpu.getCoProcessors());
-            row.setLong("Task", 0);
-            row.setInteger("Progress", active ? progress(cpu) : -1);
-            cpuBytes -= size(row);
-            if (cpuBytes < 0) continue;
-            slots.put(cpu, cpus.tagCount());
+        }
+
+        // Only policy viewers need the complete host index. One quantum host can own many monitoring rows.
+        private void addHosts(NBTTagCompound root, int requested) {
+            if (hosts == null) {
+                Map<String, ICraftingCPU> unique = new TreeMap<>();
+                for (ICraftingCPU cpu : processors) {
+                    String identity = StationControls.identity(cpu);
+                    if (!identity.isEmpty()) unique.putIfAbsent(identity, cpu);
+                }
+                hosts = new ArrayList<>(unique.entrySet());
+            }
+            int pages = Math.max(1, (hosts.size() + MAX_CPUS - 1) / MAX_CPUS);
+            int page = Math.min(requested, pages - 1);
+            int end = Math.min(hosts.size(), (page + 1) * MAX_CPUS);
+            NBTTagList entries = new NBTTagList();
+            for (int i = page * MAX_CPUS; i < end; i++) {
+                var host = hosts.get(i);
+                NBTTagCompound row = new NBTTagCompound();
+                row.setString("Identity", host.getKey());
+                name(row, host.getValue());
+                entries.appendTag(row);
+            }
+            root.setInteger("HostPage", page);
+            root.setInteger("HostPages", pages);
+            root.setTag("Hosts", entries);
+        }
+    }
+
+    private void addCpus() {
+        for (int i = 0; i < assignments.length; i++) {
+            NBTTagCompound row = processors.rows.get(i);
+            if (assignments[i] != 0) {
+                row = (NBTTagCompound) row.copy();
+                row.setLong("Task", assignments[i]);
+            }
             cpus.appendTag(row);
         }
-        root.setInteger("CpuTotal", total);
-        root.setInteger("CpuBusy", busy);
-        if (total > cpus.tagCount()) root.setBoolean("Truncated", true);
+        root.setInteger("CpuTotal", processors.total);
+        root.setInteger("CpuBusy", processors.busy);
+        if (processors.total > cpus.tagCount()) root.setBoolean("Truncated", true);
     }
 
     private static int progress(ICraftingCPU cpu) {
@@ -232,22 +365,27 @@ public class StationSnapshot {
     }
 
     private void identify(NBTTagCompound row) {
-        String name = online.get(row.getString("Owner"));
+        String owner = row.getString("Owner");
+        if (viewer.equals(owner)) row.setBoolean("Self", true);
+        String name = online.get(owner);
         row.setBoolean("Online", name != null);
         if (name != null) row.setString("Name", name);
         row.setInteger("Cpu", -1);
         if (!row.hasKey("Progress")) row.setInteger("Progress", -1);
     }
 
-    static NBTTagCompound preview(ProjectorPlan plan) {
-        NBTTagCompound tag = plan.writeToNBT();
-        return size(tag) <= MAX_PLAN_BYTES ? tag : new NBTTagCompound();
+    public record Preview(NBTTagCompound tag, int bytes) {
+
+        static Preview of(ProjectorPlan plan) {
+            NBTTagCompound tag = plan.writeToNBT();
+            int bytes = size(tag);
+            return bytes <= MAX_PLAN_BYTES ? new Preview(tag, bytes) : new Preview(new NBTTagCompound(), 0);
+        }
     }
 
     void count(long dockId, String state) {
         pending++;
-        NBTTagCompound dock = docks.get(dockId);
-        if (dock != null) dock.setInteger(state, dock.getInteger(state) + 1);
+        if (dockId == dock.getLong("Id")) dock.setInteger(state, dock.getInteger(state) + 1);
     }
 
     boolean hasOrderSpace() {
@@ -256,16 +394,18 @@ public class StationSnapshot {
         return false;
     }
 
-    void addOrder(NBTTagCompound row, ICraftingCPU cpu, NBTTagCompound plan, List<ItemStack> targets,
+    void addOrder(NBTTagCompound row, ICraftingCPU cpu, Preview preview, List<ItemStack> targets,
         ProjectorSupply.Reserve reserve) {
         identify(row);
-        if (root.getBoolean("Remote") || !viewer.equals(row.getString("Owner"))) {
+        if (!row.getBoolean("Self")) {
             row.removeTag("Cancellable");
             row.removeTag("CanDelegate");
+            row.removeTag("CanMove");
+            row.removeTag("CanChooseCpu");
         }
-        Integer slot = slots.get(cpu);
+        Integer slot = processors.slots.get(cpu);
         if (slot != null) {
-            NBTTagCompound processor = cpus.getCompoundTagAt(slot);
+            NBTTagCompound processor = processors.rows.get(slot);
             row.setInteger("Cpu", slot);
             row.setInteger("Progress", processor.getInteger("Progress"));
         }
@@ -277,6 +417,7 @@ public class StationSnapshot {
         int budget = Math.min(12_288, orderBytes / Math.min(MAX_ORDERS - orders.tagCount(), pending--) - 48);
         if (rowBytes > budget && row.hasKey("Events")) {
             row.removeTag("Events");
+            row.setBoolean("EventsClipped", true);
             row.setBoolean("Truncated", true);
             rowBytes = size(row);
         }
@@ -290,10 +431,9 @@ public class StationSnapshot {
             }
         }
         int available = budget - rowBytes;
-        int planBytes = size(plan);
-        if (!plan.hasNoTags() && planBytes <= available) {
-            row.setTag("Plan", plan);
-            available -= planBytes;
+        if (preview.bytes() > 0 && preview.bytes() <= available) {
+            row.setTag("Plan", preview.tag());
+            available -= preview.bytes();
         } else row.setBoolean("Truncated", true);
         for (ItemStack stack : targets) {
             if (items.tagCount() == MAX_ITEMS || available < 128) break;
@@ -314,8 +454,7 @@ public class StationSnapshot {
             row.setBoolean("Truncated", true);
         }
         orderBytes -= budget - available + 48;
-        if (slot != null) cpus.getCompoundTagAt(slot)
-            .setLong("Task", row.getLong("Task"));
+        if (slot != null) assignments[slot] = row.getLong("Task");
         canDelegate |= row.getBoolean("CanDelegate");
         orders.appendTag(row);
     }
@@ -325,9 +464,12 @@ public class StationSnapshot {
             root.setBoolean("Truncated", true);
             return;
         }
-        NBTTagCompound row = (NBTTagCompound) stored.copy();
-        row.removeTag("Network");
-        row.removeTag("Unseen");
+        // Receipts are immutable after settlement. Never copy or serialize per-material data for list viewers.
+        NBTTagCompound row = new NBTTagCompound();
+        for (String key : stored.func_150296_c()) {
+            if (!key.equals(StationTimings.DATA) && !key.equals("Network") && !key.equals("Unseen"))
+                row.setTag(key, stored.getTag(key));
+        }
         identify(row);
         historyBytes -= size(row);
         if (historyBytes >= 0) history.appendTag(row);

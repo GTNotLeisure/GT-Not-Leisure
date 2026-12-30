@@ -59,6 +59,7 @@ public class ProjectorPlacer {
     private static class Material {
 
         private final ItemStack stack;
+        private ProjectorLedger.Kind observed;
         private int needed, known, askedAt = -ASK_TICKS, count, paid;
 
         private Material(ItemStack stack, int needed) {
@@ -344,7 +345,7 @@ public class ProjectorPlacer {
             flush();
             if (material != null && !takeOne(material)) return SHORT;
             keep = true;
-            record(cell.stack(), x, y, z);
+            record(cell.stack(), x, y, z, null);
             if (replacement != null) {
                 hand(replacement);
                 for (BlockSnapshot old : removed) {
@@ -454,7 +455,9 @@ public class ProjectorPlacer {
         if (unpaid != null) ProjectorBlocks.restore(world, unpaid);
         for (int i = 0; i < end; i++) {
             BlockSnapshot snapshot = pending[i];
-            if (snapshot != null) record(costs[i].stack, snapshot.x, snapshot.y, snapshot.z);
+            if (snapshot == null) continue;
+            Material material = costs[i];
+            material.observed = record(material.stack, snapshot.x, snapshot.y, snapshot.z, material.observed);
         }
         for (int i = 0; i < end; i++) {
             BlockSnapshot snapshot = pending[i];
@@ -498,12 +501,13 @@ public class ProjectorPlacer {
         }
     }
 
-    private void record(ItemStack stack, int x, int y, int z) {
+    private ProjectorLedger.Kind record(ItemStack stack, int x, int y, int z, ProjectorLedger.Kind previous) {
         long position = CoordinatePacker.pack(x, y, z);
         job.changed.add(position);
-        job.record.add(
-            position,
-            ProjectorLedger.Kind.at(world, Item.getIdFromItem(stack.getItem()), stack.getItemDamage(), x, y, z));
+        ProjectorLedger.Kind kind = ProjectorLedger.Kind
+            .at(world, Item.getIdFromItem(stack.getItem()), stack.getItemDamage(), x, y, z, previous);
+        job.record.add(position, kind);
+        return kind;
     }
 
     private void hand(Replacement replacement) {

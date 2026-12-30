@@ -31,6 +31,7 @@ import com.mojang.authlib.GameProfile;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.block.blocks.BlockProjectorStation;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
+import com.science.gtnl.compat.serverutilities.StationChunks;
 
 import gregtech.api.enums.Mods;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -139,6 +140,8 @@ public class ProjectorBlocks {
     private static int denial(EntityPlayerMP player, Block block, TileEntity tile, int x, int y, int z) {
         World world = player.worldObj;
         if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), null))
+            return ProjectorBuilder.BLOCKED;
+        if (player instanceof StationOperator && !StationChunks.mayPlace(player, x, z, block))
             return ProjectorBuilder.BLOCKED;
         // GT's locked machines answer everyone but their owner with a negative hardness.
         if (tile != null && !player.capabilities.isCreativeMode

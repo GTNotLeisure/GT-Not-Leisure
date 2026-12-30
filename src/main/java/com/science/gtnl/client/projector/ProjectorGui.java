@@ -358,12 +358,14 @@ public class ProjectorGui extends ModularPanel {
                             .addTooltipLine(StatCollector.translateToLocal(LANG + "save_hint"))
                             .height(BUTTON))
                     .child(
-                        ProjectorHud
-                            .explained(
-                                new AE2Button(() -> StatCollector.translateToLocal(LANG + "build"), this::build)
-                                    .available(this::canBuild),
-                                null,
-                                this::guiBuildBlocked)
+                        new AE2Button(this::buildLabel, this::build).available(this::canBuild)
+                            .tooltipAutoUpdate(true)
+                            .tooltipBuilder(lines -> {
+                                if (remote.available()) lines.addLine(ProjectorStationGui.tr("direct_hint"));
+                                String reason = guiBuildBlocked(GuiScreen.isShiftKeyDown());
+                                if (reason != null) lines.addLine(EnumChatFormatting.RED
+                                    + StatCollector.translateToLocal(ProjectorHud.LANG + "blocked." + reason));
+                            })
                             .expanded()
                             .height(BUTTON)));
     }
@@ -414,7 +416,9 @@ public class ProjectorGui extends ModularPanel {
                 () -> StatCollector.translateToLocal(LANG + "settings"),
                 step -> toggleSettings(),
                 () -> activePage() == SETTINGS));
-        tools.tab(() -> AE2Icon.PROCESSOR, () -> ProjectorStationGui.tr("remote"));
+        tools.tab(() -> AE2Icon.REMOTE_TERMINAL, () -> ProjectorStationGui.tr("remote"));
+        Widget<?> station = (Widget<?>) tools.getChildren().get(tools.getChildren().size() - 1);
+        station.setEnabledIf(widget -> remote.available());
         child(tools.pos(x, top));
     }
 
@@ -609,7 +613,6 @@ public class ProjectorGui extends ModularPanel {
 
     @Override
     public boolean onKeyPressed(char typedChar, int keyCode) {
-        if (keyCode == Keyboard.KEY_ESCAPE && remote.escape()) return true;
         if (getContext().isFocused() && (keyCode == Keyboard.KEY_ESCAPE || ProjectorInput.historyKey(keyCode))) {
             super.onKeyPressed(typedChar, keyCode);
             return true;
@@ -652,7 +655,6 @@ public class ProjectorGui extends ModularPanel {
     @Override
     public void onUpdate() {
         super.onUpdate();
-        remote.update();
         if (!getContext().isFocused()) ProjectorHistory.finishTyping();
         // Rebuild here and not in the theme switch: a widget must not be removed while it handles its own click.
         if (!Objects.equals(themeId, ScreenThemes.projector())) {
@@ -665,6 +667,8 @@ public class ProjectorGui extends ModularPanel {
         }
         EntityPlayer player = Minecraft.getMinecraft().thePlayer;
         takeServerEdits(player);
+        String refusal = remote.update();
+        if (refusal != null) warn(StatCollector.translateToLocal(ProjectorServer.LANG + refusal));
         history.recordDesign(working);
         if (++ticks % REFRESH_TICKS == 0) refreshInventory(player);
         if (activePage() == MATERIALS) materials.tick();
@@ -815,20 +819,31 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private boolean canBuild() {
-        return location == ProjectorClient.activeSlot() && working.isPlaced()
-            && working.machine == stored.machine
-            && ProjectorBuildRequest.canBuild(working);
+        return guiBuildBlocked(GuiScreen.isShiftKeyDown()) == null;
     }
 
-    private String guiBuildBlocked() {
+    private String guiBuildBlocked(boolean delegate) {
+        if (remote.deploying()) return "checking";
+        if (delegate && !remote.available()) return "station_unavailable";
         if (!working.hasMachine() || !working.isPlaced()
             || working.machine != stored.machine
             || location != ProjectorClient.activeSlot()) return "not_placed";
-        return ProjectorHud.buildBlocked(working);
+        return ProjectorBuildRequest.blocked(working, delegate);
+    }
+
+    private String buildLabel() {
+        if (GuiScreen.isShiftKeyDown())
+            return ProjectorStationGui.tr(GuiScreen.isCtrlKeyDown() ? "su.delegate" : "delegate");
+        return StatCollector.translateToLocal(LANG + "build");
     }
 
     private void build() {
-        if (!canBuild() || !sendEdits()) return;
+        boolean delegate = GuiScreen.isShiftKeyDown();
+        if (guiBuildBlocked(delegate) != null || !sendEdits()) return;
+        if (delegate) {
+            remote.deploy(GuiScreen.isCtrlKeyDown());
+            return;
+        }
         ProjectorBuildRequest.send(location);
         getScreen().close();
     }

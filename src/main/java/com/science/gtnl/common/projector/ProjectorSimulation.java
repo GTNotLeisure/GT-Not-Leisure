@@ -223,6 +223,8 @@ public class ProjectorSimulation {
             do {
                 progress++;
                 advance(deadline);
+                // A full GT check cannot yield. Give large structures a fresh slice after probing choices.
+                if (stage == Stage.CHECK && world.placed > roundBlocks) break;
                 // A round cannot stop halfway, so one that would not fit waits for the next step.
             } while (stage != Stage.DONE && System.nanoTime() + (stage == Stage.BUILD ? roundNanos : 0) < deadline);
         } catch (RuntimeException | LinkageError e) {

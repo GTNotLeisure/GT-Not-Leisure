@@ -72,19 +72,33 @@ public class ProjectorBuildRequest {
     }
 
     public static String taskStatus() {
-        return task == ProjectorTaskPacket.ORDER ? "order" : task == ProjectorTaskPacket.RUNNING ? "running" : null;
+        return switch (task) {
+            case ProjectorTaskPacket.ORDER -> "order";
+            case ProjectorTaskPacket.RUNNING, ProjectorTaskPacket.STATION -> "running";
+            default -> null;
+        };
     }
 
     public static String commonBlocked(ProjectorPlan plan) {
+        return commonBlocked(plan, false);
+    }
+
+    private static String commonBlocked(ProjectorPlan plan, boolean delegate) {
         if (!MachineConfig.projector.buildEnabled) return "disabled";
         if (plan == null || !plan.hasMachine()
             || !plan.isPlaced()
             || plan.dimension != Minecraft.getMinecraft().thePlayer.dimension) return "not_placed";
-        return task == ProjectorTaskPacket.RUNNING || StructureAnimations.ownActive() ? "running" : null;
+        if (task == ProjectorTaskPacket.STATION && delegate) return null;
+        return task == ProjectorTaskPacket.RUNNING || task == ProjectorTaskPacket.STATION
+            || StructureAnimations.ownActive() ? "running" : null;
     }
 
     public static String structureBlocked(ProjectorPlan plan, boolean build) {
-        String common = commonBlocked(plan);
+        return structureBlocked(plan, build, false);
+    }
+
+    private static String structureBlocked(ProjectorPlan plan, boolean build, boolean delegate) {
+        String common = commonBlocked(plan, delegate);
         if (common != null) return common;
         ProjectorStructure structure = ProjectorStructures.get(plan.settings());
         if (structure == null) return "checking";
@@ -105,9 +119,15 @@ public class ProjectorBuildRequest {
     }
 
     public static String blocked(ProjectorPlan plan) {
-        String reason = structureBlocked(plan, true);
+        return blocked(plan, false);
+    }
+
+    static String blocked(ProjectorPlan plan, boolean delegate) {
+        String reason = structureBlocked(plan, true, delegate);
         if (reason != null) return reason;
         ProjectorCheck check = ProjectorClient.CHECK;
+        // Only the station can survey chunks outside the client's view distance.
+        if (delegate && (!check.isActive() || !check.scanned || check.unloaded > 0)) return null;
         if (!check.isActive()) return "checking";
         if (check.buildable() || !check.covers(plan)) return null;
         if (!check.scanned) return "checking";

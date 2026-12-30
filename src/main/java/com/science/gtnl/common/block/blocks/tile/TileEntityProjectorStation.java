@@ -46,7 +46,8 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
         UNPOWERED,
         NO_CHANNEL,
         STARTING,
-        ONLINE
+        ONLINE,
+        CONFLICT
     }
 
     public static final int POWER = 1024;
@@ -148,8 +149,8 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
         if (!getProxy().isReady()) {
             getProxy().setValidSides(EnumSet.of(port));
             super.onReady();
-            refresh();
         }
+        refresh();
     }
 
     @Override
@@ -158,7 +159,9 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
     }
 
     public State state() {
-        return state;
+        // Grid membership can change before AE sends the next channel or boot event.
+        if (worldObj == null || worldObj.isRemote) return state;
+        return getProxy().isReady() ? networkState(getProxy().getNode()) : State.OFFLINE;
     }
 
     private static State networkState(IGridNode node) {
@@ -166,6 +169,7 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
             .isEmpty()) return State.OFFLINE;
         IGrid grid = node.getGrid();
         if (grid == null) return State.OFFLINE;
+        if (grid.getMachines(TileEntityProjectorStation.class).size() > 1) return State.CONFLICT;
         IPathingGrid path = grid.getCache(IPathingGrid.class);
         if (path.isNetworkBooting()) return State.STARTING;
         IEnergyGrid energy = grid.getCache(IEnergyGrid.class);

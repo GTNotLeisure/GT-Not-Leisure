@@ -44,11 +44,8 @@ public class ProjectorSettings extends Flow {
 
     public ProjectorSettings(int width, Runnable onResetHud) {
         super(GuiAxis.Y);
-        crossAxisAlignment(Alignment.CrossAxis.START).width(width)
-            .coverChildrenHeight()
-            .padding(0, 0, 1, 1)
-            .background(AE2PanelPainter.well(this, width))
-            .disableHoverThemeBackground(true);
+        style(this, width);
+        coverChildrenHeight();
         IKey reachHint = IKey.lang(ProjectorGui.LANG + "reach_hint");
         reach.arrows(false)
             .wheel(true)
@@ -119,6 +116,13 @@ public class ProjectorSettings extends Flow {
                     if (onResetHud != null) onResetHud.run();
                     else ProjectorHud.resetFloating();
                 }), CONTROL_WIDTH, SMALL));
+    }
+
+    static void style(Flow rows, int width) {
+        rows.crossAxisAlignment(Alignment.CrossAxis.START).width(width)
+            .padding(0, 0, 1, 1)
+            .background(AE2PanelPainter.well(rows, width))
+            .disableHoverThemeBackground(true);
     }
 
     private void toggleRow(int width, String label, String hint, BooleanSupplier value, Runnable toggle) {

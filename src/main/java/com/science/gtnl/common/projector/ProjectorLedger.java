@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinTask;
 
 import net.minecraft.block.Block;
 import net.minecraft.item.Item;
@@ -36,7 +36,7 @@ public class ProjectorLedger extends WorldSavedData {
     public static final int MAX_SITES = 16, MAX_BUILDS = 16, MAX_CELLS = 2 * ProjectorSimulation.PREVIEW_BLOCKS,
         MAX_TOTAL_CELLS = 2 * MAX_CELLS;
     public static final long KEEP_MILLIS = 14L * 24 * 60 * 60 * 1000;
-    private static final int CODE_BITS = 16, VAR_INT_BYTES = 5, ASYNC_CELLS = 8192;
+    private static final int CODE_BITS = 16, CODE_MASK = (1 << CODE_BITS) - 1, VAR_INT_BYTES = 5, ASYNC_CELLS = 8192;
 
     public enum State {
         SAME,
@@ -47,9 +47,16 @@ public class ProjectorLedger extends WorldSavedData {
     public record Kind(int item, int damage, int block, int meta, int machine) {
 
         public static Kind at(World world, int item, int damage, int x, int y, int z) {
+            return at(world, item, damage, x, y, z, null);
+        }
+
+        static Kind at(World world, int item, int damage, int x, int y, int z, Kind previous) {
             Block block = world.getBlock(x, y, z);
-            int meta = world.getBlockMetadata(x, y, z);
-            return new Kind(item, damage, Block.getIdFromBlock(block), meta, machineAt(world, block, meta, x, y, z));
+            int id = Block.getIdFromBlock(block), meta = world.getBlockMetadata(x, y, z);
+            int machine = machineAt(world, block, meta, x, y, z);
+            if (previous != null && previous.item == item && previous.damage == damage
+                && previous.block == id && previous.meta == meta && previous.machine == machine) return previous;
+            return new Kind(item, damage, id, meta, machine);
         }
 
         public static Kind fromBlock(World world, Block block, int meta, int x, int y, int z) {
@@ -79,7 +86,7 @@ public class ProjectorLedger extends WorldSavedData {
         private final Object2IntOpenHashMap<Kind> codeOf = new Object2IntOpenHashMap<>();
         private long stationTask;
         private byte[] packed;
-        private CompletableFuture<byte[]> packing;
+        private ForkJoinTask<byte[]> packing;
         public long time = System.currentTimeMillis();
 
         public Build() {
@@ -89,6 +96,10 @@ public class ProjectorLedger extends WorldSavedData {
         public void ensureCapacity(int size) {
             positions.ensureCapacity(size);
             codes.ensureCapacity(size);
+        }
+
+        private boolean pinned() {
+            return ProjectorOrders.activeStationTask(stationTask);
         }
 
         public int size() {
@@ -192,12 +203,14 @@ public class ProjectorLedger extends WorldSavedData {
             // These arrays are append-only. A later addition invalidates the future, never its captured prefix.
             long[] cells = positions.elements();
             int[] palette = codes.elements();
-            packing = CompletableFuture.supplyAsync(() -> pack(cells, palette, count));
+            packing = ForkJoinTask.adapt(() -> pack(cells, palette, count))
+                .fork();
         }
 
         public NBTTagCompound write() {
             if (packing != null) {
-                packed = packing.getNow(null);
+                // Reuse the in-flight encoding even when a world save follows the last block immediately.
+                packed = packing.join();
                 packing = null;
             }
             if (packed == null) packed = pack(positions.elements(), codes.elements(), size());
@@ -238,22 +251,34 @@ public class ProjectorLedger extends WorldSavedData {
                 keys[i] = (((long) (y - minY) * sizeZ + z - minZ) * sizeX + x - minX) << CODE_BITS | codes[i];
             }
             LongArrays.radixSort(keys);
-            ByteBuf buffer = Unpooled.buffer(keys.length * 2 + 32);
+            // The usual pair is two bytes. Size the final array once, including gaps between distant cells.
+            int length = 24;
+            long before = 0;
+            for (long key : keys) {
+                long index = key >> CODE_BITS;
+                length += ByteBufUtils.varIntByteCount((int) (index - before))
+                    + ByteBufUtils.varIntByteCount((int) key & CODE_MASK);
+                before = index;
+            }
+            byte[] bytes = new byte[length];
+            ByteBuf buffer = Unpooled.wrappedBuffer(bytes).clear();
             buffer.writeInt(keys.length);
             buffer.writeInt(minX);
             buffer.writeInt(minY);
             buffer.writeInt(minZ);
             buffer.writeInt(sizeX);
             buffer.writeInt(sizeZ);
-            long before = 0;
+            before = 0;
             for (long key : keys) {
                 long index = key >> CODE_BITS;
-                ByteBufUtils.writeVarInt(buffer, (int) (index - before), VAR_INT_BYTES);
-                ByteBufUtils.writeVarInt(buffer, (int) key & (1 << CODE_BITS) - 1, VAR_INT_BYTES);
+                int delta = (int) (index - before), code = (int) key & CODE_MASK;
+                if (((delta | code) & ~127) == 0) buffer.writeShort(delta << 8 | code);
+                else {
+                    ByteBufUtils.writeVarInt(buffer, delta, VAR_INT_BYTES);
+                    ByteBufUtils.writeVarInt(buffer, code, VAR_INT_BYTES);
+                }
                 before = index;
             }
-            byte[] bytes = new byte[buffer.readableBytes()];
-            buffer.readBytes(bytes);
             return bytes;
         }
 
@@ -328,7 +353,10 @@ public class ProjectorLedger extends WorldSavedData {
         List<Build> list = ledger.builds.remove(site);
         if (list == null) list = new ArrayList<>();
         list.add(build);
-        while (list.size() > MAX_BUILDS) list.remove(0);
+        for (int i = 0; list.size() > MAX_BUILDS && i < list.size() - 1;) {
+            if (list.get(i).pinned()) i++;
+            else list.remove(i);
+        }
         ledger.builds.put(site, list);
         ledger.trim(site);
         ledger.markDirty();
@@ -376,13 +404,31 @@ public class ProjectorLedger extends WorldSavedData {
         return list == null ? new ArrayList<>() : list;
     }
 
+    static Build forTask(Site site, long task) {
+        ProjectorLedger ledger = get();
+        List<Build> list = ledger == null ? null : ledger.builds.get(site);
+        if (list == null) return null;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            Build build = list.get(i);
+            if (build.stationTask == task && build.size() > 0) return build;
+        }
+        return null;
+    }
+
     public void replaceLast(Site site, Build rest) {
+        replace(site, last(site), rest);
+    }
+
+    void replace(Site site, Build source, Build rest) {
         List<Build> list = builds.get(site);
-        if (list == null || list.isEmpty()) return;
+        if (list == null) return;
+        int index = list.indexOf(source);
+        if (index < 0) return;
         if (rest.size() > 0) {
+            rest.stationTask = source.stationTask;
             rest.prepareSave();
-            list.set(list.size() - 1, rest);
-        } else list.remove(list.size() - 1);
+            list.set(index, rest);
+        } else list.remove(index);
         if (list.isEmpty()) builds.remove(site);
         markDirty();
     }
@@ -398,7 +444,7 @@ public class ProjectorLedger extends WorldSavedData {
             .iterator(); iterator.hasNext();) {
             Map.Entry<Site, List<Build>> entry = iterator.next();
             List<Build> list = entry.getValue();
-            list.removeIf(build -> build.time < expired);
+            list.removeIf(build -> build.time < expired && !build.pinned());
             if (list.isEmpty()) {
                 iterator.remove();
                 continue;
@@ -424,10 +470,13 @@ public class ProjectorLedger extends WorldSavedData {
             List<Build> list = entry.getValue();
             boolean last = entry.getKey()
                 .equals(current);
-            while (!list.isEmpty() && (!last || list.size() > 1)
-                && (all > MAX_TOTAL_CELLS || mine && (sites > MAX_SITES || own > MAX_CELLS))) {
-                int cells = list.remove(0)
-                    .size();
+            for (int i = 0; i < list.size() - (last ? 1 : 0)
+                && (all > MAX_TOTAL_CELLS || mine && (sites > MAX_SITES || own > MAX_CELLS));) {
+                if (list.get(i).pinned()) {
+                    i++;
+                    continue;
+                }
+                int cells = list.remove(i).size();
                 all -= cells;
                 if (mine) own -= cells;
             }

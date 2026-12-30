@@ -12,7 +12,6 @@ import java.util.UUID;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.WorldServer;
-import net.minecraft.world.chunk.storage.AnvilChunkLoader;
 import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.ForgeChunkManager;
@@ -28,7 +27,8 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 // Forge copies its whole table for each ticket change. Hold loaded chunks while the job has time left.
 public class ProjectorChunks {
 
-    public static final int HOLDS_PER_TICK = 8, LOADS_PER_TICK = 4, LOAD_TICKS = 200;
+    public static final int HOLDS_PER_TICK = 8, LOADS_PER_TICK = 32, LOAD_TICKS = 200;
+    private static final int MAX_PENDING_LOADS = 8;
     private static final Map<UUID, ProjectorChunks> HOLDING = new HashMap<>();
     private static final Deque<Ticket> RELEASING = new ArrayDeque<>();
     private static Iterator<ChunkCoordIntPair> releasing;
@@ -72,14 +72,17 @@ public class ProjectorChunks {
         }
     }
 
-    // Cold chunks generate synchronously. Use the slowest load in this slice to budget the next one.
+    // Forge generates new chunks inline, but completes queued reads on a later server tick.
     public boolean load(EntityPlayerMP owner, long deadline) {
         if (cursor == 0 && site == null) hold(owner);
         WorldServer world = (WorldServer) owner.worldObj;
         ChunkProviderServer provider = world.theChunkProviderServer;
+        if (loading > 0) waited++;
         int started = 0;
         long reserve = 0;
-        while (cursor < chunks.size() && started < LOADS_PER_TICK && System.nanoTime() < deadline - reserve) {
+        while (cursor < chunks.size() && started < LOADS_PER_TICK && loading < MAX_PENDING_LOADS) {
+            long began = System.nanoTime();
+            if (began >= deadline - reserve) break;
             long packed = chunks.getLong(cursor++);
             int chunkX = (int) packed, chunkZ = (int) (packed >> 32);
             boolean pinned = owner instanceof StationOperator operator && operator.holds(chunkX, chunkZ);
@@ -88,16 +91,24 @@ public class ProjectorChunks {
                 ForgeChunkManager.forceChunk(ticket, new ChunkCoordIntPair(chunkX, chunkZ));
                 onLastTicket++;
             }
-            if (provider.chunkExists(chunkX, chunkZ)) continue;
-            loading++;
-            boolean saved = provider.currentChunkLoader instanceof AnvilChunkLoader loader
-                && loader.chunkExists(world, chunkX, chunkZ);
-            started++;
-            long began = System.nanoTime();
-            provider.loadChunk(chunkX, chunkZ, () -> loading--);
-            if (!saved) reserve = Math.max(reserve, System.nanoTime() - began);
+            if (!provider.chunkExists(chunkX, chunkZ)) {
+                started++;
+                loading++;
+                provider.loadChunk(chunkX, chunkZ, this::loaded);
+            }
+            // Include the cost of copying Forge's ticket table in the estimate for the next chunk.
+            reserve = Math.max(reserve, System.nanoTime() - began);
         }
-        return cursor >= chunks.size() && (loading <= 0 || ++waited > LOAD_TICKS);
+        return cursor == chunks.size() && loading == 0;
+    }
+
+    private void loaded() {
+        loading--;
+        waited = 0;
+    }
+
+    boolean timedOut() {
+        return waited >= LOAD_TICKS;
     }
 
     private void hold(EntityPlayerMP owner) {

@@ -484,6 +484,11 @@ public class ClientConfig {
         @DefaultBoolean(false)
         public boolean compactHud = false;
 
+        @Comment("Recover blocks placed by the delegated task when cancelling it at a projector station")
+        @LangKey("gtnl.projector.station.reclaim")
+        @DefaultBoolean(true)
+        public boolean reclaimOnCancel = true;
+
         @Comment("Highlight the multiblock controller block in the preview and world projection")
         @LangKey("gtnl.gui.config.client.projector_controller_highlight")
         @DefaultBoolean(true)

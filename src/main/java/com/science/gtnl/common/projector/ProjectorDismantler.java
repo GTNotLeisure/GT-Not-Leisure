@@ -43,7 +43,9 @@ public class ProjectorDismantler extends ProjectorSession {
     public int next;
     private final ProjectorLedger.Site ledgerSite;
     private final boolean undo;
-    private final ProjectorLedger.Build record, leftover;
+    private final ProjectorLedger.Build record, leftover, source;
+    private final boolean delegated;
+    private String interruption;
     private final BitSet processedCells = new BitSet();
     private final int[] machineCells;
     private final LongArrayList pools;
@@ -67,6 +69,8 @@ public class ProjectorDismantler extends ProjectorSession {
         super(player, preparation.projector, arrangement.box, arrangement.show);
         cells = arrangement.cells;
         removed.ensureCapacity(cells.length);
+        delegated = player instanceof StationOperator;
+        source = preparation.sourceBuild();
         record = arrangement.record;
         leftover = preparation.leftover;
         undo = preparation.kind == ProjectorPreparation.Kind.UNDO;
@@ -89,7 +93,7 @@ public class ProjectorDismantler extends ProjectorSession {
     public void begin(EntityPlayerMP player) {
         super.begin(player);
         hold(player);
-        HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "dismantling"));
+        if (!delegated) HotbarMessages.send(player, new ChatComponentTranslation(ProjectorServer.LANG + "dismantling"));
     }
 
     // The machine must neither run on half its blocks nor form again meanwhile. GT does not save this countdown.
@@ -137,14 +141,17 @@ public class ProjectorDismantler extends ProjectorSession {
 
     @Override
     protected End work(EntityPlayerMP player, long nanos) {
-        if (ticks % HEARTBEAT_TICKS == 0) {
+        if (delegated) {
+            interruption = ProjectorOrders.buildAccess(projector, player);
+            if (interruption != null) return End.DENIED;
+        } else if (ticks % HEARTBEAT_TICKS == 0) {
             admitViewers(player);
             send(StructureAnimationStatePacket.PROGRESS, 0);
         }
         if (show != null && !ready && ticks < READY_TIMEOUT) return null;
         if (nanos > 0) remove(player, nanos);
         if (ticks % LIGHT_TICKS == 0) ProjectorLight.settle(dimension, box);
-        if (!keepsShell) report(player);
+        if (!delegated && !keepsShell) report(player);
         if (denied >= DENIED_LIMIT) return End.DENIED;
         return !keepsShell && (next < cells.length || recalled < machines.size() || nextReturned < returned.size())
             || !held.isEmpty()
@@ -367,6 +374,12 @@ public class ProjectorDismantler extends ProjectorSession {
             paused = false;
             return true;
         }
+        if (delegated) {
+            ProjectorOrders.recovered(this, held);
+            held.clear();
+            heldItems = 0;
+            return true;
+        }
         if (networkTick != ticks) {
             networkTick = ticks;
             network = ProjectorNetwork.of(player, projector, SecurityPermissions.INJECT);
@@ -417,17 +430,20 @@ public class ProjectorDismantler extends ProjectorSession {
             completed ? cells.length : 0);
         ProjectorNeighbours.tell(dimension, removed.keySet());
         network = null;
-        handBack(player);
+        if (delegated) deliver(player);
+        else handBack(player);
         keepReturned();
         // These come back with the controller, which was not taken yet.
         if (undo && end != End.DONE && !controllerTaken) gone.forEach(leftover::add);
         ProjectorLedger ledger = ProjectorLedger.get();
         if (ledger != null) {
-            if (undo) ledger.replaceLast(ledgerSite, remainder());
+            if (undo) ledger.replace(ledgerSite, source, remainder());
             else if (end == End.DONE && outcomes[DENIED] == 0) ledger.forget(ledgerSite);
             else if (controllerTaken && ledger.last(ledgerSite) == null) ledger.keep(ledgerSite, remainder());
         }
-        if (player != null) tell(player, end);
+        if (delegated) ProjectorOrders.reclaimEnded(
+            this, end == End.LEFT ? "station_wait" : interruption, completed && leftover.size() == 0);
+        else if (player != null) tell(player, end);
     }
 
     private void handBack(EntityPlayerMP player) {
