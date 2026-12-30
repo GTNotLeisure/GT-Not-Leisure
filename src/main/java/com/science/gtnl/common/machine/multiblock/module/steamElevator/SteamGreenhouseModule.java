@@ -172,37 +172,7 @@ public class SteamGreenhouseModule extends SteamElevatorModuleBase implements IG
             return BLOCK_UNDER_NOT_FOUND;
         }
 
-        int remaining = input.stackSize;
-        boolean inserted = false;
-        for (GreenHouseStoredCrop crop : storedCrops) {
-            if (remaining <= 0) break;
-
-            ISeedData seedData = CropsNHUtils.getSeedData(crop.getSeedStack(), false, true);
-            if (seedData == null || !needsBlockUnder(seedData)) continue;
-            int missing = getMissingBlockUnderCount(crop);
-            if (missing <= 0) continue;
-
-            ItemStack blockUnder = crop.getBlockUnderStack();
-            if (CropsNHUtils.isStackValid(blockUnder)) {
-                if (!GTUtility.areStacksEqual(blockUnder, input, false)) continue;
-            } else {
-                if (!isValidBlockUnder(seedData, input)) continue;
-                if (!simulate) {
-                    blockUnder = CropsNHUtils.copyStackWithSize(input, 0);
-                    crop.setBlockUnderStack(blockUnder);
-                }
-            }
-
-            int toInsert = Math.min(remaining, missing);
-            remaining -= toInsert;
-            inserted = true;
-            if (!simulate) {
-                input.stackSize -= toInsert;
-                blockUnder.stackSize += toInsert;
-            }
-        }
-
-        return inserted ? CheckRecipeResultRegistry.SUCCESSFUL : BLOCK_UNDER_NOT_FOUND;
+        return IGreenHouse.super.tryAddBlockUnderStack(input, simulate);
     }
 
     private ItemStack getAcceptedBlockUnderType() {
@@ -250,6 +220,7 @@ public class SteamGreenhouseModule extends SteamElevatorModuleBase implements IG
 
     @Override
     public String[] getInfoData() {
+        int used = getTotalStoredCropCount();
         List<String> info = new ObjectArrayList<>(
             Arrays.asList(
                 IGregTechDeviceInformation.encode(
@@ -264,10 +235,10 @@ public class SteamGreenhouseModule extends SteamElevatorModuleBase implements IG
                     EnumChatFormatting.RESET),
                 IGregTechDeviceInformation.encode(
                     "gtnl.machine.eden_garden.info.used_slots",
-                    this.getTotalStoredCropCount() > maxSeedCount ? EnumChatFormatting.RED : EnumChatFormatting.GREEN,
-                    this.getTotalStoredCropCount())));
+                    used > maxSeedCount ? EnumChatFormatting.RED : EnumChatFormatting.GREEN,
+                    used)));
 
-        if (this.getTotalStoredCropCount() > this.maxSeedCount) {
+        if (used > this.maxSeedCount) {
             info.add(
                 IGregTechDeviceInformation.encode(
                     "gtnl.machine.eden_garden.info.too_many_seeds.format",

@@ -6,8 +6,8 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
-import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.item.crafting.IRecipe;
@@ -29,10 +29,8 @@ import gregtech.api.recipe.RecipeMapBackend;
 import gregtech.api.recipe.RecipeMaps;
 import gregtech.api.util.GTOreDictUnificator;
 import gregtech.api.util.GTRecipe;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
-import it.unimi.dsi.fastutil.objects.Object2IntMaps;
-import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 public class RemoveRecipes {
 
@@ -40,279 +38,109 @@ public class RemoveRecipes {
         bufferMap = new HashMap<>();
         final long timeStart = System.currentTimeMillis();
 
-        RecipeMapBackend autoClaveRecipe = RecipeMaps.autoclaveRecipes.getBackend();
-        RecipeMapBackend formingPressRecipe = RecipeMaps.formingPressRecipes.getBackend();
-        RecipeMapBackend vacuumFurnaceRecipe = RecipeMaps.vacuumFurnaceRecipes.getBackend();
-        RecipeMapBackend blastFurnaceRecipe = RecipeMaps.blastFurnaceRecipes.getBackend();
-        RecipeMapBackend alloyBlastSmelterRecipe = RecipeMaps.alloyBlastSmelterRecipes.getBackend();
-        RecipeMapBackend vacuumFreezerRecipe = RecipeMaps.vacuumFreezerRecipes.getBackend();
-        RecipeMapBackend chemicalBathRecipe = RecipeMaps.chemicalBathRecipes.getBackend();
-        RecipeMapBackend chemicalPlantRecipe = RecipeMaps.chemicalPlantRecipes.getBackend();
-        RecipeMapBackend mixerRecipe = RecipeMaps.mixerRecipes.getBackend();
-        RecipeMapBackend mixerNonCellRecipe = RecipeMaps.mixerNonCellRecipes.getBackend();
-        RecipeMapBackend circuitAssemblerRecipe = RecipeMaps.circuitAssemblerRecipes.getBackend();
-        RecipeMapBackend circuitAssemblyLineRecipe = BartWorksRecipeMaps.circuitAssemblyLineRecipes.getBackend();
-        Object2IntMap<String> removedRecipeCounts = new Object2IntOpenHashMap<>();
+        ItemStack europium = GTOreDictUnificator.get(OrePrefixes.dust, Materials.Europium, 1);
+        ItemStack scrapSeed = ItemList.Netherite_Scrap_Seed.get(1);
+        removeMatching("Alloy Blast Smelter", RecipeMaps.alloyBlastSmelterRecipes.getBackend(), inputs(europium));
+        removeMatching(
+            "Autoclave",
+            RecipeMaps.autoclaveRecipes.getBackend(),
+            outputs(
+                ItemList.Circuit_Wafer_Bioware.get(1),
+                scrapSeed,
+                GTOreDictUnificator.get(OrePrefixes.shard, Materials.Prismarine, 1)));
+        removeMatching(
+            "Forming Press",
+            RecipeMaps.formingPressRecipes.getBackend(),
+            outputs(ItemList.Optical_Cpu_Containment_Housing.get(1)));
+        removeMatching(
+            "Blast Furnace",
+            RecipeMaps.blastFurnaceRecipes.getBackend(),
+            outputs(GTOreDictUnificator.get(OrePrefixes.ingot, Materials.Europium, 1)));
+        removeMatching(
+            "Vacuum Furnace",
+            RecipeMaps.vacuumFurnaceRecipes.getBackend(),
+            outputs(
+                WerkstoffLoader.PTMetallicPowder.get(OrePrefixes.dust, 1),
+                europium,
+                GTOreDictUnificator.get(OrePrefixes.dust, Materials.Promethium, 1)));
+        removeMatching(
+            "Chemical Plant",
+            RecipeMaps.chemicalPlantRecipes.getBackend(),
+            outputs(ItemList.Prismarine_Precipitate.get(1)));
+        removeMatching(
+            "Vacuum Freezer",
+            RecipeMaps.vacuumFreezerRecipes.getBackend(),
+            fluidOutputs(Materials.NetherSemiFluid.getFluid(1), Materials.PrismaticAcid.getFluid(1)));
+        removeMatching(
+            "Chemical Bath",
+            RecipeMaps.chemicalBathRecipes.getBackend(),
+            outputs(scrapSeed).or(inputs(ItemList.Hot_Netherite_Scrap.get(1))));
 
-        // 合金冶炼炉
-        List<GTRecipe> recipesToRemoveFromAlloyBlastSmelter = new ObjectArrayList<>();
-        for (GTRecipe recipe : alloyBlastSmelterRecipe.getAllRecipes()) {
-            for (ItemStack input : recipe.mInputs) {
-                if (input != null) {
-                    // 熔融铕
-                    if (input.isItemEqual(GTOreDictUnificator.get(OrePrefixes.dust, Materials.Europium, 1))) {
-                        recipesToRemoveFromAlloyBlastSmelter.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        alloyBlastSmelterRecipe.removeRecipes(recipesToRemoveFromAlloyBlastSmelter);
+        var waste = fluidOutputs(Materials.RichNetherWaste.getFluid(1));
+        removeMatching("Mixer", RecipeMaps.mixerRecipes.getBackend(), waste);
+        removeMatching("Multiblock Mixer", RecipeMaps.mixerNonCellRecipes.getBackend(), waste);
 
-        // 高压釜
-        List<GTRecipe> recipesToRemoveFromAutoClave = new ObjectArrayList<>();
-        for (GTRecipe recipe : autoClaveRecipe.getAllRecipes()) {
-            for (ItemStack output : recipe.mOutputs) {
-                if (output != null) {
-                    // 活性生物晶圆
-                    if (output.isItemEqual(ItemList.Circuit_Wafer_Bioware.get(1))) {
-                        recipesToRemoveFromAutoClave.add(recipe);
-                        break;
-                    }
-                    // 下界合金种子
-                    if (output.isItemEqual(ItemList.Netherite_Scrap_Seed.get(1))) {
-                        recipesToRemoveFromAutoClave.add(recipe);
-                        break;
-                    }
-                    // 海晶石碎片
-                    if (output.isItemEqual(GTOreDictUnificator.get(OrePrefixes.shard, Materials.Prismarine, 1))) {
-                        recipesToRemoveFromAutoClave.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        autoClaveRecipe.removeRecipes(recipesToRemoveFromAutoClave);
-
-        // 冲压机床
-        List<GTRecipe> recipesToRemoveFromFormingPress = new ObjectArrayList<>();
-        for (GTRecipe recipe : formingPressRecipe.getAllRecipes()) {
-            for (ItemStack output : recipe.mOutputs) {
-                if (output != null) {
-                    // 光学CPU密封外壳
-                    if (output.isItemEqual(ItemList.Optical_Cpu_Containment_Housing.get(1))) {
-                        recipesToRemoveFromFormingPress.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        formingPressRecipe.removeRecipes(recipesToRemoveFromFormingPress);
-
-        // 工业高炉
-        List<GTRecipe> recipesToRemoveFromBlastFurnace = new ObjectArrayList<>();
-        for (GTRecipe recipe : blastFurnaceRecipe.getAllRecipes()) {
-            for (ItemStack output : recipe.mOutputs) {
-                if (output != null) {
-                    // 铕锭
-                    if (output.isItemEqual(GTOreDictUnificator.get(OrePrefixes.ingot, Materials.Europium, 1))) {
-                        recipesToRemoveFromBlastFurnace.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        blastFurnaceRecipe.removeRecipes(recipesToRemoveFromBlastFurnace);
-
-        // 真空干燥炉
-        List<GTRecipe> recipesToRemoveFromVacuumFurnace = new ObjectArrayList<>();
-        for (GTRecipe recipe : vacuumFurnaceRecipe.getAllRecipes()) {
-            for (ItemStack output : recipe.mOutputs) {
-                if (output != null) {
-                    // 铂泡沫
-                    if (output.isItemEqual(WerkstoffLoader.PTMetallicPowder.get(OrePrefixes.dust, 1))) {
-                        recipesToRemoveFromVacuumFurnace.add(recipe);
-                        break;
-                    }
-                    // 独居石泡沫
-                    if (output.isItemEqual(GTOreDictUnificator.get(OrePrefixes.dust, Materials.Europium, 1))) {
-                        recipesToRemoveFromVacuumFurnace.add(recipe);
-                        break;
-                    }
-                    // 镍黄铁泡沫
-                    if (output.isItemEqual(GTOreDictUnificator.get(OrePrefixes.dust, Materials.Promethium, 1))) {
-                        recipesToRemoveFromVacuumFurnace.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        vacuumFurnaceRecipe.removeRecipes(recipesToRemoveFromVacuumFurnace);
-
-        // 埃克森美孚化工厂
-        List<GTRecipe> recipesToRemoveFromChemicalPlant = new ObjectArrayList<>();
-        for (GTRecipe recipe : chemicalPlantRecipe.getAllRecipes()) {
-            for (ItemStack output : recipe.mOutputs) {
-                if (output != null) {
-                    // 海晶石沉淀
-                    if (output.isItemEqual(ItemList.Prismarine_Precipitate.get(1))) {
-                        recipesToRemoveFromChemicalPlant.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        chemicalPlantRecipe.removeRecipes(recipesToRemoveFromChemicalPlant);
-
-        // 真空冷冻机
-        List<GTRecipe> recipesToRemoveFromVacuumFreezer = new ObjectArrayList<>();
-        for (GTRecipe recipe : vacuumFreezerRecipe.getAllRecipes()) {
-            for (FluidStack output : recipe.mFluidOutputs) {
-                if (output != null) {
-                    // 半流质下界气体
-                    if (output.isFluidEqual(Materials.NetherSemiFluid.getFluid(1))) {
-                        recipesToRemoveFromVacuumFreezer.add(recipe);
-                        break;
-                    }
-                    // 海晶石酸
-                    if (output.isFluidEqual(Materials.PrismaticAcid.getFluid(1))) {
-                        recipesToRemoveFromVacuumFreezer.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        vacuumFreezerRecipe.removeRecipes(recipesToRemoveFromVacuumFreezer);
-
-        // 化学浸洗机
-        List<GTRecipe> recipesToRemoveFromChemicalBath = new ObjectArrayList<>();
-        for (GTRecipe recipe : chemicalBathRecipe.getAllRecipes()) {
-            for (ItemStack output : recipe.mOutputs) {
-                if (output != null) {
-                    // 易碎的下界合金碎片及下界合金碎片种子
-                    if (output.isItemEqual(ItemList.Netherite_Scrap_Seed.get(1))) {
-                        recipesToRemoveFromChemicalBath.add(recipe);
-                        break;
-                    }
-                }
-            }
-            for (ItemStack input : recipe.mInputs) {
-                if (input != null) {
-                    // 易碎的下界合金碎片 高电压配方
-                    if (input.isItemEqual(ItemList.Hot_Netherite_Scrap.get(1))) {
-                        recipesToRemoveFromChemicalBath.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        chemicalBathRecipe.removeRecipes(recipesToRemoveFromChemicalBath);
-
-        // 搅拌机
-        List<GTRecipe> recipesToRemoveFromMixer = new ObjectArrayList<>();
-        for (GTRecipe recipe : mixerRecipe.getAllRecipes()) {
-            for (FluidStack output : recipe.mFluidOutputs) {
-                if (output != null) {
-                    // 富集下界废液
-                    if (output.isFluidEqual(Materials.RichNetherWaste.getFluid(1))) {
-                        recipesToRemoveFromMixer.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        mixerRecipe.removeRecipes(recipesToRemoveFromMixer);
-
-        // 多方块搅拌机
-        List<GTRecipe> recipesToRemoveFromMixerNonCell = new ObjectArrayList<>();
-        for (GTRecipe recipe : mixerNonCellRecipe.getAllRecipes()) {
-            for (FluidStack output : recipe.mFluidOutputs) {
-                if (output != null) {
-                    // 富集下界废液
-                    if (output.isFluidEqual(Materials.RichNetherWaste.getFluid(1))) {
-                        recipesToRemoveFromMixerNonCell.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        mixerNonCellRecipe.removeRecipes(recipesToRemoveFromMixerNonCell);
-
-        // 电路组装机
-        List<GTRecipe> recipesToRemoveFromCircuitAssembler = new ObjectArrayList<>();
-        List<ItemStack> targetOutputs = Arrays.asList(
-            ItemList.Circuit_Crystalprocessor.get(1), // 晶体处理器
-            ItemList.Circuit_Crystalcomputer.get(1), // 晶体处理器集群
-            ItemList.Circuit_Ultimatecrystalcomputer.get(1), // 晶体处理器电脑
-            ItemList.Circuit_Crystalmainframe.get(1), // 晶体处理器主机
-            ItemList.Circuit_Bioprocessor.get(1), // 生物处理器
-            ItemList.Circuit_Biowarecomputer.get(1), // 生物处理器集群
-            ItemList.Circuit_OpticalProcessor.get(1), // 光学处理器
-            ItemList.Circuit_Neuroprocessor.get(1), // 湿件处理器
-            ItemList.Circuit_Wetwarecomputer.get(1), // 湿件处理器集群
-            ItemList.Circuit_Wetwaresupercomputer.get(1) // 湿件处理器电脑
-        );
-
-        for (GTRecipe recipe : circuitAssemblerRecipe.getAllRecipes()) {
-            for (ItemStack output : recipe.mOutputs) {
-                if (output == null) continue;
-                for (ItemStack target : targetOutputs) {
-                    if (output.isItemEqual(target)) {
-                        recipesToRemoveFromCircuitAssembler.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        circuitAssemblerRecipe.removeRecipes(recipesToRemoveFromCircuitAssembler);
-
-        // 电路装配线
-        List<GTRecipe> recipesToRemoveFromCircuitAssemblyLine = new ObjectArrayList<>();
-        for (GTRecipe recipe : circuitAssemblyLineRecipe.getAllRecipes()) {
-            for (ItemStack output : recipe.mOutputs) {
-                if (output == null) continue;
-                for (ItemStack target : targetOutputs) {
-                    if (output.isItemEqual(target)) {
-                        recipesToRemoveFromCircuitAssemblyLine.add(recipe);
-                        break;
-                    }
-                }
-            }
-        }
-        circuitAssemblyLineRecipe.removeRecipes(recipesToRemoveFromCircuitAssemblyLine);
+        var circuits = outputs(
+            ItemList.Circuit_Crystalprocessor.get(1),
+            ItemList.Circuit_Crystalcomputer.get(1),
+            ItemList.Circuit_Ultimatecrystalcomputer.get(1),
+            ItemList.Circuit_Crystalmainframe.get(1),
+            ItemList.Circuit_Bioprocessor.get(1),
+            ItemList.Circuit_Biowarecomputer.get(1),
+            ItemList.Circuit_OpticalProcessor.get(1),
+            ItemList.Circuit_Neuroprocessor.get(1),
+            ItemList.Circuit_Wetwarecomputer.get(1),
+            ItemList.Circuit_Wetwaresupercomputer.get(1));
+        removeMatching("Circuit Assembler", RecipeMaps.circuitAssemblerRecipes.getBackend(), circuits);
+        removeMatching("Circuit Assembly Line", BartWorksRecipeMaps.circuitAssemblyLineRecipes.getBackend(), circuits);
 
         removeRecipeByOutputDelayed(ItemList.Machine_EV_LightningRod.get(1));
         removeRecipeByOutputDelayed(ItemList.Machine_IV_LightningRod.get(1));
-
-        if (DebugConfig.enableDebugMode) {
-            removedRecipeCounts.put("Autoclave", recipesToRemoveFromAutoClave.size());
-            removedRecipeCounts.put("Circuit Assembler", recipesToRemoveFromCircuitAssembler.size());
-            removedRecipeCounts.put("Circuit Assembly Line", recipesToRemoveFromCircuitAssemblyLine.size());
-            removedRecipeCounts.put("Forming Press", recipesToRemoveFromFormingPress.size());
-            removedRecipeCounts.put("Vacuum Furnace", recipesToRemoveFromVacuumFurnace.size());
-            removedRecipeCounts.put("Blast Furnace", recipesToRemoveFromBlastFurnace.size());
-            removedRecipeCounts.put("Vacuum Freezer", recipesToRemoveFromVacuumFreezer.size());
-            removedRecipeCounts.put("Chemical Plant", recipesToRemoveFromChemicalPlant.size());
-            removedRecipeCounts.put("Alloy Blast Smelter", recipesToRemoveFromAlloyBlastSmelter.size());
-            removedRecipeCounts.put("Chemical Bath", recipesToRemoveFromChemicalBath.size());
-            removedRecipeCounts.put("Mixer", recipesToRemoveFromMixer.size());
-            removedRecipeCounts.put("Multiblock Mixer", recipesToRemoveFromMixerNonCell.size());
-
-            StringBuilder logMessage = new StringBuilder("GTNL: Removed recipes from the following recipe pools:");
-            for (Object2IntMap.Entry<String> entry : Object2IntMaps.fastIterable(removedRecipeCounts)) {
-                logMessage.append("\n- ")
-                    .append(entry.getKey())
-                    .append(": ")
-                    .append(entry.getIntValue())
-                    .append(" recipes");
-            }
-            ScienceNotLeisure.LOG.info("{}", logMessage);
-        }
 
         flushBuffer();
         bufferMap = null;
         final long timeToLoad = System.currentTimeMillis() - timeStart;
         ScienceNotLeisure.LOG.info("Recipes removal took {} ms.", timeToLoad);
+    }
+
+    private static void removeMatching(String name, RecipeMapBackend backend, Predicate<GTRecipe> matches) {
+        var removed = new ObjectOpenHashSet<GTRecipe>();
+        for (var recipe : backend.getAllRecipes()) {
+            if (matches.test(recipe)) removed.add(recipe);
+        }
+        // Even an empty removal rebuilds all GT lookup structures.
+        if (!removed.isEmpty()) backend.removeRecipes(removed);
+        if (DebugConfig.enableDebugMode) ScienceNotLeisure.LOG.info("Removed {} recipes from {}", removed.size(), name);
+    }
+
+    private static Predicate<GTRecipe> inputs(ItemStack... targets) {
+        return recipe -> matchesItem(recipe.mInputs, targets);
+    }
+
+    private static Predicate<GTRecipe> outputs(ItemStack... targets) {
+        return recipe -> matchesItem(recipe.mOutputs, targets);
+    }
+
+    private static boolean matchesItem(ItemStack[] stacks, ItemStack[] targets) {
+        for (var stack : stacks) {
+            if (stack == null) continue;
+            for (var target : targets) {
+                if (stack.isItemEqual(target)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static Predicate<GTRecipe> fluidOutputs(FluidStack... targets) {
+        return recipe -> {
+            for (var stack : recipe.mFluidOutputs) {
+                if (stack == null) continue;
+                for (var target : targets) {
+                    if (stack.isFluidEqual(target)) return true;
+                }
+            }
+            return false;
+        };
     }
 
     public static void removeRecipeByOutputDelayed(Object aOutput) {
@@ -377,38 +205,31 @@ public class RemoveRecipes {
 
     public static HashSet<ItemId> getItemsHashed(Object item, boolean includeWildcardVariants) {
         HashSet<ItemId> hashedItems = new HashSet<>();
-        if (item instanceof ItemStack i) {
-            ItemStack iCopy = i.copy();
-            iCopy.stackTagCompound = null;
-            hashedItems.add(ItemId.createNoCopy(iCopy));
-            if (includeWildcardVariants) {
-                iCopy = iCopy.copy();
-                Items.feather.setDamage(iCopy, 32767);
-                hashedItems.add(ItemId.createNoCopy(iCopy));
-            }
-        } else if (item instanceof String s) {
-            for (ItemStack stack : OreDictionary.getOres(s)) {
+        if (item instanceof ItemStack stack) {
+            addStackKeys(hashedItems, stack, includeWildcardVariants);
+        } else if (item instanceof String oreName) {
+            for (var stack : OreDictionary.getOres(oreName)) {
                 hashedItems.add(ItemId.createNoCopy(stack));
-                if (includeWildcardVariants) {
-                    stack = stack.copy();
-                    Items.feather.setDamage(stack, 32767);
-                    hashedItems.add(ItemId.createNoCopy(stack));
-                }
+                if (includeWildcardVariants) hashedItems.add(ItemId.createAsWildcard(stack));
             }
-        } else if (item instanceof List) {
-            // noinspection unchecked
-            for (ItemStack stack : (List<ItemStack>) item) {
-                ItemStack iCopy = stack.copy();
-                iCopy.stackTagCompound = null;
-                hashedItems.add(ItemId.createNoCopy(iCopy));
-                if (includeWildcardVariants) {
-                    iCopy = iCopy.copy();
-                    Items.feather.setDamage(iCopy, 32767);
-                    hashedItems.add(ItemId.createNoCopy(iCopy));
-                }
-            }
-        } else throw new IllegalArgumentException("Invalid input " + item.toString());
+        } else if (item instanceof List<?>stacks) {
+            for (Object stack : stacks) addStackKeys(hashedItems, (ItemStack) stack, includeWildcardVariants);
+        } else throw new IllegalArgumentException("Invalid input " + item);
         return hashedItems;
+    }
+
+    private static void addStackKeys(HashSet<ItemId> keys, ItemStack stack, boolean includeWildcard) {
+        keys.add(ItemId.createWithoutNBT(stack));
+        if (includeWildcard) keys.add(ItemId.createAsWildcardWithoutNBT(stack));
+    }
+
+    private static boolean matchesRemoval(ItemId key, IRecipe recipe) {
+        var rules = bufferMap.get(key);
+        if (rules == null) return false;
+        for (var rule : rules) {
+            if (rule.apply(recipe)) return true;
+        }
+        return false;
     }
 
     public static void flushBuffer() {
@@ -416,29 +237,16 @@ public class RemoveRecipes {
             .getRecipeList();
         int i = list.size();
         list.removeIf(r -> {
-            ItemStack rCopy = r.getRecipeOutput();
-            if (rCopy == null) {
-                return false;
-            }
-            if (rCopy.getItem() == null) {
+            ItemStack output = r.getRecipeOutput();
+            if (output == null) return false;
+            if (output.getItem() == null) {
                 ScienceNotLeisure.LOG.warn("Someone is adding recipes with null items!");
                 return true;
             }
-            if (rCopy.stackTagCompound != null) {
-                rCopy = rCopy.copy();
-                rCopy.stackTagCompound = null;
-            }
-            ItemId key = ItemId.createNoCopy(rCopy);
-            rCopy = rCopy.copy();
-            Items.feather.setDamage(rCopy, 32767);
-            ItemId keyWildcard = ItemId.createNoCopy(rCopy);
-            List<Function<IRecipe, Boolean>> listWhenToRemove = bufferMap.get(key);
-            if (listWhenToRemove == null) listWhenToRemove = bufferMap.get(keyWildcard);
-            if (listWhenToRemove == null) return false;
-            for (Function<IRecipe, Boolean> whenToRemove : listWhenToRemove) {
-                if (whenToRemove.apply(r)) return true;
-            }
-            return false;
+            var key = ItemId.createWithoutNBT(output);
+            if (matchesRemoval(key, r)) return true;
+            return key.getItemMeta() != OreDictionary.WILDCARD_VALUE
+                && matchesRemoval(ItemId.createAsWildcardWithoutNBT(output), r);
         });
         ScienceNotLeisure.LOG.info("Removed {} recipes!", i - list.size());
     }

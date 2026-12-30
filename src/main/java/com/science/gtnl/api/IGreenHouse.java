@@ -4,7 +4,6 @@ import static gregtech.api.util.GTRecipeBuilder.SECONDS;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -186,9 +185,9 @@ public interface IGreenHouse extends IVoidable {
     }
 
     default int getTotalStoredCropCount() {
-        return getStoredCrops().stream()
-            .mapToInt(GreenHouseStoredCrop::getSeedCount)
-            .sum();
+        long total = 0;
+        for (var crop : getStoredCrops()) total += crop.getSeedCount();
+        return (int) Math.min(total, Integer.MAX_VALUE);
     }
 
     default int getEffectiveStoredCropCount() {
@@ -212,22 +211,23 @@ public interface IGreenHouse extends IVoidable {
     }
 
     default int getUsedBlockUnderCount() {
-        return getStoredCrops().stream()
-            .mapToInt(
-                crop -> CropsNHUtils.isStackValid(crop.getBlockUnderStack()) ? crop.getBlockUnderStack().stackSize : 0)
-            .sum();
+        long total = 0;
+        for (var crop : getStoredCrops()) {
+            ItemStack block = crop.getBlockUnderStack();
+            if (CropsNHUtils.isStackValid(block)) total += block.stackSize;
+        }
+        return (int) Math.min(total, Integer.MAX_VALUE);
     }
 
     default int getMissingBlockUnderCount() {
-        int missing = 0;
-        for (GreenHouseStoredCrop crop : getStoredCrops()) {
+        long missing = 0;
+        for (var crop : getStoredCrops()) {
+            int count = getMissingBlockUnderCount(crop);
+            if (count == 0) continue;
             ISeedData seedData = CropsNHUtils.getSeedData(crop.getSeedStack(), false, true);
-            if (seedData == null || !needsBlockUnder(seedData)) continue;
-            int blockCount = CropsNHUtils.isStackValid(crop.getBlockUnderStack()) ? crop.getBlockUnderStack().stackSize
-                : 0;
-            missing += Math.max(0, crop.getSeedCount() - blockCount);
+            if (seedData != null && needsBlockUnder(seedData)) missing += count;
         }
-        return missing;
+        return (int) Math.min(missing, Integer.MAX_VALUE);
     }
 
     default int machineModeFromSetupPhase(int setupPhase) {
@@ -281,46 +281,29 @@ public interface IGreenHouse extends IVoidable {
         if (seedData == null) return CheckRecipeResultRegistry.NO_RECIPE;
         if (seedData.getCrop()
             .getMinSeedBedTier() > getIndustrialFarmTier()) return SEED_BED_TIER_TOO_LOW;
-        if (getTotalStoredCropCount() >= getMaxSeedCount()) return SEEDS_FULL;
-
-        GreenHouseStoredCrop existing = findStoredCrop(input);
-        if (existing != null) {
-            int consume = Math.min(input.stackSize, getMaxSeedCount() - getTotalStoredCropCount());
-            if (consume <= 0) return SEEDS_FULL;
-            ItemStack blockUnder = existing.getBlockUnderStack();
-            if (CropsNHUtils.isStackValid(blockUnder)) {
-                int availableBlockUnders = blockUnder.stackSize + countMatchingStacks(blockUnder, getStoredInputs());
-                consume = Math.min(consume, availableBlockUnders - existing.getSeedCount());
-                if (consume <= 0) return BLOCK_UNDER_NOT_FOUND;
-                consumeMatchingStacks(blockUnder, getStoredInputs(), consume, simulate);
-            }
-            if (!simulate) {
-                input.stackSize -= consume;
-                existing.getSeedStack().stackSize += consume;
-            }
-            return CheckRecipeResultRegistry.SUCCESSFUL;
-        }
-
-        if (getStoredCrops().size() >= getMaxSeedTypes()) return SEED_TYPES_FULL;
-
-        ItemStack blockUnder = findRequiredBlockUnder(seedData);
         int consume = Math.min(input.stackSize, getMaxSeedCount() - getTotalStoredCropCount());
-        if (blockUnder != null) {
-            int availableBlockUnders = countMatchingStacks(blockUnder, getStoredInputs());
-            consume = Math.min(consume, availableBlockUnders);
-            if (consume <= 0) return BLOCK_UNDER_NOT_FOUND;
-        }
         if (consume <= 0) return SEEDS_FULL;
 
+        GreenHouseStoredCrop existing = findStoredCrop(input);
+        if (existing == null && getStoredCrops().size() >= getMaxSeedTypes()) return SEED_TYPES_FULL;
+
+        ItemStack block = existing == null ? findRequiredBlockUnder(seedData) : existing.getBlockUnderStack();
+        if (block != null) {
+            var inputs = getStoredInputs();
+            int missing = existing == null ? 0 : getMissingBlockUnderCount(existing);
+            consume = Math.min(consume, countMatchingStacks(block, inputs) - missing);
+            if (consume <= 0) return BLOCK_UNDER_NOT_FOUND;
+            if (!simulate) consumeMatchingStacks(block, inputs, missing + consume, false);
+        }
+
         if (!simulate) {
-            ItemStack storedSeed = CropsNHUtils.copyStackWithSize(input, consume);
-            input.stackSize -= consume;
-            ItemStack storedBlock = null;
-            if (blockUnder != null) {
-                storedBlock = CropsNHUtils.copyStackWithSize(blockUnder, 0);
-                consumeMatchingStacks(storedBlock, getStoredInputs(), consume, false);
+            if (existing == null) {
+                var seeds = CropsNHUtils.copyStackWithSize(input, consume);
+                getStoredCrops().add(new GreenHouseStoredCrop(seeds, block));
+            } else {
+                existing.getSeedStack().stackSize += consume;
             }
-            getStoredCrops().add(new GreenHouseStoredCrop(storedSeed, storedBlock));
+            input.stackSize -= consume;
         }
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
@@ -332,16 +315,15 @@ public interface IGreenHouse extends IVoidable {
         boolean inserted = false;
         for (GreenHouseStoredCrop crop : getStoredCrops()) {
             if (remaining <= 0) break;
-            ISeedData seedData = CropsNHUtils.getSeedData(crop.getSeedStack(), false, true);
-            if (seedData == null || !needsBlockUnder(seedData)) continue;
             int missing = getMissingBlockUnderCount(crop);
             if (missing <= 0) continue;
-
             ItemStack blockUnder = crop.getBlockUnderStack();
-            if (CropsNHUtils.isStackValid(blockUnder)) {
-                if (!GTUtility.areStacksEqual(blockUnder, input, false)) continue;
-            } else {
-                if (seedData == null || !isValidBlockUnder(seedData, input)) continue;
+            boolean hasBlock = CropsNHUtils.isStackValid(blockUnder);
+            if (hasBlock && !GTUtility.areStacksEqual(blockUnder, input, false)) continue;
+            ISeedData seedData = CropsNHUtils.getSeedData(crop.getSeedStack(), false, true);
+            if (seedData == null || !needsBlockUnder(seedData)) continue;
+            if (!hasBlock) {
+                if (!isValidBlockUnder(seedData, input)) continue;
                 if (!simulate) {
                     blockUnder = CropsNHUtils.copyStackWithSize(input, 0);
                     crop.setBlockUnderStack(blockUnder);
@@ -368,10 +350,11 @@ public interface IGreenHouse extends IVoidable {
     }
 
     default boolean needsBlockUnder(ISeedData seedData) {
-        return seedData.getCrop()
-            .getGrowthRequirements()
-            .stream()
-            .anyMatch(SubSoilRequirement.class::isInstance);
+        for (var requirement : seedData.getCrop()
+            .getGrowthRequirements()) {
+            if (requirement instanceof SubSoilRequirement) return true;
+        }
+        return false;
     }
 
     default int getMissingBlockUnderCount(GreenHouseStoredCrop crop) {
@@ -397,7 +380,7 @@ public interface IGreenHouse extends IVoidable {
             .getGrowthRequirements()) {
             if (!(requirement instanceof SubSoilRequirement subSoilRequirement)) continue;
             for (ItemStack input : getStoredInputs()) {
-                if (subSoilRequirement.isValidSubSoil(input)) {
+                if (CropsNHUtils.isStackValid(input) && subSoilRequirement.isValidSubSoil(input)) {
                     ItemStack result = input.copy();
                     result.stackSize = 0;
                     return result;
@@ -409,17 +392,18 @@ public interface IGreenHouse extends IVoidable {
     }
 
     default int countMatchingStacks(ItemStack target, List<ItemStack> provider) {
-        int count = 0;
+        long count = 0;
         for (ItemStack stack : provider) {
             if (CropsNHUtils.isStackValid(stack) && GTUtility.areStacksEqual(stack, target, false)) {
                 count += stack.stackSize;
             }
         }
-        return count;
+        return (int) Math.min(count, Integer.MAX_VALUE);
     }
 
     default int consumeMatchingStacks(ItemStack target, List<ItemStack> provider, int amount, boolean simulate) {
-        if (CropsNHUtils.isStackInvalid(target) || amount <= 0) return 0;
+        // New crops start with a zero-sized copy of the selected substrate.
+        if (amount <= 0 || !CropsNHUtils.isStackValidIgnoreStackSize(target)) return 0;
         int consumed = 0;
         for (ItemStack stack : provider) {
             if (consumed >= amount) break;
@@ -442,25 +426,24 @@ public interface IGreenHouse extends IVoidable {
 
         int removable = getMaxOutputtableStoredCropCount(maxRemovable);
         if (removable <= 0) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
+        var ejection = prepareCropOutput(removable);
+        if (ejection == null) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
+        ejection.commit();
 
-        List<ItemStack> outputs = createStoredCropOutputs(removable);
-        ItemEjectionHelper ejectionHelper = new ItemEjectionHelper(new ObjectArrayList<>(getOutputBus()), true);
-        if (ejectionHelper.ejectItems(outputs, 1) <= 0) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
-        ejectionHelper.commit();
-
+        var crops = getStoredCrops();
         int remaining = removable;
-        for (Iterator<GreenHouseStoredCrop> iterator = getStoredCrops().iterator(); iterator.hasNext()
-            && remaining > 0;) {
-            GreenHouseStoredCrop crop = iterator.next();
+        int empty = 0;
+        for (var crop : crops) {
+            if (remaining == 0) break;
             int removed = Math.min(remaining, crop.getSeedCount());
             crop.removeSeeds(removed);
             crop.removeBlockUnders(removed);
             remaining -= removed;
             crop.clearIfEmpty();
-            if (crop.getSeedCount() <= 0) {
-                iterator.remove();
-            }
+            if (crop.getSeedCount() <= 0) empty++;
         }
+        if (empty > 0) crops.subList(0, empty)
+            .clear();
         setMaxProgressTime(5);
         setLEUt(0);
         updateSlots();
@@ -468,10 +451,25 @@ public interface IGreenHouse extends IVoidable {
     }
 
     default int getMaxOutputtableStoredCropCount(int maxRemovable) {
+        var crops = getStoredCrops();
+        if (maxRemovable <= 0 || crops.isEmpty()) return 0;
+
+        // Bound the search with growing batches before building outputs for the entire farm.
         int low = 0;
-        int high = maxRemovable;
+        int high = Math.min(
+            maxRemovable,
+            Math.max(
+                1,
+                crops.get(0)
+                    .getSeedCount()));
+        while (canOutputStoredCrops(high)) {
+            low = high;
+            if (low == maxRemovable) return low;
+            high = low + Math.min(low, maxRemovable - low);
+        }
+        high--;
         while (low < high) {
-            int middle = low + (high - low + 1) / 2;
+            int middle = low + ((high - low + 1) >>> 1);
             if (canOutputStoredCrops(middle)) {
                 low = middle;
             } else {
@@ -482,11 +480,14 @@ public interface IGreenHouse extends IVoidable {
     }
 
     default boolean canOutputStoredCrops(int amount) {
-        if (amount <= 0) return false;
+        return amount > 0 && prepareCropOutput(amount) != null;
+    }
+
+    private @Nullable ItemEjectionHelper prepareCropOutput(int amount) {
         List<ItemStack> outputs = createStoredCropOutputs(amount);
-        if (outputs.isEmpty()) return false;
-        ItemEjectionHelper ejectionHelper = new ItemEjectionHelper(new ObjectArrayList<>(getOutputBus()), true);
-        return ejectionHelper.ejectItems(outputs, 1) > 0;
+        if (outputs.isEmpty()) return null;
+        var helper = new ItemEjectionHelper(new ObjectArrayList<>(getOutputBus()), true);
+        return helper.ejectItems(outputs, 1) > 0 ? helper : null;
     }
 
     default List<ItemStack> createStoredCropOutputs(int amount) {

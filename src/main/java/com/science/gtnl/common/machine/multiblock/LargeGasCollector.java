@@ -42,7 +42,6 @@ import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.tileentities.machines.IDualInputHatch;
 import gregtech.common.tileentities.machines.IDualInputInventory;
-import gregtech.common.tileentities.machines.IDualInputInventoryWithPattern;
 import gregtech.common.tileentities.machines.MTEHatchCraftingInputME;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
@@ -118,22 +117,13 @@ public class LargeGasCollector extends MultiMachineBase<LargeGasCollector> imple
             for (var it = dualInputHatch.inventories(); it.hasNext();) {
                 IDualInputInventory slot = it.next();
 
-                if (!slot.isEmpty()) {
-                    if (slot instanceof IDualInputInventoryWithPattern withPattern) {
-                        if (!processingLogic.tryCachePossibleRecipesFromPattern(withPattern)) {
-                            continue;
-                        }
-                    }
+                if (slot.isEmpty()) continue;
 
-                    loadGasCollectorRecipeInputs(sharedItems, slot, dimensionRecipeInputs);
-                    CheckRecipeResult foundResult = processRecipeSearch();
-                    if (foundResult.wasSuccessful()) {
-                        return foundResult;
-                    }
-                    if (foundResult != CheckRecipeResultRegistry.NO_RECIPE) {
-                        result = foundResult;
-                    }
-                }
+                // The pattern alone lacks the dimension circuit and marker required for matching.
+                loadGasCollectorRecipeInputs(sharedItems, slot, dimensionRecipeInputs);
+                CheckRecipeResult foundResult = processRecipeSearch();
+                if (foundResult.wasSuccessful()) return foundResult;
+                if (foundResult != CheckRecipeResultRegistry.NO_RECIPE) result = foundResult;
             }
         }
 
@@ -303,17 +293,7 @@ public class LargeGasCollector extends MultiMachineBase<LargeGasCollector> imple
 
     public void loadGasCollectorRecipeInputs(ItemStack[] sharedItems, IDualInputInventory inventory,
         List<ItemStack> additionalItems) {
-        loadDualInputBuffers(sharedItems, inventory);
-        if (additionalItems.isEmpty()) {
-            return;
-        }
-        recipeSearchItemInputs.ensureCapacity(recipeSearchItemInputs.size() + additionalItems.size());
-        for (ItemStack additionalItem : additionalItems) {
-            if (additionalItem != null) {
-                recipeSearchItemInputs.add(additionalItem);
-            }
-        }
-        setProcessingInputItems(recipeSearchItemInputs);
+        loadDualInputBuffers(sharedItems, inventory, additionalItems);
     }
 
     @Override

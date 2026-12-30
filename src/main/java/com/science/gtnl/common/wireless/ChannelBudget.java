@@ -31,25 +31,15 @@ public class ChannelBudget {
     }
 
     public static int capacityOf(Set<Position> controllers) {
-        long faces = 0;
+        // Each shared face hides one side of both controllers. Count each pair once.
+        long faces = 6L * controllers.size();
         for (Position p : controllers) {
-            for (int axis = 0; axis < 3; axis++) {
-                for (int step = -1; step <= 1; step += 2) {
-                    if (!controllers.contains(p.offset(axis, step))) faces++;
-                }
-            }
+            if (controllers.contains(new Position(p.dimension, p.x + 1, p.y, p.z))) faces -= 2;
+            if (controllers.contains(new Position(p.dimension, p.x, p.y + 1, p.z))) faces -= 2;
+            if (controllers.contains(new Position(p.dimension, p.x, p.y, p.z + 1))) faces -= 2;
         }
         return (int) Math.min(Integer.MAX_VALUE, faces * CHANNELS_PER_FACE);
     }
 
-    public record Position(int dimension, int x, int y, int z) {
-
-        private Position offset(int axis, int step) {
-            return new Position(
-                dimension,
-                x + (axis == 0 ? step : 0),
-                y + (axis == 1 ? step : 0),
-                z + (axis == 2 ? step : 0));
-        }
-    }
+    public record Position(int dimension, int x, int y, int z) {}
 }

@@ -14,6 +14,7 @@ import com.gtnewhorizon.gtnhlib.item.ItemStackNBT;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 
 import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
@@ -71,47 +72,94 @@ public record WirelessCardBinding(WirelessFrequency frequency, Address location,
         return collapse;
     }
 
+    private record DisplayData(int[] ids, int[] positions, byte[] modes) {
+
+        private static DisplayData read(NBTTagCompound tag) {
+            if (tag == null || !tag.hasKey(DISPLAY_KEY, 10)) return null;
+            NBTTagCompound data = tag.getCompoundTag(DISPLAY_KEY);
+            return new DisplayData(data.getIntArray("ids"), data.getIntArray("positions"), data.getByteArray("modes"));
+        }
+
+        private int size() {
+            return Math.min(modes.length, Math.min(ids.length / 2, positions.length / 5));
+        }
+
+        private boolean valid(int index) {
+            int side = positions[index * 5 + 4];
+            return modes[index] > 0 && modes[index] < DISPLAY_MODES && side >= 0 && side <= 6;
+        }
+
+        private long id(int index) {
+            return (long) ids[index * 2] << 32 | ids[index * 2 + 1] & 0xFFFFFFFFL;
+        }
+
+        // Mode-only changes can leave the two larger arrays untouched.
+        private boolean updateModes(ItemStack card, long[] requested, int mode, Long2ObjectMap<Address> known) {
+            int size = size();
+            var indices = new Long2IntOpenHashMap(size);
+            for (int i = 0; i < size; i++) {
+                if (!valid(i) || indices.put(id(i), i + 1) != 0) return false;
+            }
+            byte[] changed = null;
+            for (long id : requested) {
+                int index = indices.get(id) - 1;
+                if (index < 0 || !address(index).equals(known.get(id))) return false;
+                if (modes[index] == mode) continue;
+                if (changed == null) changed = modes.clone();
+                changed[index] = (byte) mode;
+            }
+            if (changed != null) card.getTagCompound()
+                .getCompoundTag(DISPLAY_KEY)
+                .setByteArray("modes", changed);
+            return true;
+        }
+
+        private Address address(int index) {
+            int offset = index * 5;
+            return new Address(
+                positions[offset],
+                positions[offset + 1],
+                positions[offset + 2],
+                positions[offset + 3],
+                ForgeDirection.getOrientation(positions[offset + 4]));
+        }
+    }
+
     static Long2IntLinkedOpenHashMap displayModes(NBTTagCompound itemTag) {
-        Long2IntLinkedOpenHashMap modes = new Long2IntLinkedOpenHashMap();
-        for (var entry : readDisplaySettings(itemTag).long2ObjectEntrySet()) modes.put(
-            entry.getLongKey(),
-            entry.getValue()
-                .mode());
+        DisplayData data = DisplayData.read(itemTag);
+        if (data == null) return new Long2IntLinkedOpenHashMap();
+        int size = data.size();
+        var modes = new Long2IntLinkedOpenHashMap(size);
+        for (int i = 0; i < size; i++) {
+            if (data.valid(i)) modes.put(data.id(i), data.modes[i]);
+        }
         return modes;
     }
 
     private static Long2ObjectLinkedOpenHashMap<DisplaySetting> readDisplaySettings(NBTTagCompound itemTag) {
-        var settings = new Long2ObjectLinkedOpenHashMap<DisplaySetting>();
-        if (itemTag == null || !itemTag.hasKey(DISPLAY_KEY, 10)) return settings;
-        NBTTagCompound data = itemTag.getCompoundTag(DISPLAY_KEY);
-        int[] ids = data.getIntArray("ids"), positions = data.getIntArray("positions");
-        byte[] modes = data.getByteArray("modes");
-        for (int i = 0; i < modes.length && i * 2 + 1 < ids.length && i * 5 + 4 < positions.length; i++) {
-            int side = positions[i * 5 + 4];
-            if (modes[i] <= 0 || modes[i] >= DISPLAY_MODES || side < 0 || side > 6) continue;
-            settings.put(
-                (long) ids[i * 2] << 32 | ids[i * 2 + 1] & 0xFFFFFFFFL,
-                new DisplaySetting(
-                    modes[i],
-                    new Address(
-                        positions[i * 5],
-                        positions[i * 5 + 1],
-                        positions[i * 5 + 2],
-                        positions[i * 5 + 3],
-                        ForgeDirection.getOrientation(side))));
+        DisplayData data = DisplayData.read(itemTag);
+        if (data == null) return new Long2ObjectLinkedOpenHashMap<>();
+        int size = data.size();
+        var settings = new Long2ObjectLinkedOpenHashMap<DisplaySetting>(size);
+        for (int i = 0; i < size; i++) {
+            if (data.valid(i)) settings.put(data.id(i), new DisplaySetting(data.modes[i], data.address(i)));
         }
         return settings;
     }
 
     static boolean setDisplayModes(ItemStack card, long[] ids, int mode, Long2ObjectMap<Address> known) {
         if (mode < 0 || mode >= DISPLAY_MODES) return false;
+        DisplayData data = DisplayData.read(card.getTagCompound());
+        if (data != null && mode > 0 && data.updateModes(card, ids, mode, known)) return true;
         var settings = readDisplaySettings(card.getTagCompound());
         int before = settings.size();
         for (long id : ids) {
-            Address address = known.get(id);
             if (mode == 0) settings.remove(id);
-            else if (address == null) return false;
-            else settings.put(id, new DisplaySetting(mode, address));
+            else {
+                Address address = known.get(id);
+                if (address == null) return false;
+                settings.put(id, new DisplaySetting(mode, address));
+            }
         }
         boolean grew = settings.size() > before;
         if (grew && settings.size() > MAX_DISPLAY_ENTRIES) return false;

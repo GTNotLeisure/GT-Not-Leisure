@@ -47,6 +47,9 @@ import tectech.thing.CustomItemList;
 
 public class DisassemblerHelper {
 
+    private static final Object2ObjectMap<String, ItemStack> ORE_REPLACEMENTS = getOreDictReplace();
+    private static final Object2ObjectMap<ItemStack, ItemStack> ITEM_REPLACEMENTS = getAlwaysReplace();
+
     public static final boolean DEBUG_MODE = "true".equals(System.getenv("DEBUG_DISASSEMBLER"));
 
     public static final ObjectArrayList<GTItemStack> inputBlacklist = new ObjectArrayList<>();
@@ -240,7 +243,7 @@ public class DisassemblerHelper {
                 current.stackSize = Math.min(current.stackSize, original.stackSize);
             }
 
-            for (Object2ObjectMap.Entry<ItemStack, ItemStack> entry : getAlwaysReplace().object2ObjectEntrySet()) {
+            for (Object2ObjectMap.Entry<ItemStack, ItemStack> entry : ITEM_REPLACEMENTS.object2ObjectEntrySet()) {
                 if (GTUtility.areStacksEqual(current, entry.getKey(), true)) {
                     retOutputs[idx] = entry.getValue()
                         .copy();
@@ -329,10 +332,9 @@ public class DisassemblerHelper {
         if (stack != null) {
             for (int oreId : OreDictionary.getOreIDs(stack)) {
                 String oreName = OreDictionary.getOreName(oreId);
-                Object2ObjectMap<String, ItemStack> oreDictReplace = getOreDictReplace();
-                if (oreDictReplace.containsKey(oreName)) {
-                    ItemStack result = oreDictReplace.get(oreName)
-                        .copy();
+                ItemStack replacement = ORE_REPLACEMENTS.get(oreName);
+                if (replacement != null) {
+                    ItemStack result = replacement.copy();
                     result.stackSize = stack.stackSize;
                     return result;
                 }
@@ -402,8 +404,9 @@ public class DisassemblerHelper {
 
     public static GTRecipe getReversedRecipe(GTRecipe recipe) {
         GTRecipe copy = recipe.copy();
-        copy.mInputs = recipe.mOutputs;
-        copy.mOutputs = recipe.mInputs;
+        ItemStack[] originalInputs = copy.mInputs;
+        copy.mInputs = copy.mOutputs;
+        copy.mOutputs = originalInputs;
         return copy;
     }
 
@@ -440,7 +443,7 @@ public class DisassemblerHelper {
     }
 
     public static void loadAssemblerRecipesToDisassembler() {
-        Object2ObjectMap<GTItemStack, ObjectArrayList<GTRecipe>> assemblerRecipes = new Object2ObjectArrayMap<>();
+        var assemblerRecipes = new Object2ObjectLinkedOpenHashMap<GTItemStack, ObjectArrayList<GTRecipe>>();
 
         for (GTRecipe recipe : RecipeMaps.assemblerRecipes.getAllRecipes()) {
             if (recipe.mOutputs == null || recipe.mInputs == null || !shouldDisassemble(recipe.mOutputs)) continue;
@@ -455,36 +458,22 @@ public class DisassemblerHelper {
         int totalCount = assemblerRecipes.size();
         ScienceNotLeisure.LOG.info("Loading reversed assembler recipes, total: {}", totalCount);
 
-        for (Object2ObjectMap.Entry<GTItemStack, ObjectArrayList<GTRecipe>> entry : assemblerRecipes
-            .object2ObjectEntrySet()) {
-            ObjectArrayList<GTRecipe> recipes = entry.getValue();
-
+        for (var recipes : assemblerRecipes.values()) {
             try {
-                ObjectArrayList<GTRecipe> reversedRecipes = new ObjectArrayList<>();
-                for (GTRecipe recipe : recipes) {
-                    reversedRecipes.add(getReversedRecipe(recipe));
-                }
+                GTRecipe first = recipes.get(0);
+                ItemStack revInput = first.mOutputs[0];
+                var alternatives = new ObjectOpenHashSet<ItemStack[]>();
+                for (GTRecipe recipe : recipes) alternatives.add(recipe.mInputs);
 
-                if (reversedRecipes.isEmpty()) continue;
-
-                GTRecipe reversedFirst = reversedRecipes.get(0);
-                ItemStack revInput = reversedFirst.mInputs[0];
-
-                ObjectArrayList<ItemStack> transformedOutputs = handleRecipeTransformation(
-                    reversedFirst.mOutputs,
-                    reversedRecipes.stream()
-                        .map(r -> r.mOutputs)
-                        .collect(Collectors.toCollection(ObjectOpenHashSet::new))).stream()
-                            .filter(s -> GTUtility.isStackValid(s) && s.stackSize > 0)
-                            .collect(Collectors.toCollection(ObjectArrayList::new));
-
-                ObjectArrayList<ItemStack> outputs = new ObjectArrayList<>();
-                if (reversedFirst.mFluidInputs != null) {
-                    for (FluidStack fluid : reversedFirst.mFluidInputs) {
-                        addFluidPacketOutput(outputs, fluid, "Assembler Recipe");
+                var outputs = new ObjectArrayList<ItemStack>(first.mInputs.length);
+                if (first.mFluidInputs != null) {
+                    for (FluidStack fluid : first.mFluidInputs) {
+                        addFluidPacketOutput(outputs, fluid.copy(), "Assembler Recipe");
                     }
                 }
-                outputs.addAll(transformedOutputs);
+                for (ItemStack stack : handleRecipeTransformation(first.mInputs, alternatives)) {
+                    if (GTUtility.isStackValid(stack) && stack.stackSize > 0) outputs.add(stack);
+                }
                 if (outputs.isEmpty()) continue;
 
                 if (shouldBuildShimmerFakeRecipe()) {

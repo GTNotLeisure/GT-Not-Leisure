@@ -1,6 +1,7 @@
 package com.science.gtnl.compat.mobsinfo;
 
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -21,12 +22,10 @@ import gregtech.api.enums.Mods;
 import gregtech.api.objects.XSTR;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.util.GTUtility;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectIntPair;
 import it.unimi.dsi.fastutil.objects.ObjectList;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import kubatech.loaders.MobHandlerLoader;
 
 @EventBusSubscriber
@@ -34,7 +33,7 @@ public class ExtremeExtremeEntityCrusherRecipes {
 
     public static final RecipeMap<?> EEEC = GTNLRecipeMaps.ExtremeExtremeEntityCrusherRecipes;
 
-    public static IntSet registeredSpawnerTypes = new IntOpenHashSet();
+    public static Set<String> registeredSpawnerTypes = new ObjectOpenHashSet<>();
 
     public static XSTR FIXED_RANDOM = new XSTR(1145141919810L);
 
@@ -45,29 +44,25 @@ public class ExtremeExtremeEntityCrusherRecipes {
         MobRecipe mobRecipe = event.recipe;
         List<MobDrop> drops = event.drops;
 
-        if (drops.isEmpty() || !mobRecipe.isUsableInVial) return;
-
-        if (!registeredSpawnerTypes.add(mobType.hashCode())) {
-            return;
-        }
-
-        MobHandlerLoader.MobEECRecipe eecRecipe = new MobHandlerLoader.MobEECRecipe(drops, mobRecipe);
+        if (drops.isEmpty() || !mobRecipe.isUsableInVial || registeredSpawnerTypes.contains(mobType)) return;
 
         ItemStack spawner = ModsItemlist.EnderIOBlockPoweredSpawner.get(1);
         if (spawner == null) return;
 
+        MobHandlerLoader.MobEECRecipe eecRecipe = new MobHandlerLoader.MobEECRecipe(drops, mobRecipe);
         NBTTagCompound nbt = new NBTTagCompound();
         nbt.setString("mobType", mobType);
         nbt.setBoolean("eio.abstractMachine", true);
         spawner.setTagCompound(nbt);
 
-        ObjectList<ObjectIntPair<ItemStack>> merged = new ObjectArrayList<>();
+        ItemStack mobSoul = new ItemStack(ModItems.mobSoul);
+        ObjectList<ObjectIntPair<ItemStack>> merged = new ObjectArrayList<>(drops.size());
 
         outer: for (MobDrop drop : drops) {
-            ItemStack output = drop.stack.copy();
+            ItemStack output = drop.stack;
             int chance = drop.chance;
 
-            if (output.isItemEqual(new ItemStack(ModItems.mobSoul))) {
+            if (output.isItemEqual(mobSoul)) {
                 chance = 10;
             }
 
@@ -82,25 +77,26 @@ public class ExtremeExtremeEntityCrusherRecipes {
                 }
             }
 
-            merged.add(ObjectIntPair.of(output, chance));
+            merged.add(ObjectIntPair.of(output.copy(), chance));
         }
 
-        ObjectList<ItemStack> outputs = new ObjectArrayList<>();
-        IntArrayList chances = new IntArrayList();
-
-        for (ObjectIntPair<ItemStack> pair : merged) {
-            outputs.add(pair.left());
-            chances.add(pair.rightInt());
+        ItemStack[] outputs = new ItemStack[merged.size()];
+        int[] chances = new int[merged.size()];
+        for (int i = 0; i < merged.size(); i++) {
+            var pair = merged.get(i);
+            outputs[i] = pair.left();
+            chances[i] = pair.rightInt();
         }
 
         RecipeBuilder.builder()
             .itemInputs(GTUtility.copyAmount(0, spawner))
-            .itemOutputs(outputs.toArray(new ItemStack[0]))
+            .itemOutputs(outputs)
             .fluidOutputs(FluidRegistry.getFluidStack("xpjuice", 120))
-            .outputChances(chances.toIntArray())
+            .outputChances(chances)
             .nbtSensitive()
             .duration(eecRecipe.mDuration)
             .eut(eecRecipe.mEUt)
             .addTo(EEEC);
+        registeredSpawnerTypes.add(mobType);
     }
 }

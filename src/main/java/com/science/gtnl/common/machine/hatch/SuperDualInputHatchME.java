@@ -669,9 +669,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         IMEMonitor<IAEItemStack> items = null;
         for (int i = 0; i < SLOT_COUNT; i++) {
             if (i_saved[i] == 0) continue;
-            long consumed = i_saved[i];
             var stacks = i_shadow[i].arr;
-            for (int j = 0; j < stacks.size(); j++) consumed -= stacks.get(j).stackSize;
+            long consumed = i_saved[i] - i_shadow[i].stackSize();
             if (consumed == 0) continue;
             if (storage == null) storage = getActiveStorage();
             if (storage == null || consumed < 0 || consumed > i_saved[i]) {
@@ -690,9 +689,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         IMEMonitor<IAEFluidStack> fluids = null;
         for (int i = 0; i < SLOT_COUNT; i++) {
             if (f_saved[i] == 0) continue;
-            long consumed = f_saved[i];
             var stacks = f_shadow[i].arr;
-            for (int j = 0; j < stacks.size(); j++) consumed -= stacks.get(j).amount;
+            long consumed = f_saved[i] - f_shadow[i].getFluidAmount();
             if (consumed == 0) continue;
             if (storage == null) storage = getActiveStorage();
             if (storage == null || consumed < 0 || consumed > f_saved[i]) {
@@ -729,15 +727,10 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
     public boolean isEmpty() {
         if (off || !recipe) return true;
         for (ItemStackG items : i_shadow) {
-            if (items == null) continue;
-            for (int i = 0; i < items.arr.size(); i++) {
-                if (items.arr.get(i).stackSize > 0) return false;
-            }
+            if (items != null && !items.isEmpty()) return false;
         }
         for (FluidTankG tank : f_shadow) {
-            for (int i = 0; i < tank.arr.size(); i++) {
-                if (tank.arr.get(i).amount > 0) return false;
-            }
+            if (!tank.isEmpty()) return false;
         }
         return true;
     }
@@ -757,47 +750,54 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
 
         @Override
         public ItemStack[] getItemInputs() {
-            int capacity = 0;
-            for (ItemStackG items : i_shadow) {
-                if (items == null) continue;
-                items.adjust();
-                capacity += items.arr.size();
-            }
             ItemStack circuit = getStackInSlot(getCircuitSlot());
-            if (circuit != null) capacity++;
-            if (capacity == 0) return GTValues.emptyItemStackArray;
-
-            ItemStack[] inputs = new ItemStack[capacity];
-            int size = 0;
+            int size = circuit == null ? 0 : 1;
             for (ItemStackG items : i_shadow) {
                 if (items == null) continue;
-                for (int i = 0; i < items.arr.size(); i++) {
-                    ItemStack stack = items.arr.get(i);
-                    if (stack.stackSize > 0) inputs[size++] = stack;
+                if (items.arr.size() > 1) items.adjust();
+                if (!items.isEmpty()) size += items.arr.size();
+            }
+            if (size == 0) return GTValues.emptyItemStackArray;
+
+            ItemStack[] inputs = new ItemStack[size];
+            int offset = 0;
+            for (ItemStackG items : i_shadow) {
+                if (items == null) continue;
+                int count = items.arr.size();
+                if (count == 1) {
+                    ItemStack stack = items.arr.get(0);
+                    if (stack.stackSize > 0) inputs[offset++] = stack;
+                } else if (count > 1) {
+                    items.arr.getElements(0, inputs, offset, count);
+                    offset += count;
                 }
             }
-            if (circuit != null) inputs[size++] = circuit;
-            return size == capacity ? inputs : Arrays.copyOf(inputs, size);
+            if (circuit != null) inputs[offset] = circuit;
+            return inputs;
         }
 
         @Override
         public FluidStack[] getFluidInputs() {
-            int capacity = 0;
-            for (FluidTankG tank : f_shadow) {
-                tank.adjust();
-                capacity += tank.arr.size();
-            }
-            if (capacity == 0) return GTValues.emptyFluidStackArray;
-
-            FluidStack[] inputs = new FluidStack[capacity];
             int size = 0;
             for (FluidTankG tank : f_shadow) {
-                for (int i = 0; i < tank.arr.size(); i++) {
-                    FluidStack stack = tank.arr.get(i);
-                    if (stack.amount > 0) inputs[size++] = stack;
+                if (tank.arr.size() > 1) tank.adjust();
+                if (!tank.isEmpty()) size += tank.arr.size();
+            }
+            if (size == 0) return GTValues.emptyFluidStackArray;
+
+            FluidStack[] inputs = new FluidStack[size];
+            int offset = 0;
+            for (FluidTankG tank : f_shadow) {
+                int count = tank.arr.size();
+                if (count == 1) {
+                    FluidStack stack = tank.arr.get(0);
+                    if (stack.amount > 0) inputs[offset++] = stack;
+                } else if (count > 1) {
+                    tank.arr.getElements(0, inputs, offset, count);
+                    offset += count;
                 }
             }
-            return size == capacity ? inputs : Arrays.copyOf(inputs, size);
+            return inputs;
         }
 
         @Override

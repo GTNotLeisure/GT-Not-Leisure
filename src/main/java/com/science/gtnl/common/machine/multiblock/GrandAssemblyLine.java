@@ -6,6 +6,7 @@ import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 
 import java.math.BigInteger;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -78,7 +79,9 @@ import gregtech.common.misc.WirelessNetworkManager;
 import gregtech.common.tileentities.machines.IDualInputHatch;
 import gregtech.common.tileentities.machines.IDualInputInventory;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import mcp.mobius.waila.api.IWailaConfigHandler;
 import mcp.mobius.waila.api.IWailaDataAccessor;
@@ -326,26 +329,27 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         if (recipes.isEmpty()) return CheckRecipeResultRegistry.NO_DATA_STICKS;
 
         long minFilteredPower = Long.MAX_VALUE;
-        List<RecipeCandidate> eligible = new ObjectArrayList<>(recipes.size());
+        List<RecipeAssemblyLine> eligible = new ObjectArrayList<>(recipes.size());
         for (RecipeAssemblyLine recipe : recipes) {
             if (recipe.mInputs == null || recipe.mFluidInputs == null || recipe.mOutput == null) continue;
             if (!wirelessMode && recipe.mEUt > energyEU) {
                 minFilteredPower = Math.min(minFilteredPower, recipe.mEUt);
                 continue;
             }
-            eligible.add(new RecipeCandidate(recipe, inputInventories.size() > 1 ? requiredIngredient(recipe) : null));
+            eligible.add(recipe);
         }
         if (eligible.isEmpty()) {
             return minFilteredPower == Long.MAX_VALUE ? CheckRecipeResultRegistry.NO_RECIPE
                 : CheckRecipeResultRegistry.insufficientPower(minFilteredPower);
         }
         if (inputInventories.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
-        eligible.sort(Comparator.comparingInt(candidate -> candidate.recipe().mEUt));
+        eligible.sort(Comparator.comparingInt(recipe -> recipe.mEUt));
+        var index = new RecipeIndex(eligible, inputInventories.size());
 
         ProcessingCycle cycle = new ProcessingCycle(energyEU, maxParallel);
         for (IDualInputInventory inventory : inputInventories) {
             if (cycle.remainingParallel <= 0) break;
-            cycle.schedule(inventory, eligible);
+            cycle.schedule(inventory, index);
         }
         if (cycle.tasks.isEmpty()) return cycle.failure;
 
@@ -392,17 +396,59 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
-    private record RecipeCandidate(RecipeAssemblyLine recipe, ItemId requiredItem) {}
+    private static class RecipeIndex {
 
-    // One mandatory key can reject an inventory without building a consumption plan. Alternatives must stay eligible.
-    private static ItemId requiredIngredient(RecipeAssemblyLine recipe) {
-        for (int i = 0; i < recipe.mInputs.length; i++) {
-            ItemStack input = recipe.mInputs[i];
-            if (input == null) continue;
-            ItemStack[] alternatives = getOreDictAlternatives(recipe, i);
-            if (alternatives == null || alternatives.length == 0) return getIngredientKey(input);
+        private final List<RecipeAssemblyLine> recipes;
+        private final Object2ObjectOpenHashMap<ItemId, IntArrayList> byIngredient = new Object2ObjectOpenHashMap<>();
+        private final BitSet fallback = new BitSet();
+        private final BitSet matches = new BitSet();
+
+        private RecipeIndex(List<RecipeAssemblyLine> recipes, int inventoryCount) {
+            this.recipes = recipes;
+            if (inventoryCount <= 1 || recipes.size() <= 8) {
+                fallback.set(0, recipes.size());
+                return;
+            }
+            for (int i = 0; i < recipes.size(); i++) {
+                var key = selectIngredient(recipes.get(i));
+                if (key == null) fallback.set(i);
+                else byIngredient.computeIfAbsent(key, ignored -> new IntArrayList(1))
+                    .add(i);
+            }
         }
-        return null;
+
+        // Prefer the shortest bucket so a common first ingredient does not select the entire catalog.
+        private ItemId selectIngredient(RecipeAssemblyLine recipe) {
+            ItemId best = null;
+            int shortest = Integer.MAX_VALUE;
+            for (int i = 0; i < recipe.mInputs.length; i++) {
+                ItemStack input = recipe.mInputs[i];
+                if (input == null) continue;
+                var alternatives = getOreDictAlternatives(recipe, i);
+                if (alternatives != null && alternatives.length > 0) continue;
+                var key = getIngredientKey(input);
+                var bucket = byIngredient.get(key);
+                if (bucket == null) return key;
+                if (bucket.size() < shortest) {
+                    best = key;
+                    shortest = bucket.size();
+                }
+            }
+            return best;
+        }
+
+        private BitSet candidates(Object2LongOpenHashMap<ItemId> available) {
+            if (byIngredient.isEmpty()) return fallback;
+            // Bit positions preserve the stable power order across ingredients and unindexed recipes.
+            matches.clear();
+            matches.or(fallback);
+            for (var key : available.keySet()) {
+                var bucket = byIngredient.get(key);
+                if (bucket == null) continue;
+                for (int i = 0; i < bucket.size(); i++) matches.set(bucket.getInt(i));
+            }
+            return matches;
+        }
     }
 
     private class ProcessingCycle {
@@ -425,15 +471,15 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
             remainingEnergy = wirelessMode ? WirelessNetworkManager.getUserEU(ownerUUID) : BigInteger.ZERO;
         }
 
-        private void schedule(IDualInputInventory inventory, List<RecipeCandidate> recipes) {
+        private void schedule(IDualInputInventory inventory, RecipeIndex index) {
             ItemStack[] items = inventory.getItemInputs();
             if (items == null || items.length == 0) return;
             FluidStack[] fluids = inventory.getFluidInputs();
             indexItems(items, available);
 
-            for (RecipeCandidate candidate : recipes) {
-                if (candidate.requiredItem() != null && !available.containsKey(candidate.requiredItem())) continue;
-                RecipeAssemblyLine recipe = candidate.recipe();
+            var candidates = index.candidates(available);
+            for (int i = candidates.nextSetBit(0); i >= 0; i = candidates.nextSetBit(i + 1)) {
+                RecipeAssemblyLine recipe = index.recipes.get(i);
                 int parallel = matchInputs(recipe, fluids, remainingParallel);
                 if (parallel <= 0) continue;
 

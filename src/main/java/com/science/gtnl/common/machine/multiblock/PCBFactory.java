@@ -77,6 +77,7 @@ import gtPlusPlus.core.material.MaterialsAlloy;
 import gtPlusPlus.xmod.gregtech.api.enums.GregtechItemList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import lombok.Getter;
 import lombok.Setter;
 import tectech.thing.CustomItemList;
@@ -146,6 +147,8 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
 
     public ObjectArrayList<MTEHatchInput> mWaterInputHatches = new ObjectArrayList<>();
     public int machineTier;
+
+    private final Map<Materials, ItemStack> nanites = new Reference2ObjectOpenHashMap<>(2);
 
     public PCBFactory(int aID, String aName, String aNameRegional) {
         super(aID, aName, aNameRegional);
@@ -234,7 +237,12 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
 
     @Override
     public @NotNull CheckRecipeResult checkProcessing() {
-        CheckRecipeResult result = super.checkProcessing();
+        CheckRecipeResult result;
+        try {
+            result = super.checkProcessing();
+        } finally {
+            nanites.clear();
+        }
         if (!result.wasSuccessful()) return result;
 
         if (!wirelessMode) {
@@ -252,6 +260,23 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
         super.collectWirelessOutputs();
     }
 
+    private boolean hasNanite(Materials material) {
+        // A recipe check can visit hundreds of patterns. Nanites are reusable across this batch only.
+        ItemStack cached = nanites.get(material);
+        if (cached != null && cached.stackSize > 0) return true;
+        if (cached == null && nanites.containsKey(material)) return false;
+
+        ItemStack nanite = GTOreDictUnificator.get(OrePrefixes.nanite, material, 1);
+        for (ItemStack stored : getAllStoredInputs()) {
+            if (stored != null && stored.stackSize > 0 && GTUtility.areStacksEqual(stored, nanite)) {
+                nanites.put(material, stored);
+                return true;
+            }
+        }
+        nanites.put(material, null);
+        return false;
+    }
+
     @Override
     public ProcessingLogic createProcessingLogic() {
         return new WirelessProcessingLogic() {
@@ -259,18 +284,8 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
             @Override
             public @NotNull CheckRecipeResult validateRecipe(@NotNull GTRecipe recipe) {
                 Materials naniteMaterial = recipe.getMetadata(GTRecipeConstants.PCB_NANITE_MATERIAL);
-                if (naniteMaterial != null) {
-                    ItemStack nanite = GTOreDictUnificator.get(OrePrefixes.nanite, naniteMaterial, 1);
-                    boolean nanitesFound = false;
-                    for (ItemStack stored : getAllStoredInputs()) {
-                        if (GTUtility.areStacksEqual(stored, nanite)) {
-                            nanitesFound = true;
-                            break;
-                        }
-                    }
-                    if (!nanitesFound) {
-                        return SimpleCheckRecipeResult.ofFailure("gtnl.nanites_missing");
-                    }
+                if (naniteMaterial != null && !hasNanite(naniteMaterial)) {
+                    return SimpleCheckRecipeResult.ofFailure("gtnl.nanites_missing");
                 }
 
                 int requiredPCBTier = recipe.getMetadataOrDefault(PCBFactoryTierKey.INSTANCE, 1);

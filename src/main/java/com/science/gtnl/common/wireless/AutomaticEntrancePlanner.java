@@ -43,6 +43,7 @@ public class AutomaticEntrancePlanner<N> {
 
     private record Trial<N> (List<N> targets, IntList ids, long revision, int served, int used) {}
 
+    private final Decision<N> noAction = new Decision<>(Action.NONE, List.of(), IntList.of());
     private final Set<N> rejected = new ReferenceOpenHashSet<>();
     private Trial<N> trial;
     private long context;
@@ -132,7 +133,7 @@ public class AutomaticEntrancePlanner<N> {
     }
 
     private static int ceilDiv(int value, int divisor) {
-        return value <= 0 ? 0 : (value + divisor - 1) / divisor;
+        return value <= 0 ? 0 : 1 + (value - 1) / divisor;
     }
 
     void created(List<N> targets, IntList entranceIds, Observation before) {
@@ -167,6 +168,6 @@ public class AutomaticEntrancePlanner<N> {
 
     private Decision<N> idle(Status newStatus) {
         status = newStatus;
-        return new Decision<>(Action.NONE, List.of(), IntList.of());
+        return noAction;
     }
 }

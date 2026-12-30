@@ -3,7 +3,6 @@ package com.science.gtnl.common.wireless;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -60,14 +59,19 @@ public class WirelessLinkData {
 
         public Claim {
             frequencies = Set.copyOf(frequencies);
-            entrances = entrances.isEmpty() ? Set.of()
-                : entrances.stream()
-                    .filter(frequencies::contains)
-                    .collect(Collectors.toUnmodifiableSet());
-            paused = paused.isEmpty() ? Set.of()
-                : paused.stream()
-                    .filter(frequencies::contains)
-                    .collect(Collectors.toUnmodifiableSet());
+            entrances = retained(entrances, frequencies);
+            paused = retained(paused, frequencies);
+        }
+
+        private static Set<WirelessFrequency> retained(Set<WirelessFrequency> labels,
+            Set<WirelessFrequency> frequencies) {
+            if (labels.isEmpty()) return Set.of();
+            if (frequencies.size() == 1) return labels.contains(
+                frequencies.iterator()
+                    .next()) ? frequencies : Set.of();
+            var retained = new ObjectOpenHashSet<>(labels);
+            retained.retainAll(frequencies);
+            return Set.copyOf(retained);
         }
     }
 
@@ -109,23 +113,37 @@ public class WirelessLinkData {
                 || entry.getString("kind")
                     .isEmpty())
                 continue;
-            Set<WirelessFrequency> frequencies = new ObjectOpenHashSet<>();
-            Set<WirelessFrequency> paused = new ObjectOpenHashSet<>();
-            Set<WirelessFrequency> entrances = new ObjectOpenHashSet<>();
-            NBTTagList sources = entry.getTagList("frequencies", 10);
-            for (int j = 0; j < sources.tagCount(); j++) {
-                NBTTagCompound source = sources.getCompoundTagAt(j);
-                WirelessFrequency frequency = readFrequency(source);
-                if (frequency == null) continue;
-                frequencies.add(frequency);
-                if (source.getBoolean("paused")) paused.add(frequency);
-                if (source.getBoolean("entrance")) entrances.add(frequency);
-            }
-            Slot slot = new Slot(directions[side], entry.getBoolean("external"));
-            if (!frequencies.isEmpty())
-                result.put(slot, new Claim(entry.getString("kind"), frequencies, paused, entrances));
+            Claim claim = readClaim(entry.getString("kind"), entry.getTagList("frequencies", 10));
+            if (claim != null) result.put(new Slot(directions[side], entry.getBoolean("external")), claim);
         }
         return result;
+    }
+
+    private static Claim readClaim(String kind, NBTTagList sources) {
+        if (sources.tagCount() == 0) return null;
+        if (sources.tagCount() == 1) {
+            NBTTagCompound source = sources.getCompoundTagAt(0);
+            WirelessFrequency frequency = readFrequency(source);
+            if (frequency == null) return null;
+            Set<WirelessFrequency> labels = Set.of(frequency);
+            return new Claim(
+                kind,
+                labels,
+                source.getBoolean("paused") ? labels : Set.of(),
+                source.getBoolean("entrance") ? labels : Set.of());
+        }
+        Set<WirelessFrequency> frequencies = new ObjectOpenHashSet<>();
+        Set<WirelessFrequency> paused = new ObjectOpenHashSet<>();
+        Set<WirelessFrequency> entrances = new ObjectOpenHashSet<>();
+        for (int i = 0; i < sources.tagCount(); i++) {
+            NBTTagCompound source = sources.getCompoundTagAt(i);
+            WirelessFrequency frequency = readFrequency(source);
+            if (frequency == null) continue;
+            frequencies.add(frequency);
+            if (source.getBoolean("paused")) paused.add(frequency);
+            if (source.getBoolean("entrance")) entrances.add(frequency);
+        }
+        return frequencies.isEmpty() ? null : new Claim(kind, frequencies, paused, entrances);
     }
 
     private static WirelessFrequency readFrequency(NBTTagCompound source) {

@@ -2,7 +2,7 @@ package com.science.gtnl.client.detrav;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
-import java.awt.image.WritableRaster;
+import java.awt.image.DataBufferInt;
 import java.util.Arrays;
 
 import net.minecraft.client.renderer.Tessellator;
@@ -18,6 +18,7 @@ import com.science.gtnl.common.packet.ProspectingPacket;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import gregtech.api.util.GTUtility;
+import it.unimi.dsi.fastutil.longs.Long2ShortMaps;
 import it.unimi.dsi.fastutil.shorts.ShortOpenHashSet;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
 
@@ -48,54 +49,58 @@ public class DetravMapTexture extends AbstractTexture {
         topY = null;
 
         BufferedImage image = new BufferedImage(blockSize, blockSize, BufferedImage.TYPE_INT_ARGB);
-        WritableRaster raster = image.getRaster();
+        int[] pixels = ((DataBufferInt) image.getRaster()
+            .getDataBuffer()).getData();
+        Arrays.fill(pixels, backgroundColor);
 
         int playerX = packet.posX - (packet.chunkX - packet.size) * 16 - 1;
         int playerZ = packet.posZ - (packet.chunkZ - packet.size) * 16 - 1;
 
-        for (int z = 0; z < blockSize; z++) {
-            for (int x = 0; x < blockSize; x++) {
-                image.setRGB(x, z, backgroundColor);
-            }
-        }
-
         switch (packet.ptype) {
-            case ProspectingPacket.MODE_BIG_ORES, ProspectingPacket.MODE_ALL_ORES -> drawOreTexture(image, blockSize);
-            case ProspectingPacket.MODE_FLUIDS -> drawFluidTexture(image, chunkSize);
-            case ProspectingPacket.MODE_POLLUTION -> drawPollutionTexture(raster, chunkSize);
+            case ProspectingPacket.MODE_BIG_ORES, ProspectingPacket.MODE_ALL_ORES -> drawOreTexture(pixels, blockSize);
+            case ProspectingPacket.MODE_FLUIDS -> drawFluidTexture(pixels, chunkSize);
+            case ProspectingPacket.MODE_POLLUTION -> drawPollutionTexture(pixels, chunkSize, backgroundColor);
             default -> {}
         }
-
-        for (int z = 0; z < blockSize; z++) {
-            for (int x = 0; x < blockSize; x++) {
-                if (x % 16 == 0 || z % 16 == 0) {
-                    raster.setSample(x, z, 0, raster.getSample(x, z, 0) / 2);
-                    raster.setSample(x, z, 1, raster.getSample(x, z, 1) / 2);
-                    raster.setSample(x, z, 2, raster.getSample(x, z, 2) / 2);
-                }
-
-                if (x == playerX || z == playerZ) {
-                    raster.setSample(x, z, 0, (raster.getSample(x, z, 0) + 255) / 2);
-                    raster.setSample(x, z, 1, raster.getSample(x, z, 1) / 2);
-                    raster.setSample(x, z, 2, raster.getSample(x, z, 2) / 2);
-                }
-            }
-        }
-
+        drawOverlay(pixels, blockSize, playerX, playerZ);
         return image;
     }
 
-    private void drawOreTexture(BufferedImage image, int blockSize) {
-        short[] depth = new short[blockSize * blockSize];
-        Arrays.fill(depth, (short) -1);
+    private static void drawOverlay(int[] pixels, int width, int playerX, int playerZ) {
+        for (int z = 0; z < width; z++) {
+            int start = z * width;
+            int step = z % 16 == 0 ? 1 : 16;
+            for (int i = start; i < start + width; i += step) {
+                pixels[i] = halfBrightness(pixels[i]);
+            }
+            if (z == playerZ) {
+                for (int i = start; i < start + width; i++) {
+                    pixels[i] = highlight(pixels[i]);
+                }
+            } else if (playerX >= 0 && playerX < width) {
+                int i = start + playerX;
+                pixels[i] = highlight(pixels[i]);
+            }
+        }
+    }
 
-        topId = new short[blockSize * blockSize];
+    private static int halfBrightness(int color) {
+        return (color & 0xFF000000) | ((color & 0x00FEFEFE) >>> 1);
+    }
+
+    private static int highlight(int color) {
+        int red = ((color >>> 16 & 255) + 255) / 2;
+        return (color & 0xFF000000) | (red << 16) | ((color & 0xFEFE) >>> 1);
+    }
+
+    private void drawOreTexture(int[] pixels, int blockSize) {
+        topId = new short[pixels.length];
         Arrays.fill(topId, (short) -1);
-        topY = new int[blockSize * blockSize];
+        topY = new int[pixels.length];
 
         final ShortSet selectedIds = findSelectedObjectIds();
 
-        for (var entry : packet.map.long2ShortEntrySet()) {
+        for (var entry : Long2ShortMaps.fastIterable(packet.map)) {
             if (selectedIds != null && !selectedIds.contains(entry.getShortValue())) {
                 continue;
             }
@@ -104,19 +109,16 @@ public class DetravMapTexture extends AbstractTexture {
             int x = CoordinatePacker.unpackX(coordinate);
             int y = CoordinatePacker.unpackY(coordinate);
             int z = CoordinatePacker.unpackZ(coordinate);
+            if (x < 0 || z < 0 || x >= blockSize || z >= blockSize) continue;
             int index = x + z * blockSize;
-            if (y < depth[index]) {
-                continue;
-            }
-            depth[index] = (short) y;
-
+            if (y < topY[index]) continue;
             topId[index] = entry.getShortValue();
             topY[index] = y;
-            image.setRGB(x, z, packet.getObjectColor(entry.getShortValue()));
+            pixels[index] = packet.getObjectColor(entry.getShortValue());
         }
     }
 
-    private void drawFluidTexture(BufferedImage image, int chunkSize) {
+    private void drawFluidTexture(int[] pixels, int chunkSize) {
         int maxAmount = 1;
         for (int chunkZ = 0; chunkZ < chunkSize; chunkZ++) {
             for (int chunkX = 0; chunkX < chunkSize; chunkX++) {
@@ -137,15 +139,18 @@ public class DetravMapTexture extends AbstractTexture {
                     continue;
                 }
 
-                int objectId = packet.map.get(CoordinatePacker.pack(chunkX, 0, chunkZ));
+                short objectId = packet.map.get(CoordinatePacker.pack(chunkX, 0, chunkZ));
                 int fill = Math.max(1, Math.round(16F * amount / maxAmount));
-
-                for (int y = 16 - fill; y < 16; y++) {
-                    for (int x = 0; x < 16; x++) {
-                        image.setRGB(chunkX * 16 + x, chunkZ * 16 + y, packet.getObjectColor((short) objectId));
-                    }
-                }
+                fillChunk(pixels, chunkSize, chunkX, chunkZ, fill, packet.getObjectColor(objectId));
             }
+        }
+    }
+
+    private static void fillChunk(int[] pixels, int chunkSize, int chunkX, int chunkZ, int rows, int color) {
+        int width = chunkSize * 16;
+        int start = ((chunkZ + 1) * 16 - rows) * width + chunkX * 16;
+        for (int row = 0; row < rows; row++, start += width) {
+            Arrays.fill(pixels, start, start + 16, color);
         }
     }
 
@@ -158,7 +163,7 @@ public class DetravMapTexture extends AbstractTexture {
         return ALL_ORES.equals(selected) || selected.equals(object.left());
     }
 
-    private void drawPollutionTexture(WritableRaster raster, int chunkSize) {
+    private void drawPollutionTexture(int[] pixels, int chunkSize, int backgroundColor) {
         for (int chunkZ = 0; chunkZ < chunkSize; chunkZ++) {
             for (int chunkX = 0; chunkX < chunkSize; chunkX++) {
                 int amount = packet.getAmount(chunkX, chunkZ);
@@ -170,15 +175,8 @@ public class DetravMapTexture extends AbstractTexture {
                     multiplier = 1f - multiplier;
                 }
                 multiplier = GTUtility.clamp(multiplier, 0, 1);
-                for (int x = 0; x < 16; x++) {
-                    for (int z = 0; z < 16; z++) {
-                        int imageX = chunkX * 16 + x;
-                        int imageZ = chunkZ * 16 + z;
-                        raster.setSample(imageX, imageZ, 0, (int) (raster.getSample(imageX, imageZ, 0) * multiplier));
-                        raster.setSample(imageX, imageZ, 1, (int) (raster.getSample(imageX, imageZ, 1) * multiplier));
-                        raster.setSample(imageX, imageZ, 2, (int) (raster.getSample(imageX, imageZ, 2) * multiplier));
-                    }
-                }
+                int gray = (int) ((backgroundColor & 255) * multiplier);
+                fillChunk(pixels, chunkSize, chunkX, chunkZ, 16, 0xFF000000 | gray * 0x010101);
             }
         }
     }

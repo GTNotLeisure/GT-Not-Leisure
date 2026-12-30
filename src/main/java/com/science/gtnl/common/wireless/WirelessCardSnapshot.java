@@ -13,6 +13,7 @@ import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
 public class WirelessCardSnapshot {
 
@@ -57,22 +58,44 @@ public class WirelessCardSnapshot {
 
     boolean sameActions(WirelessCardSnapshot previous) {
         if (previous == this) return true;
-        if (previous == null || !targets.keySet()
-            .equals(previous.targets.keySet())
-            || !devices.keySet()
-                .equals(previous.devices.keySet()))
-            return false;
+        if (previous == null || targets.size() != previous.targets.size()
+            || devices.size() != previous.devices.size()
+            || machines.size() != previous.machines.size()) return false;
         // Icon, availability and channel-count changes do not change the target of a queued click.
-        for (String key : new String[] { "auto", "visualMode", "collapseTypes" }) {
-            if (!Objects.equals(payload.getTag(key), previous.payload.getTag(key))) return false;
-        }
-        for (var entry : targets.long2ObjectEntrySet()) {
+        if (!Objects.equals(payload.getTag("auto"), previous.payload.getTag("auto"))
+            || !Objects.equals(payload.getTag("visualMode"), previous.payload.getTag("visualMode"))
+            || !Objects.equals(payload.getTag("collapseTypes"), previous.payload.getTag("collapseTypes"))) return false;
+
+        for (var entry : Long2ObjectMaps.fastIterable(targets)) {
             Device target = entry.getValue(), old = previous.targets.get(entry.getLongKey());
-            if (target.node() != old.node() || !sameTarget(target.link(), old.link())) return false;
+            if (old == null || target.node() != old.node() || !sameTarget(target.link(), old.link())) return false;
         }
-        for (var entry : devices.long2ObjectEntrySet()) {
-            Device device = entry.getValue(), old = previous.devices.get(entry.getLongKey());
-            if (device.node() != old.node()) return false;
+        for (var entry : Long2ObjectMaps.fastIterable(devices)) {
+            Device old = previous.devices.get(entry.getLongKey());
+            if (old == null || entry.getValue()
+                .node() != old.node()) return false;
+        }
+        for (var entry : Long2ObjectMaps.fastIterable(machines)) {
+            Machine old = previous.machines.get(entry.getLongKey());
+            if (old == null || !sameMachine(entry.getValue(), old)) return false;
+        }
+        return true;
+    }
+
+    private static boolean sameMachine(Machine current, Machine previous) {
+        var links = current.links();
+        var old = previous.links();
+        if (current.machine() != previous.machine() || links.size() != old.size()) return false;
+        // A change in channel counts may reorder the same child rows.
+        for (int i = 0; i < links.size(); i++) {
+            IGridNode anchor = links.get(i)
+                .node();
+            if (anchor == old.get(i)
+                .node()) continue;
+            var anchors = new ReferenceOpenHashSet<IGridNode>(links.size());
+            for (var link : old) anchors.add(link.node());
+            for (var link : links) if (!anchors.remove(link.node())) return false;
+            break;
         }
         return true;
     }

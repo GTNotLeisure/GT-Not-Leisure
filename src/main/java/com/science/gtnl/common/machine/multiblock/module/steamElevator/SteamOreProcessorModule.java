@@ -4,6 +4,7 @@ import static gregtech.api.recipe.RecipeMaps.simpleWasherRecipes;
 
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -26,6 +27,7 @@ import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
 
 import gregtech.api.enums.Materials;
+import gregtech.api.enums.VoidingMode;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.modularui2.GTGuiTextures;
@@ -103,6 +105,21 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
     @Override
     public String getMachineType() {
         return StatCollector.translateToLocal("gtnl.machine.steam_ore_processor_module.recipe_type");
+    }
+
+    @Override
+    public VoidingMode getDefaultVoidingMode() {
+        return VoidingMode.VOID_ITEM;
+    }
+
+    @Override
+    public Set<VoidingMode> getAllowedVoidingModes() {
+        return Set.of(VoidingMode.VOID_ITEM);
+    }
+
+    @Override
+    public void setVoidingMode(VoidingMode mode) {
+        voidingMode = VoidingMode.VOID_ITEM;
     }
 
     @Override

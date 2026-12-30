@@ -22,49 +22,82 @@ public class EntranceCandidates {
 
         private final Set<N> members;
         private final Function<N, Iterable<N>> neighbours;
-        private final Reference2IntOpenHashMap<N> distanceFromEntrance;
-        private Collection<N> lastMissing;
-        private Set<N> missingSet = Set.of();
+        private final Reference2IntOpenHashMap<N> distanceFromEntrance = new Reference2IntOpenHashMap<>();
+        private final Reference2IntOpenHashMap<N> local = new Reference2IntOpenHashMap<>();
+        private final Set<N> missingSet = new ReferenceOpenHashSet<>();
+        private final Reference2IntOpenHashMap<N> seen = new Reference2IntOpenHashMap<>();
+        private final ObjectArrayFIFOQueue<N> queue = new ObjectArrayFIFOQueue<>();
 
         public Batch(Set<N> members, Collection<N> occupied, Function<N, Iterable<N>> neighbours) {
             this.members = members;
             this.neighbours = neighbours;
-            distanceFromEntrance = distances(members, occupied, neighbours, Integer.MAX_VALUE);
+            distances(occupied, Integer.MAX_VALUE, distanceFromEntrance);
         }
 
         public N select(Collection<N> missing, Predicate<N> eligible, ToIntFunction<N> rank, ToIntFunction<N> capacity,
             Comparator<N> order) {
-            if (missing != lastMissing) {
-                lastMissing = missing;
-                missingSet = new ReferenceOpenHashSet<>();
-                missingSet.addAll(missing);
+            // The caller may reuse the same collection after changing its contents.
+            missingSet.clear();
+            N first = null;
+            int farthest = -1;
+            for (N need : missing) {
+                missingSet.add(need);
+                int distance = distanceFromEntrance.getOrDefault(need, Integer.MAX_VALUE);
+                if (distance > farthest || distance == farthest && order.compare(need, first) < 0) {
+                    first = need;
+                    farthest = distance;
+                }
             }
+            if (first == null) return null;
+            N best = selectNear(first, eligible, rank, capacity, order);
+            if (best != null || missingSet.size() == 1) return best;
+
+            // Most batches succeed on the first need. Sort only when that neighbourhood is exhausted.
             List<N> needs = new ObjectArrayList<>(missing);
             needs.sort(
                 Comparator.<N>comparingInt(node -> distanceFromEntrance.getOrDefault(node, Integer.MAX_VALUE))
                     .reversed()
                     .thenComparing(order));
             for (N need : needs) {
-                Reference2IntOpenHashMap<N> local = distances(members, List.of(need), neighbours, NEED_RADIUS);
-                Reference2IntOpenHashMap<N> captured = new Reference2IntOpenHashMap<>();
-                N best = local.keySet()
-                    .stream()
-                    .filter(eligible)
-                    .min(
-                        Comparator.<N>comparingInt(
-                            node -> -captured.computeIfAbsent(node, (N key) -> captured(key, capacity.applyAsInt(key))))
-                            .thenComparingInt(rank)
-                            .thenComparingInt(local::getInt)
-                            .thenComparing(order))
-                    .orElse(null);
+                if (need == first) continue;
+                best = selectNear(need, eligible, rank, capacity, order);
                 if (best != null) return best;
             }
             return null;
         }
 
+        private N selectNear(N need, Predicate<N> eligible, ToIntFunction<N> rank, ToIntFunction<N> capacity,
+            Comparator<N> order) {
+            distances(List.of(need), NEED_RADIUS, local);
+            N best = null;
+            int bestCount = -1;
+            int bestRank = 0;
+            int bestDistance = 0;
+            for (N candidate : local.keySet()) {
+                if (!eligible.test(candidate)) continue;
+                int limit = capacity.applyAsInt(candidate);
+                if (limit <= 0 || limit < bestCount) continue;
+                int count = captured(candidate, limit);
+                if (count < bestCount) continue;
+                int candidateRank = rank.applyAsInt(candidate);
+                int distance = local.getInt(candidate);
+                if (count == bestCount) {
+                    if (candidateRank > bestRank) continue;
+                    if (candidateRank == bestRank
+                        && (distance > bestDistance || distance == bestDistance && order.compare(candidate, best) >= 0))
+                        continue;
+                }
+                best = candidate;
+                bestCount = count;
+                bestRank = candidateRank;
+                bestDistance = distance;
+            }
+            return best;
+        }
+
         private int captured(N candidate, int limit) {
-            Reference2IntOpenHashMap<N> seen = new Reference2IntOpenHashMap<>();
-            ObjectArrayFIFOQueue<N> queue = new ObjectArrayFIFOQueue<>();
+            seen.clear();
+            queue.clear();
             seen.put(candidate, 0);
             queue.enqueue(candidate);
             int count = 0;
@@ -88,7 +121,7 @@ public class EntranceCandidates {
             if (!members.contains(entrance) || distanceFromEntrance.getOrDefault(entrance, Integer.MAX_VALUE) == 0)
                 return;
             distanceFromEntrance.put(entrance, 0);
-            ObjectArrayFIFOQueue<N> queue = new ObjectArrayFIFOQueue<>();
+            queue.clear();
             queue.enqueue(entrance);
             while (!queue.isEmpty()) {
                 N node = queue.dequeue();
@@ -101,29 +134,27 @@ public class EntranceCandidates {
                 }
             }
         }
-    }
 
-    private static <N> Reference2IntOpenHashMap<N> distances(Set<N> members, Collection<N> seeds,
-        Function<N, Iterable<N>> neighbours, int maxDistance) {
-        Reference2IntOpenHashMap<N> result = new Reference2IntOpenHashMap<>();
-        ObjectArrayFIFOQueue<N> queue = new ObjectArrayFIFOQueue<>();
-        for (N seed : seeds) {
-            if (members.contains(seed) && !result.containsKey(seed)) {
-                result.put(seed, 0);
-                queue.enqueue(seed);
+        private void distances(Collection<N> seeds, int maxDistance, Reference2IntOpenHashMap<N> result) {
+            result.clear();
+            queue.clear();
+            for (N seed : seeds) {
+                if (members.contains(seed) && !result.containsKey(seed)) {
+                    result.put(seed, 0);
+                    queue.enqueue(seed);
+                }
             }
-        }
-        while (!queue.isEmpty()) {
-            N node = queue.dequeue();
-            int distance = result.getInt(node);
-            if (distance >= maxDistance) continue;
-            for (N other : neighbours.apply(node)) {
-                if (members.contains(other) && !result.containsKey(other)) {
-                    result.put(other, distance + 1);
-                    queue.enqueue(other);
+            while (!queue.isEmpty()) {
+                N node = queue.dequeue();
+                int distance = result.getInt(node);
+                if (distance >= maxDistance) continue;
+                for (N other : neighbours.apply(node)) {
+                    if (members.contains(other) && !result.containsKey(other)) {
+                        result.put(other, distance + 1);
+                        queue.enqueue(other);
+                    }
                 }
             }
         }
-        return result;
     }
 }

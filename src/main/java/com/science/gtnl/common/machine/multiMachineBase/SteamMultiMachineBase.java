@@ -1141,129 +1141,66 @@ public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> 
 
     public boolean addOutput(ItemStack aStack) {
         if (GTUtility.isStackInvalid(aStack)) return false;
-        aStack = GTUtility.copy(aStack);
-        boolean outputSuccess = true;
-        List<? extends IOutputBus> filteredBuses = GTUtility.filterValidMTEs(mOutputBusses);
-        if (dumpItemBoolean(filteredBuses, aStack, true)) return true;
-        if (dumpItemBoolean(filteredBuses, aStack, false)) return true;
-        List<? extends IOutputBus> filteredSteamBusses = GTUtility.filterValidMTEs(mSteamOutputs);
-        if (dumpItemBoolean(filteredSteamBusses, aStack, true)) return true;
-        if (dumpItemBoolean(filteredSteamBusses, aStack, false)) return true;
-
-        while (outputSuccess && aStack.stackSize > 0) {
-            outputSuccess = false;
-            ItemStack single = aStack.splitStack(1);
-            for (MTEHatchOutputBus tHatch : GTUtility.validMTEList(mSteamOutputs)) {
-                if (!outputSuccess) {
-                    if (tHatch.isLocked() && !GTUtility.areStacksEqual(tHatch.getLockedItem(), single)) {
-                        continue;
-                    }
-
-                    for (int i = tHatch.getSizeInventory() - 1; i >= 0 && !outputSuccess; i--) {
-                        if (tHatch.getBaseMetaTileEntity()
-                            .addStackToSlot(i, single)) {
-                            aStack.stackSize--;
-                            outputSuccess = true;
-                        }
-                    }
-                }
-            }
-
-            for (MTEHatchOutputBus tHatch : GTUtility.validMTEList(mOutputBusses)) {
-                if (!outputSuccess) {
-                    if (tHatch.isLocked() && !GTUtility.areStacksEqual(tHatch.getLockedItem(), single)) {
-                        continue;
-                    }
-                    for (int i = tHatch.getSizeInventory() - 1; i >= 0 && !outputSuccess; i--) {
-                        if (tHatch.getBaseMetaTileEntity()
-                            .addStackToSlot(i, single)) {
-                            aStack.stackSize--;
-                            outputSuccess = true;
-                        }
-                    }
-                }
-            }
-            for (MTEHatchOutput tHatch : GTUtility.validMTEList(mOutputHatches)) {
-                if (!outputSuccess && tHatch.outputsItems()) {
-                    if (tHatch.getBaseMetaTileEntity()
-                        .addStackToSlot(1, single)) outputSuccess = true;
-                }
-            }
-        }
-        return outputSuccess;
+        ItemStack remaining = aStack.copy();
+        var normal = GTUtility.filterValidMTEs(mOutputBusses);
+        if (dumpItemBoolean(normal, remaining, true) || dumpItemBoolean(normal, remaining, false)) return true;
+        var steam = GTUtility.filterValidMTEs(mSteamOutputs);
+        if (dumpItemBoolean(steam, remaining, true) || dumpItemBoolean(steam, remaining, false)) return true;
+        fillOutputSlots(remaining, steam, normal);
+        return remaining.stackSize <= 0;
     }
 
     public ItemStack tryAddOutput(ItemStack aStack) {
         if (GTUtility.isStackInvalid(aStack)) return aStack;
-        aStack = GTUtility.copyOrNull(aStack);
-        ItemStack itemStack = aStack.copy();
+        ItemStack remaining = aStack.copy();
+        var normal = GTUtility.filterValidMTEs(mOutputBusses);
+        if (tryOutputBuses(normal, remaining)) return new ItemStack(Items.feather, 0);
+        if (remaining.stackSize != aStack.stackSize) return remaining;
 
-        List<? extends IOutputBus> filteredBusses = GTUtility.filterValidMTEs(mOutputBusses);
-        aStack = tryDumpItem(filteredBusses, aStack, true, false);
-        if (aStack == null || aStack.stackSize <= 0) return new ItemStack(Items.feather, 0);
-        if (aStack.stackSize != itemStack.stackSize) return aStack;
+        var steam = GTUtility.filterValidMTEs(mSteamOutputs);
+        if (tryOutputBuses(steam, remaining)) return new ItemStack(Items.feather, 0);
+        if (remaining.stackSize != aStack.stackSize) return remaining;
 
-        aStack = tryDumpItem(filteredBusses, aStack, false, false);
-        if (aStack == null || aStack.stackSize <= 0) return new ItemStack(Items.feather, 0);
-        if (aStack.stackSize != itemStack.stackSize) return aStack;
+        fillOutputSlots(remaining, steam, normal);
+        return remaining.stackSize > 0 ? remaining : null;
+    }
 
-        List<? extends IOutputBus> filteredSteamBusses = GTUtility.filterValidMTEs(mSteamOutputs);
-        aStack = tryDumpItem(filteredSteamBusses, aStack, true, false);
-        if (aStack == null || aStack.stackSize <= 0) return new ItemStack(Items.feather, 0);
-        if (aStack.stackSize != itemStack.stackSize) return aStack;
+    private boolean tryOutputBuses(List<? extends IOutputBus> buses, ItemStack remaining) {
+        int count = remaining.stackSize;
+        if (tryDumpItem(buses, remaining, true, false) == null || remaining.stackSize <= 0) return true;
+        if (remaining.stackSize != count) return false;
+        return tryDumpItem(buses, remaining, false, false) == null || remaining.stackSize <= 0;
+    }
 
-        aStack = tryDumpItem(filteredSteamBusses, aStack, false, false);
-        if (aStack == null || aStack.stackSize <= 0) return new ItemStack(Items.feather, 0);
-        if (aStack.stackSize != itemStack.stackSize) return aStack;
+    private void fillOutputSlots(ItemStack remaining, List<? extends MTEHatchOutputBus> steam,
+        List<? extends MTEHatchOutputBus> normal) {
+        var hatches = GTUtility.filterValidMTEs(mOutputHatches);
+        // Each successful slot insertion takes ownership of exactly one item.
+        while (remaining.stackSize > 0) {
+            ItemStack single = GTUtility.copyAmountUnsafe(1, remaining);
+            if (!insertIntoBus(steam, single) && !insertIntoBus(normal, single) && !insertIntoHatch(hatches, single))
+                return;
+            remaining.stackSize--;
+        }
+    }
 
-        boolean outputSuccess = true;
-        while (outputSuccess && aStack.stackSize > 0) {
-            outputSuccess = false;
-            ItemStack single = aStack.copy();
-            single.stackSize = 1;
-
-            for (MTEHatchOutputBus tHatch : GTUtility.filterValidMTEs(mSteamOutputs)) {
-                if (!outputSuccess) {
-                    if (tHatch.isLocked() && !GTUtility.areStacksEqual(tHatch.getLockedItem(), single)) {
-                        continue;
-                    }
-                    for (int i = tHatch.getSizeInventory() - 1; i >= 0 && !outputSuccess; i--) {
-                        if (tHatch.getBaseMetaTileEntity()
-                            .addStackToSlot(i, single)) {
-                            aStack.stackSize--;
-                            outputSuccess = true;
-                        }
-                    }
-                }
-            }
-
-            for (MTEHatchOutputBus tHatch : GTUtility.filterValidMTEs(mOutputBusses)) {
-                if (!outputSuccess) {
-                    if (tHatch.isLocked() && !GTUtility.areStacksEqual(tHatch.getLockedItem(), single)) {
-                        continue;
-                    }
-                    for (int i = tHatch.getSizeInventory() - 1; i >= 0 && !outputSuccess; i--) {
-                        if (tHatch.getBaseMetaTileEntity()
-                            .addStackToSlot(i, single)) {
-                            aStack.stackSize--;
-                            outputSuccess = true;
-                        }
-                    }
-                }
-            }
-
-            for (MTEHatchOutput tHatch : GTUtility.filterValidMTEs(mOutputHatches)) {
-                if (!outputSuccess && tHatch.outputsItems()) {
-                    if (tHatch.getBaseMetaTileEntity()
-                        .addStackToSlot(1, single)) {
-                        aStack.stackSize--;
-                        outputSuccess = true;
-                    }
-                }
+    private static boolean insertIntoBus(List<? extends MTEHatchOutputBus> buses, ItemStack single) {
+        for (var bus : buses) {
+            if (bus.isLocked() && !GTUtility.areStacksEqual(bus.getLockedItem(), single)) continue;
+            var tile = bus.getBaseMetaTileEntity();
+            for (int i = bus.getSizeInventory() - 1; i >= 0; i--) {
+                if (tile.addStackToSlot(i, single)) return true;
             }
         }
+        return false;
+    }
 
-        return aStack.stackSize > 0 ? aStack : null;
+    private static boolean insertIntoHatch(List<MTEHatchOutput> hatches, ItemStack single) {
+        for (var hatch : hatches) {
+            if (hatch.outputsItems() && hatch.getBaseMetaTileEntity()
+                .addStackToSlot(1, single)) return true;
+        }
+        return false;
     }
 
     public ItemStack tryDumpItem(List<? extends IOutputBus> outputBuses, ItemStack itemStack,
