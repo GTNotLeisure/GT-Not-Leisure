@@ -20,6 +20,10 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 @SideOnly(Side.CLIENT)
 public class KerrNewmanHomogenizerRenderer {
 
+    private static final ReactorRing INNER_RING = new ReactorRing(20f, 0.9f);
+    private static final ReactorRing MIDDLE_RING = new ReactorRing(24f, 0.9f);
+    private static final ReactorRing OUTER_RING = new ReactorRing(28f, 0.9f);
+
     public static void renderTileEntityAt(KerrNewmanHomogenizer machine, double x, double y, double z,
         float partialTicks) {
 
@@ -52,14 +56,14 @@ public class KerrNewmanHomogenizerRenderer {
         double rotation = machine.getInterpolatedRotation(partialTicks);
 
         GL11.glRotated(rotation, 1, 1, 1);
-        KuangBiaoOneGiantNuclearFusionReactorRenderer.renderRing(x, y, z, partialTicks, 20f, 0.9f, 64, 16);
+        INNER_RING.render();
 
         GL11.glRotated(rotation, 0, 0, 1);
-        KuangBiaoOneGiantNuclearFusionReactorRenderer.renderRing(x, y, z, partialTicks, 24f, 0.9f, 64, 16);
+        MIDDLE_RING.render();
 
         GL11.glRotated(rotation, 0, 0, -1);
         GL11.glRotated(rotation, 1, 0, 0);
-        KuangBiaoOneGiantNuclearFusionReactorRenderer.renderRing(x, y, z, partialTicks, 28f, 0.9f, 64, 16);
+        OUTER_RING.render();
 
         GL11.glPopMatrix();
 
