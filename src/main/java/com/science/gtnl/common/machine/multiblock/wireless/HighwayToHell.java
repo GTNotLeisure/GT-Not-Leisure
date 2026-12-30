@@ -233,14 +233,20 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
     @NotNull
     @Override
     public CheckRecipeResult checkProcessing() {
-        turbineTier = 0;
+        turbineTier = getLowestTurbineTier();
+        return super.checkProcessing();
+    }
 
+    private int getLowestTurbineTier() {
+        int lowest = Integer.MAX_VALUE;
+        int count = 0;
         for (MTEHatchTurbine hatch : GTUtility.validMTEList(mTurbineHatches)) {
             ItemStack turbine = hatch.getTurbine();
-            turbineTier = GTUtility.min(turbineTier, MetaGeneratedTool.getPrimaryMaterial(turbine).mToolQuality);
+            if (!MTELargerTurbineBaseLegacy.isValidTurbine(turbine)) return 0;
+            lowest = Math.min(lowest, MetaGeneratedTool.getPrimaryMaterial(turbine).mToolQuality);
+            count++;
         }
-
-        return super.checkProcessing();
+        return count == 4 ? Math.max(0, lowest) : 0;
     }
 
     @Override
@@ -287,24 +293,20 @@ public class HighwayToHell extends WirelessEnergyMultiMachineBase<HighwayToHell>
     }
 
     public static GTRecipe recipeWithTurbine(GTRecipe recipe, int turbineTier) {
-        if (recipe == null || turbineTier == 0) {
-            return recipe;
+        if (recipe == null || turbineTier <= 0 || recipe.mOutputs == null) return recipe;
+        int outputs = recipe.mOutputs.length;
+        int first = 0;
+        while (first < outputs && recipe.getOutputChance(first) == 10000) first++;
+        if (first == outputs) return recipe;
+
+        int[] chances = new int[outputs];
+        int bonus = turbineTier * 100;
+        for (int i = 0; i < outputs; i++) {
+            chances[i] = Math.min(10000, recipe.getOutputChance(i) + bonus);
         }
-
-        if (recipe.mOutputs == null || recipe.mOutputs.length == 0) {
-            return recipe;
-        }
-
-        GTRecipe tRecipe = recipe.copy();
-        int[] outputChances = new int[tRecipe.mOutputs.length];
-
-        for (int i = 0; i < outputChances.length; i++) {
-            outputChances[i] = GTUtility.min(10000, tRecipe.getOutputChance(i) + turbineTier * 100);
-        }
-
-        tRecipe.setOutputChances(outputChances);
-
-        return tRecipe;
+        // Only the chance array changes. The parallel helper reads the shared stack templates.
+        return recipe.copyShallow()
+            .setOutputChances(chances);
     }
 
     @Override

@@ -36,7 +36,6 @@ import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
-import gregtech.api.util.GTModHandler;
 import gregtech.api.util.GTRecipe;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
@@ -155,65 +154,33 @@ public class LargeSteamFurnace extends SteamMultiMachineBase<LargeSteamFurnace> 
     @Override
     @NotNull
     public CheckRecipeResult checkProcessing() {
-        List<ItemStack> tInput = getAllStoredInputs();
-        long availableEUt = GTUtility.roundUpVoltage(getMaxInputVoltage());
-        if (availableEUt < 4) {
+        if (GTUtility.roundUpVoltage(getMaxInputVoltage()) < 4) {
             return CheckRecipeResultRegistry.insufficientPower(4);
-        } else {
-            availableEUt = Integer.MAX_VALUE;
         }
-        if (tInput.isEmpty()) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
-        int maxParallel = getTrueParallel();
-        int originalMaxParallel = maxParallel;
 
-        GTNLOverclockCalculator calculator = new GTNLOverclockCalculator().setEUt(availableEUt)
+        // No overclocking is applied by the calculator, so the batch time limit is known before matching.
+        int parallel = getTrueParallel();
+        long limit = parallel;
+        if (isBatchModeEnabled() && getMaxBatchSize() > SMELTING_DURATION) {
+            limit = (long) parallel * getMaxBatchSize() / SMELTING_DURATION;
+        }
+        var smelting = smeltInputs(getAllStoredInputs(), Math.min(limit, Integer.MAX_VALUE / 4));
+        if (!smelting.status()
+            .wasSuccessful()) return smelting.status();
+
+        int active = (int) Math.min(parallel, smelting.operations());
+        double batchMultiplier = (double) smelting.operations() / active;
+        GTNLOverclockCalculator calculator = new GTNLOverclockCalculator().setEUt(Integer.MAX_VALUE)
             .setRecipeEUt(4)
             .setDuration(SMELTING_DURATION)
-            .setParallel(originalMaxParallel)
-            .setNoOverclock(true);
-
-        maxParallel = GTUtility.safeInt((long) (maxParallel * calculator.calculateMultiplierUnderOneTick()), 0);
-
-        int maxParallelBeforeBatchMode = maxParallel;
-        if (isBatchModeEnabled()) {
-            maxParallel = GTUtility.safeInt((long) maxParallel * getMaxBatchSize(), 0);
-        }
-
-        int currentParallel = (int) Math.min(maxParallel, availableEUt / 4);
-        int itemParallel = 0;
-        for (ItemStack item : tInput) {
-            ItemStack smeltedOutput = GTModHandler.getSmeltingOutput(item, false, null);
-            if (smeltedOutput != null) {
-                int parallelsLeft = currentParallel - itemParallel;
-                if (parallelsLeft <= 0) break;
-                itemParallel += Math.min(item.stackSize, parallelsLeft);
-            }
-        }
-
-        currentParallel = itemParallel;
-        if (currentParallel <= 0) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
-        int currentParallelBeforeBatchMode = Math.min(currentParallel, maxParallelBeforeBatchMode);
-        calculator.setCurrentParallel(currentParallelBeforeBatchMode)
+            .setParallel(parallel)
+            .setNoOverclock(true)
+            .setCurrentParallel(active)
             .calculate();
-
-        double batchMultiplierMax = 1;
-        if (currentParallel > maxParallelBeforeBatchMode && calculator.getDuration() < getMaxBatchSize()) {
-            batchMultiplierMax = (double) getMaxBatchSize() / calculator.getDuration();
-            batchMultiplierMax = Math.min(batchMultiplierMax, (double) currentParallel / maxParallelBeforeBatchMode);
-        }
-
-        int finalParallel = (int) (batchMultiplierMax * currentParallelBeforeBatchMode);
-
-        CheckRecipeResult result = prepareSmeltingOutputs(tInput, finalParallel);
-        if (!result.wasSuccessful()) return result;
 
         mEfficiency = 10000 - (getIdealStatus() - getRepairStatus()) * 1000;
         mEfficiencyIncrease = 10000;
-        mMaxProgresstime = Math.max(1, (int) (calculator.getDuration() * batchMultiplierMax / (1 << recipeOcCount)));
+        mMaxProgresstime = Math.max(1, (int) (calculator.getDuration() * batchMultiplier / (1 << recipeOcCount)));
         lEUt = GTValues.VP[GTUtility.getTier(calculator.getConsumption())] * (1L << (2 * recipeOcCount));
         if (lEUt > 0) {
             lEUt = -lEUt;

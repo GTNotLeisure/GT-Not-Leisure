@@ -18,6 +18,8 @@ import net.minecraft.world.World;
 
 import org.jetbrains.annotations.NotNull;
 
+import com.gtnewhorizon.gtnhlib.util.ItemUtil;
+import com.gtnewhorizon.gtnhlib.util.data.ItemId;
 import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.gtnllib.utils.MathUtils;
 import com.science.gtnl.api.IWirelessEnergy;
@@ -40,8 +42,11 @@ import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.util.GTRecipe;
+import gregtech.api.util.GTRecipeBuilder;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.tooltip.TooltipHelper;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
 import lombok.Setter;
@@ -216,15 +221,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
 
     /** Each distinct reusable sample gets its own parallel limit. */
     protected CheckRecipeResult processWirelessSamples() {
-        List<ItemStack> samples = new ObjectArrayList<>();
-        outer: for (ItemStack stack : getAllStoredInputs()) {
-            if (stack == null) continue;
-            for (ItemStack sample : samples) {
-                if (GTUtility.areStacksEqual(sample, stack)) continue outer;
-            }
-            samples.add(GTUtility.copyAmount(1, stack));
-        }
-
+        List<ItemStack> samples = distinctSamples(getAllStoredInputs());
         if (samples.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
         for (int i = 0; i < samples.size(); i++) {
             setupProcessingLogic(processingLogic);
@@ -238,6 +235,21 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
             collectWirelessOutputs();
         }
         return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    private static List<ItemStack> distinctSamples(List<ItemStack> inputs) {
+        var samples = new ObjectArrayList<ItemStack>();
+        var variants = new Object2ObjectOpenHashMap<ItemId, IntOpenHashSet>();
+        for (ItemStack stack : inputs) {
+            if (stack == null) continue;
+            var key = ItemId.createNoCopy(stack.getItem(), 0, stack.getTagCompound());
+            var seen = variants.computeIfAbsent(key, ignored -> new IntOpenHashSet(1));
+            int meta = ItemUtil.getStackMeta(stack);
+            // A wildcard matches earlier variants, but only an accepted wildcard suppresses later variants.
+            if (meta == GTRecipeBuilder.WILDCARD ? !seen.isEmpty() : seen.contains(GTRecipeBuilder.WILDCARD)) continue;
+            if (seen.add(meta)) samples.add(GTUtility.copyAmount(1, stack));
+        }
+        return samples;
     }
 
     protected void collectWirelessOutputs() {

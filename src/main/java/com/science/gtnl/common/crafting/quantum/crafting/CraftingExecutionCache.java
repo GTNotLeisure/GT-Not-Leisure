@@ -1,6 +1,5 @@
 package com.science.gtnl.common.crafting.quantum.crafting;
 
-import java.util.AbstractList;
 import java.util.List;
 import java.util.RandomAccess;
 
@@ -14,7 +13,6 @@ import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyAmounts;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 
-import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -24,7 +22,7 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 /**
  * Bounded, grid-local proofs. Recipe selection always precedes lookup; supply is checked on every hit.
  */
-public final class CraftingExecutionCache {
+public class CraftingExecutionCache {
 
     private static final long MAX_BYTES = 32L * 1024 * 1024;
     private static final int MAX_ENTRIES = 8;
@@ -42,7 +40,7 @@ public final class CraftingExecutionCache {
         for (int i = 0, size = proofs.size(); i < size; i++) {
             var proof = (Proof) elements[i];
             if (!proof.matches(plan, calculation) || !proof.suppliedBy(plan)) continue;
-            plan.recordCachedDispatchOrder(proof.order);
+            plan.recordCachedDispatchOrder(proof.order.batches());
             // A required-items result belongs to this proof, never a mutable counter borrowed from another plan.
             var required = KeyCounter.checked();
             proof.required.forEachEntry(required::add);
@@ -95,7 +93,7 @@ public final class CraftingExecutionCache {
         var pass = new CraftingFlow.Builder(index);
         var actualCounts = new Reference2LongOpenHashMap<IPatternDetails>();
         var order = plan.dispatchOrder();
-        var encoded = new EncodedOrder(order, calculation);
+        var encoded = EncodedOrder.encode(order, calculation);
         long bytes = 128L + 96L * counts.size() + 64L * index.keys.size() + encoded.bytes();
         if (bytes > MAX_BYTES) return;
         for (int b = 0, batches = order.size(); b < batches; b++) {
@@ -204,69 +202,49 @@ public final class CraftingExecutionCache {
         }
     }
 
-    static final class EncodedOrder extends AbstractList<CraftingDispatchOrder.Batch<IPatternDetails>>
-        implements RandomAccess {
+    private record EncodedOrder(List<CraftingDispatchOrder.Batch<IPatternDetails>> batches, long bytes) {
 
-        private final List<CraftingDispatchOrder.Step<IPatternDetails>> table;
-        private final int[] steps, offsets;
-        private final long[] repetitions;
-        private final List<CraftingDispatchOrder.Batch<IPatternDetails>> batches;
-
-        EncodedOrder(List<CraftingDispatchOrder.Batch<IPatternDetails>> order, CraftingCalculation calculation)
-            throws InterruptedException {
-            int batches = order.size();
-            offsets = new int[batches + 1];
-            repetitions = new long[batches];
-            var ordered = new boolean[batches];
+        private static EncodedOrder encode(List<CraftingDispatchOrder.Batch<IPatternDetails>> order,
+            CraftingCalculation calculation) throws InterruptedException {
+            int count = 0;
+            for (var batch : order) count = Math.addExact(
+                count,
+                batch.steps()
+                    .size());
+            int[] steps = new int[count];
             var indices = new Object2IntOpenHashMap<CraftingDispatchOrder.Step<IPatternDetails>>();
             indices.defaultReturnValue(-1);
             var unique = new ObjectArrayList<CraftingDispatchOrder.Step<IPatternDetails>>();
-            var encoded = new IntArrayList();
-            for (int i = 0; i < batches; i++) {
-                var batch = order.get(i);
-                var list = batch.steps();
-                offsets[i] = encoded.size();
-                repetitions[i] = batch.repetitions();
-                ordered[i] = batch.ordered();
-                for (int s = 0, size = list.size(); s < size; s++) {
+            int cursor = 0;
+            for (var batch : order) {
+                for (var step : batch.steps()) {
                     calculation.handlePausing();
-                    var step = list.get(s);
-                    int id = indices.getInt(step);
+                    int id = indices.putIfAbsent(step, unique.size());
                     if (id < 0) {
                         id = unique.size();
-                        indices.put(step, id);
                         unique.add(step);
                     }
-                    encoded.add(id);
+                    steps[cursor++] = id;
                 }
             }
-            offsets[batches] = encoded.size();
-            steps = encoded.toIntArray();
-            table = List.copyOf(unique);
-            var encodedBatches = new ObjectArrayList<CraftingDispatchOrder.Batch<IPatternDetails>>(batches);
-            for (int b = 0; b < batches; b++) {
+
+            // Each slice shares the step table and the index array. The batch already owns its flags and count.
+            var table = List.copyOf(unique);
+            var batches = new ObjectArrayList<CraftingDispatchOrder.Batch<IPatternDetails>>(order.size());
+            int start = 0;
+            for (var batch : order) {
                 calculation.handlePausing();
-                encodedBatches.add(
+                int end = start + batch.steps()
+                    .size();
+                batches.add(
                     new CraftingDispatchOrder.Batch<>(
-                        new CraftingDispatchOrder.PackedSteps<>(table, steps, offsets[b], offsets[b + 1]),
-                        repetitions[b],
-                        ordered[b]));
+                        CraftingDispatchOrder.packedSteps(table, steps, start, end),
+                        batch.repetitions(),
+                        batch.ordered()));
+                start = end;
             }
-            this.batches = List.copyOf(encodedBatches);
-        }
-
-        long bytes() {
-            return 128L + 64L * table.size() + 4L * steps.length + 4L * offsets.length + 96L * repetitions.length;
-        }
-
-        @Override
-        public int size() {
-            return batches.size();
-        }
-
-        @Override
-        public CraftingDispatchOrder.Batch<IPatternDetails> get(int index) {
-            return batches.get(index);
+            long bytes = 128L + 64L * table.size() + 4L * steps.length + 96L * batches.size();
+            return new EncodedOrder(List.copyOf(batches), bytes);
         }
     }
 

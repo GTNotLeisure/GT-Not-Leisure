@@ -22,6 +22,7 @@ import com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.material.GTNLRecipeMaps;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.HatchElement;
@@ -37,7 +38,6 @@ import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTRecipe;
 import gregtech.api.util.GTStructureUtility;
-import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -153,48 +153,29 @@ public class CheatOreProcessingFactory extends MultiMachineBase<CheatOreProcessi
         Object2ObjectOpenHashMap<ItemId, ArrayList<GTRecipe>> recipeIndex = getRecipeIndex();
         ArrayList<ItemStack> inputs = getStoredInputs();
         ObjectArrayList<ItemStack> outputs = new ObjectArrayList<>(inputs.size());
-        for (ItemStack items : inputs) {
-            boolean hasNotFound = true;
-            ArrayList<GTRecipe> matchingRecipes = recipeIndex.get(ItemId.createNoCopy(items));
-            if (matchingRecipes != null) {
-                for (GTRecipe recipe : matchingRecipes) {
-                    if (recipe.mInputs == null || recipe.mInputs.length < 1) continue;
-                    ItemStack recipeInput = recipe.mInputs[0];
-                    if (recipeInput == null || recipeInput.stackSize <= 0) continue;
-                    if (!GTUtility.areStacksEqual(recipeInput, items) || items.stackSize < recipeInput.stackSize) {
-                        continue;
+        for (ItemStack input : inputs) {
+            if (input.stackSize <= 0) continue;
+            var recipes = recipeIndex.get(ItemId.createNoCopy(input));
+            int initialSize = input.stackSize;
+            if (recipes != null) {
+                for (GTRecipe recipe : recipes) {
+                    ItemStack required = recipe.mInputs[0];
+                    if (required.stackSize <= 0 || input.stackSize < required.stackSize) continue;
+                    int parallel = input.stackSize / required.stackSize;
+                    input.stackSize -= parallel * required.stackSize;
+                    for (ItemStack output : recipe.mOutputs) {
+                        if (output != null)
+                            GTNLParallelHelper.addItemsLong(outputs, output, (long) output.stackSize * parallel);
                     }
-                    hasNotFound = false;
-                    int parallel = items.stackSize / recipeInput.stackSize;
-                    items.stackSize -= parallel * recipeInput.stackSize;
-                    for (ItemStack recipeOutput : recipe.mOutputs) {
-                        if (recipeOutput == null || recipeOutput.stackSize <= 0) {
-                            continue;
-                        }
-                        if (Integer.MAX_VALUE / parallel >= recipeOutput.stackSize) {
-                            outputs.add(
-                                GTUtility.copyAmountUnsafe(recipeOutput.stackSize * parallel, recipeOutput.copy()));
-                        } else {
-                            long outputAmount = (long) parallel * recipeOutput.stackSize;
-                            while (outputAmount > 0) {
-                                if (outputAmount >= Integer.MAX_VALUE) {
-                                    outputs.add(GTUtility.copyAmountUnsafe(Integer.MAX_VALUE, recipeOutput.copy()));
-                                    outputAmount -= Integer.MAX_VALUE;
-                                } else {
-                                    outputs.add(GTUtility.copyAmountUnsafe((int) outputAmount, recipeOutput.copy()));
-                                    outputAmount = 0;
-                                }
-                            }
-                        }
-                    }
+                    if (input.stackSize == 0) break;
                 }
             }
-            if (hasNotFound) {
-                if (Objects.equals(items.getUnlocalizedName(), "gt.blockores")) {
-                    ScienceNotLeisure.LOG.info("OP system recipe has not write this material's: {}", items);
+            if (input.stackSize == initialSize) {
+                if (Objects.equals(input.getUnlocalizedName(), "gt.blockores")) {
+                    ScienceNotLeisure.LOG.info("Missing ore processing recipe for {}", input);
                 }
-                outputs.add(items.copy());
-                items.stackSize = 0;
+                outputs.add(input.copy());
+                input.stackSize = 0;
             }
         }
         if (outputs.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;

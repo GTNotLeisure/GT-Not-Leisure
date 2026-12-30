@@ -40,7 +40,7 @@ import appeng.util.Platform;
 import appeng.util.inv.IInventoryDestination;
 import appeng.util.inv.ItemSlot;
 import appeng.util.item.AEItemStack;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 
 public class PartUniversalImportBus extends PartBaseImportBus<IAEItemStack> {
 
@@ -146,17 +146,17 @@ public class PartUniversalImportBus extends PartBaseImportBus<IAEItemStack> {
             .getAdaptor(target, targetSide, InventoryAdaptor.ALLOW_ITEMS | InventoryAdaptor.FOR_EXTRACTS);
         if (adaptor == null) return;
 
-        // Collect first, removing items while iterating the adaptor is not safe
-        final List<ItemStack> matches = new ObjectArrayList<>();
+        // A single exact filter drains all matching slots. Preserve first-seen order and distinct NBT.
+        final var matches = new ObjectLinkedOpenHashSet<IAEItemStack>();
         for (ItemSlot slot : adaptor) {
-            if (!slot.isExtractable() || slot.getItemStack() == null) continue;
-            if (orePredicate.test(slot.getAEItemStack())) matches.add(
-                slot.getItemStack()
-                    .copy());
+            if (!slot.isExtractable()) continue;
+            final IAEItemStack stack = slot.getAEItemStack();
+            if (stack != null && orePredicate.test(stack)) matches.add(stack);
         }
 
         final IInventoryDestination destination = this.createDestination(network);
-        for (ItemStack filter : matches) {
+        for (IAEItemStack match : matches) {
+            final ItemStack filter = match.getItemStack();
             while (budget > 0) {
                 final long moved = this.importItemBatch(
                     adaptor,
@@ -203,8 +203,9 @@ public class PartUniversalImportBus extends PartBaseImportBus<IAEItemStack> {
 
     private long importItemBatch(InventoryAdaptor adaptor, ItemStack filter, boolean fuzzy, FuzzyMode fuzzyMode,
         IInventoryDestination destination, IMEMonitor<IAEItemStack> network, IEnergySource energy, long budget) {
-        final int toSend = (int) Math.min(budget, 64);
-        final ItemStack simulated = fuzzy && filter != null
+        final int toSend = (int) Math.min(budget, Integer.MAX_VALUE);
+        // With no filter, AE2's exact simulator can sum unrelated slots into the first item.
+        final ItemStack simulated = fuzzy || filter == null
             ? adaptor.simulateSimilarRemove(toSend, filter, fuzzyMode, destination)
             : adaptor.simulateRemove(toSend, filter, destination);
         if (simulated == null || simulated.stackSize <= 0) return 0;
@@ -224,22 +225,19 @@ public class PartUniversalImportBus extends PartBaseImportBus<IAEItemStack> {
         final IAEItemStack left = Platform.poweredInsert(energy, network, AEItemStack.create(removed), this.mySrc);
         if (left == null || left.getStackSize() <= 0) return removed.stackSize;
 
+        final long inserted = removed.stackSize - left.getStackSize();
         final ItemStack notReturned = adaptor.addItems(left.getItemStack());
-        if (notReturned != null && notReturned.stackSize > 0) {
-            final IAEItemStack lost = network
-                .injectItems(AEItemStack.create(notReturned), Actionable.MODULATE, this.mySrc);
-            if (lost != null && lost.getStackSize() > 0) {
-                final TileEntity self = this.getHost()
-                    .getTile();
-                Platform.spawnDrops(
-                    self.getWorldObj(),
-                    self.xCoord,
-                    self.yCoord,
-                    self.zCoord,
-                    Collections.singletonList(lost.getItemStack()));
-            }
-        }
-        return removed.stackSize - left.getStackSize();
+        if (notReturned == null || notReturned.stackSize <= 0) return inserted;
+
+        // A one-way source can refuse the return. Charge and count any successful retry.
+        final int retry = notReturned.stackSize;
+        final IAEItemStack lost = Platform.poweredInsert(energy, network, AEItemStack.create(notReturned), this.mySrc);
+        if (lost == null || lost.getStackSize() <= 0) return inserted + retry;
+        UniversalBusHelper.dropItemRemainder(
+            this.getHost()
+                .getTile(),
+            lost.getItemStack());
+        return inserted + retry - lost.getStackSize();
     }
 
     @SuppressWarnings("rawtypes")

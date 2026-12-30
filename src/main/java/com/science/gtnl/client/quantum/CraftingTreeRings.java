@@ -11,12 +11,16 @@ import java.util.TreeMap;
 
 import org.jetbrains.annotations.Nullable;
 
+import appeng.api.storage.data.IAEFluidStack;
+import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IAEStack;
 import appeng.client.gui.widgets.GuiCraftingTree;
 import appeng.crafting.v2.CraftingRequest;
 import appeng.crafting.v2.resolvers.CraftableItemResolver.CraftFromPatternTask;
+import it.unimi.dsi.fastutil.Hash.Strategy;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
@@ -161,68 +165,114 @@ public class CraftingTreeRings {
     public static Map<Object, Ring> fold(GuiCraftingTree tree) {
         var rings = new Reference2ObjectOpenHashMap<Object, Ring>();
         var nodes = allNodes(tree);
-        // Per entry, the nodes of all ways back into it
-        var members = new Reference2ObjectOpenHashMap<Object, ObjectLinkedOpenHashSet<Object>>();
-        var backEdges = new Reference2ObjectOpenHashMap<Object, Set<Object>>();
+        if (nodes.isEmpty()) return rings;
+        var paths = new RingPaths();
+        paths.collect(nodes.get(0), nodes.size());
+        if (paths.entries.isEmpty()) return rings;
+
+        // AE2 lists parents before children. A joined entry inherits its outer ring.
+        var byNode = new Reference2ObjectOpenHashMap<Object, Ring>(paths.joined.size() + paths.entries.size());
         for (var node : nodes) {
-            if (!isRequest(node)) continue;
-            var maker = maker(node);
-            var entry = maker == null ? null : parent(maker);
-            if (entry == null) continue;
-            var path = new ObjectArrayList<Object>();
-            for (Object step = node; step != null; step = parent(step)) {
-                path.add(0, step);
-                if (step == entry) break;
+            Ring ring;
+            if (paths.joined.contains(node)) {
+                ring = byNode.get(parent(node));
+            } else if (paths.entries.contains(node)) {
+                ring = new Ring(node, new ObjectArrayList<>(), new ReferenceOpenHashSet<>(), new ObjectArrayList<>());
+                rings.put(node, ring);
+            } else {
+                continue;
             }
-            members.computeIfAbsent(entry, e -> new ObjectLinkedOpenHashSet<>())
-                .addAll(path);
-            backEdges.computeIfAbsent(entry, e -> new ReferenceOpenHashSet<>())
-                .add(node);
-        }
-        // An entry inside another ring belongs to that one
-        var outer = new Reference2ObjectOpenHashMap<Object, Object>();
-        for (var entry : members.keySet()) {
-            Object top = entry;
-            boolean merged = true;
-            while (merged) {
-                merged = false;
-                for (var other : members.entrySet()) {
-                    if (other.getKey() != top && other.getValue()
-                        .contains(top)) {
-                        top = other.getKey();
-                        merged = true;
-                        break;
-                    }
-                }
-            }
-            outer.put(entry, top);
-        }
-        var mergedMembers = new Reference2ObjectOpenHashMap<Object, ObjectLinkedOpenHashSet<Object>>();
-        var mergedEdges = new Reference2ObjectOpenHashMap<Object, Set<Object>>();
-        for (var entry : members.keySet()) {
-            var top = outer.get(entry);
-            mergedMembers.computeIfAbsent(top, e -> new ObjectLinkedOpenHashSet<>())
-                .addAll(members.get(entry));
-            mergedEdges.computeIfAbsent(top, e -> new ReferenceOpenHashSet<>())
-                .addAll(backEdges.get(entry));
-        }
-        for (var entry : mergedMembers.entrySet()) {
-            var inRing = entry.getValue();
-            // In tree order, so the ring is drawn the way the tree reads
-            var ordered = new ObjectArrayList<Object>();
-            for (var node : nodes) {
-                if (inRing.contains(node)) ordered.add(node);
-            }
-            var external = new ObjectArrayList<Object>();
-            for (var node : ordered) {
-                if (!isTask(node)) continue;
+            byNode.put(node, ring);
+            ring.members.add(node);
+            if (paths.backEdges.contains(node)) ring.backEdges.add(node);
+            if (isTask(node)) {
                 for (var child : children(node)) {
-                    if (!inRing.contains(child)) external.add(child);
+                    if (!paths.joined.contains(child)) ring.externalInputs.add(child);
                 }
             }
-            rings.put(entry.getKey(), new Ring(entry.getKey(), ordered, mergedEdges.get(entry.getKey()), external));
         }
         return rings;
+    }
+
+    // AE2 compares item definitions but ignores fluid tags for isSameType.
+    static final Strategy<IAEStack<?>> STACK_TYPE = new Strategy<>() {
+
+        @Override
+        public int hashCode(IAEStack<?> stack) {
+            if (stack instanceof IAEItemStack item) {
+                return 31 * System.identityHashCode(item.getItem()) + item.getItemDamage();
+            }
+            if (stack instanceof IAEFluidStack fluid) return System.identityHashCode(fluid.getFluid());
+            return 0;
+        }
+
+        @Override
+        public boolean equals(IAEStack<?> left, IAEStack<?> right) {
+            return left == right || left != null && right != null && left.isSameType(right);
+        }
+    };
+
+    private static class RingPaths {
+
+        private final Set<Object> entries = new ReferenceOpenHashSet<>();
+        private final Set<Object> joined = new ReferenceOpenHashSet<>();
+        private final Set<Object> backEdges = new ReferenceOpenHashSet<>();
+        private final Map<IAEStack<?>, IntArrayList> producers = new Object2ObjectOpenCustomHashMap<>(STACK_TYPE);
+
+        private void collect(Object root, int size) {
+            int[] nextChild = new int[size];
+            int[] entryDepth = new int[size];
+            int depth = 0;
+            Object node = root;
+            while (node != null) {
+                if (nextChild[depth] == 0) {
+                    entryDepth[depth] = size;
+                    if (isTask(node)) {
+                        trackOutputs(node, depth, true);
+                    } else if (isRequest(node)) {
+                        var makers = producers.get(request(node).stack);
+                        if (makers != null && !makers.isEmpty()) {
+                            backEdges.add(node);
+                            entryDepth[depth] = makers.topInt() - 1;
+                        }
+                    }
+                }
+
+                var children = children(node);
+                if (nextChild[depth] < children.size()) {
+                    node = children.get(nextChild[depth]++);
+                    depth++;
+                    continue;
+                }
+
+                // Carry the outermost reachable entry up each edge once, merging overlapping paths.
+                int entry = entryDepth[depth];
+                if (entry == depth) {
+                    entries.add(node);
+                } else if (entry < depth) {
+                    joined.add(node);
+                    entryDepth[depth - 1] = Math.min(entryDepth[depth - 1], entry);
+                }
+                if (isTask(node)) trackOutputs(node, depth, false);
+                nextChild[depth] = 0;
+                depth--;
+                node = parent(node);
+            }
+        }
+
+        private void trackOutputs(Object node, int depth, boolean entering) {
+            if (!(task(node) instanceof CraftFromPatternTask craft)) return;
+            for (var output : craft.pattern.getCondensedAEOutputs()) {
+                if (output == null) continue;
+                if (entering) {
+                    producers.computeIfAbsent(output, key -> new IntArrayList(1))
+                        .push(depth);
+                } else {
+                    producers.get(output)
+                        .popInt();
+                }
+            }
+        }
     }
 
     /**

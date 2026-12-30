@@ -554,26 +554,15 @@ public class TeleportationArrayToAlfheim extends MultiMachineBase<TeleportationA
     }
 
     public void triggerExplosion(IGregTechTileEntity aBaseMetaTileEntity, float strength) {
-        if (MachineConfig.portal_to_alfheim.bigBoom) {
-            ProcessHandler.addProcess(
-                new PortalToAlfheimExplosion(
-                    aBaseMetaTileEntity.getWorld(),
-                    aBaseMetaTileEntity.getXCoord(),
-                    aBaseMetaTileEntity.getYCoord(),
-                    aBaseMetaTileEntity.getZCoord(),
-                    strength));
-        } else {
-            triggerExplosion(aBaseMetaTileEntity, 5);
-        }
-        aBaseMetaTileEntity.getWorld()
-            .setBlockToAir(
-                aBaseMetaTileEntity.getXCoord(),
-                aBaseMetaTileEntity.getYCoord(),
-                aBaseMetaTileEntity.getZCoord());
         World world = aBaseMetaTileEntity.getWorld();
         int x = aBaseMetaTileEntity.getXCoord();
         int y = aBaseMetaTileEntity.getYCoord();
         int z = aBaseMetaTileEntity.getZCoord();
-        world.createExplosion(null, x, y, z, strength * 20, true);
+        boolean bigBoom = MachineConfig.portal_to_alfheim.bigBoom;
+        if (bigBoom) {
+            ProcessHandler.addProcess(new PortalToAlfheimExplosion(world, x, y, z, strength));
+        }
+        world.setBlockToAir(x, y, z);
+        world.createExplosion(null, x, y, z, bigBoom ? strength * 20 : 5.0F, true);
     }
 }

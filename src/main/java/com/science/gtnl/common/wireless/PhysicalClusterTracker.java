@@ -9,7 +9,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
-import java.util.stream.Collectors;
 
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -71,11 +70,10 @@ public class PhysicalClusterTracker<N, F> {
 
     public void refresh(Topology<N> topology, Collection<N> extraSeeds, Function<N, Set<F>> savedClaims,
         UnaryOperator<F> frequencyIdentity) {
-        Map<N, Scan> owners = new Reference2ObjectOpenHashMap<>();
-        List<N> seeds = new ObjectArrayList<>(claims.keySet());
-        seeds.addAll(extraSeeds);
-        for (N seed : seeds) scan(topology, owners, seed, node -> {});
-        rebuildClaims(components(topology, owners), savedClaims, frequencyIdentity);
+        Map<N, Scan> owners = new Reference2ObjectOpenHashMap<>(Math.max(claims.size(), extraSeeds.size()));
+        for (N seed : claims.keySet()) scan(topology, owners, seed, node -> {});
+        for (N seed : extraSeeds) scan(topology, owners, seed, node -> {});
+        rebuildClaims(components(topology, owners), savedClaims, frequencyIdentity, owners.size());
     }
 
     public Change<N, F> refreshAround(Topology<N> topology, Collection<N> seeds, Function<N, Set<F>> savedClaims,
@@ -100,7 +98,13 @@ public class PhysicalClusterTracker<N, F> {
     public Change<N, F> commitClaims(Cluster<N, F> cluster, UnaryOperator<F> frequencyIdentity) {
         Set<Cluster<N, F>> affected = identitySet();
         affected.add(cluster);
-        return replace(affected, List.of(cluster), node -> Set.of(), frequencyIdentity);
+        // Public callers may supply a cluster backed by a mutable set.
+        var snapshot = new Cluster<>(
+            Collections.unmodifiableSet(new ReferenceOpenHashSet<>(cluster.nodes())),
+            cluster.frequencies(),
+            cluster.blocked(),
+            cluster.limited());
+        return replace(affected, List.of(snapshot), node -> Set.of(), frequencyIdentity);
     }
 
     private void scan(Topology<N> topology, Map<N, Scan> owners, N seed, Consumer<N> owned) {
@@ -114,9 +118,10 @@ public class PhysicalClusterTracker<N, F> {
         while (!pending.isEmpty() && !scan.root().limited) {
             N node = pending.dequeue();
             for (N neighbour : topology.neighbours(node)) {
-                if (!topology.isLive(neighbour)) continue;
                 Scan owner = owners.get(neighbour);
+                if (owner == scan) continue;
                 if (owner == null) {
+                    if (!topology.isLive(neighbour)) continue;
                     owners.put(neighbour, scan);
                     owned.accept(neighbour);
                     pending.enqueue(neighbour);
@@ -141,7 +146,7 @@ public class PhysicalClusterTracker<N, F> {
         components.forEach(
             (scan, members) -> scanned.add(
                 new Cluster<>(
-                    Set.copyOf(members),
+                    Collections.unmodifiableSet(members),
                     Set.of(),
                     members.stream()
                         .anyMatch(topology::blocksWireless),
@@ -150,10 +155,10 @@ public class PhysicalClusterTracker<N, F> {
     }
 
     private void rebuildClaims(List<Cluster<N, F>> scanned, Function<N, Set<F>> savedClaims,
-        UnaryOperator<F> frequencyIdentity) {
-        List<Cluster<N, F>> nextClusters = new ObjectArrayList<>();
-        Map<N, Set<F>> nextClaims = new Reference2ObjectOpenHashMap<>();
-        Map<N, Cluster<N, F>> nextByNode = new Reference2ObjectOpenHashMap<>();
+        UnaryOperator<F> frequencyIdentity, int nodeCount) {
+        List<Cluster<N, F>> nextClusters = new ObjectArrayList<>(scanned.size());
+        Map<N, Set<F>> nextClaims = new Reference2ObjectOpenHashMap<>(nodeCount);
+        Map<N, Cluster<N, F>> nextByNode = new Reference2ObjectOpenHashMap<>(nodeCount);
         for (var component : scanned) {
             Cluster<N, F> cluster = rebuild(component, savedClaims, frequencyIdentity, nextClaims);
             nextClusters.add(cluster);
@@ -167,8 +172,11 @@ public class PhysicalClusterTracker<N, F> {
     private Change<N, F> replace(Set<Cluster<N, F>> affected, List<Cluster<N, F>> components,
         Function<N, Set<F>> savedClaims, UnaryOperator<F> frequencyIdentity) {
         if (affected.isEmpty() && components.isEmpty()) return new Change<>(List.of(), List.of());
-        Map<N, Set<F>> nextClaims = new Reference2ObjectOpenHashMap<>();
-        List<Cluster<N, F>> added = new ObjectArrayList<>();
+        int nodeCount = 0;
+        for (var component : components) nodeCount += component.nodes()
+            .size();
+        Map<N, Set<F>> nextClaims = new Reference2ObjectOpenHashMap<>(nodeCount);
+        List<Cluster<N, F>> added = new ObjectArrayList<>(components.size());
         for (var component : components) added.add(rebuild(component, savedClaims, frequencyIdentity, nextClaims));
         for (var cluster : affected) {
             for (N node : cluster.nodes()) {
@@ -192,34 +200,37 @@ public class PhysicalClusterTracker<N, F> {
     private Cluster<N, F> rebuild(Cluster<N, F> component, Function<N, Set<F>> savedClaims,
         UnaryOperator<F> frequencyIdentity, Map<N, Set<F>> nextClaims) {
         Set<N> members = component.nodes();
-        boolean limited = component.limited();
-        Map<N, Set<F>> provenance = new Reference2ObjectOpenHashMap<>();
         Set<F> frequencies = new ObjectOpenHashSet<>();
-        boolean blocked = component.blocked();
         for (N node : members) {
-            Set<F> labels = claims.containsKey(node) ? claims.get(node) : savedClaims.apply(node);
-            provenance.put(node, labels);
+            Set<F> labels = claims.get(node);
+            if (labels == null) labels = savedClaims.apply(node);
+            if (labels.isEmpty()) continue;
+            nextClaims.put(node, labels);
             frequencies.addAll(labels);
         }
-        Cluster<N, F> cluster = new Cluster<>(
-            Set.copyOf(members),
-            frequencies.stream()
-                .map(frequencyIdentity)
-                .collect(Collectors.toUnmodifiableSet()),
-            blocked,
-            limited);
-        Set<F> sharedClaim = frequencies.size() == 1 && !blocked && !limited ? Set.copyOf(frequencies) : null;
-        for (N node : members) {
-            // Never spread competing frequencies across a conflict. Preserve each side's original provenance.
-            Set<F> labels = sharedClaim != null ? sharedClaim : provenance.get(node);
-            if ((labels == null || labels.isEmpty()) && !blocked
-                && !limited
-                && cluster.frequencies()
-                    .size() == 1)
-                labels = cluster.frequencies();
-            if (labels != null && !labels.isEmpty()) nextClaims.put(node, labels);
+
+        Set<F> identities = canonicalFrequencies(frequencies, frequencyIdentity);
+        if (!component.blocked() && !component.limited() && identities.size() == 1) {
+            // Keep individual aliases on existing nodes. Only uncontested clusters can extend a claim.
+            if (frequencies.size() == 1) {
+                Set<F> shared = Set.copyOf(frequencies);
+                for (N node : members) nextClaims.put(node, shared);
+            } else {
+                for (N node : members) nextClaims.putIfAbsent(node, identities);
+            }
         }
-        return cluster;
+        return new Cluster<>(members, identities, component.blocked(), component.limited());
+    }
+
+    private static <F> Set<F> canonicalFrequencies(Set<F> frequencies, UnaryOperator<F> identity) {
+        if (frequencies.isEmpty()) return Set.of();
+        if (frequencies.size() == 1) return Set.of(
+            identity.apply(
+                frequencies.iterator()
+                    .next()));
+        Set<F> result = new ObjectOpenHashSet<>(frequencies.size());
+        for (F frequency : frequencies) result.add(identity.apply(frequency));
+        return Set.copyOf(result);
     }
 
     private static class Scan {
@@ -258,6 +269,13 @@ public class PhysicalClusterTracker<N, F> {
         for (N node : cluster.nodes()) {
             Set<F> previous = claims.get(node);
             if (previous == null) continue;
+            if (previous.size() == 1) {
+                if (frequencyIdentity.apply(
+                    previous.iterator()
+                        .next())
+                    .equals(identity)) claims.remove(node);
+                continue;
+            }
             Set<F> remaining = new ObjectOpenHashSet<>(previous);
             remaining.removeIf(
                 label -> frequencyIdentity.apply(label)

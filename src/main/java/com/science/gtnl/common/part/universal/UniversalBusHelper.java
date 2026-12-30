@@ -5,9 +5,13 @@ import static appeng.util.item.AEFluidStackType.FLUID_STACK_TYPE;
 import java.util.List;
 import java.util.Map;
 
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.IFluidHandler;
+
+import com.reavaritia.common.items.MatterCluster;
+import com.reavaritia.utils.item.ItemStackWrapper;
 
 import appeng.api.AEApi;
 import appeng.api.config.Actionable;
@@ -28,6 +32,7 @@ import appeng.core.features.registries.entries.AEFluidTankHandler;
 import appeng.tile.inventory.IAEStackInventory;
 import appeng.util.IterationCounter;
 import appeng.util.Platform;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
@@ -177,6 +182,19 @@ public class UniversalBusHelper {
 
         network.injectItems(failed, Actionable.MODULATE, source);
         return extracted.getStackSize() - failed.getStackSize();
+    }
+
+    /** Drops an unreturnable transfer without creating oversized entity stacks or flooding the world. */
+    public static void dropItemRemainder(TileEntity host, ItemStack remainder) {
+        ItemStack drop = remainder;
+        if (remainder.stackSize > Math.min(Byte.MAX_VALUE, remainder.getMaxStackSize())) {
+            final ItemStack template = remainder.copy();
+            template.stackSize = 1;
+            final var contents = new Object2IntOpenHashMap<ItemStackWrapper>(1);
+            contents.put(new ItemStackWrapper(template), remainder.stackSize);
+            drop = MatterCluster.makeReAvaritiaCluster(contents);
+        }
+        Platform.spawnDrops(host.getWorldObj(), host.xCoord, host.yCoord, host.zCoord, List.of(drop));
     }
 
     public static long getPowerLimitedAmount(IEnergySource energy, long amount, int amountPerUnit) {

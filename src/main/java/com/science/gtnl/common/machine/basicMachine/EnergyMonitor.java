@@ -16,7 +16,6 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.common.gui.modularui.singleblock.EnergyMonitorGui;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorCollector;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorMode;
-import com.science.gtnl.common.machine.monitor.EnergyMonitorRegistry;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorRowSnapshot;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorSnapshot;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorSummarySnapshot;
@@ -135,7 +134,6 @@ public class EnergyMonitor extends MTEBasicTank {
         cachedHasMoreRows = false;
         summaryDirty = true;
         visibleRowsDirty = true;
-        EnergyMonitorRegistry.cleanupInvalidEntries();
         refreshSnapshotIfNeeded();
         return new EnergyMonitorGui(this).build(data, syncManager, uiSettings);
     }
@@ -217,13 +215,14 @@ public class EnergyMonitor extends MTEBasicTank {
     }
 
     public void setSnapshotFromSync(EnergyMonitorSnapshot snapshot) {
-        cachedSnapshot = snapshot == null ? EnergyMonitorSnapshot.empty() : snapshot.copy();
-        markVisibleRowsDirty();
+        var incoming = snapshot == null ? EnergyMonitorSnapshot.empty() : snapshot;
+        if (!incoming.sameRows(cachedSnapshot)) markVisibleRowsDirty();
+        cachedSnapshot = incoming.copy();
         markSummaryDirty();
     }
 
     public void loadMoreRows() {
-        setVisibleRowCount(visibleRowCount + LOAD_MORE_ROWS);
+        setVisibleRowCount((int) Math.min(Integer.MAX_VALUE, (long) visibleRowCount + LOAD_MORE_ROWS));
     }
 
     public void markSnapshotDirty() {
@@ -263,7 +262,8 @@ public class EnergyMonitor extends MTEBasicTank {
 
         long worldTick = base.getWorld()
             .getTotalWorldTime();
-        if (cachedSnapshot != null && worldTick - lastSnapshotTick < REFRESH_INTERVAL_TICKS) {
+        if (cachedSnapshot != null && worldTick >= lastSnapshotTick
+            && worldTick - lastSnapshotTick < REFRESH_INTERVAL_TICKS) {
             return;
         }
 
@@ -296,9 +296,11 @@ public class EnergyMonitor extends MTEBasicTank {
         if (!visibleRowsDirty) {
             return;
         }
-        List<EnergyMonitorRowSnapshot> sourceRows = ensureCachedSnapshot().getRows();
-        EnergyMonitorCollector.VisibleRowsResult visibleRowsResult = EnergyMonitorCollector
-            .getVisibleRowsResult(sourceRows, statisticsMode, visibleRowCount);
+        var snapshot = ensureCachedSnapshot();
+        EnergyMonitorCollector.VisibleRowsResult visibleRowsResult = EnergyMonitorCollector.getVisibleRowsResult(
+            snapshot.getRows(),
+            statisticsMode,
+            Math.min(visibleRowCount, snapshot.getDisplayLimit()));
         cachedVisibleRows = visibleRowsResult.getRows();
         cachedHasMoreRows = visibleRowsResult.hasMoreRows();
         visibleRowsDirty = false;

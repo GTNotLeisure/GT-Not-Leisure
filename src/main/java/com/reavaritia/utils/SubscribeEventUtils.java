@@ -31,6 +31,7 @@ import net.minecraftforge.oredict.OreDictionary;
 
 import com.reavaritia.common.ItemLoader;
 import com.reavaritia.common.items.BlazeAxe;
+import com.reavaritia.common.items.BlazeHoe;
 import com.reavaritia.common.items.BlazePickaxe;
 import com.reavaritia.common.items.BlazeShovel;
 import com.reavaritia.common.items.BlazeSword;
@@ -250,31 +251,18 @@ public class SubscribeEventUtils {
     }
 
     @SubscribeEvent
-    public void onBlockHarvestBlazeAxe(BlockEvent.HarvestDropsEvent event) {
-        if (event.harvester == null || event.harvester.getCurrentEquippedItem() == null) return;
-
+    public void onBlockHarvestBlazeTool(BlockEvent.HarvestDropsEvent event) {
+        if (event.harvester == null) return;
         ItemStack heldItem = event.harvester.getCurrentEquippedItem();
-        if (!(heldItem.getItem() instanceof BlazeAxe)) return;
+        if (heldItem == null) return;
 
-        boolean smeltingActive = isSmeltingModeActive(heldItem);
-        if (!smeltingActive) return;
-
-        Block block = event.block;
-        int meta = event.blockMetadata;
-        ItemStack blockStack = new ItemStack(block, 1, meta);
-        ItemStack smeltResult = FurnaceRecipes.smelting()
-            .getSmeltingResult(blockStack);
-        if (smeltResult == null) return;
-
-        int totalCount = 0;
-        for (ItemStack drop : event.drops) {
-            totalCount += drop.stackSize;
+        Item tool = heldItem.getItem();
+        if (tool instanceof BlazeShovel) {
+            if (!transformShovelDrops(event.drops)) smeltDrops(event, heldItem);
+            heldItem.damageItem(1, event.harvester);
+        } else if (tool instanceof BlazeAxe || tool instanceof BlazeHoe || tool instanceof BlazePickaxe) {
+            smeltDrops(event, heldItem);
         }
-
-        event.drops.clear();
-        ItemStack result = smeltResult.copy();
-        result.stackSize = totalCount;
-        event.drops.add(result);
     }
 
     public boolean isSmeltingModeActive(ItemStack stack) {
@@ -282,109 +270,34 @@ public class SubscribeEventUtils {
         return nbt != null && nbt.getBoolean("SmeltingMode");
     }
 
-    @SubscribeEvent
-    public void onBlockHarvestHoe(BlockEvent.HarvestDropsEvent event) {
-        if (event.harvester == null || event.harvester.getCurrentEquippedItem() == null) return;
+    private void smeltDrops(BlockEvent.HarvestDropsEvent event, ItemStack heldItem) {
+        if (event.drops.isEmpty() || !isSmeltingModeActive(heldItem)) return;
+        ItemStack smelted = FurnaceRecipes.smelting()
+            .getSmeltingResult(new ItemStack(event.block, 1, event.blockMetadata));
+        if (smelted == null) return;
 
-        ItemStack heldItem = event.harvester.getCurrentEquippedItem();
-        if (!(heldItem.getItem() instanceof BlazePickaxe)) return;
-
-        boolean smeltingActive = isSmeltingModeActive(heldItem);
-        if (!smeltingActive) return;
-
-        Block block = event.block;
-        int meta = event.blockMetadata;
-        ItemStack blockStack = new ItemStack(block, 1, meta);
-        ItemStack smeltResult = FurnaceRecipes.smelting()
-            .getSmeltingResult(blockStack);
-        if (smeltResult == null) return;
-
-        int totalCount = 0;
-        for (ItemStack drop : event.drops) {
-            totalCount += drop.stackSize;
-        }
-
+        int total = 0;
+        for (ItemStack drop : event.drops) total += drop.stackSize;
+        ItemStack result = smelted.copy();
+        result.stackSize = total;
         event.drops.clear();
-        ItemStack result = smeltResult.copy();
-        result.stackSize = totalCount;
         event.drops.add(result);
     }
 
-    @SubscribeEvent
-    public void onBlockHarvestBlazePickaxe(BlockEvent.HarvestDropsEvent event) {
-        if (event.harvester == null || event.harvester.getCurrentEquippedItem() == null) return;
-
-        ItemStack heldItem = event.harvester.getCurrentEquippedItem();
-        if (!(heldItem.getItem() instanceof BlazePickaxe)) return;
-
-        boolean smeltingActive = isSmeltingModeActive(heldItem);
-        if (!smeltingActive) return;
-
-        Block block = event.block;
-        int meta = event.blockMetadata;
-        ItemStack blockStack = new ItemStack(block, 1, meta);
-        ItemStack smeltResult = FurnaceRecipes.smelting()
-            .getSmeltingResult(blockStack);
-        if (smeltResult == null) return;
-
-        int totalCount = 0;
-        for (ItemStack drop : event.drops) {
-            totalCount += drop.stackSize;
-        }
-
-        event.drops.clear();
-        ItemStack result = smeltResult.copy();
-        result.stackSize = totalCount;
-        event.drops.add(result);
-    }
-
-    @SubscribeEvent
-    public void onBlockHarvestBlazeShovel(BlockEvent.HarvestDropsEvent event) {
-        if (event.harvester == null || event.harvester.getCurrentEquippedItem() == null) return;
-
-        ItemStack heldItem = event.harvester.getCurrentEquippedItem();
-        if (!(heldItem.getItem() instanceof BlazeShovel)) return;
-
-        Block block = event.block;
-        List<ItemStack> drops = event.drops;
-
+    private static boolean transformShovelDrops(List<ItemStack> drops) {
         boolean transformed = false;
         for (int i = 0; i < drops.size(); i++) {
             ItemStack drop = drops.get(i);
-            if (drop.getItem() == Item.getItemFromBlock(Blocks.dirt)) {
+            Item item = drop.getItem();
+            if (item == Item.getItemFromBlock(Blocks.dirt) || item == Item.getItemFromBlock(Blocks.gravel)) {
                 drops.set(i, new ItemStack(Blocks.netherrack, drop.stackSize));
                 transformed = true;
-            } else if (drop.getItem() == Item.getItemFromBlock(Blocks.sand)) {
+            } else if (item == Item.getItemFromBlock(Blocks.sand)) {
                 drops.set(i, new ItemStack(Blocks.soul_sand, drop.stackSize));
                 transformed = true;
-            } else if (drop.getItem() == Item.getItemFromBlock(Blocks.gravel)) {
-                drops.set(i, new ItemStack(Blocks.netherrack, drop.stackSize));
-                transformed = true;
             }
         }
-
-        if (!transformed) {
-            boolean smeltingActive = isSmeltingModeActive(heldItem);
-            if (smeltingActive) {
-                int meta = event.blockMetadata;
-                ItemStack blockStack = new ItemStack(block, 1, meta);
-                ItemStack smeltResult = FurnaceRecipes.smelting()
-                    .getSmeltingResult(blockStack);
-                if (smeltResult != null) {
-                    int totalCount = 0;
-                    for (ItemStack drop : drops) {
-                        totalCount += drop.stackSize;
-                    }
-
-                    event.drops.clear();
-                    ItemStack result = smeltResult.copy();
-                    result.stackSize = totalCount;
-                    event.drops.add(result);
-                }
-            }
-        }
-
-        heldItem.damageItem(1, event.harvester);
+        return transformed;
     }
 
     @SubscribeEvent

@@ -31,16 +31,14 @@ import gregtech.api.interfaces.IOreMaterial;
 import gregtech.common.ores.OreManager;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import it.unimi.dsi.fastutil.longs.Long2LongMap;
-import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ShortMap;
+import it.unimi.dsi.fastutil.longs.Long2ShortMaps;
 import it.unimi.dsi.fastutil.longs.Long2ShortOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ShortOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectIntImmutablePair;
 import it.unimi.dsi.fastutil.objects.ObjectIntPair;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.shorts.ShortOpenHashSet;
 
 public class ProspectingPacket extends ClientboundPacket {
 
@@ -63,7 +61,7 @@ public class ProspectingPacket extends ClientboundPacket {
     private final Short2ObjectOpenHashMap<ItemStack> itemStacks = new Short2ObjectOpenHashMap<>();
     private final Short2ObjectOpenHashMap<FluidStack> fluidStacks = new Short2ObjectOpenHashMap<>();
     private final Object2ShortOpenHashMap<String> nameLookup = new Object2ShortOpenHashMap<>();
-    private final Long2ObjectOpenHashMap<String> objectKeyCache = new Long2ObjectOpenHashMap<>();
+    private final Long2ShortOpenHashMap blockIds = new Long2ShortOpenHashMap();
     private short nextId;
 
     public ProspectingPacket() {}
@@ -80,6 +78,10 @@ public class ProspectingPacket extends ClientboundPacket {
     @Override
     protected void read(ByteBuf buf) {
         int compressedLength = buf.readInt();
+        if (compressedLength < 0 || compressedLength > buf.readableBytes()
+            || compressedLength > MAX_COMPRESSED_PAYLOAD_SIZE) {
+            throw new IllegalArgumentException("Invalid compressed prospecting payload length");
+        }
         byte[] compressed = new byte[compressedLength];
         buf.readBytes(compressed);
 
@@ -103,24 +105,24 @@ public class ProspectingPacket extends ClientboundPacket {
     }
 
     public boolean trimToPayloadLimit(int maxPayloadSize) {
-        if (getPayloadSize() <= maxPayloadSize) {
+        if (fitsPayload(maxPayloadSize)) {
             return true;
         }
         if (ptype == MODE_BIG_ORES || ptype == MODE_ALL_ORES) {
             collapseToTopVisibleLayer();
             pruneUnusedObjects();
-            if (getPayloadSize() <= maxPayloadSize) {
+            if (fitsPayload(maxPayloadSize)) {
                 return true;
             }
             for (int sampleStep = 2; sampleStep <= 64; sampleStep <<= 1) {
                 downsampleColumns(sampleStep);
                 pruneUnusedObjects();
-                if (getPayloadSize() <= maxPayloadSize) {
+                if (fitsPayload(maxPayloadSize)) {
                     return true;
                 }
             }
         }
-        return getPayloadSize() <= maxPayloadSize;
+        return false;
     }
 
     private void readRaw(ByteBuf buf) {
@@ -136,8 +138,9 @@ public class ProspectingPacket extends ClientboundPacket {
         itemStacks.clear();
         fluidStacks.clear();
         nameLookup.clear();
+        blockIds.clear();
         nextId = 0;
-        int itemCount = buf.readInt();
+        int itemCount = readObjectCount(buf);
         itemStacks.ensureCapacity(itemCount);
         objects.ensureCapacity(itemCount);
         for (int i = 0; i < itemCount; i++) {
@@ -150,7 +153,7 @@ public class ProspectingPacket extends ClientboundPacket {
             nextId = (short) Math.max(nextId, objectId + 1);
         }
 
-        int fluidCount = buf.readInt();
+        int fluidCount = readObjectCount(buf);
         fluidStacks.ensureCapacity(fluidCount);
         for (int i = 0; i < fluidCount; i++) {
             short objectId = buf.readShort();
@@ -165,28 +168,59 @@ public class ProspectingPacket extends ClientboundPacket {
 
         map.clear();
         int mapCount = buf.readInt();
+        if (mapCount < 0 || mapCount > buf.readableBytes() / (Long.BYTES + Short.BYTES)) {
+            throw new IllegalArgumentException("Invalid prospecting coordinate count");
+        }
         map.ensureCapacity(mapCount);
         for (int i = 0; i < mapCount; i++) {
             map.put(buf.readLong(), buf.readShort());
         }
     }
 
-    private byte[] compress() {
-        ByteBuf rawBuffer = Unpooled.buffer();
+    private static int readObjectCount(ByteBuf buf) {
+        int count = buf.readInt();
+        if (count < 0 || count > 1 << Short.SIZE || count > buf.readableBytes() / Short.BYTES) {
+            throw new IllegalArgumentException("Invalid prospecting object count");
+        }
+        return count;
+    }
+
+    private ByteBuf newRawBuffer() {
+        int coordinateBytes = map.size() * (Long.BYTES + Short.BYTES);
+        // Six header fields, three counts and an estimate for variable-length item and fluid records.
+        return Unpooled.buffer(9 * Integer.BYTES + coordinateBytes + 16 * objects.size());
+    }
+
+    private boolean fitsPayload(int limit) {
+        ByteBuf raw = newRawBuffer();
         try {
-            writeRaw(rawBuffer);
-            byte[] raw = new byte[rawBuffer.readableBytes()];
-            rawBuffer.readBytes(raw);
-            ByteArrayOutputStream output = new ByteArrayOutputStream(raw.length);
-            try (GZIPOutputStream gzip = new GZIPOutputStream(output)) {
-                gzip.write(raw);
-            }
-            return output.toByteArray();
+            writeRaw(raw);
+            // Leave ample room for framing and DEFLATE overhead. Only borderline packets need a trial compression.
+            if (raw.readableBytes() <= limit / 2 && limit >= 128) return true;
+            return Integer.BYTES + gzip(raw).length <= limit;
+        } finally {
+            raw.release();
+        }
+    }
+
+    private byte[] compress() {
+        ByteBuf raw = newRawBuffer();
+        try {
+            writeRaw(raw);
+            return gzip(raw);
+        } finally {
+            raw.release();
+        }
+    }
+
+    private static byte[] gzip(ByteBuf raw) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream(Math.min(raw.readableBytes(), 65536));
+        try (GZIPOutputStream gzip = new GZIPOutputStream(output, 8192)) {
+            raw.readBytes(gzip, raw.readableBytes());
         } catch (IOException e) {
             throw new IllegalStateException("Unable to compress prospecting packet", e);
-        } finally {
-            rawBuffer.release();
         }
+        return output.toByteArray();
     }
 
     private static byte[] decompress(byte[] compressed) {
@@ -229,7 +263,7 @@ public class ProspectingPacket extends ClientboundPacket {
         }
 
         buf.writeInt(map.size());
-        for (Long2ShortMap.Entry entry : map.long2ShortEntrySet()) {
+        for (var entry : Long2ShortMaps.fastIterable(map)) {
             buf.writeLong(entry.getLongKey());
             buf.writeShort(entry.getShortValue());
         }
@@ -257,13 +291,14 @@ public class ProspectingPacket extends ClientboundPacket {
 
     public void addBlock(int worldX, int worldY, int worldZ, Block block, int meta) {
         final long cacheKey = ((long) Block.getIdFromBlock(block) << 32) | (meta & 0xFFFFFFFFL);
-        String objectKey = objectKeyCache.get(cacheKey);
-        if (objectKey == null) {
-            objectKey = getObjectKey(block, meta);
-            objectKeyCache.put(cacheKey, objectKey);
+        short objectId = blockIds.getOrDefault(cacheKey, (short) -1);
+        if (objectId == -1) {
+            objectId = getOrCreateItemObjectId(getObjectKey(block, meta), block, meta);
+            blockIds.put(cacheKey, objectId);
         }
-
-        addBlock(worldX, worldY, worldZ, objectKey, new ItemStack(block, 1, meta));
+        int relativeX = worldX - (chunkX - size) * 16;
+        int relativeZ = worldZ - (chunkZ - size) * 16;
+        map.put(CoordinatePacker.pack(relativeX, worldY, relativeZ), objectId);
     }
 
     private static String getObjectKey(Block block, int meta) {
@@ -274,14 +309,6 @@ public class ProspectingPacket extends ClientboundPacket {
             }
         }
         return "block:" + Block.blockRegistry.getNameForObject(block) + ':' + meta;
-    }
-
-    private void addBlock(int worldX, int worldY, int worldZ, String objectKey, ItemStack stack) {
-        int relativeX = worldX - (chunkX - size) * 16;
-        int relativeZ = worldZ - (chunkZ - size) * 16;
-        short objectId = getOrCreateItemObjectId(objectKey, stack);
-
-        map.put(CoordinatePacker.pack(relativeX, worldY, relativeZ), objectId);
     }
 
     public void addFluid(int chunkX, int chunkZ, @Nullable FluidStack fluid) {
@@ -341,13 +368,13 @@ public class ProspectingPacket extends ClientboundPacket {
         return objectId;
     }
 
-    private short getOrCreateItemObjectId(String objectKey, ItemStack stack) {
+    private short getOrCreateItemObjectId(String objectKey, Block block, int meta) {
         if (nameLookup.containsKey(objectKey)) {
             return nameLookup.getShort(objectKey);
         }
         short objectId = nextId++;
         nameLookup.put(objectKey, objectId);
-        itemStacks.put(objectId, stack.copy());
+        itemStacks.put(objectId, new ItemStack(block, 1, meta));
         objects.put(objectId, ObjectIntImmutablePair.of(objectKey, DEFAULT_COLOR));
         oreMaterialNames.put(objectId, "");
         return objectId;
@@ -370,91 +397,63 @@ public class ProspectingPacket extends ClientboundPacket {
     }
 
     private void collapseToTopVisibleLayer() {
-        Long2ShortOpenHashMap collapsedMap = new Long2ShortOpenHashMap();
-        Long2LongOpenHashMap topByColumn = new Long2LongOpenHashMap();
-
-        for (Long2ShortMap.Entry entry : map.long2ShortEntrySet()) {
-            long coordinate = entry.getLongKey();
-            long columnKey = getColumnKey(CoordinatePacker.unpackX(coordinate), CoordinatePacker.unpackZ(coordinate));
-            if (topByColumn.containsKey(columnKey)) {
-                long previousCoordinate = topByColumn.get(columnKey);
-                if (CoordinatePacker.unpackY(previousCoordinate) >= CoordinatePacker.unpackY(coordinate)) {
-                    continue;
-                }
+        int width = getSize();
+        short[] topY = new short[width * width];
+        var coordinates = map.keySet();
+        for (var it = coordinates.iterator(); it.hasNext();) {
+            long coordinate = it.nextLong();
+            int x = CoordinatePacker.unpackX(coordinate);
+            int z = CoordinatePacker.unpackZ(coordinate);
+            if (x < 0 || z < 0 || x >= width || z >= width) {
+                it.remove();
+                continue;
             }
-            topByColumn.put(columnKey, coordinate);
+            int column = x + z * width;
+            topY[column] = (short) Math.max(topY[column], CoordinatePacker.unpackY(coordinate));
         }
 
-        collapsedMap.ensureCapacity(topByColumn.size());
-        for (Long2LongMap.Entry entry : topByColumn.long2LongEntrySet()) {
-            long coordinate = entry.getLongKey();
-            collapsedMap.put(coordinate, map.get(coordinate));
+        // Keep the original packed coordinates and IDs. A column index is not a packed block position.
+        for (var it = coordinates.iterator(); it.hasNext();) {
+            long coordinate = it.nextLong();
+            int column = CoordinatePacker.unpackX(coordinate) + CoordinatePacker.unpackZ(coordinate) * width;
+            if (CoordinatePacker.unpackY(coordinate) != topY[column]) it.remove();
         }
-
-        map.clear();
-        map.putAll(collapsedMap);
     }
 
     private void pruneUnusedObjects() {
-        Short2ObjectOpenHashMap<ObjectIntPair<String>> usedObjects = new Short2ObjectOpenHashMap<>();
-        Short2ObjectOpenHashMap<String> usedMaterialNames = new Short2ObjectOpenHashMap<>();
-        Short2ObjectOpenHashMap<ItemStack> usedItemStacks = new Short2ObjectOpenHashMap<>();
-        Short2ObjectOpenHashMap<FluidStack> usedFluidStacks = new Short2ObjectOpenHashMap<>();
-        Object2ShortOpenHashMap<String> usedLookup = new Object2ShortOpenHashMap<>();
-        short maxObjectId = -1;
-
-        for (Long2ShortMap.Entry entry : map.long2ShortEntrySet()) {
-            short objectId = entry.getShortValue();
-            ObjectIntPair<String> object = objects.get(objectId);
-            if (object == null) {
-                continue;
-            }
-            usedObjects.put(objectId, object);
-            usedMaterialNames.put(objectId, oreMaterialNames.getOrDefault(objectId, ""));
-            ItemStack itemStack = itemStacks.get(objectId);
-            if (itemStack != null) {
-                usedItemStacks.put(objectId, itemStack);
-            }
-            FluidStack fluidStack = fluidStacks.get(objectId);
-            if (fluidStack != null) {
-                usedFluidStacks.put(objectId, fluidStack);
-            }
-            usedLookup.put(object.left(), objectId);
-            maxObjectId = (short) Math.max(maxObjectId, objectId);
+        var used = new ShortOpenHashSet(objects.size());
+        short maxId = -1;
+        var ids = map.values();
+        for (var it = ids.iterator(); it.hasNext();) {
+            short id = it.nextShort();
+            if (!used.add(id)) continue;
+            if (used.size() == objects.size()) return;
+            maxId = (short) Math.max(maxId, id);
         }
 
-        objects.clear();
-        objects.putAll(usedObjects);
-        oreMaterialNames.clear();
-        oreMaterialNames.putAll(usedMaterialNames);
-        itemStacks.clear();
-        itemStacks.putAll(usedItemStacks);
-        fluidStacks.clear();
-        fluidStacks.putAll(usedFluidStacks);
-        nameLookup.clear();
-        nameLookup.putAll(usedLookup);
-        nextId = (short) (maxObjectId + 1);
+        blockIds.clear();
+        objects.keySet()
+            .retainAll(used);
+        oreMaterialNames.keySet()
+            .retainAll(used);
+        itemStacks.keySet()
+            .retainAll(used);
+        fluidStacks.keySet()
+            .retainAll(used);
+        nameLookup.values()
+            .retainAll(used);
+        nextId = (short) (maxId + 1);
     }
 
     private void downsampleColumns(int sampleStep) {
-        Long2ShortOpenHashMap sampledMap = new Long2ShortOpenHashMap();
-        sampledMap.ensureCapacity(Math.max(1, map.size() / (sampleStep * sampleStep)));
-
-        for (Long2ShortMap.Entry entry : map.long2ShortEntrySet()) {
-            long coordinate = entry.getLongKey();
+        for (var it = map.keySet()
+            .iterator(); it.hasNext();) {
+            long coordinate = it.nextLong();
             if (CoordinatePacker.unpackX(coordinate) % sampleStep != 0
                 || CoordinatePacker.unpackZ(coordinate) % sampleStep != 0) {
-                continue;
+                it.remove();
             }
-            sampledMap.put(coordinate, entry.getShortValue());
         }
-
-        map.clear();
-        map.putAll(sampledMap);
-    }
-
-    private long getColumnKey(int relativeX, int relativeZ) {
-        return ((long) relativeX & 0xFFFFFFFFL) << 32 | ((long) relativeZ & 0xFFFFFFFFL);
     }
 
     private static int rgbaToColor(short[] rgba) {

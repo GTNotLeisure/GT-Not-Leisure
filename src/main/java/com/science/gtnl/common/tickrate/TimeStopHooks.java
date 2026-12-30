@@ -14,6 +14,7 @@ import net.minecraftforge.common.ForgeModContainer;
 import org.apache.logging.log4j.Level;
 
 import cpw.mods.fml.common.FMLLog;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 public class TimeStopHooks {
 
@@ -26,7 +27,11 @@ public class TimeStopHooks {
         Entity entity;
 
         world.theProfiler.endStartSection("remove");
-        world.loadedEntityList.removeAll(unloadedEntityList);
+        if (!unloadedEntityList.isEmpty()) {
+            // Keep the original list for ordered chunk cleanup and removal callbacks.
+            world.loadedEntityList.removeAll(
+                unloadedEntityList.size() == 1 ? unloadedEntityList : new ObjectOpenHashSet<>(unloadedEntityList));
+        }
         int j;
         int l;
 

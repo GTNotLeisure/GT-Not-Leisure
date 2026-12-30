@@ -16,6 +16,7 @@ import net.minecraft.util.Vec3;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.science.gtnl.common.gui.GTNLGuiHandler;
+import com.science.gtnl.common.me.MEItemView;
 import com.science.gtnl.common.me.OreDictionaryFilter;
 import com.science.gtnl.common.part.universal.UniversalBusHelper;
 import com.science.gtnl.utils.enums.GuiType;
@@ -44,6 +45,7 @@ import appeng.util.Platform;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 public class PartUniversalExportBus extends PartBaseExportBus<IAEItemStack> {
 
@@ -189,25 +191,39 @@ public class PartUniversalExportBus extends PartBaseExportBus<IAEItemStack> {
             sources = Collections.singletonList(config);
         }
 
-        long moved = 0;
-        for (IAEItemStack source : sources) {
-            final long remaining = budget - moved;
-            if (remaining <= 0) break;
-            moved += this.pushItem(adaptor, source, network, energy, remaining);
-        }
-        return moved;
+        return this.pushItems(adaptor, sources, network, energy, budget);
     }
 
     private long exportItemsByOre(InventoryAdaptor adaptor, Predicate<IAEItemStack> orePredicate,
         IMEMonitor<IAEItemStack> network, IEnergySource energy, long budget) {
-        // Collect first, the storage list changes while extracting
+        // Snapshot only enough stock to cover this tick. Extraction invalidates the live iterator.
         final List<IAEItemStack> matches = new ObjectArrayList<>();
-        for (IAEItemStack stack : network.getStorageList()) {
-            if (stack != null && stack.getStackSize() > 0 && orePredicate.test(stack)) matches.add(stack.copy());
+        long needed = budget;
+        for (IAEItemStack stack : MEItemView.readOnly(network)) {
+            if (stack == null || stack.getStackSize() <= 0 || !orePredicate.test(stack)) continue;
+            matches.add(stack.copy());
+            needed -= stack.getStackSize();
+            if (needed <= 0) break;
         }
 
+        final long moved = this.pushItems(adaptor, matches, network, energy, budget);
+        if (needed > 0 || moved >= budget) return moved;
+
+        // A target may accept a later item but reject the first. Take at most one fresh snapshot.
+        final var attempted = new ObjectOpenHashSet<>(matches);
+        matches.clear();
+        for (IAEItemStack stack : MEItemView.readOnly(network)) {
+            if (stack != null && stack.getStackSize() > 0 && !attempted.contains(stack) && orePredicate.test(stack)) {
+                matches.add(stack.copy());
+            }
+        }
+        return moved + this.pushItems(adaptor, matches, network, energy, budget - moved);
+    }
+
+    private long pushItems(InventoryAdaptor adaptor, Collection<IAEItemStack> sources, IMEMonitor<IAEItemStack> network,
+        IEnergySource energy, long budget) {
         long moved = 0;
-        for (IAEItemStack source : matches) {
+        for (IAEItemStack source : sources) {
             final long remaining = budget - moved;
             if (remaining <= 0) break;
             moved += this.pushItem(adaptor, source, network, energy, remaining);
@@ -254,8 +270,15 @@ public class PartUniversalExportBus extends PartBaseExportBus<IAEItemStack> {
 
         final IAEItemStack back = extracted.copy();
         back.setStackSize(failed.getStackSize());
-        network.injectItems(back, Actionable.MODULATE, this.mySrc);
-        return extracted.getStackSize() - failed.getStackSize();
+        final long placed = extracted.getStackSize() - failed.getStackSize();
+        final IAEItemStack lost = network.injectItems(back, Actionable.MODULATE, this.mySrc);
+        if (lost != null && lost.getStackSize() > 0) {
+            UniversalBusHelper.dropItemRemainder(
+                this.getHost()
+                    .getTile(),
+                lost.getItemStack());
+        }
+        return placed;
     }
 
     private int getStartingSlot(final SchedulingMode schedulingMode, final int x, final int slots) {

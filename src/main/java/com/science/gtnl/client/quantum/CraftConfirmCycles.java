@@ -102,11 +102,12 @@ public class CraftConfirmCycles {
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         for (int z = viewStart; z < viewEnd; z++) {
             var stack = visible.get(z);
-            if (stack == null || index.cyclesWith(stack)
-                .isEmpty()) continue;
+            if (stack == null) continue;
+            var mark = index.markFor(stack);
+            if (mark == CraftingCycleIndex.Mark.NONE) continue;
             int x = (z - viewStart) % 3 * 68 + 57;
             int y = (z - viewStart) / 3 * 23 + 22;
-            if (index.blocks(stack)) GL11.glColor4f(1, 0.4f, 0.4f, 1);
+            if (mark == CraftingCycleIndex.Mark.BLOCKING) GL11.glColor4f(1, 0.4f, 0.4f, 1);
             else GL11.glColor4f(1, 1, 1, 1);
             RecursivePatternButton.drawIcon(mc, x - 5, y - 5, 8, 300);
         }

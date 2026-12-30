@@ -1159,24 +1159,33 @@ public abstract class MultiMachineBase<T extends MultiMachineBase<T>> extends MT
     }
 
     public void loadDualInputBuffers(ItemStack[] sharedItems, IDualInputInventory inventory) {
-        ItemStack[] inventoryItemInputs = inventory.getItemInputs();
-        FluidStack[] inventoryFluidInputs = inventory.getFluidInputs();
+        loadDualInputBuffers(sharedItems, inventory, List.of());
+    }
+
+    protected void loadDualInputBuffers(ItemStack[] sharedItems, IDualInputInventory inventory,
+        List<ItemStack> additionalItems) {
+        ItemStack[] items = inventory.getItemInputs();
+        FluidStack[] fluids = inventory.getFluidInputs();
         resetRecipeSearchBuffers();
-        if (sharedItems.length == 0 && inventory instanceof IDistinctDualInputInventory) {
-            // Custom machines can still append inputs to either buffer and resubmit it through the regular setter.
-            recipeSearchItemInputs.addElements(0, inventoryItemInputs);
-            recipeSearchFluidInputs.addElements(0, inventoryFluidInputs);
-            setProcessingInputItems(new DistinctInputs<>(inventoryItemInputs));
-            setProcessingInputFluids(new DistinctInputs<>(inventoryFluidInputs));
-            return;
+        boolean distinct = sharedItems.length == 0 && inventory instanceof IDistinctDualInputInventory;
+        recipeSearchItemInputs.ensureCapacity(sharedItems.length + items.length + additionalItems.size());
+        if (distinct) {
+            recipeSearchItemInputs.addElements(0, items);
+            recipeSearchFluidInputs.addElements(0, fluids);
+        } else {
+            recipeSearchFluidInputs.ensureCapacity(fluids.length);
+            appendRecipeSearchItems(sharedItems);
+            appendRecipeSearchItems(items);
+            appendRecipeSearchFluids(fluids);
         }
-        recipeSearchItemInputs.ensureCapacity(sharedItems.length + inventoryItemInputs.length + 1);
-        recipeSearchFluidInputs.ensureCapacity(inventoryFluidInputs.length);
-        appendRecipeSearchItems(sharedItems);
-        appendRecipeSearchItems(inventoryItemInputs);
-        appendRecipeSearchFluids(inventoryFluidInputs);
-        setProcessingInputItems(recipeSearchItemInputs);
-        setProcessingInputFluids(recipeSearchFluidInputs);
+        for (int i = 0; i < additionalItems.size(); i++) {
+            ItemStack item = additionalItems.get(i);
+            if (item != null) recipeSearchItemInputs.add(item);
+        }
+        // Extra items may alias inventory slots, but the fluid references are still distinct.
+        setProcessingInputItems(
+            distinct && additionalItems.isEmpty() ? new DistinctInputs<>(items) : recipeSearchItemInputs);
+        setProcessingInputFluids(distinct ? new DistinctInputs<>(fluids) : recipeSearchFluidInputs);
     }
 
     public void appendRecipeSearchItems(ItemStack[] itemStacks) {

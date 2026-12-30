@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableSet;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -31,11 +32,13 @@ import appeng.api.storage.data.IAEStackType;
 import appeng.api.storage.data.IItemList;
 import appeng.me.cache.CraftingGridCache;
 import appeng.util.item.AEItemStackType;
+import appeng.util.item.ItemList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectLists;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 public class QuantumNetworkSnapshot implements ICraftingService, IStorageService {
 
@@ -53,6 +56,8 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
     private final QuantumCraftingCache.Revision revision;
     private final StackKeyFactory keyFactory;
     private final ImmutableMap<IAEStack<?>, ImmutableList<ICraftingPatternDetails>> patterns;
+
+    private record FuzzyRange(IAEItemStack first, IAEItemStack last) {}
 
     // Filled by the calculation thread
     private record Patterns(ObjectList<IPatternDetails> sorted, int topPriorityCount) {}
@@ -113,13 +118,20 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
     @SuppressWarnings({ "unchecked", "rawtypes" })
     public KeyCounter copyInventory(Collection<AEKey> keys, Set<AEKey> fuzzyKeys) {
         final KeyCounter result = KeyCounter.saturating(keys.size() + fuzzyKeys.size());
+        IItemList<IAEItemStack> items = null;
+        final Set<FuzzyRange> copied = fuzzyKeys.size() > 1 ? new ObjectOpenHashSet<>() : null;
         for (AEKey wanted : keys) {
             if (!(wanted instanceof StackKey key)) continue;
-            final IItemList<IAEStack> list = storedList(
-                key.getStack()
-                    .getStackType());
-            if (fuzzyKeys.contains(key) && key.getStack() instanceof IAEItemStack) {
-                for (IAEStack<?> variant : list.findFuzzy((IAEStack) key.getStack(), FuzzyMode.IGNORE_ALL)) {
+            if (key.getStack() instanceof IAEItemStack item && fuzzyKeys.contains(key)) {
+                if (items == null) items = this.storageGrid.getItemInventory()
+                    .getStorageList();
+                final var variants = items.findFuzzy(item, FuzzyMode.IGNORE_ALL);
+                // Only AE2's contiguous views are identified by their endpoints. Ore unions can have gaps.
+                if (copied != null && items instanceof ItemList
+                    && variants instanceof NavigableSet<IAEItemStack>range) {
+                    if (range.isEmpty() || !copied.add(new FuzzyRange(range.first(), range.last()))) continue;
+                }
+                for (IAEItemStack variant : variants) {
                     final StackKey variantKey = variant.getStackSize() > 0 ? this.keyFactory.of(variant) : null;
                     // set(), not add(): several wanted keys can share one fuzzy group
                     if (variantKey != null) {
@@ -127,7 +139,9 @@ public class QuantumNetworkSnapshot implements ICraftingService, IStorageService
                     }
                 }
             } else {
-                final IAEStack<?> stored = list.findPrecise((IAEStack) key.getStack());
+                final IAEStack<?> stored = storedList(
+                    key.getStack()
+                        .getStackType()).findPrecise((IAEStack) key.getStack());
                 if (stored != null && stored.getStackSize() > 0) {
                     result.set(key, stored.getStackSize());
                 }

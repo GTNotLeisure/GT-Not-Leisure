@@ -2,12 +2,15 @@ package com.science.gtnl.utils;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.IdentityHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import net.minecraft.block.Block;
 
+import com.google.common.base.CharMatcher;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.utils.structure.MbsCodec;
 
@@ -140,15 +143,27 @@ public class StructureUtils {
 
     public static String[][] replaceLetters(String[][] array, String replacement) {
         String[][] outputArray = new String[array.length][];
-        Matcher matcher = UPPERCASE_LETTERS.matcher("");
+        // MBS layers share immutable rows through the decoder's string dictionary.
+        var converted = new IdentityHashMap<String, String>();
+        UnaryOperator<String> convert = letterReplacement(replacement);
         for (int i = 0; i < array.length; i++) {
             outputArray[i] = new String[array[i].length];
             for (int j = 0; j < array[i].length; j++) {
-                outputArray[i][j] = matcher.reset(array[i][j])
-                    .replaceAll(replacement);
+                outputArray[i][j] = converted.computeIfAbsent(array[i][j], convert);
             }
         }
         return outputArray;
+    }
+
+    private static UnaryOperator<String> letterReplacement(String replacement) {
+        if (replacement.length() == 1 && Character.isLetter(replacement.charAt(0))) {
+            char letter = replacement.charAt(0);
+            CharMatcher uppercase = CharMatcher.inRange('A', 'Z');
+            return row -> uppercase.replaceFrom(row, letter);
+        }
+        Matcher matcher = UPPERCASE_LETTERS.matcher("");
+        return row -> matcher.reset(row)
+            .replaceAll(replacement);
     }
 
     public static int getTextureIndex(Block block, int meta) {

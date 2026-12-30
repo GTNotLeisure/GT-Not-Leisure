@@ -12,6 +12,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
 
+import com.gtnewhorizon.gtnhlib.util.data.ItemId;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
@@ -25,6 +26,7 @@ import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachi
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
+import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 
 import gregtech.api.casing.Casings;
 import gregtech.api.enums.GTValues;
@@ -43,7 +45,9 @@ import gregtech.api.util.GTModHandler;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.misc.WirelessNetworkManager;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
@@ -184,29 +188,9 @@ public class ReactionFurnace extends WirelessEnergyMultiMachineBase<ReactionFurn
             maxParallel *= getMaxBatchSize();
         }
 
-        long currentParallel = maxParallel;
-
-        long itemParallel = 0L;
-
-        for (ItemStack item : tInput) {
-            if (item == null || item.stackSize <= 0) continue;
-
-            ItemStack smeltedOutput = GTModHandler.getSmeltingOutput(item, false, null);
-            if (smeltedOutput == null) continue;
-
-            long parallelsLeft = currentParallel - itemParallel;
-            if (parallelsLeft <= 0) break;
-
-            itemParallel += Math.min(item.stackSize, parallelsLeft);
-        }
-
-        currentParallel = itemParallel;
-
-        if (currentParallel <= 0) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
-
-        long finalParallel = currentParallel;
+        List<Smelt> plan = new ObjectArrayList<>();
+        long currentParallel = planSmelting(tInput, maxParallel, plan);
+        if (currentParallel == 0) return CheckRecipeResultRegistry.NO_RECIPE;
 
         int progressTime = 128;
 
@@ -225,49 +209,19 @@ public class ReactionFurnace extends WirelessEnergyMultiMachineBase<ReactionFurn
             this.lEUt = -GTValues.VP[GTUtility.getTier(calculator.getConsumption())];
 
         } else {
-            costingEU = BigInteger.valueOf(finalParallel)
+            BigInteger cost = BigInteger.valueOf(currentParallel)
                 .multiply(BigInteger.valueOf(4L));
-            WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, costingEU.multiply(MathUtils.NEGATIVE_ONE));
+            if (!WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, cost.negate())) {
+                return CheckRecipeResultRegistry.insufficientStartupPower(cost);
+            }
+            costingEU = cost;
             this.lEUt = 0;
         }
 
-        ObjectArrayList<ItemStack> smeltedOutputs = new ObjectArrayList<>();
-        long toSmelt = finalParallel;
-
-        for (ItemStack item : tInput) {
-
-            if (item == null || item.stackSize <= 0) continue;
-
-            ItemStack smeltedOutput = GTModHandler.getSmeltingOutput(item, false, null);
-            if (smeltedOutput == null) continue;
-
-            long remainingToSmelt = Math.min(toSmelt, item.stackSize);
-            if (remainingToSmelt <= 0) break;
-
-            long totalOutput = (long) smeltedOutput.stackSize * remainingToSmelt;
-
-            while (totalOutput > 0) {
-
-                long splitLong = Math.min(totalOutput, Integer.MAX_VALUE);
-                int splitSize = (int) splitLong;
-
-                ItemStack splitStack = smeltedOutput.copy();
-                splitStack.stackSize = splitSize;
-
-                smeltedOutputs.add(splitStack);
-
-                totalOutput -= splitLong;
-            }
-
-            long newSize = (long) item.stackSize - remainingToSmelt;
-            item.stackSize = newSize <= 0 ? 0 : GTUtility.safeInt(newSize, 0);
-
-            toSmelt -= remainingToSmelt;
-            if (toSmelt <= 0) break;
-        }
-
-        if (smeltedOutputs.isEmpty()) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
+        List<ItemStack> smeltedOutputs = new ObjectArrayList<>(plan.size());
+        for (Smelt smelt : plan) {
+            GTNLParallelHelper.addItemsLong(smeltedOutputs, smelt.result, (long) smelt.result.stackSize * smelt.count);
+            smelt.input.stackSize -= smelt.count;
         }
 
         this.mOutputItems = smeltedOutputs.toArray(new ItemStack[0]);
@@ -278,6 +232,29 @@ public class ReactionFurnace extends WirelessEnergyMultiMachineBase<ReactionFurn
         this.updateSlots();
 
         return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    private record Smelt(ItemStack input, ItemStack result, int count) {}
+
+    private static long planSmelting(List<ItemStack> inputs, long limit, List<Smelt> plan) {
+        // Shared and local slots can expose the same stack. Reserve each reference only once.
+        var seen = new ReferenceOpenHashSet<ItemStack>();
+        var results = new Object2ObjectOpenCustomHashMap<ItemStack, ItemStack>(ItemId.STACK_ITEM_META_NBT_STRATEGY);
+        long remaining = limit;
+        for (ItemStack input : inputs) {
+            if (input == null || input.stackSize <= 0 || !seen.add(input)) continue;
+            ItemStack result = results.get(input);
+            if (result == null && !results.containsKey(input)) {
+                result = GTModHandler.getSmeltingOutput(input, false, null);
+                results.put(input, result);
+            }
+            if (result == null || result.stackSize <= 0) continue;
+            int count = (int) Math.min(remaining, input.stackSize);
+            plan.add(new Smelt(input, result, count));
+            remaining -= count;
+            if (remaining == 0) break;
+        }
+        return limit - remaining;
     }
 
     @Override

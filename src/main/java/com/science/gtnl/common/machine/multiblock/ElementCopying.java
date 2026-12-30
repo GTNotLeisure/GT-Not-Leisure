@@ -7,6 +7,7 @@ import static gregtech.common.misc.WirelessNetworkManager.addEUToGlobalEnergyMap
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,7 +34,7 @@ import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.gtnllib.utils.MathUtils;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.gui.modularui.multiblock.ElementCopyingGui;
-import com.science.gtnl.common.machine.hatch.HatchFluidDrain;
+import com.science.gtnl.common.machine.hatch.HatchFluidDrain.FluidSupply;
 import com.science.gtnl.common.machine.monitor.EnergyMonitorCustomWirelessEutProvider;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
@@ -60,10 +61,8 @@ import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import gregtech.common.misc.WirelessNetworkManager;
 import gregtech.common.tileentities.machines.IDualInputHatch;
-import gregtech.common.tileentities.machines.IDualInputInventory;
 import gregtech.common.tileentities.machines.MTEHatchInputME;
 import gtnhlanth.common.register.LanthItemList;
-import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
@@ -75,6 +74,7 @@ import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopying>
     implements ISurvivalConstructable, EnergyMonitorCustomWirelessEutProvider {
 
+    private static final int CYCLE_TICKS = 20;
     private static final String STRUCTURE_PIECE_MAIN = "main";
     private static final String EC_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/element_copying";
     private static final String[][] shape = StructureUtils.readStructureFromFile(EC_STRUCTURE_FILE_PATH);
@@ -170,39 +170,45 @@ public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopyin
         costingEU = BigInteger.ZERO;
         costingEUText = MathUtils.ZERO_STRING;
 
-        long maxInputEU = wirelessMode ? MathUtils.toLongSafe(WirelessNetworkManager.getUserEU(ownerUUID))
-            : getMaxInputEu();
+        long matterPerCopy = getNeedUUM();
+        if (matterPerCopy <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
 
-        long needUUMPerUnit = getNeedUUM();
-        long needEUtPerUnit = Math.max(getNeedEU() / 20, 1);
-
-        if (needUUMPerUnit <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
-
-        ArrayList<FluidStack> storedFluids = getStoredFluids();
-        long totalUUMAvailable = getTotalFluidAmount(storedFluids, UUMatter);
-
-        int parallelByUUM = (int) Math.min(Integer.MAX_VALUE, totalUUMAvailable / needUUMPerUnit);
-        int parallelByEU = (int) Math.min(Integer.MAX_VALUE, maxInputEU / needEUtPerUnit);
-        if (parallelByEU <= 0) return CheckRecipeResultRegistry.insufficientPower(parallelByEU);
-
-        int parallel = Math.min(getTrueParallel(), Math.min(parallelByUUM, parallelByEU));
+        var matter = new FluidSupply(getStoredFluids(), UUMatter);
+        int parallel = (int) Math.min(getTrueParallel(), matter.available() / matterPerCopy);
         if (parallel <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
 
-        long totalUUMNeeded = needUUMPerUnit * parallel;
+        long energyPerCopy = Math.max(CYCLE_TICKS, getNeedEU());
+        if (wirelessMode) {
+            BigInteger unitCost = BigInteger.valueOf(energyPerCopy);
+            BigInteger budget = WirelessNetworkManager.getUserEU(ownerUUID);
+            parallel = budget.divide(unitCost)
+                .min(BigInteger.valueOf(parallel))
+                .intValue();
+            if (parallel <= 0) return CheckRecipeResultRegistry.insufficientStartupPower(unitCost);
 
-        List<FluidStack> matter = new ObjectArrayList<>();
-        while (totalUUMNeeded > 0) {
-            int amount = (int) Math.min(Integer.MAX_VALUE, totalUUMNeeded);
-            matter.add(Materials.UUMatter.getFluid(amount));
-            totalUUMNeeded -= amount;
+            BigInteger cost = unitCost.multiply(BigInteger.valueOf(parallel));
+            if (!addEUToGlobalEnergyMap(ownerUUID, cost.negate())) {
+                return CheckRecipeResultRegistry.insufficientStartupPower(cost);
+            }
+            costingEU = cost;
+            costingEUText = NumberFormatUtil.formatNumber(cost);
+            lEUt = 0;
+        } else {
+            long eut = 1 + (energyPerCopy - 1) / CYCLE_TICKS;
+            parallel = (int) Math.min(parallel, getMaxInputEu() / eut);
+            if (parallel <= 0) return CheckRecipeResultRegistry.insufficientPower(eut);
+            lEUt = -eut * parallel;
         }
-        depleteInputList(matter, false);
 
-        mOutputItems = itemEntry.stream()
-            .map(
-                entry -> entry.itemId()
-                    .toStack(parallel))
-            .toArray(ItemStack[]::new);
+        matter.drain(matterPerCopy * parallel);
+        updateSlots();
+
+        mOutputItems = new ItemStack[itemEntry.size()];
+        int index = 0;
+        for (var entry : itemEntry) {
+            mOutputItems[index++] = entry.itemId()
+                .toStack(parallel);
+        }
 
         List<FluidStack> outputFluidList = new ObjectArrayList<>();
         for (FluidCopyingEntry entry : fluidEntry) {
@@ -217,17 +223,7 @@ public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopyin
         }
 
         mOutputFluids = outputFluidList.toArray(new FluidStack[0]);
-        mMaxProgresstime = 20;
-
-        if (wirelessMode) {
-            addEUToGlobalEnergyMap(ownerUUID, -needEUtPerUnit);
-            costingEU = BigInteger.valueOf(needEUtPerUnit);
-            costingEUText = NumberFormatUtil.formatNumber(costingEU);
-            lEUt = 0;
-        } else {
-            lEUt = -needEUtPerUnit;
-        }
-
+        mMaxProgresstime = CYCLE_TICKS;
         return CheckRecipeResultRegistry.SUCCESSFUL;
     }
 
@@ -237,7 +233,8 @@ public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopyin
         if (!wirelessMode || baseMetaTileEntity == null || !baseMetaTileEntity.isActive()) {
             return BigInteger.ZERO;
         }
-        return costingEU;
+        return costingEU.divide(BigInteger.valueOf(CYCLE_TICKS))
+            .negate();
     }
 
     @Override
@@ -291,14 +288,11 @@ public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopyin
             }
         }
 
+        rList.addAll(inputsFromME.values());
         if (supportsCraftingMEBuffer()) {
             for (IDualInputHatch dualInputHatch : mDualInputHatches) {
-                appendNonNullFluids(rList, dualInputHatch.getAllFluids());
+                if (dualInputHatch.supportsFluids()) appendNonNullFluids(rList, dualInputHatch.getAllFluids());
             }
-        }
-
-        if (!inputsFromME.isEmpty()) {
-            rList.addAll(inputsFromME.values());
         }
         return rList;
     }
@@ -400,53 +394,35 @@ public class ElementCopying extends WirelessEnergyMultiMachineBase<ElementCopyin
     public boolean depleteInputList(List<FluidStack> fluids, boolean simulate) {
         if (fluids == null || fluids.isEmpty()) return false;
 
-        ArrayList<FluidStack> storedFluids = getStoredFluids();
-        List<MTEHatch> allInputHatches = getAllInputHatches();
-        Object2LongOpenHashMap<Fluid> mergedStorage = new Object2LongOpenHashMap<>();
-        for (FluidStack stored : storedFluids) {
-            if (stored != null) {
-                mergedStorage.addTo(stored.getFluid(), stored.amount);
-            }
+        var needed = new Object2LongOpenHashMap<GTUtility.FluidId>();
+        for (FluidStack fluid : fluids) {
+            if (fluid != null && fluid.amount > 0) needed.addTo(GTUtility.FluidId.create(fluid), fluid.amount);
         }
+        if (needed.isEmpty()) return false;
 
-        Object2LongOpenHashMap<Fluid> mergedNeeded = new Object2LongOpenHashMap<>();
-        for (FluidStack needed : fluids) {
-            if (needed != null) {
-                mergedNeeded.addTo(needed.getFluid(), needed.amount);
-            }
+        var stored = getStoredFluids();
+        var withdrawals = new Object2LongOpenHashMap<FluidSupply>();
+        for (var entry : Object2LongMaps.fastIterable(needed)) {
+            var supply = new FluidSupply(
+                stored,
+                entry.getKey()
+                    .getFluidStack());
+            if (supply.available() < entry.getLongValue()) return false;
+            if (!simulate) withdrawals.put(supply, entry.getLongValue());
         }
-
-        for (Object2LongMap.Entry<Fluid> neededEntry : Object2LongMaps.fastIterable(mergedNeeded)) {
-            long availableAmount = mergedStorage.getLong(neededEntry.getKey());
-            if (availableAmount < neededEntry.getLongValue()) return false;
+        for (var entry : Object2LongMaps.fastIterable(withdrawals)) {
+            entry.getKey()
+                .drain(entry.getLongValue());
         }
-
-        if (simulate) return true;
-        for (FluidStack needed : fluids) {
-            HatchFluidDrain.drainAcross(
-                allInputHatches,
-                needed.amount,
-                (hatch, upTo) -> drainFluid(hatch, new FluidStack(needed.getFluid(), upTo), true));
-        }
-
         return true;
     }
 
     public int drainFluid(MTEHatch hatch, FluidStack fluid, boolean doDrain) {
-        if (fluid == null || hatch == null) return 0;
+        if (fluid == null || fluid.amount <= 0 || hatch == null) return 0;
 
         if (supportsCraftingMEBuffer() && hatch instanceof IDualInputHatch tHatch && tHatch.supportsFluids()) {
-            Optional<IDualInputInventory> inventoryOpt = tHatch.getFirstNonEmptyInventory();
-            if (inventoryOpt.isPresent()) {
-                IDualInputInventory inventory = inventoryOpt.get();
-                for (FluidStack stored : new ObjectArrayList<>(inventory.getFluidInputs())) {
-                    if (stored != null && stored.amount > 0 && stored.isFluidEqual(fluid)) {
-                        int deduct = Math.min(stored.amount, fluid.amount);
-                        if (doDrain) stored.amount -= deduct;
-                        return deduct;
-                    }
-                }
-            }
+            var supply = new FluidSupply(Arrays.asList(tHatch.getAllFluids()), fluid);
+            return (int) (doDrain ? supply.drain(fluid.amount) : Math.min(fluid.amount, supply.available()));
         }
 
         if (hatch instanceof MTEHatchInput tHatch && tHatch.isValid()) {

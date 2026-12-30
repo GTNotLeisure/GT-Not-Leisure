@@ -23,6 +23,7 @@ import net.minecraft.util.StatCollector;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.oredict.OreDictionary;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -466,16 +467,21 @@ public class ItemInfinityCell extends ItemCreativeStorageCell {
             return left != null && right != null && left.getFluid() == right.getFluid();
         }
 
+        private IAEFluidStack findMatching(IAEFluidStack request) {
+            for (IAEFluidStack stored : record) {
+                if (matches(stored, request)) return stored;
+            }
+            return null;
+        }
+
         @Override
         public boolean isPrioritized(IAEFluidStack stack) {
-            return record.stream()
-                .anyMatch(fluid -> matches(fluid, stack));
+            return findMatching(stack) != null;
         }
 
         @Override
         public boolean canAccept(IAEFluidStack stack) {
-            return record.stream()
-                .anyMatch(fluid -> matches(fluid, stack));
+            return findMatching(stack) != null;
         }
 
         @Override
@@ -486,12 +492,8 @@ public class ItemInfinityCell extends ItemCreativeStorageCell {
 
         @Override
         public IAEFluidStack getAvailableItem(@NotNull IAEFluidStack request, int iteration) {
-            for (IAEFluidStack fluid : this.record) {
-                if (matches(fluid, request)) {
-                    return fluid.copy();
-                }
-            }
-            return null;
+            IAEFluidStack stored = findMatching(request);
+            return stored == null ? null : stored.copy();
         }
 
         @Override
@@ -511,22 +513,12 @@ public class ItemInfinityCell extends ItemCreativeStorageCell {
 
         @Override
         public IAEFluidStack injectItems(IAEFluidStack stack, Actionable mode, BaseActionSource src) {
-            for (IAEFluidStack fluid : this.record) {
-                if (matches(fluid, stack)) {
-                    return null;
-                }
-            }
-            return stack;
+            return findMatching(stack) == null ? stack : null;
         }
 
         @Override
         public IAEFluidStack extractItems(IAEFluidStack stack, Actionable mode, BaseActionSource src) {
-            for (IAEFluidStack fluid : this.record) {
-                if (matches(fluid, stack)) {
-                    return stack.copy();
-                }
-            }
-            return null;
+            return findMatching(stack) == null ? null : stack.copy();
         }
     }
 
@@ -550,32 +542,29 @@ public class ItemInfinityCell extends ItemCreativeStorageCell {
         }
 
         public boolean matches(IAEItemStack left, IAEItemStack right) {
-            if (left == null || right == null) {
-                return false;
+            if (left == null || right == null || left.getItem() != right.getItem()) return false;
+            int a = left.getItemDamage();
+            int b = right.getItemDamage();
+            if (a != b && a != OreDictionary.WILDCARD_VALUE && b != OreDictionary.WILDCARD_VALUE) return false;
+            if (!left.hasTagCompound()) return !right.hasTagCompound();
+            return right.hasTagCompound() && GTUtility.areStacksEqual(left.getItemStack(), right.getItemStack());
+        }
+
+        private IAEItemStack findMatching(IAEItemStack request) {
+            for (IAEItemStack stored : record) {
+                if (matches(stored, request)) return stored;
             }
-            ItemStack leftStack = left.getItemStack();
-            ItemStack rightStack = right.getItemStack();
-            return GTUtility.areStacksEqual(leftStack, rightStack);
+            return null;
         }
 
         @Override
         public boolean isPrioritized(IAEItemStack stack) {
-            for (IAEItemStack item : this.record) {
-                if (matches(item, stack)) {
-                    return true;
-                }
-            }
-            return false;
+            return findMatching(stack) != null;
         }
 
         @Override
         public boolean canAccept(IAEItemStack stack) {
-            for (IAEItemStack item : this.record) {
-                if (matches(item, stack)) {
-                    return true;
-                }
-            }
-            return false;
+            return findMatching(stack) != null;
         }
 
         @Override
@@ -586,12 +575,8 @@ public class ItemInfinityCell extends ItemCreativeStorageCell {
 
         @Override
         public IAEItemStack getAvailableItem(@NotNull IAEItemStack request, int iteration) {
-            for (IAEItemStack item : this.record) {
-                if (matches(item, request)) {
-                    return item.copy();
-                }
-            }
-            return null;
+            IAEItemStack stored = findMatching(request);
+            return stored == null ? null : stored.copy();
         }
 
         @Override
@@ -611,22 +596,12 @@ public class ItemInfinityCell extends ItemCreativeStorageCell {
 
         @Override
         public IAEItemStack injectItems(IAEItemStack stack, Actionable mode, BaseActionSource src) {
-            for (IAEItemStack item : this.record) {
-                if (matches(item, stack)) {
-                    return null;
-                }
-            }
-            return stack;
+            return findMatching(stack) == null ? stack : null;
         }
 
         @Override
-        public IAEItemStack extractItems(final IAEItemStack stack, final Actionable mode, final BaseActionSource src) {
-            for (IAEItemStack item : this.record) {
-                if (matches(item, stack)) {
-                    return stack.copy();
-                }
-            }
-            return null;
+        public IAEItemStack extractItems(IAEItemStack stack, Actionable mode, BaseActionSource src) {
+            return findMatching(stack) == null ? null : stack.copy();
         }
     }
 }

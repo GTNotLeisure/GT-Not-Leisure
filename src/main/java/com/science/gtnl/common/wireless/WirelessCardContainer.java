@@ -123,8 +123,9 @@ public class WirelessCardContainer extends ModularContainer {
         if (!(player instanceof EntityPlayerMP)) return;
         var next = view.build(player, binding, card, force);
         boolean cleaned = cleanDisplayModes(false);
-        boolean changed = force || !next.sameView(snapshot);
-        if (!next.sameActions(snapshot)) revision++;
+        boolean actionsChanged = !next.sameActions(snapshot);
+        boolean changed = force || actionsChanged || !next.sameView(snapshot);
+        if (actionsChanged) revision++;
         snapshot = next;
         if (changed || pendingHighlight != null) {
             NBTTagCompound data = next.packet(session, revision, pendingHighlight);
@@ -151,16 +152,13 @@ public class WirelessCardContainer extends ModularContainer {
             long sequence = ++snapshotSequence;
             for (int offset = 0; offset < compressed.length; offset += WirelessCardSnapshot.CHUNK_BYTES) {
                 int start = offset;
-                byte[] chunk = Arrays.copyOfRange(
-                    compressed,
-                    start,
-                    Math.min(compressed.length, start + WirelessCardSnapshot.CHUNK_BYTES));
+                int length = Math.min(compressed.length - start, WirelessCardSnapshot.CHUNK_BYTES);
                 sync.syncToClient(0, buf -> {
                     buf.writeLong(sequence);
                     buf.writeInt(compressed.length);
                     buf.writeInt(start);
-                    buf.writeShort(chunk.length);
-                    buf.writeBytes(chunk);
+                    buf.writeShort(length);
+                    buf.writeBytes(compressed, start, length);
                 });
             }
         } catch (IOException failure) {

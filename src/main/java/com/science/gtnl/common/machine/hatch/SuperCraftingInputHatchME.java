@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -29,7 +30,6 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.ForgeEventFactory;
-import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidStack;
 
 import org.jetbrains.annotations.Nullable;
@@ -43,6 +43,7 @@ import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.common.gui.modularui.hatch.SuperCraftingInputHatchMEGui;
 import com.science.gtnl.common.me.InterfaceNameLocalization;
 import com.science.gtnl.utils.enums.GTNLItemList;
+import com.science.gtnl.utils.machine.MachineOutput;
 
 import appeng.api.AEApi;
 import appeng.api.implementations.ICraftingPatternItem;
@@ -105,7 +106,6 @@ import gregtech.common.tileentities.machines.IDualInputInventory;
 import gregtech.common.tileentities.machines.IDualInputInventoryWithPattern;
 import gregtech.common.tileentities.machines.IHatchWatcher;
 import gregtech.crossmod.ae2.ChatComponentNonConsumedItemsSuffix;
-import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
@@ -543,31 +543,24 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
                     i,
                     EnumChatFormatting.BLUE + describePattern(slot.patternDetails) + EnumChatFormatting.RESET));
 
-            Object2LongOpenHashMap<GTUtility.ItemId> itemMap = new Object2LongOpenHashMap<>();
-            itemMap.putAll(GTUtility.convertItemListToMap(slot.itemInventory));
-
-            for (Map.Entry<GTUtility.ItemId, Long> entry : itemMap.object2LongEntrySet()) {
-                ItemStack item = entry.getKey()
-                    .getItemStack();
-                long amount = entry.getValue();
+            var totals = new MachineOutput.Batch();
+            slot.addContentsTo(totals);
+            for (var entry : totals.itemTotals()) {
+                ItemStack item = entry.stack();
                 ret.add(
                     item.getItem()
                         .getItemStackDisplayName(item) + ": "
                         + EnumChatFormatting.GOLD
-                        + nc.toWideReadableForm(amount)
+                        + nc.toWideReadableForm(entry.amount())
                         + EnumChatFormatting.RESET);
             }
 
-            Object2LongOpenHashMap<Fluid> fluidMap = new Object2LongOpenHashMap<>();
-            fluidMap.putAll(GTUtility.convertFluidListToMap(slot.fluidInventory));
-
-            for (Map.Entry<Fluid, Long> entry : fluidMap.object2LongEntrySet()) {
-                FluidStack fluid = new FluidStack(entry.getKey(), 1);
-                long amount = entry.getValue();
+            for (var entry : totals.fluidTotals()) {
                 ret.add(
-                    fluid.getLocalizedName() + ": "
+                    entry.stack()
+                        .getLocalizedName() + ": "
                         + EnumChatFormatting.AQUA
-                        + nc.toWideReadableForm(amount)
+                        + nc.toWideReadableForm(entry.amount())
                         + EnumChatFormatting.RESET);
             }
         }
@@ -792,48 +785,34 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
         super.getWailaNBTData(player, tile, tag, world, x, y, z);
         gtnl$writeWailaName(tag);
         tag.setBoolean("showPattern", showPattern);
+        var totals = new MachineOutput.Batch();
+        for (var slot : installedPatterns()) slot.addContentsTo(totals);
         NBTTagList inventory = new NBTTagList();
-
-        Object2LongOpenHashMap<String> entryToAmount = new Object2LongOpenHashMap<>();
-        Map<String, NBTTagCompound> entries = new Object2ObjectOpenHashMap<>();
-
-        Iterator<PatternSlot<SuperCraftingInputHatchME>> it = inventories();
-        while (it.hasNext()) {
-            PatternSlot<SuperCraftingInputHatchME> i = it.next();
-            for (ItemStack item : i.itemInventory) {
-                if (item != null && item.stackSize > 0) {
-                    ItemStack displayStack = item.copy();
-                    displayStack.stackSize = 1;
-                    NBTTagCompound entry = displayStack.writeToNBT(new NBTTagCompound());
-                    String key = "item:" + entry;
-                    entryToAmount.merge(key, item.stackSize, Long::sum);
-                    entries.putIfAbsent(key, entry);
-                }
-            }
-            for (FluidStack fluid : i.fluidInventory) {
-                if (fluid != null && fluid.amount > 0) {
-                    FluidStack displayFluid = fluid.copy();
-                    displayFluid.amount = 1;
-                    NBTTagCompound entry = displayFluid.writeToNBT(new NBTTagCompound());
-                    String key = "fluid:" + entry;
-                    entryToAmount.merge(key, fluid.amount, Long::sum);
-                    entries.putIfAbsent(key, entry);
-                }
-            }
+        for (var item : totals.itemTotals()) {
+            appendInventoryEntry(
+                inventory,
+                (byte) 0,
+                item.stack()
+                    .writeToNBT(new NBTTagCompound()),
+                item.amount());
         }
-
-        for (Map.Entry<String, Long> entry : entryToAmount.object2LongEntrySet()) {
-            NBTTagCompound summary = new NBTTagCompound();
-            summary.setByte(
-                "type",
-                (byte) (entry.getKey()
-                    .startsWith("item:") ? 0 : 1));
-            summary.setTag("entry", entries.get(entry.getKey()));
-            summary.setLong("amount", entry.getValue());
-            inventory.appendTag(summary);
+        for (var fluid : totals.fluidTotals()) {
+            appendInventoryEntry(
+                inventory,
+                (byte) 1,
+                fluid.stack()
+                    .writeToNBT(new NBTTagCompound()),
+                fluid.amount());
         }
-
         tag.setTag("inventory", inventory);
+    }
+
+    private static void appendInventoryEntry(NBTTagList inventory, byte type, NBTTagCompound stack, long amount) {
+        NBTTagCompound summary = new NBTTagCompound();
+        summary.setByte("type", type);
+        summary.setTag("entry", stack);
+        summary.setLong("amount", amount);
+        inventory.appendTag(summary);
     }
 
     private void gtnl$writeWailaName(NBTTagCompound tag) {
@@ -1157,20 +1136,29 @@ public class SuperCraftingInputHatchME extends MTEHatchInputBus
         }
 
         public void updateSlotItems() {
-            for (int i = itemInventory.size() - 1; i >= 0; i--) {
-                ItemStack itemStack = itemInventory.get(i);
-                if (itemStack == null || itemStack.stackSize <= 0) {
-                    itemInventory.remove(i);
+            removeDepleted(itemInventory, stack -> stack == null || stack.stackSize <= 0);
+        }
+
+        public void updateSlotFluids() {
+            removeDepleted(fluidInventory, stack -> stack == null || stack.amount <= 0);
+        }
+
+        private static <T> void removeDepleted(List<T> stacks, Predicate<T> depleted) {
+            // Fastutil compacts in one pass but writes every retained reference even when nothing changed.
+            for (int i = 0, size = stacks.size(); i < size; i++) {
+                if (depleted.test(stacks.get(i))) {
+                    stacks.removeIf(depleted);
+                    return;
                 }
             }
         }
 
-        public void updateSlotFluids() {
-            for (int i = fluidInventory.size() - 1; i >= 0; i--) {
-                FluidStack fluidStack = fluidInventory.get(i);
-                if (fluidStack == null || fluidStack.amount <= 0) {
-                    fluidInventory.remove(i);
-                }
+        private void addContentsTo(MachineOutput.Batch totals) {
+            for (var item : itemInventory) {
+                if (item != null) totals.addItem(item, item.stackSize);
+            }
+            for (var fluid : fluidInventory) {
+                if (fluid != null) totals.addFluid(fluid, fluid.amount);
             }
         }
 

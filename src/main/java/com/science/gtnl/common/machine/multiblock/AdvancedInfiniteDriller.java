@@ -29,6 +29,7 @@ import com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.common.machine.voidminer.VMTweakHelper;
 import com.science.gtnl.utils.StructureUtils;
+import com.science.gtnl.utils.machine.MachineOutput;
 
 import bartworks.system.material.WerkstoffLoader;
 import gregtech.GTMod;
@@ -85,6 +86,8 @@ public class AdvancedInfiniteDriller extends MultiMachineBase<AdvancedInfiniteDr
     public static final FluidStack LIQUID_HELIUM_TEMPLATE = WerkstoffLoader.LiquidHelium.getFluidOrGas(1);
     public static final FluidStack CRYOTHEUM_TEMPLATE = new FluidStack(GTPPFluids.Cryotheum, 1);
 
+    private static final int COOLANT_DOSE = 200_000;
+
     public double excessFuel = 0;
 
     public int drillTier = 0;
@@ -110,74 +113,70 @@ public class AdvancedInfiniteDriller extends MultiMachineBase<AdvancedInfiniteDr
 
     @Override
     public void onPostTick(IGregTechTileEntity aBaseMetaTileEntity, long aTick) {
+        if (aBaseMetaTileEntity.isServerSide()) updateTemperature(aBaseMetaTileEntity, aTick);
+        super.onPostTick(aBaseMetaTileEntity, aTick);
+    }
+
+    private void updateTemperature(IGregTechTileEntity base, long tick) {
         if (excessFuel > 2000 && mProgresstime > 0 && mProgresstime % 20 == 0) {
-            excessFuel += (int) Math.floor(drillTier * excessFuel / 2000.0);
+            excessFuel += Math.floor(drillTier * excessFuel / 2000.0);
         }
 
         if (excessFuel > 10000) {
             mInventory[getControllerSlotIndex()] = null;
-            this.stopMachine(ShutDownReasonRegistry.POWER_LOSS);
+            stopMachine(ShutDownReasonRegistry.POWER_LOSS);
         }
 
         if (mProgresstime > 0) {
             if (mProgresstime % 5 == 0 && excessFuel >= 2000) {
                 startRecipeProcessing();
-                int pyrotheumConsumption = getPyrotheumConsumption();
-                List<FluidStack> storedFluids = getStoredFluids();
-                for (FluidStack tFluid : storedFluids) {
-                    if (tFluid == null || tFluid.getFluid() == null) continue;
-                    int amount = tFluid.amount;
-                    if (GTUtility.areFluidsEqual(tFluid, PYROTHEUM_TEMPLATE)) {
-                        if (amount >= pyrotheumConsumption) {
-                            tFluid.amount -= pyrotheumConsumption;
-                            excessFuel += 1;
-                        }
-                    } else if (GTUtility.areFluidsEqual(tFluid, DISTILLED_WATER_TEMPLATE)) {
-                        int multiplier = amount / 200_000;
-                        if (multiplier > 0) {
-                            tFluid.amount -= multiplier * 200_000;
-                            excessFuel -= multiplier;
-                        }
-                    } else if (GTUtility.areFluidsEqual(tFluid, LIQUID_OXYGEN_TEMPLATE)) {
-                        int multiplier = amount / 200_000;
-                        if (multiplier > 0) {
-                            tFluid.amount -= multiplier * 200_000;
-                            excessFuel -= multiplier * 2;
-                        }
-                    } else if (GTUtility.areFluidsEqual(tFluid, LIQUID_HELIUM_TEMPLATE)) {
-                        int multiplier = amount / 200_000;
-                        if (multiplier > 0) {
-                            tFluid.amount -= multiplier * 200_000;
-                            excessFuel -= multiplier * 4;
-                        }
-                    } else if (GTUtility.areFluidsEqual(tFluid, CRYOTHEUM_TEMPLATE)) {
-                        int multiplier = amount / 200_000;
-                        if (multiplier > 0) {
-                            tFluid.amount -= multiplier * 200_000;
-                            excessFuel -= multiplier * 40;
-                        }
-                    }
+                try {
+                    exchangeHeat(getStoredFluids());
+                } finally {
+                    endRecipeProcessing();
                 }
-                endRecipeProcessing();
             }
-        } else if (aTick % 20 == 0 && !aBaseMetaTileEntity.isActive()) {
+        } else if (tick % 20 == 0 && !base.isActive()) {
             excessFuel -= 4;
         }
 
-        if (excessFuel < 300) {
-            excessFuel = 300;
-        }
+        excessFuel = Math.max(300, excessFuel);
+        float percent = (float) Math.min(100, excessFuel / 100);
+        for (MTEHeatSensor hatch : sensorHatches) hatch.setHeatValue(percent);
+    }
 
-        double percent = excessFuel / 100.0f;
-        if (percent > 100.0d) {
-            percent = 100.0d;
+    private void exchangeHeat(List<FluidStack> fluids) {
+        int heatingCost = getPyrotheumConsumption();
+        boolean cooled = false;
+        for (FluidStack stack : fluids) {
+            if (stack == null || stack.amount <= 0) continue;
+            if (GTUtility.areFluidsEqual(stack, PYROTHEUM_TEMPLATE)) {
+                if (stack.amount >= heatingCost) {
+                    stack.amount -= heatingCost;
+                    excessFuel++;
+                }
+            } else if (!cooled && stack.amount >= COOLANT_DOSE) {
+                int cooling = coolingPerDose(stack);
+                if (cooling == 0) continue;
+                stack.amount -= COOLANT_DOSE;
+                excessFuel -= cooling;
+                cooled = true;
+            }
         }
+    }
 
-        for (MTEHeatSensor hatch : sensorHatches) {
-            hatch.setHeatValue((float) percent);
-        }
+    private static int coolingPerDose(FluidStack stack) {
+        if (GTUtility.areFluidsEqual(stack, DISTILLED_WATER_TEMPLATE)) return 1;
+        if (GTUtility.areFluidsEqual(stack, LIQUID_OXYGEN_TEMPLATE)) return 2;
+        if (GTUtility.areFluidsEqual(stack, LIQUID_HELIUM_TEMPLATE)) return 4;
+        if (GTUtility.areFluidsEqual(stack, CRYOTHEUM_TEMPLATE)) return 40;
+        return 0;
+    }
 
-        super.onPostTick(aBaseMetaTileEntity, aTick);
+    @Override
+    public void clearHatches() {
+        super.clearHatches();
+        sensorHatches.clear();
     }
 
     @Override
@@ -250,19 +249,14 @@ public class AdvancedInfiniteDriller extends MultiMachineBase<AdvancedInfiniteDr
     @Override
     @NotNull
     public CheckRecipeResult checkProcessing() {
+        lEUt = 0;
         drillTier = checkDrillTier();
         if (drillTier == 0) {
             excessFuel = Math.max(300, excessFuel - 4);
             return CheckRecipeResultRegistry.NO_RECIPE;
         }
 
-        if (excessFuel < 300) {
-            excessFuel = 300;
-        }
-
-        if (excessFuel > 10000) {
-            excessFuel = 10000;
-        }
+        excessFuel = Math.max(300, Math.min(10000, excessFuel));
 
         List<FluidStack> storedFluids = getStoredFluids();
         if (storedFluids.isEmpty()) {
@@ -291,40 +285,47 @@ public class AdvancedInfiniteDriller extends MultiMachineBase<AdvancedInfiniteDr
             return CheckRecipeResultRegistry.NO_RECIPE;
         }
 
-        int needEu = 0;
-        List<FluidStack> outputFluids = new ObjectArrayList<>();
+        long requiredEUt = 0;
+        var outputs = new MachineOutput.Batch();
+        var random = new XSTR();
         for (ItemStack item : getAllStoredInputs()) {
-            if (item.getItem() instanceof ItemDimensionDisplay) {
-                Integer dimID = VMTweakHelper.DIM_MAPPING.getDimensionId(ItemDimensionDisplay.getDimension(item));
-                if (dimID == null) continue;
-
-                GTUODimension dimension = GTMod.proxy.mUndergroundOil.GetDimension(dimID);
-                if (dimension == null) continue;
-
-                XSTR tVeinRNG = new XSTR(System.nanoTime());
-                int count = 0;
-                int attempts = 0;
-
-                while (count < 5 && attempts < 100) {
-                    attempts++;
-                    GTUOFluid uoFluid = dimension.getRandomFluid(tVeinRNG);
-
-                    if (uoFluid == null || uoFluid.getFluid() == null) {
-                        continue;
-                    }
-
-                    int amount = (int) (2_000_000 + tVeinRNG.nextInt(100) * 2000 * excessFuel * drillTier);
-                    outputFluids.add(new FluidStack(uoFluid.getFluid(), amount));
-
-                    needEu += amount / 200;
-                    count++;
-                }
-            }
+            if (item == null || !(item.getItem() instanceof ItemDimensionDisplay)) continue;
+            Integer dimensionId = VMTweakHelper.DIM_MAPPING.getDimensionId(ItemDimensionDisplay.getDimension(item));
+            if (dimensionId == null) continue;
+            GTUODimension dimension = GTMod.proxy.mUndergroundOil.GetDimension(dimensionId);
+            if (dimension != null) requiredEUt += extractFluids(dimension, random, outputs);
         }
-        mOutputFluids = outputFluids.toArray(new FluidStack[0]);
-        this.mMaxProgresstime = (int) ((((double) 5750000 / excessFuel) - 475) * mConfigSpeedBoost);
-        this.lEUt = -needEu;
+        if (requiredEUt == 0) return CheckRecipeResultRegistry.NO_RECIPE;
+
+        mOutputFluids = outputs.fluidStacks(1, 1);
+        mMaxProgresstime = Math.max(1, (int) ((5_750_000 / excessFuel - 475) * mConfigSpeedBoost));
+        lEUt = -requiredEUt;
         return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    private long extractFluids(GTUODimension dimension, XSTR random, MachineOutput.Batch outputs) {
+        if (!hasUsableDeposit(dimension)) return 0;
+        long requiredEUt = 0;
+        int count = 0;
+        for (int attempts = 0; count < 5 && attempts < 100; attempts++) {
+            GTUOFluid deposit = dimension.getRandomFluid(random);
+            if (deposit == null) continue;
+            var fluid = deposit.getFluid();
+            if (fluid == null) continue;
+            long amount = (long) (2_000_000 + random.nextInt(100) * 2000 * excessFuel * drillTier);
+            outputs.addFluid(new FluidStack(fluid, 1), amount);
+            requiredEUt += amount / 200;
+            count++;
+        }
+        return requiredEUt;
+    }
+
+    private static boolean hasUsableDeposit(GTUODimension dimension) {
+        for (GTUOFluid deposit : dimension.getFluids()
+            .values()) {
+            if (deposit.Chance > 0 && deposit.getFluid() != null) return true;
+        }
+        return false;
     }
 
     public int getPyrotheumConsumption() {
@@ -448,11 +449,14 @@ public class AdvancedInfiniteDriller extends MultiMachineBase<AdvancedInfiniteDr
     public void saveNBTData(NBTTagCompound aNBT) {
         super.saveNBTData(aNBT);
         aNBT.setDouble("excessFuel", excessFuel);
+        aNBT.setInteger("drillTier", drillTier);
     }
 
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
+        if (lEUt > 0) lEUt = -lEUt;
+        drillTier = aNBT.hasKey("drillTier") ? aNBT.getInteger("drillTier") : checkDrillTier();
         if (aNBT.hasKey("excessFuel")) {
             excessFuel = aNBT.getDouble("excessFuel");
         }

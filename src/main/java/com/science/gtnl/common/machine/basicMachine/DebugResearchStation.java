@@ -12,6 +12,7 @@ import com.cleanroommc.modularui.utils.item.IItemHandlerModifiable;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.common.gui.modularui.singleblock.DebugResearchStationGui;
 import com.science.gtnl.common.machine.tooltip.MachineTooltip;
+import com.science.gtnl.common.recipe.AssemblyLineResearch;
 
 import gregtech.GTMod;
 import gregtech.api.enums.ItemList;
@@ -152,34 +153,19 @@ public class DebugResearchStation extends MTEBasicMachine {
             return 0;
         }
 
-        GTRecipe fakeRecipe = null;
-        for (GTRecipe ttRecipe : TecTechRecipeMaps.researchStationFakeRecipes.getAllRecipes()) {
-            if (GTUtility.areStacksEqual(ttRecipe.mInputs[0], aStack, true)) {
-                fakeRecipe = ttRecipe;
-                break;
-            }
-        }
-
-        if (fakeRecipe == null) {
+        if (!AssemblyLineResearch.isRegistered(TecTechRecipeMaps.researchStationFakeRecipes, aStack)) {
             this.mEUt = 0;
             this.mMaxProgresstime = 0;
             return 0;
         }
 
-        if (aStack.stackSize < fakeRecipe.mInputs[0].stackSize) {
-            return FOUND_RECIPE_BUT_DID_NOT_MEET_REQUIREMENTS;
-        }
-
-        GTRecipe.RecipeAssemblyLine realALRecipe = null;
         ItemStack filteredOutput = researchOutputFilter[0];
-        for (GTRecipe.RecipeAssemblyLine assRecipe : TecTechRecipeMaps.researchableALRecipeList) {
-            if (GTUtility.areStacksEqual(assRecipe.mResearchItem, aStack, true)
-                && (filteredOutput == null || GTUtility.areStacksEqual(assRecipe.mOutput, filteredOutput, true))) {
-                realALRecipe = assRecipe;
-                break;
-            }
-        }
-
+        GTRecipe.RecipeAssemblyLine realALRecipe = new AssemblyLineResearch(TecTechRecipeMaps.researchableALRecipeList)
+            .matching(
+                aStack,
+                output -> filteredOutput == null || GTUtility.areStacksEqual(output, filteredOutput, true))
+            .findFirst()
+            .orElse(null);
         if (realALRecipe == null) {
             return FOUND_RECIPE_BUT_DID_NOT_MEET_REQUIREMENTS;
         }
@@ -189,7 +175,7 @@ public class DebugResearchStation extends MTEBasicMachine {
             return FOUND_RECIPE_BUT_DID_NOT_MEET_REQUIREMENTS;
         }
 
-        getInputAt(0).stackSize -= fakeRecipe.mInputs[0].stackSize;
+        aStack.stackSize -= realALRecipe.mResearchItem.stackSize;
         getSpecialSlot().stackSize -= 1;
 
         this.mMaxProgresstime = 1;

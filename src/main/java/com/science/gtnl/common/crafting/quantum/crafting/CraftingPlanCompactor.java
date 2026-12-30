@@ -11,6 +11,7 @@ import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
 import com.gtnllib.utils.LongMath;
+import com.science.gtnl.common.crafting.quantum.api.crafting.IAssemblerPattern;
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey2LongMap;
@@ -19,6 +20,7 @@ import com.science.gtnl.common.crafting.quantum.api.stacks.GenericStack;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyCounter;
 import com.science.gtnl.common.crafting.quantum.core.AELog;
 import com.science.gtnl.common.crafting.quantum.core.localization.PlayerMessages;
+import com.science.gtnl.common.crafting.quantum.crafting.inv.ChildCraftingSimulationState;
 
 import it.unimi.dsi.fastutil.ints.Int2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
@@ -228,7 +230,8 @@ public class CraftingPlanCompactor {
         if (CraftingCpuReplay.runs(supplied, calculation)) return supplied;
         // Some simultaneous seeds really are missing. Find their minimum without iterating over item counts.
         for (var key : candidates) {
-            long low = 0, high = plan.missingItems()
+            // The preceding replay already ruled out zero for a single missing key.
+            long low = candidates.size() == 1 ? 1 : 0, high = plan.missingItems()
                 .get(key);
             while (low < high) {
                 long middle = low + (high - low) / 2;
@@ -438,10 +441,30 @@ public class CraftingPlanCompactor {
         // Admit only direct producers of the reported shortages; do not expand the whole network recipe catalog.
         if (!plan.missingItems()
             .isEmpty()) {
+            ChildCraftingSimulationState candidates = null;
             for (var pattern : this.calculation.getMissingProducers(plan.missingItems())) {
                 if (!included.add(pattern)) continue;
                 if (included.size() > MAX_STEPS) return false;
-                var recipe = Recipe.of(pattern, 0, this);
+                Recipe recipe;
+                if (pattern instanceof IAssemblerPattern assembler && calculation.assemblerSimulation(assembler)
+                    .defaultRemainders() == null) {
+                    // A declaration alone cannot supply a shortage. A rejected default grid may still
+                    // have a valid substitute, but modelling its encoded slots would undo that choice.
+                    if (!hasAlternatives(assembler)) continue;
+                    if (candidates == null) candidates = calculation.repairCandidates(plan);
+                    var selected = calculation.assemblerSimulation(assembler)
+                        .select(candidates, true);
+                    if (selected == null) continue;
+                    var inputs = new AEKey2LongMap.CheckedOpenHashMap();
+                    var outputs = new AEKey2LongMap.CheckedOpenHashMap();
+                    selected.consumed()
+                        .forEach(inputs::addTo);
+                    selected.output()
+                        .forEach(outputs::addTo);
+                    recipe = Recipe.register(pattern, 0, this, inputs, outputs, new Slot[0]);
+                } else {
+                    recipe = Recipe.of(pattern, 0, this);
+                }
                 if (recipe == null) return false;
                 this.recipes.add(recipe);
                 this.flexible |= recipe.slots.length > 0;
@@ -788,6 +811,14 @@ public class CraftingPlanCompactor {
         missing.addAll(plan.missingItems());
         missing.add(what, amount);
         return plan.withContents(plan.usedItems(), plan.emittedItems(), missing, plan.patternTimes());
+    }
+
+    private static boolean hasAlternatives(IPatternDetails pattern) {
+        if (pattern.canSubstitute()) return true;
+        for (var input : pattern.getInputs()) {
+            if (input.possibleInputs().length > 1) return true;
+        }
+        return false;
     }
 
     private static boolean returnsContainers(IPatternDetails pattern) {
@@ -1152,7 +1183,11 @@ public class CraftingPlanCompactor {
             var recipe = (Recipe) recipes[r];
             byPattern.put(recipe.pattern, recipe);
         }
-        var seeds = new CraftingSeedReservations(byPattern.keySet(), pattern -> left[byPattern.get(pattern).index]);
+        var seeds = new CraftingSeedReservations(
+            byPattern.keySet(),
+            pattern -> left[byPattern.get(pattern).index],
+            assembler -> calculation.assemblerSimulation(assembler)
+                .defaultRemainders());
         var reserved = new long[inventory.length];
         var masked = new IntArrayList();
         final var allocations = new Int2LongLinkedOpenHashMap[left.length][];
@@ -1485,6 +1520,12 @@ public class CraftingPlanCompactor {
 
         private @Nullable static Recipe of(IPatternDetails pattern, long limit, CraftingPlanCompactor compactor) {
             final boolean substitutes = pattern.canSubstitute();
+            // Flexible slots account for the selected variant's container during allocation.
+            // Only fixed grids can use the complete default return without counting it twice.
+            final KeyCounter gridReturns = pattern instanceof IAssemblerPattern assembler && !hasAlternatives(pattern)
+                ? compactor.calculation.assemblerSimulation(assembler)
+                    .defaultRemainders()
+                : null;
             final AEKey2LongMap inputs = new AEKey2LongMap.CheckedOpenHashMap();
             final AEKey2LongMap outputs = new AEKey2LongMap.CheckedOpenHashMap();
             final var slots = new ObjectArrayList<Slot>();
@@ -1503,7 +1544,7 @@ public class CraftingPlanCompactor {
                 if (possible.length == 1 && !substitutes) {
                     final AEKey key = possible[0].what();
                     inputs.addTo(key, amount);
-                    final AEKey container = input.getRemainingKey(key);
+                    final AEKey container = gridReturns == null ? input.getRemainingKey(key) : null;
                     if (container != null) {
                         outputs.addTo(container, amount);
                     }
@@ -1525,6 +1566,13 @@ public class CraftingPlanCompactor {
                 outputs.addTo(output.what(), output.amount());
             }
 
+            if (gridReturns != null) gridReturns.forEach(outputs::addTo);
+
+            return register(pattern, limit, compactor, inputs, outputs, slots.toArray(new Slot[0]));
+        }
+
+        private static Recipe register(IPatternDetails pattern, long limit, CraftingPlanCompactor compactor,
+            AEKey2LongMap inputs, AEKey2LongMap outputs, Slot[] slots) {
             final var order = new ObjectArrayList<AEKey>(inputs.size() + outputs.size());
             for (var it = Object2LongMaps.fastIterator(inputs); it.hasNext();) order.add(
                 it.next()
@@ -1546,14 +1594,7 @@ public class CraftingPlanCompactor {
                 in[i] = inputs.getLong(key);
                 out[i] = outputs.getLong(key);
             }
-            final Recipe recipe = new Recipe(
-                pattern,
-                compactor.recipes.size(),
-                limit,
-                keys,
-                in,
-                out,
-                slots.toArray(new Slot[0]));
+            final Recipe recipe = new Recipe(pattern, compactor.recipes.size(), limit, keys, in, out, slots);
             for (int i = 0; i < keys.length; i++) {
                 if (out[i] > in[i]) {
                     compactor.producers.get(keys[i])

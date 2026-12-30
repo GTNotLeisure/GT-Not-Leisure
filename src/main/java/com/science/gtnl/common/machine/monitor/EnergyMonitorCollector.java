@@ -134,9 +134,7 @@ public class EnergyMonitorCollector {
         BigInteger wiredStored = snapshot == null ? BigInteger.ZERO : snapshot.getWiredStored();
         BigInteger wiredCapacity = snapshot == null ? BigInteger.ZERO : snapshot.getWiredCapacity();
         BigInteger wirelessEnergy = snapshot == null ? BigInteger.ZERO : snapshot.getWirelessStored();
-        BigInteger statisticsTotal = calculateStatisticsTotal(
-            snapshot == null ? Collections.emptyList() : snapshot.getRows(),
-            statsMode);
+        BigInteger statisticsTotal = snapshot == null ? BigInteger.ZERO : snapshot.statisticsTotal(statsMode);
         BigInteger totalEnergy = switch (totalMode) {
             case WIRED -> wiredStored;
             case WIRELESS -> wirelessEnergy;
@@ -188,7 +186,7 @@ public class EnergyMonitorCollector {
             return new VisibleRowsResult(Collections.emptyList(), false);
         }
         int clampedVisible = Math.max(visibleRowCount, 40);
-        List<EnergyMonitorRowSnapshot> visibleRows = new ObjectArrayList<>(clampedVisible);
+        List<EnergyMonitorRowSnapshot> visibleRows = new ObjectArrayList<>(Math.min(rows.size(), clampedVisible));
         boolean hasMoreRows = false;
         for (EnergyMonitorRowSnapshot row : rows) {
             if (!matchesMode(row, statsMode)) {
@@ -240,10 +238,11 @@ public class EnergyMonitorCollector {
     private static List<EnergyMonitorRowSnapshot> createMachineRows(MetaTileEntity metaTileEntity,
         IGregTechTileEntity base) {
         if (metaTileEntity instanceof MTEBasicMachine basicMachine) {
+            if (basicMachine.mEUt == 0) return Collections.emptyList();
             EnergyMonitorRowSnapshot row = buildRow(
                 metaTileEntity,
                 base,
-                BigInteger.valueOf(-basicMachine.mEUt),
+                BigInteger.valueOf(-(long) basicMachine.mEUt),
                 EnergyMonitorCategory.BASIC_MACHINE,
                 false,
                 getMachineDisplayStack(metaTileEntity));
@@ -261,24 +260,27 @@ public class EnergyMonitorCollector {
             return row == null ? Collections.emptyList() : List.of(row);
         }
         if (metaTileEntity instanceof MTEMultiBlockBase multiblock) {
-            List<EnergyMonitorRowSnapshot> rows = new ObjectArrayList<>();
+            BigInteger machineEut = resolveMultiblockMachineEut(multiblock);
+            long hatchEut = multiblock instanceof MTEExtendedPowerMultiBlockBase<?>extended ? extended.lEUt : 0;
+            if ((machineEut == null || machineEut.signum() == 0) && hatchEut == 0) return Collections.emptyList();
+            List<EnergyMonitorRowSnapshot> rows = new ObjectArrayList<>(2);
             boolean wireless = isWirelessMachine(metaTileEntity);
             ItemStack displayStack = getMachineDisplayStack(metaTileEntity);
             EnergyMonitorRowSnapshot machineRow = buildRow(
                 metaTileEntity,
                 base,
-                resolveMultiblockMachineEut(multiblock),
+                machineEut,
                 EnergyMonitorCategory.MULTIBLOCK,
                 wireless,
                 displayStack);
             if (machineRow != null) {
                 rows.add(machineRow);
             }
-            if (metaTileEntity instanceof MTEExtendedPowerMultiBlockBase<?>extendedPowerMultiBlockBase) {
+            if (hatchEut != 0) {
                 EnergyMonitorRowSnapshot hatchRow = buildRow(
                     metaTileEntity,
                     base,
-                    BigInteger.valueOf(extendedPowerMultiBlockBase.lEUt),
+                    BigInteger.valueOf(hatchEut),
                     EnergyMonitorCategory.HATCH,
                     wireless,
                     displayStack);
@@ -365,9 +367,6 @@ public class EnergyMonitorCollector {
             if (row == null) {
                 continue;
             }
-            if (coverStack != null && coverStack.getDisplayName() != null) {
-                row.setDisplayName(coverStack.getDisplayName());
-            }
             rows.add(row);
         }
         return rows;
@@ -400,12 +399,10 @@ public class EnergyMonitorCollector {
     }
 
     private static String resolveDisplayName(MetaTileEntity metaTileEntity, ItemStack iconStack) {
-        if (iconStack != null && iconStack.getDisplayName() != null) {
-            return iconStack.getDisplayName();
-        }
-        ItemStack machineStack = getMachineDisplayStack(metaTileEntity);
-        if (machineStack != null && machineStack.getDisplayName() != null) {
-            return machineStack.getDisplayName();
+        ItemStack display = iconStack == null ? getMachineDisplayStack(metaTileEntity) : iconStack;
+        if (display != null) {
+            String displayName = display.getDisplayName();
+            if (displayName != null) return displayName;
         }
         return metaTileEntity.getLocalName();
     }

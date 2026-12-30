@@ -14,9 +14,11 @@ import static gregtech.api.util.GTStructureUtility.chainAllGlasses;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -24,6 +26,7 @@ import net.minecraft.util.EnumChatFormatting;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.oredict.OreDictionary;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -35,6 +38,7 @@ import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.api.mixinHelper.IResearchStationMarker;
 import com.science.gtnl.common.gui.modularui.multiblock.ResearchCenterGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
+import com.science.gtnl.common.recipe.AssemblyLineResearch;
 import com.science.gtnl.mixins.late.tecTech.AccessorMTEResearchStation;
 import com.science.gtnl.utils.StructureUtils;
 
@@ -45,16 +49,15 @@ import gregtech.api.enums.Textures;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
 import gregtech.api.modularui2.GTGuiTextures;
-import gregtech.api.recipe.RecipeMap;
+import gregtech.api.objects.GTItemStack;
 import gregtech.api.recipe.RecipeMaps;
 import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.recipe.check.SimpleCheckRecipeResult;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.AssemblyLineUtils;
-import gregtech.api.util.GTRecipe;
+import gregtech.api.util.GTRecipe.RecipeAssemblyLine;
 import gregtech.api.util.GTScannerResult;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
@@ -62,6 +65,7 @@ import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMaps;
+import it.unimi.dsi.fastutil.objects.Object2LongOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import tectech.recipe.TecTechRecipeMaps;
 import tectech.thing.metaTileEntity.multi.MTEResearchStation;
@@ -69,11 +73,13 @@ import tectech.thing.metaTileEntity.multi.base.TTMultiblockBase;
 import tectech.thing.metaTileEntity.multi.base.render.TTRenderedExtendedFacingTexture;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class ResearchCenter extends MTEResearchStation implements IResearchStationMarker, IMultiblockTooltipRules {
+public class ResearchCenter extends MTEResearchStation
+    implements IResearchStationMarker, IMultiblockTooltipRules, AssemblyLineResearch.Scanner {
 
     private static final int MAX_PARALLEL = 4;
     private static final int FILTER_SLOTS = 4;
 
+    private static final String NBT_AMOUNT = "gtnlAmount";
     private static final String NBT_PARALLEL = "gtnlResearchCenterParallel";
     private static final String NBT_LOCKED_OUTPUTS = "gtnlResearchCenterLockedOutputs";
     private static final String NBT_RESEARCH_STACKS = "gtnlResearchCenterStacks";
@@ -119,6 +125,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         return block == null ? Blocks.glowstone : block;
     }
 
+    private AssemblyLineResearch scannerRecipes;
     private int currentParallel = 1;
     private final ItemStack[] lockedOutputs = new ItemStack[FILTER_SLOTS];
     private int dataSticksToConsume;
@@ -204,15 +211,14 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
             return checkDebugScannerProcessing();
         }
 
-        int availableDataSticks = countDataSticks();
+        List<ItemStack> inputs = getStoredInputs();
+        int availableDataSticks = countAvailableDataSticks(inputs);
         if (availableDataSticks <= 0) {
             return CheckRecipeResultRegistry.NO_DATA_STICKS;
         }
 
-        ObjectArrayList<ItemStack> outputs = new ObjectArrayList<>();
-        ObjectArrayList<ItemStack> researchStacksToConsume = new ObjectArrayList<>();
-        ObjectArrayList<ItemStack> researchOutputsForGUI = new ObjectArrayList<>();
-        ItemStack firstResearchOutput = null;
+        ResearchInputs stock = new ResearchInputs(inputs);
+        ObjectArrayList<ItemStack> outputs = new ObjectArrayList<>(MAX_PARALLEL);
         long computationRequired = 0;
         int recipeEUt = 0;
         long ampereFlow = 0;
@@ -223,9 +229,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
             if (outputs.size() >= availableDataSticks) {
                 break;
             }
-            TecTechRecipeMaps.TTResearchStationALRecipe assRecipe = findRecipeForChannel(
-                getLockedOutput(channel),
-                researchStacksToConsume);
+            var assRecipe = findRecipeForChannel(getLockedOutput(channel), stock);
             if (assRecipe == null) {
                 continue;
             }
@@ -236,16 +240,8 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
                 outputs.remove(outputs.size() - 1);
                 break;
             }
-            if (firstResearchOutput == null && assRecipe.mOutput != null) {
-                firstResearchOutput = assRecipe.mOutput.copy();
-            }
-            if (assRecipe.mOutput != null) {
-                researchOutputsForGUI.add(assRecipe.mOutput.copy());
-            }
-            addResearchStackToConsume(
-                researchStacksToConsume,
-                assRecipe.mResearchItem,
-                assRecipe.mResearchItem.stackSize);
+            if (assRecipe.mOutput != null) researchOutputsForGUI.add(assRecipe.mOutput.copy());
+            stock.reserve(assRecipe.mResearchItem, researchStacksToConsume);
             computationRequired += assRecipe.mComputation * 20L;
             recipeEUt = Math.min(recipeEUt, Math.min(assRecipe.mEUt, -assRecipe.mEUt));
             ampereFlow = Math.max(ampereFlow, assRecipe.mAmperage);
@@ -256,9 +252,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         }
 
         this.currentParallel = outputs.size();
-        this.researchOutputForGUI = firstResearchOutput;
-        this.researchOutputsForGUI.addAll(researchOutputsForGUI);
-        this.researchStacksToConsume.addAll(researchStacksToConsume);
+        this.researchOutputForGUI = researchOutputsForGUI.isEmpty() ? null : researchOutputsForGUI.get(0);
         this.dataSticksToConsume = outputs.size();
         this.computationRequired = this.computationRemaining = computationRequired;
         applyPacketLossDecayFrom(this.computationRequired);
@@ -301,15 +295,15 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
 
     @Override
     public void outputAfterRecipe_EM() {
-        for (ItemStack researchStackToConsume : this.researchStacksToConsume) {
-            if (!depleteInputsAcrossSlots(researchStackToConsume)) {
-                this.mOutputItems = null;
-                return;
-            }
+        // ME and compressed buses expose their working stacks only during recipe processing.
+        startRecipeProcessing();
+        boolean consumed;
+        try {
+            consumed = consumeResearchInputs();
+        } finally {
+            endRecipeProcessing();
         }
-        if (this.dataSticksToConsume > 0 && !depleteDataSticks(this.dataSticksToConsume)) {
-            this.mOutputItems = null;
-        }
+        if (!consumed || !checkRecipeResult.wasSuccessful()) mOutputItems = null;
     }
 
     @Override
@@ -400,6 +394,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
             for (ItemStack stackToConsume : this.researchStacksToConsume) {
                 NBTTagCompound stackTag = new NBTTagCompound();
                 stackToConsume.writeToNBT(stackTag);
+                stackTag.setInteger(NBT_AMOUNT, stackToConsume.stackSize);
                 stacksTag.appendTag(stackTag);
             }
             aNBT.setTag(NBT_RESEARCH_STACKS, stacksTag);
@@ -436,7 +431,10 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         if (aNBT.hasKey(NBT_RESEARCH_STACKS, Constants.NBT.TAG_LIST)) {
             NBTTagList stacksTag = aNBT.getTagList(NBT_RESEARCH_STACKS, Constants.NBT.TAG_COMPOUND);
             for (int i = 0; i < stacksTag.tagCount(); i++) {
-                ItemStack stackToConsume = ItemStack.loadItemStackFromNBT(stacksTag.getCompoundTagAt(i));
+                NBTTagCompound tag = stacksTag.getCompoundTagAt(i);
+                ItemStack stackToConsume = ItemStack.loadItemStackFromNBT(tag);
+                if (stackToConsume != null && tag.hasKey(NBT_AMOUNT))
+                    stackToConsume.stackSize = tag.getInteger(NBT_AMOUNT);
                 if (GTUtility.isStackValid(stackToConsume)) {
                     this.researchStacksToConsume.add(stackToConsume);
                 }
@@ -454,36 +452,49 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
     }
 
     private TecTechRecipeMaps.TTResearchStationALRecipe findRecipeForChannel(ItemStack lockedOutput,
-        List<ItemStack> plannedConsumes) {
-        for (TecTechRecipeMaps.TTResearchStationALRecipe assRecipe : TecTechRecipeMaps.researchableALRecipeList) {
-            if (!matchesChannelLockedOutput(assRecipe.mOutput, lockedOutput)) {
-                continue;
-            }
-            int availableResearchItems = countResearchItems(assRecipe.mResearchItem, plannedConsumes);
-            if (availableResearchItems >= assRecipe.mResearchItem.stackSize) {
-                return assRecipe;
-            }
+        ResearchInputs stock) {
+        for (var recipe : TecTechRecipeMaps.researchableALRecipeList) {
+            if (matchesChannelLockedOutput(recipe.mOutput, lockedOutput) && stock.has(recipe.mResearchItem))
+                return recipe;
         }
         return null;
     }
 
     private CheckRecipeResult checkDebugScannerProcessing() {
-        if (countAvailableDataSticks() <= 0) {
-            return CheckRecipeResultRegistry.NO_DATA_STICKS;
-        }
+        List<ItemStack> inputs = getStoredInputs();
+        int availableDataSticks = countAvailableDataSticks(inputs);
+        if (availableDataSticks <= 0) return CheckRecipeResultRegistry.NO_DATA_STICKS;
 
+        scannerRecipes = new AssemblyLineResearch(RecipeAssemblyLine.sAssemblylineRecipes);
+        try {
+            return scanInputs(inputs, availableDataSticks);
+        } finally {
+            scannerRecipes = null;
+        }
+    }
+
+    @Override
+    public Stream<? extends RecipeAssemblyLine> gtnl$researchCandidates(ItemStack input,
+        Stream<RecipeAssemblyLine> original) {
+        return scannerRecipes == null ? original : scannerRecipes.matching(input, this::matchesAnyLockedOutput);
+    }
+
+    private CheckRecipeResult scanInputs(List<ItemStack> inputs, int availableDataSticks) {
         FluidStack fluid = getScannerFluid();
         CheckRecipeResult outputFull = null;
+        var researchRecipes = new AssemblyLineResearch(TecTechRecipeMaps.researchableALRecipeList);
 
-        for (ItemStack researchItem : getScannerCandidateItems()) {
-            if (isDataContainer(researchItem)) {
+        ItemStack controller = getStackInSlot(getControllerSlotIndex());
+        if (GTUtility.isStackValid(controller) && !inputs.contains(controller)) inputs.add(controller);
+        for (ItemStack researchItem : inputs) {
+            if (!GTUtility.isStackValid(researchItem) || isDataContainer(researchItem)) {
                 continue;
             }
 
             GTScannerResult scannerResult = RecipeMaps.scannerHandlers
                 .findRecipe(this, researchItem, ItemList.Tool_DataStick.get(1), fluid);
             if (scannerResult != null && !scannerResult.isNotMet()) {
-                if (!matchesScannerResultFilter(scannerResult)) {
+                if (scannerResult.specialConsume > availableDataSticks || !matchesScannerResultFilter(scannerResult)) {
                     continue;
                 }
                 if (protectsExcessItem() && scannerResult.output != null
@@ -494,17 +505,19 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
                 return applyDebugScannerSuccess(researchItem, scannerResult);
             }
 
-            GTRecipe fakeRecipe = findFakeScannerRecipe(researchItem);
-            if (fakeRecipe == null || researchItem.stackSize < fakeRecipe.mInputs[0].stackSize) {
-                continue;
+            RecipeAssemblyLine assRecipe = researchRecipes.matching(researchItem, this::matchesAnyLockedOutput)
+                .findFirst()
+                .orElse(null);
+            if (assRecipe == null) {
+                assRecipe = scannerRecipes.matching(researchItem, this::matchesAnyLockedOutput)
+                    .findFirst()
+                    .orElse(null);
             }
+            if (assRecipe == null) continue;
+            if (!AssemblyLineResearch.isRegistered(TecTechRecipeMaps.researchStationFakeRecipes, researchItem)
+                && !AssemblyLineResearch.isRegistered(RecipeMaps.scannerFakeRecipes, researchItem)) continue;
 
-            GTRecipe.RecipeAssemblyLine assRecipe = findAssemblyLineRecipe(researchItem);
-            if (assRecipe == null || !matchesAnyLockedOutput(assRecipe.mOutput)) {
-                continue;
-            }
-
-            ItemStack[] outputs = outputDataSticks(assRecipe, 1);
+            ItemStack[] outputs = { outputDataStick(assRecipe) };
             if (protectsExcessItem() && !canOutputAll(outputs)) {
                 outputFull = CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
                 continue;
@@ -513,9 +526,10 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
             this.currentParallel = 1;
             this.researchOutputForGUI = assRecipe.mOutput == null ? null : assRecipe.mOutput.copy();
             if (assRecipe.mOutput != null) {
-                this.researchOutputsForGUI.add(assRecipe.mOutput.copy());
+                this.researchOutputsForGUI.add(this.researchOutputForGUI);
             }
-            this.researchStacksToConsume.add(GTUtility.copyAmount(fakeRecipe.mInputs[0].stackSize, researchItem));
+            this.researchStacksToConsume
+                .add(GTUtility.copyAmountUnsafe(assRecipe.mResearchItem.stackSize, researchItem));
             this.dataSticksToConsume = 1;
             this.mOutputItems = outputs;
             this.mMaxProgresstime = 1;
@@ -541,7 +555,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         if (guiOutput != null) {
             this.researchOutputsForGUI.add(guiOutput);
         }
-        this.researchStacksToConsume.add(GTUtility.copyAmount(scannerResult.inputConsume, researchItem));
+        this.researchStacksToConsume.add(GTUtility.copyAmountUnsafe(scannerResult.inputConsume, researchItem));
         this.dataSticksToConsume = Math.max(1, scannerResult.specialConsume);
         this.mOutputItems = scannerResult.output == null ? null : new ItemStack[] { scannerResult.output };
         this.mMaxProgresstime = 1;
@@ -552,20 +566,6 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         this.computationRequired = this.computationRemaining = 0;
         applyPacketLossDecayFrom(0);
         return SimpleCheckRecipeResult.ofSuccess("gtnl.scanning");
-    }
-
-    private List<ItemStack> getScannerCandidateItems() {
-        ObjectArrayList<ItemStack> candidates = new ObjectArrayList<>();
-        for (ItemStack input : getAllStoredInputs()) {
-            if (GTUtility.isStackValid(input) && !isDataContainer(input)) {
-                candidates.add(input);
-            }
-        }
-        ItemStack controllerStack = getStackInSlot(getControllerSlotIndex());
-        if (GTUtility.isStackValid(controllerStack) && !isDataContainer(controllerStack)) {
-            candidates.add(controllerStack);
-        }
-        return candidates;
     }
 
     private FluidStack getScannerFluid() {
@@ -589,44 +589,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
             || ItemList.Tool_DataOrb.isStackEqual(stack, false, true);
     }
 
-    private static GTRecipe findFakeScannerRecipe(ItemStack researchStack) {
-        GTRecipe recipe = findFakeRecipeInMap(TecTechRecipeMaps.researchStationFakeRecipes, researchStack);
-        if (recipe != null) {
-            return recipe;
-        }
-        return findFakeRecipeInMap(RecipeMaps.scannerFakeRecipes, researchStack);
-    }
-
-    private static GTRecipe findFakeRecipeInMap(RecipeMap<?> recipeMap, ItemStack researchStack) {
-        for (GTRecipe fakeRecipe : recipeMap.getAllRecipes()) {
-            if (GTUtility.areStacksEqual(fakeRecipe.mInputs[0], researchStack, true)) {
-                return fakeRecipe;
-            }
-        }
-        return null;
-    }
-
-    private static GTRecipe.RecipeAssemblyLine findAssemblyLineRecipe(ItemStack researchStack) {
-        for (GTRecipe.RecipeAssemblyLine assRecipe : TecTechRecipeMaps.researchableALRecipeList) {
-            if (GTUtility.areStacksEqual(assRecipe.mResearchItem, researchStack, true)) {
-                return assRecipe;
-            }
-        }
-        for (GTRecipe.RecipeAssemblyLine assRecipe : GTRecipe.RecipeAssemblyLine.sAssemblylineRecipes) {
-            if (GTUtility.areStacksEqual(assRecipe.mResearchItem, researchStack, true)) {
-                return assRecipe;
-            }
-        }
-        return null;
-    }
-
-    private ItemStack[] outputDataSticks(GTRecipe.RecipeAssemblyLine assRecipe, int parallel) {
-        ItemStack[] outputs = new ItemStack[parallel];
-        Arrays.setAll(outputs, i -> outputDataStick(assRecipe));
-        return outputs;
-    }
-
-    private ItemStack outputDataStick(GTRecipe.RecipeAssemblyLine assRecipe) {
+    private ItemStack outputDataStick(RecipeAssemblyLine assRecipe) {
         ItemStack output = ItemList.Tool_DataStick.get(1);
         output.setTagCompound(new NBTTagCompound());
         output.getTagCompound()
@@ -641,69 +604,63 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         return output;
     }
 
-    private int countResearchItems(ItemStack researchItem) {
-        return countResearchItems(researchItem, null);
+    // Read the buses once per search. Each accepted channel reserves its own share of the snapshot.
+    private static class ResearchInputs {
+
+        private final List<ItemStack> stacks;
+        private final int[] remaining;
+        private final Object2LongOpenCustomHashMap<ItemStack> totals;
+        private boolean hasWildcard;
+
+        private ResearchInputs(List<ItemStack> stacks) {
+            this.stacks = stacks;
+            remaining = new int[stacks.size()];
+            totals = new Object2LongOpenCustomHashMap<>(stacks.size(), GTItemStack.ITEMSTACK_HASH_STRATEGY2);
+            for (int i = 0; i < remaining.length; i++) {
+                ItemStack stack = stacks.get(i);
+                if (stack.stackSize <= 0) continue;
+                remaining[i] = stack.stackSize;
+                totals.addTo(stack, stack.stackSize);
+                if (Items.feather.getDamage(stack) == OreDictionary.WILDCARD_VALUE) hasWildcard = true;
+            }
+        }
+
+        private boolean has(ItemStack required) {
+            if (!hasWildcard && Items.feather.getDamage(required) != OreDictionary.WILDCARD_VALUE) {
+                return totals.getLong(required) >= required.stackSize;
+            }
+            int needed = required.stackSize;
+            for (int i = 0; i < remaining.length; i++) {
+                if (remaining[i] <= 0 || !GTUtility.areStacksEqual(required, stacks.get(i), true)) continue;
+                needed -= remaining[i];
+                if (needed <= 0) return true;
+            }
+            return needed <= 0;
+        }
+
+        private void reserve(ItemStack required, List<ItemStack> planned) {
+            int needed = required.stackSize;
+            for (int i = 0; i < remaining.length && needed > 0; i++) {
+                ItemStack stack = stacks.get(i);
+                if (remaining[i] <= 0 || !GTUtility.areStacksEqual(required, stack, true)) continue;
+                int amount = Math.min(needed, remaining[i]);
+                remaining[i] -= amount;
+                totals.addTo(stack, -amount);
+                needed -= amount;
+                planned.add(GTUtility.copyAmountUnsafe(amount, stack));
+            }
+        }
     }
 
-    private int countResearchItems(ItemStack researchItem, List<ItemStack> plannedConsumes) {
-        int count = 0;
-        List<ItemStack> inputs = getStoredInputs();
+    private int countAvailableDataSticks(List<ItemStack> inputs) {
+        long count = 0;
+        ItemStack blank = ItemList.Tool_DataStick.get(1);
         for (ItemStack input : inputs) {
-            if (GTUtility.areStacksEqual(researchItem, input, true)) {
-                count += input.stackSize;
-            }
+            if (GTUtility.areStacksEqual(blank, input)) count += input.stackSize;
         }
-        if (plannedConsumes != null) {
-            for (ItemStack plannedConsume : plannedConsumes) {
-                if (GTUtility.areStacksEqual(researchItem, plannedConsume, true)) {
-                    count -= plannedConsume.stackSize;
-                }
-            }
-        }
-        return count;
-    }
-
-    private void addResearchStackToConsume(List<ItemStack> plannedConsumes, ItemStack researchItem, int amount) {
-        for (ItemStack plannedConsume : plannedConsumes) {
-            if (GTUtility.areStacksEqual(researchItem, plannedConsume, true)) {
-                plannedConsume.stackSize += amount;
-                return;
-            }
-        }
-        plannedConsumes.add(GTUtility.copyAmount(amount, researchItem));
-    }
-
-    private int countAvailableDataSticks() {
-        int count = 0;
-        for (ItemStack input : getAllStoredInputs()) {
-            if (ItemList.Tool_DataStick.isStackEqual(input, false, true)) {
-                count += input.stackSize;
-            }
-        }
-        ItemStack controllerStack = getStackInSlot(getControllerSlotIndex());
-        if (ItemList.Tool_DataStick.isStackEqual(controllerStack, false, true)) {
-            count += controllerStack.stackSize;
-        }
-        return count;
-    }
-
-    private boolean depleteDataSticks(int amount) {
-        if (depleteInputsAcrossSlots(ItemList.Tool_DataStick.get(amount))) {
-            return true;
-        }
-        ItemStack controllerStack = getStackInSlot(getControllerSlotIndex());
-        if (!ItemList.Tool_DataStick.isStackEqual(controllerStack, false, true) || controllerStack.stackSize < amount) {
-            return false;
-        }
-        controllerStack.stackSize -= amount;
-        if (controllerStack.stackSize <= 0) {
-            mInventory[getControllerSlotIndex()] = null;
-        }
-        return true;
-    }
-
-    private int countDataSticks() {
-        return countAvailableDataSticks();
+        ItemStack controller = getStackInSlot(getControllerSlotIndex());
+        if (ItemList.Tool_DataStick.isStackEqual(controller, false, true)) count += controller.stackSize;
+        return (int) Math.min(Integer.MAX_VALUE, count);
     }
 
     private ItemStack getLockedOutput(int channel) {
@@ -718,67 +675,63 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
     }
 
     private boolean matchesAnyLockedOutput(ItemStack output) {
-        if (!hasAnyLockedOutput()) {
-            return true;
-        }
+        boolean filtered = false;
         for (int i = 0; i < FILTER_SLOTS; i++) {
-            ItemStack lockedOutput = getLockedOutput(i);
-            if (lockedOutput != null && matchesChannelLockedOutput(output, lockedOutput)) {
-                return true;
-            }
+            ItemStack locked = getLockedOutput(i);
+            if (locked == null) continue;
+            filtered = true;
+            if (matchesChannelLockedOutput(output, locked)) return true;
         }
-        return false;
+        return !filtered;
     }
 
-    private boolean hasAnyLockedOutput() {
-        for (int i = 0; i < FILTER_SLOTS; i++) {
-            if (getLockedOutput(i) != null) {
-                return true;
+    private boolean consumeResearchInputs() {
+        // Recheck the full bill before touching any stack. Inputs can change while research runs.
+        int[] needed = new int[researchStacksToConsume.size()];
+        for (int i = 0; i < needed.length; i++) needed[i] = researchStacksToConsume.get(i).stackSize;
+        int sticks = dataSticksToConsume;
+        ItemStack blank = ItemList.Tool_DataStick.get(1);
+        int slot = getControllerSlotIndex();
+        ItemStack controller = getStackInSlot(slot);
+        var inputs = getStoredInputs();
+        int[] amounts = new int[inputs.size()];
+        for (int i = 0; i < amounts.length; i++) {
+            ItemStack stack = inputs.get(i);
+            if (stack == controller || stack.stackSize <= 0) continue;
+            int amount = allocateResearch(stack, needed);
+            if (sticks > 0 && GTUtility.areStacksEqual(blank, stack)) {
+                int take = Math.min(sticks, stack.stackSize - amount);
+                sticks -= take;
+                amount += take;
             }
+            amounts[i] = amount;
         }
-        return false;
-    }
+        int fromController = controller == null ? 0 : allocateResearch(controller, needed);
+        for (int count : needed) {
+            if (count > 0) return false;
+        }
+        if (sticks > 0 && (!ItemList.Tool_DataStick.isStackEqual(controller, false, true)
+            || controller.stackSize - fromController < sticks)) return false;
 
-    private boolean depleteInputsAcrossSlots(ItemStack stack) {
-        if (GTUtility.isStackInvalid(stack)) {
-            return false;
+        for (int i = 0; i < amounts.length; i++) {
+            if (amounts[i] > 0) inputs.get(i).stackSize -= amounts[i];
         }
-        if (countDepletableItems(stack) < stack.stackSize) {
-            return false;
-        }
-
-        ItemStack singleItem = GTUtility.copyAmount(1, stack);
-        for (int i = 0; i < stack.stackSize; i++) {
-            if (!depleteItemDirectly(singleItem)) {
-                return false;
-            }
+        if (fromController + sticks > 0) {
+            controller.stackSize -= fromController + sticks;
+            if (controller.stackSize == 0) mInventory[slot] = null;
         }
         return true;
     }
 
-    private boolean depleteItemDirectly(ItemStack stack) {
-        for (MTEHatchInputBus hatch : GTUtility.validMTEList(mInputBusses)) {
-            IGregTechTileEntity base = hatch.getBaseMetaTileEntity();
-            for (int slot = base.getSizeInventory() - 1; slot >= 0; slot--) {
-                ItemStack inSlot = base.getStackInSlot(slot);
-                if (GTUtility.areStacksEqual(stack, inSlot) && inSlot.stackSize >= stack.stackSize) {
-                    base.decrStackSize(slot, stack.stackSize);
-                    return true;
-                }
-            }
+    private int allocateResearch(ItemStack stack, int[] needed) {
+        int remaining = stack.stackSize;
+        for (int i = 0; i < needed.length && remaining > 0; i++) {
+            if (needed[i] <= 0 || !GTUtility.areStacksEqual(researchStacksToConsume.get(i), stack)) continue;
+            int take = Math.min(remaining, needed[i]);
+            needed[i] -= take;
+            remaining -= take;
         }
-        return false;
-    }
-
-    private int countDepletableItems(ItemStack stack) {
-        int count = 0;
-        List<ItemStack> inputs = getStoredInputs();
-        for (ItemStack input : inputs) {
-            if (GTUtility.areStacksEqual(stack, input)) {
-                count += input.stackSize;
-            }
-        }
-        return count;
+        return stack.stackSize - remaining;
     }
 
     private void applyPacketLossDecayFrom(long value) {
