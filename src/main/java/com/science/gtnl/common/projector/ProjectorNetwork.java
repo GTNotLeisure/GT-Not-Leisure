@@ -5,6 +5,7 @@ import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
 import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.compat.baubles.BaublesInventory;
 
@@ -14,16 +15,21 @@ import appeng.api.config.PowerMultiplier;
 import appeng.api.config.SecurityPermissions;
 import appeng.api.features.IWirelessTermHandler;
 import appeng.api.networking.IGrid;
+import appeng.api.networking.IGridHost;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.energy.IEnergySource;
 import appeng.api.networking.security.BaseActionSource;
 import appeng.api.networking.security.IActionHost;
 import appeng.api.networking.security.ISecurityGrid;
+import appeng.api.networking.security.ISecurityProvider;
 import appeng.api.networking.security.PlayerSource;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.data.IAEItemStack;
+import appeng.core.AEConfig;
+import appeng.core.features.AEFeature;
 import appeng.helpers.WirelessTerminalGuiObject;
+import appeng.me.cache.SecurityCache;
 import appeng.util.Platform;
 
 public class ProjectorNetwork {
@@ -32,8 +38,8 @@ public class ProjectorNetwork {
     public static final String NOT_LINKED = "ae_not_linked", OFFLINE = "ae_offline", NO_POWER = "ae_no_power",
         NO_PERMISSION = "ae_no_permission";
 
-    // Only good for one tick, as networks merge, split and unload; to remember a network, keep its key.
-    public record Link(IGrid grid, PlayerSource source, IEnergySource power, long key) {}
+    // The AE key locates one device. The network groups orders across access points on the same grid.
+    public record Link(IGrid grid, PlayerSource source, IEnergySource power, long key, long network) {}
 
     public record Connection(Link link, String errorKey) {
 
@@ -47,6 +53,40 @@ public class ProjectorNetwork {
     }
 
     private ProjectorNetwork() {}
+
+    static IGridNode uniqueNode(IGrid grid) {
+        var nodes = grid.getMachines(TileEntityProjectorStation.class);
+        return nodes.size() == 1 ? nodes.iterator().next() : null;
+    }
+
+    record Permissions(SecurityCache security) {
+
+        private static final Permissions OPEN = new Permissions(null);
+
+        boolean allows(EntityPlayerMP player, int playerId, SecurityPermissions permission) {
+            if (security == null) return true;
+            return player != null ? security.hasPermission(player, permission)
+                : playerId >= 0 && security.hasPermission(playerId, permission);
+        }
+
+        long network(IGrid grid, long endpoint) {
+            if (security != null) return security.getSecurityKey();
+            IGridNode node = uniqueNode(grid);
+            return node == null ? endpoint : ((TileEntityProjectorStation) node.getMachine()).stationId();
+        }
+    }
+
+    static Permissions permissions(IGrid grid) {
+        if (!AEConfig.instance.isFeatureEnabled(AEFeature.Security)) return Permissions.OPEN;
+        if (!(grid.getCache(ISecurityGrid.class) instanceof SecurityCache cache)) return null;
+        if (cache.isAvailable()) return new Permissions(cache);
+        // AE also reports unavailable while a provider is booting, unpowered or in conflict.
+        if (cache.getSecurityKey() != -1) return null;
+        for (Class<? extends IGridHost> type : grid.getMachinesClasses()) {
+            if (ISecurityProvider.class.isAssignableFrom(type) && grid.getMachines(type).size() > 0) return null;
+        }
+        return Permissions.OPEN;
+    }
 
     public static Link of(EntityPlayerMP player, ItemStack projector, SecurityPermissions... permissions) {
         return connect(player, projector, permissions).link();
@@ -141,12 +181,12 @@ public class ProjectorNetwork {
 
     private static Connection connect(EntityPlayerMP player, IActionHost host, IGrid grid, IEnergySource power,
         long key, SecurityPermissions[] permissions) {
-        ISecurityGrid security = grid.getCache(ISecurityGrid.class);
-        if (!security.isAvailable()) return Connection.failed(OFFLINE);
+        Permissions access = permissions(grid);
+        if (access == null) return Connection.failed(OFFLINE);
         for (SecurityPermissions permission : permissions) {
-            if (!security.hasPermission(player, permission)) return Connection.failed(NO_PERMISSION);
+            if (!access.allows(player, -1, permission)) return Connection.failed(NO_PERMISSION);
         }
-        return Connection.of(new Link(grid, new PlayerSource(player, host), power, key));
+        return Connection.of(new Link(grid, new PlayerSource(player, host), power, key, access.network(grid, key)));
     }
 
     public static long stored(IGrid grid, BaseActionSource source, ItemStack stack) {

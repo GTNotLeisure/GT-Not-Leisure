@@ -39,6 +39,7 @@ import com.science.gtnl.common.item.items.MultiblockProjector;
 import com.science.gtnl.common.packet.StationNoticePacket;
 import com.science.gtnl.common.projector.ProjectorNetwork.Connection;
 import com.science.gtnl.common.projector.ProjectorNetwork.Link;
+import com.science.gtnl.common.projector.ProjectorNetwork.Permissions;
 import com.science.gtnl.common.projector.ProjectorServer.Budget;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.StationControls.Action;
@@ -70,7 +71,6 @@ import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.networking.events.MENetworkCraftingPatternChange;
 import appeng.api.networking.security.BaseActionSource;
 import appeng.api.networking.security.IActionHost;
-import appeng.api.networking.security.ISecurityGrid;
 import appeng.api.networking.security.MachineSource;
 import appeng.api.networking.security.PlayerSource;
 import appeng.api.storage.data.IAEItemStack;
@@ -292,6 +292,7 @@ public class ProjectorOrders {
         private int[] bounds;
         private int playerId;
         private final long key;
+        private final long endpoint;
         private final int location;
         private final long taskId;
         private final StationControls controls = new StationControls();
@@ -333,7 +334,8 @@ public class ProjectorOrders {
         private String paused;
         private String returnReason;
 
-        private Order(EntityPlayerMP player, long key, int location, long taskId, ProjectorPlan plan, boolean build) {
+        private Order(EntityPlayerMP player, long key, long endpoint, int location, long taskId, ProjectorPlan plan,
+            boolean build) {
             owner = player.getUniqueID();
             ownerName = player.getCommandSenderName();
             started = worldTime();
@@ -343,6 +345,7 @@ public class ProjectorOrders {
                 .players()
                 .getID(player);
             this.key = key;
+            this.endpoint = endpoint;
             this.location = location;
             this.taskId = taskId;
             this.plan = plan;
@@ -355,6 +358,7 @@ public class ProjectorOrders {
             started = tag.hasKey("Started") ? tag.getLong("Started") : -1;
             playerId = tag.hasKey("PlayerId") ? tag.getInteger("PlayerId") : -1;
             key = tag.getLong("Network");
+            endpoint = tag.hasKey("Endpoint") ? tag.getLong("Endpoint") : key;
             location = tag.getInteger("Location");
             taskId = tag.getLong("Task");
             controls.read(tag);
@@ -430,6 +434,7 @@ public class ProjectorOrders {
             tag.setLong("Started", started);
             tag.setInteger("PlayerId", playerId);
             tag.setLong("Network", key);
+            if (endpoint != key) tag.setLong("Endpoint", endpoint);
             tag.setInteger("Location", location);
             tag.setLong("Task", taskId);
             describeLog(tag);
@@ -653,6 +658,9 @@ public class ProjectorOrders {
             }
             IGridNode node = getActionableNode();
             IGrid grid = node == null ? null : node.getGrid();
+            Permissions security = security(node, grid);
+            // Do not attach a saved crafting link to an access point's new grid.
+            if (security == null) grid = null;
             if (active() && (joined == null || grid != joined.get())) {
                 if (phase == Phase.CRAFTING && link != null && link.isCanceled() && cancelled != 0) {
                     cancelledByNetwork();
@@ -660,7 +668,6 @@ public class ProjectorOrders {
                 }
                 join(grid, now);
             }
-            ISecurityGrid security = security(node, grid);
             if (active()) {
                 if (security == null || player == null && playerId < 0) {
                     if (dock != null && phase == Phase.DONE) waitFor("station_wait", now);
@@ -679,7 +686,7 @@ public class ProjectorOrders {
             }
             if (!holding() && !returning.isEmpty() && now >= nextReturn) {
                 returnReason = security == null || networkFailed ? ProjectorNetwork.OFFLINE
-                    : allows(security, player, SecurityPermissions.INJECT) ? null : "order_return_permission";
+                    : security.allows(player, playerId, SecurityPermissions.INJECT) ? null : "order_return_permission";
                 giveBack(returnReason == null ? grid : null, player, now, workUntil);
             }
             switch (phase) {
@@ -694,22 +701,17 @@ public class ProjectorOrders {
             }
         }
 
-        // SecurityCache temporarily grants every permission during network startup and power loss.
-        private static ISecurityGrid security(IGridNode node, IGrid grid) {
+        private Permissions security(IGridNode node, IGrid grid) {
             if (grid == null || !node.isActive()) return null;
-            ISecurityGrid security = grid.getCache(ISecurityGrid.class);
-            return security.isAvailable() ? security : null;
+            Permissions access = ProjectorNetwork.permissions(grid);
+            // An access point can be rewired while a job is running. Never feed another network.
+            return access != null && access.network(grid, endpoint) == key ? access : null;
         }
 
-        private boolean allows(ISecurityGrid security, EntityPlayerMP player, SecurityPermissions permission) {
-            return player != null ? security.hasPermission(player, permission)
-                : playerId >= 0 && security.hasPermission(playerId, permission);
-        }
-
-        private boolean permitted(ISecurityGrid security, EntityPlayerMP player) {
-            return allows(security, player, SecurityPermissions.CRAFT)
-                && allows(security, player, SecurityPermissions.EXTRACT)
-                && allows(security, player, SecurityPermissions.INJECT);
+        private boolean permitted(Permissions security, EntityPlayerMP player) {
+            return security.allows(player, playerId, SecurityPermissions.CRAFT)
+                && security.allows(player, playerId, SecurityPermissions.EXTRACT)
+                && security.allows(player, playerId, SecurityPermissions.INJECT);
         }
 
         private void join(IGrid grid, long now) {
@@ -736,7 +738,7 @@ public class ProjectorOrders {
 
         @Override
         public boolean uses(Link link) {
-            return link.key() == key;
+            return link.key() == endpoint && link.network() == key;
         }
 
         @Override
@@ -1272,7 +1274,7 @@ public class ProjectorOrders {
         }
 
         private WorldServer fallback(IGrid grid) {
-            IGridNode node = StationSnapshot.uniqueNode(grid);
+            IGridNode node = ProjectorNetwork.uniqueNode(grid);
             if (node == null || node.getPlayerID() != playerId
                 || !(node.getMachine() instanceof TileEntityProjectorStation station)
                 || station.stationId() == dock.id() || station.getWorldObj().provider.dimensionId != plan.dimension)
@@ -1353,7 +1355,7 @@ public class ProjectorOrders {
             }
             freezeWait(now);
             StationOperator operator = new StationOperator(world, new GameProfile(owner, ownerName), dock, stationChunks);
-            feeding = StationOperator.tool(key, taskId);
+            feeding = StationOperator.tool(endpoint, taskId);
             if (reclaiming) {
                 ProjectorLedger.Build build = placements();
                 if (build == null || build.size() > ProjectorBatches.limit()) {
@@ -1419,7 +1421,7 @@ public class ProjectorOrders {
             if (stack == null || !(stack.getItem() instanceof MultiblockProjector)) return false;
             if (taskId != 0 && ProjectorServer.taskId(stack) != taskId) return false;
             Long bound = MultiblockProjector.parseEncryptionKey(stack);
-            if (bound != null && bound != key) return false;
+            if (bound != null && bound != endpoint) return false;
             ProjectorPlan held = ProjectorPlan.read(stack);
             return held.isPlaced() && matches(held);
         }
@@ -1537,7 +1539,7 @@ public class ProjectorOrders {
         private void provide(IGrid grid, ICraftingProviderHelper helper) {
             if (pattern == null || !ordering()) return;
             IGridNode node = getActionableNode();
-            if (node == null || node.getGrid() != grid) return;
+            if (node == null || node.getGrid() != grid || security(node, grid) == null) return;
             provideCrafting(helper);
             published = new WeakReference<>(grid);
         }
@@ -1554,7 +1556,7 @@ public class ProjectorOrders {
             IGridNode node = getActionableNode();
             IGrid grid = joined.get();
             if (grid == null || node == null || node.getGrid() != grid) return false;
-            ISecurityGrid security = security(node, grid);
+            Permissions security = security(node, grid);
             if (security == null || !permitted(security, dock == null ? ProjectorServer.playerOf(owner) : null)) return false;
             for (int slot = 0; slot < table.getSizeInventory(); slot++) {
                 ItemStack stack = table.getStackInSlot(slot);
@@ -1589,7 +1591,7 @@ public class ProjectorOrders {
 
         @Override
         public IGridNode getGridNode(ForgeDirection side) {
-            IActionHost host = ProjectorNetwork.host(key);
+            IActionHost host = ProjectorNetwork.host(endpoint);
             return host == null ? null : host.getGridNode(ForgeDirection.UNKNOWN);
         }
 
@@ -1738,7 +1740,7 @@ public class ProjectorOrders {
         Order order = building(player.getUniqueID(), tool);
         if (order == null) return "order_stale";
         IGridNode node = order.getActionableNode();
-        ISecurityGrid security = node == null ? null : Order.security(node, node.getGrid());
+        Permissions security = node == null ? null : order.security(node, node.getGrid());
         if (order.dock != null) {
             if (!MachineConfig.projector.buildEnabled) return "disabled";
             if (order.stationChunks != null && !order.stationChunks.ready(order.owner)) return "station_su_wait";
@@ -1924,8 +1926,9 @@ public class ProjectorOrders {
                     ProjectorServer.refuse(owner, connection.errorKey());
                 return true;
             }
-            if (order == null) order = new Order(owner, link.key(), location, task, plan.copy(), build);
-            if (order.key != link.key()) {
+            if (order == null)
+                order = new Order(owner, link.network(), link.key(), location, task, plan.copy(), build);
+            if (!order.uses(link)) {
                 ProjectorServer.refuse(owner, "order_lost");
                 return true;
             }
@@ -1992,7 +1995,7 @@ public class ProjectorOrders {
     }
 
     static Deployment deploy(EntityPlayerMP player, ItemStack tool, int location, TileEntityProjectorStation station,
-        long key, boolean loadStation) {
+        long key, long endpoint, boolean loadStation) {
         ProjectorPlan plan = ProjectorPlan.read(tool);
         if (!plan.isPlaced() || plan.dimension != player.dimension || !ProjectorMachines.isSupported(plan.machine)
             || !ProjectorMachines.validFacings(plan.machine).test(plan.facing)) {
@@ -2010,7 +2013,7 @@ public class ProjectorOrders {
                 return Deployment.refused("order_other");
         }
         if (saved.full(owner, key)) return Deployment.refused("order_limit");
-        Order order = new Order(player, key, location, ProjectorServer.newTaskId(), plan, true);
+        Order order = new Order(player, key, endpoint, location, ProjectorServer.newTaskId(), plan, true);
         if (!accept(player, station, order, loadStation)) {
             return Deployment.refused(loadStation ? "station_su_refused" : "station_refused");
         }
@@ -2038,7 +2041,7 @@ public class ProjectorOrders {
         boolean loadStation) {
         if (!order.inRange(station)) return false;
         IGridNode node = order.getActionableNode();
-        ISecurityGrid security = node == null ? null : Order.security(node, node.getGrid());
+        Permissions security = node == null ? null : order.security(node, node.getGrid());
         if (security == null || !order.permitted(security, null)) return false;
         if (loadStation) {
             order.stationChunks = StationChunks.acquire(station, player);
@@ -2069,7 +2072,7 @@ public class ProjectorOrders {
             case MOVE -> {
                 if (order.dock == null || building) return false;
                 IGridNode node = order.getActionableNode();
-                ISecurityGrid security = node == null ? null : Order.security(node, node.getGrid());
+                Permissions security = node == null ? null : order.security(node, node.getGrid());
                 return security != null && order.permitted(security, null) && order.move(station, false);
             }
             case FAILOVER -> {

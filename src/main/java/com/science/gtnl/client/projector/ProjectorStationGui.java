@@ -388,9 +388,11 @@ public class ProjectorStationGui extends ModularPanel {
             entries.child(entry(row, id, i));
         }
         if (shown.isEmpty()) {
-            String empty = !snapshot.hasKey("State") || !"ONLINE".equals(snapshot.getString("State")) ? state()
-                : !snapshot.getBoolean("Allowed") ? tr("denied") : tr("empty");
-            if ("CONFLICT".equals(snapshot.getString("State"))) empty = tr("conflict");
+            String empty = switch (snapshot.getString("State")) {
+                case "CONFLICT" -> tr("conflict");
+                case "ONLINE" -> tr(snapshot.getBoolean("Allowed") ? "empty" : "denied");
+                default -> state();
+            };
             entries.child(
                 IKey.str(empty)
                     .asWidget()
@@ -414,11 +416,7 @@ public class ProjectorStationGui extends ModularPanel {
             ProjectorPlan next = plan == null ? null : StationView.plan(current);
             if (next != null) preview.child(StationWidgets.preview(next, DETAIL, 115));
         }
-        if (page == Page.NETWORK && snapshot.hasKey("Dock")) {
-            NBTTagCompound dock = snapshot.getCompoundTag("Dock");
-            detail.child(caption(tr("station_position", dock.getInteger("Dimension"), coordinates(dock)), 0, 144, DETAIL));
-            detail.child(liveLabel(this::stationLoad, 163));
-        }
+        if (page == Page.NETWORK && snapshot.hasKey("Dock")) stationDetail(snapshot.getCompoundTag("Dock"));
         if (current != null) {
             if (tasks()) taskDetail(current);
             else if (page == Page.PLAYERS) playerDetail(current);
@@ -611,20 +609,26 @@ public class ProjectorStationGui extends ModularPanel {
             .child(button("statistics", 0, 246, DETAIL, () -> statistics(past)));
     }
 
-    private String stationLoad() {
-        NBTTagCompound dock = snapshot.getCompoundTag("Dock");
-        return tr("load_detail", dock.getInteger("Running"), dock.getInteger("Waiting"), dock.getInteger("Blocked"));
+    private void stationDetail(NBTTagCompound dock) {
+        int inset = ListRow.TEXT_INSET, width = DETAIL - 2 * inset;
+        String position = tr("station_position", dock.getInteger("Dimension"), coordinates(dock));
+        String load = tr("load_detail", dock.getInteger("Running"), dock.getInteger("Waiting"),
+            dock.getInteger("Blocked"));
+        detail.child(new ParentWidget<>().size(DETAIL, 38)
+            .background(AE2PanelPainter.well(this, DETAIL))
+            .child(label(position, inset, 4, width))
+            .child(label(load, inset, 22, width)));
     }
 
     private void cpuDetail(NBTTagCompound row, int index) {
-        detail.child(label(cpuName(row, index), 0, 0, DETAIL))
-            .child(caption(tr(row.getBoolean("Busy") ? "busy" : "idle") + "  " + progress(row), 0, 20, DETAIL))
-            .child(label(tr("bytes", row.getLong("Bytes")), 0, 40, DETAIL))
-            .child(label(tr("coprocessors", row.getInteger("CoProcessors")), 0, 58, DETAIL))
-            .child(label(row.getString("Identity"), 0, 190, DETAIL));
+        detail.child(label(cpuName(row, index), 0, 46, DETAIL))
+            .child(caption(tr(row.getBoolean("Busy") ? "busy" : "idle") + "  " + progress(row), 0, 64, DETAIL))
+            .child(label(tr("bytes", row.getLong("Bytes")), 0, 82, DETAIL))
+            .child(label(tr("coprocessors", row.getInteger("CoProcessors")), 0, 100, DETAIL))
+            .child(label(row.getString("Identity"), 0, 118, DETAIL));
         NBTTagCompound order = view.assigned(index);
-        if (order != null) detail.child(machine(order, DETAIL).pos(0, 86))
-            .child(player(order, DETAIL).pos(0, 110))
+        if (order != null) detail.child(machine(order, DETAIL).pos(0, 142))
+            .child(player(order, DETAIL).pos(0, 164))
             .child(button("details", 0, 246, DETAIL, () -> openDetails(order)));
     }
 
@@ -742,7 +746,7 @@ public class ProjectorStationGui extends ModularPanel {
                     case ORDERS -> orders;
                     case HISTORY -> history;
                     case PLAYERS -> orders || history;
-                    case NETWORK -> cpus || orders || previous.getLong("DockId") != next.getLong("DockId");
+                    case NETWORK -> cpus || orders || previous.getTag("Dock") != next.getTag("Dock");
                 };
             if (!refresh && tasks() && current != null) elapsed = orderTime(current);
         }

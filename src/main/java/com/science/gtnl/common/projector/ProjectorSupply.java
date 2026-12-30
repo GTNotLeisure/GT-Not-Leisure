@@ -128,7 +128,8 @@ public class ProjectorSupply {
     }
 
     public boolean uses(Link other) {
-        return link != null && link.key() == other.key() && link.grid() == other.grid();
+        return link != null && link.grid() == other.grid() && link.key() == other.key()
+            && link.network() == other.network();
     }
 
     public static boolean isFree(ItemStack stack) {

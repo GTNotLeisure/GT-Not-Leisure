@@ -31,7 +31,9 @@ import com.science.gtnl.common.gui.modularui.ProjectorStationSync;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
 
+import appeng.api.features.ILocatable;
 import appeng.api.features.INetworkEncodable;
+import appeng.api.implementations.tiles.IWirelessAccessPoint;
 import baubles.api.BaubleType;
 import baubles.api.expanded.BaubleExpandedSlots;
 import baubles.api.expanded.IBaubleExpanded;
@@ -103,10 +105,22 @@ public class MultiblockProjector extends Item
     @Override
     public boolean onItemUseFirst(ItemStack stack, EntityPlayer player, World world, int x, int y, int z, int side,
         float hitX, float hitY, float hitZ) {
-        // Returning true on the client keeps the click from reaching the block and the server.
-        if (!world.isRemote) return false;
+        // Let AE handle the access point click and write its own serial on the server.
+        if (!world.isRemote || wirelessClick(player, world, x, y, z)) return false;
         clientClick(player);
         return true;
+    }
+
+    private static boolean wirelessClick(EntityPlayer player, World world, int x, int y, int z) {
+        return !player.isSneaking() && world.getTileEntity(x, y, z) instanceof IWirelessAccessPoint point
+            && point instanceof ILocatable;
+    }
+
+    @Override
+    public boolean onItemUse(ItemStack stack, EntityPlayer player, World world, int x, int y, int z, int side,
+        float hitX, float hitY, float hitZ) {
+        // AE only consumes the click on the server. Suppress the client's air-use fallback.
+        return world.isRemote && wirelessClick(player, world, x, y, z);
     }
 
     @Override

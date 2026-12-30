@@ -26,14 +26,13 @@ import com.science.gtnl.config.MachineConfig;
 import com.science.gtnl.compat.serverutilities.StationChunks;
 import com.science.gtnl.loader.BlockLoader;
 
+import appeng.api.AEApi;
 import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.ICraftingCPU;
 import appeng.api.networking.crafting.ICraftingGrid;
 import appeng.api.networking.security.IActionHost;
-import appeng.api.networking.security.ISecurityGrid;
-import appeng.me.cache.SecurityCache;
 
 public class StationSnapshot {
 
@@ -80,7 +79,7 @@ public class StationSnapshot {
         root.setTag("Cpus", cpus);
     }
 
-    private record Access(IGrid grid, long key, boolean admin) {}
+    private record Access(IGrid grid, long key, long endpoint, boolean admin) {}
 
     private static Access access(TileEntityProjectorStation station, EntityPlayerMP viewer) {
         State state = station.state();
@@ -92,21 +91,24 @@ public class StationSnapshot {
             return null;
         IGridNode node = station.getGridNode(ForgeDirection.UNKNOWN);
         if (node == null || !node.isActive()) return null;
-        return access(node.getGrid(), viewer);
+        return access(node.getGrid(), viewer, 0);
     }
 
-    private static Access access(IGrid grid, EntityPlayerMP viewer) {
+    private static Access access(IGrid grid, EntityPlayerMP viewer, long endpoint) {
         if (grid == null) return null;
-        // AE grants fallback permissions during startup and power loss. Require the actual security provider.
-        ISecurityGrid security = grid.getCache(ISecurityGrid.class);
-        if (!(security instanceof SecurityCache cache) || !security.isAvailable()
-            || !security.hasPermission(viewer, SecurityPermissions.CRAFT)) return null;
-        long key = cache.getSecurityKey();
+        ProjectorNetwork.Permissions access = ProjectorNetwork.permissions(grid);
+        if (access == null || !access.allows(viewer, -1, SecurityPermissions.CRAFT)) return null;
+        if (access.security() == null) {
+            IGridNode node = ProjectorNetwork.uniqueNode(grid);
+            if (node == null || !node.isActive()) return null;
+            boolean owner = node.getPlayerID() == AEApi.instance().registries().players().getID(viewer);
+            return new Access(grid, ((TileEntityProjectorStation) node.getMachine()).stationId(), endpoint, owner);
+        }
+        long key = access.security().getSecurityKey();
         IActionHost host = ProjectorNetwork.host(key);
         IGridNode authority = host == null ? null : host.getGridNode(ForgeDirection.UNKNOWN);
         if (authority == null || !authority.isActive() || authority.getGrid() != grid) return null;
-        boolean admin = security.hasPermission(viewer, SecurityPermissions.SECURITY);
-        return new Access(grid, key, admin);
+        return new Access(grid, key, endpoint, access.allows(viewer, -1, SecurityPermissions.SECURITY));
     }
 
     public static class Connection {
@@ -174,9 +176,9 @@ public class StationSnapshot {
         if (tool == null || !viewer.isEntityAlive()) return null;
         ProjectorNetwork.Link link = ProjectorNetwork.of(viewer, tool, SecurityPermissions.CRAFT);
         if (link == null) return null;
-        Access access = access(link.grid(), viewer);
-        if (access == null || access.key() != link.key()) return null;
-        IGridNode node = uniqueNode(link.grid());
+        Access access = access(link.grid(), viewer, link.key());
+        if (access == null || access.key() != link.network()) return null;
+        IGridNode node = ProjectorNetwork.uniqueNode(link.grid());
         if (node == null || !node.isActive() || !(node.getMachine() instanceof TileEntityProjectorStation tile)
             || expected != 0 && tile.stationId() != expected || tile.isInvalid() || tile.state() != State.ONLINE
             || !BlockLoader.projectorStation.isComplete(tile)) return null;
@@ -197,12 +199,8 @@ public class StationSnapshot {
         ItemStack tool = ProjectorServer.projectorAt(viewer, location);
         Connection current = connect(viewer, tool, expected);
         if (current == null || expected == 0) return Deployment.refused("station_refused");
-        return ProjectorOrders.deploy(viewer, tool, location, current.station, current.network(), loadStation);
-    }
-
-    static IGridNode uniqueNode(IGrid grid) {
-        var nodes = grid.getMachines(TileEntityProjectorStation.class);
-        return nodes.size() == 1 ? nodes.iterator().next() : null;
+        return ProjectorOrders.deploy(viewer, tool, location, current.station, current.network(),
+            current.access.endpoint(), loadStation);
     }
 
     public static boolean delegate(TileEntityProjectorStation station, EntityPlayerMP viewer, long task) {
