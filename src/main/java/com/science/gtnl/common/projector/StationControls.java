@@ -15,7 +15,17 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 public class StationControls {
 
     public enum Action {
-        PREVIOUS, NEXT, PAUSE, RESUME, CANCEL, NOTIFY, AUTO, USE, EXCLUDE, FAILOVER, MOVE
+        PREVIOUS,
+        NEXT,
+        PAUSE,
+        RESUME,
+        CANCEL,
+        NOTIFY,
+        AUTO,
+        USE,
+        EXCLUDE,
+        FAILOVER,
+        MOVE
     }
 
     private static final int MAX_EVENTS = 64;
@@ -114,8 +124,7 @@ public class StationControls {
         if (!stage.isEmpty()) times.setLong(stage, times.getLong(stage) + Math.max(0, now - since));
         // Submission and handover carry their own details, and the receipt records the final result.
         if (!stage.isEmpty() && switch (next) {
-            case "CALCULATING", "WAITING", "BUILDING", "RECLAIMING", "station_wait", "station_su_wait",
-                "station_short", "site_busy" -> true;
+            case "CALCULATING", "WAITING", "BUILDING", "RECLAIMING", "station_wait", "station_su_wait", "station_short", "site_busy" -> true;
             default -> false;
         }) append(now + " STAGE " + next);
         stage = next;

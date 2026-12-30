@@ -59,11 +59,16 @@ public class ProjectorStationProvider implements IWailaDataProvider {
         boolean powered = state != State.OFFLINE && state != State.UNPOWERED;
         lines.add(WailaText.getPowerState(state == State.ONLINE, powered, state == State.STARTING));
         if (state == State.ONLINE) {
-            lines.add(StatCollector.translateToLocalFormatted("gtnl.projector.station.energy", TileEntityProjectorStation.POWER));
+            lines.add(
+                StatCollector
+                    .translateToLocalFormatted("gtnl.projector.station.energy", TileEntityProjectorStation.POWER));
             NBTTagCompound tag = StationLoadPacket.query(station);
-            if (tag != null) lines.add(StatCollector.translateToLocalFormatted(
-                "gtnl.projector.station.load_detail", tag.getInteger("Running"), tag.getInteger("Waiting"),
-                tag.getInteger("Blocked")));
+            if (tag != null) lines.add(
+                StatCollector.translateToLocalFormatted(
+                    "gtnl.projector.station.load_detail",
+                    tag.getInteger("Running"),
+                    tag.getInteger("Waiting"),
+                    tag.getInteger("Blocked")));
         }
         return lines;
     }

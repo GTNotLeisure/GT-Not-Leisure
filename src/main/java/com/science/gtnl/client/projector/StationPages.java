@@ -20,8 +20,24 @@ public class StationPages {
     static final int REPORT_WIDTH = 332, REPORT_HEIGHT = 214, REPORT_FOOT = REPORT_HEIGHT - 20;
 
     public enum Tab {
-        DETAILS, POSITION, RECORD, PREVIEW, MANAGE, SETTINGS, CANCEL, DELEGATE, ACTIVITY,
-        PROCESSORS, BATCH, CONFIRM, TIMELINE, MATERIALS, USAGE, STATISTICS, TIMINGS;
+
+        DETAILS,
+        POSITION,
+        RECORD,
+        PREVIEW,
+        MANAGE,
+        SETTINGS,
+        CANCEL,
+        DELEGATE,
+        ACTIVITY,
+        PROCESSORS,
+        BATCH,
+        CONFIRM,
+        TIMELINE,
+        MATERIALS,
+        USAGE,
+        STATISTICS,
+        TIMINGS;
 
         boolean wide() {
             return switch (this) {
@@ -70,18 +86,22 @@ public class StationPages {
         if (this.height == height) return;
         this.height = height;
         body.height(height);
-        body.getPanel().height(height + 14);
+        body.getPanel()
+            .height(height + 14);
         dirty = true;
     }
 
     void attach(ModularPanel panel, int left, int top) {
-        body = new ParentWidget<>().size(width, height).pos(left, top);
+        body = new ParentWidget<>().size(width, height)
+            .pos(left, top);
         panel.child(body);
         dirty = true;
     }
 
     Tab current() {
-        return history.isEmpty() ? null : history.get(history.size() - 1).tab();
+        return history.isEmpty() ? null
+            : history.get(history.size() - 1)
+                .tab();
     }
 
     boolean wide() {
@@ -91,8 +111,10 @@ public class StationPages {
     void open(Tab tab, Consumer<ParentWidget<?>> layout) {
         // Cross-links between details and receipts must not grow the back stack.
         for (int i = 0; i < history.size(); i++) {
-            if (history.get(i).tab() != tab) continue;
-            history.subList(i, history.size()).clear();
+            if (history.get(i)
+                .tab() != tab) continue;
+            history.subList(i, history.size())
+                .clear();
             break;
         }
         history.add(new Entry(tab, layout));
@@ -112,7 +134,8 @@ public class StationPages {
 
     void selectionChanged() {
         if (history.isEmpty()) return;
-        switch (history.get(0).tab()) {
+        switch (history.get(0)
+            .tab()) {
             case SETTINGS, BATCH, STATISTICS, MATERIALS -> {}
             default -> reset();
         }
@@ -136,10 +159,14 @@ public class StationPages {
         body.removeAll();
         body.setEnabled(!history.isEmpty());
         if (!history.isEmpty()) {
-            if (wide()) body.getContext().removeFocus();
+            if (wide()) body.getContext()
+                .removeFocus();
             int span = wide() ? width : SIDE;
-            ParentWidget<?> page = new ParentWidget<>().size(span, height).pos(width - span, 0);
-            history.get(history.size() - 1).layout().accept(page);
+            ParentWidget<?> page = new ParentWidget<>().size(span, height)
+                .pos(width - span, 0);
+            history.get(history.size() - 1)
+                .layout()
+                .accept(page);
             if (!report) page.child(button("back", 0, FOOT, wide() ? 116 : SIDE, this::back));
             body.child(page);
         }

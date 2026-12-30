@@ -31,16 +31,19 @@ public class StationWindow {
     }
 
     void open(int height, Consumer<StationPages> layout) {
-        if (openings.size() >= MAX_REPORTS) openings.getFirst().closeIfOpen();
+        if (openings.size() >= MAX_REPORTS) openings.getFirst()
+            .closeIfOpen();
         int index = 0;
-        while (index < handlers.size() && handlers.get(index).isPanelOpen()) index++;
+        while (index < handlers.size() && handlers.get(index)
+            .isPanelOpen()) index++;
         if (index == handlers.size()) {
             int slot = index;
             handlers.add(IPanelHandler.simple(parent, (main, player) -> create(slot), true));
         }
         pending = new StationPages(height);
         layout.accept(pending);
-        handlers.get(index).openPanel();
+        handlers.get(index)
+            .openPanel();
         pending = null;
     }
 
@@ -55,7 +58,10 @@ public class StationWindow {
     }
 
     private void stopDrag() {
-        if (parent.getContext().hasDraggable()) parent.getContext().dropDraggable(true);
+        if (parent.getContext()
+            .hasDraggable())
+            parent.getContext()
+                .dropDraggable(true);
     }
 
     private ModularPanel create(int slot) {
@@ -89,20 +95,23 @@ public class StationWindow {
                 else content.update();
             }
         };
-        parent.getContext().removeFocus();
+        parent.getContext()
+            .removeFocus();
         int offset = openings.size() % 6 * 12;
         content.attachReport(panel);
         panel.leftRel(0.5f, offset - 36, 0.5f)
             .topRel(0.5f, offset - 24, 0.5f)
             .themeOverride(ScreenThemes.projector());
-        panel.transform((widget, stack) -> PanelScale.scaleAround(stack,
-            PanelScale.fit(parent, ClientConfig.projector.guiScale), 0, 0));
+        panel.transform(
+            (widget, stack) -> PanelScale
+                .scaleAround(stack, PanelScale.fit(parent, ClientConfig.projector.guiScale), 0, 0));
         panel.child(ButtonWidget.panelCloseButton());
         openings.addLast(panel);
         panel.onCloseAction(() -> {
             openings.remove(panel);
             panel.removeAll();
-            handlers.get(slot).deleteCachedPanel();
+            handlers.get(slot)
+                .deleteCachedPanel();
         });
         return panel;
     }

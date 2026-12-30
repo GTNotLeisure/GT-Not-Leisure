@@ -40,7 +40,8 @@ public class StationTimingTable extends ParentWidget<StationTimingTable> {
     private NBTTagCompound received;
     private int page, count, retry, omitted;
 
-    static void open(StationWindow window, ProjectorStationSync sync, NBTTagCompound row, Supplier<StationView> source) {
+    static void open(StationWindow window, ProjectorStationSync sync, NBTTagCompound row,
+        Supplier<StationView> source) {
         window.open(heightFor(row.getInteger("TimedItems")), report -> {
             StationTimingTable table = new StationTimingTable(report, sync, row, source);
             report.open(StationPages.Tab.TIMINGS, panel -> {
@@ -69,7 +70,9 @@ public class StationTimingTable extends ParentWidget<StationTimingTable> {
         removeAll();
         int height = heightFor(count);
         size(REPORT_WIDTH, height);
-        child(StationView.machine(row, 154).pos(0, 0));
+        child(
+            StationView.machine(row, 154)
+                .pos(0, 0));
         child(label(StationView.number(row), 160, 2, 150));
         child(label(tr("materials.item"), 4, 22, 122));
         child(label(tr("log.round"), 130, 22, 34));
@@ -77,23 +80,36 @@ public class StationTimingTable extends ParentWidget<StationTimingTable> {
         child(label(tr("log.latency"), 226, 22, 90).addTooltipLine(tr("log.latency_hint")));
         int viewport = Math.min(count, 8) * 18;
         list = new GTNLListWidget<>().scrollDirection(new HandleScrollData(true).rows(18))
-            .crossAxisAlignment(Alignment.CrossAxis.START).size(REPORT_WIDTH, viewport).pos(0, 2);
-        child(new ParentWidget<>().size(REPORT_WIDTH, viewport + 4).pos(0, 38)
-            .background(AE2PanelPainter.well(this, REPORT_WIDTH - 14))
-            .disableHoverThemeBackground(true)
-            .child(list));
+            .crossAxisAlignment(Alignment.CrossAxis.START)
+            .size(REPORT_WIDTH, viewport)
+            .pos(0, 2);
+        child(
+            new ParentWidget<>().size(REPORT_WIDTH, viewport + 4)
+                .pos(0, 38)
+                .background(AE2PanelPainter.well(this, REPORT_WIDTH - 14))
+                .disableHoverThemeBackground(true)
+                .child(list));
         if (received == null) message("status.WAITING");
         else populate(received);
         if (pages() == 1) return;
         int footer = height - 20;
-        child(IKey.dynamic(() -> omitted == 0 ? "" : tr("log.omitted", omitted)).asWidget()
-            .size(202, 20).pos(4, footer));
-        child(new AE2Button(() -> "<", () -> move(-1)).size(24, 20).pos(212, footer)
-            .available(() -> page > 0));
-        child(ProjectorWidgets.mode(() -> (page + 1) + " / " + pages(), this::move)
-            .size(64, 20).pos(240, footer));
-        child(new AE2Button(() -> ">", () -> move(1)).size(24, 20).pos(308, footer)
-            .available(() -> page + 1 < pages()));
+        child(
+            IKey.dynamic(() -> omitted == 0 ? "" : tr("log.omitted", omitted))
+                .asWidget()
+                .size(202, 20)
+                .pos(4, footer));
+        child(
+            new AE2Button(() -> "<", () -> move(-1)).size(24, 20)
+                .pos(212, footer)
+                .available(() -> page > 0));
+        child(
+            ProjectorWidgets.mode(() -> (page + 1) + " / " + pages(), this::move)
+                .size(64, 20)
+                .pos(240, footer));
+        child(
+            new AE2Button(() -> ">", () -> move(1)).size(24, 20)
+                .pos(308, footer)
+                .available(() -> page + 1 < pages()));
     }
 
     private int pages() {
@@ -105,7 +121,8 @@ public class StationTimingTable extends ParentWidget<StationTimingTable> {
         received = null;
         request = null;
         retry = 0;
-        list.getScrollData().scrollTo(list.getScrollArea(), 0);
+        list.getScrollData()
+            .scrollTo(list.getScrollArea(), 0);
         message("status.WAITING");
     }
 
@@ -168,11 +185,14 @@ public class StationTimingTable extends ParentWidget<StationTimingTable> {
                 default -> time < 0 ? tr("log.by_delivery", StationView.duration(-3L - time))
                     : StationView.duration(time);
             };
-            list.child(new ParentWidget<>().size(REPORT_WIDTH - 14, 18)
-                .child(StationWidgets.item(stack, 122).pos(4, 1))
-                .child(label(Integer.toString(data[i + 2]), 130, 3, 34))
-                .child(label(Integer.toString(data[i + 1]), 168, 3, 54))
-                .child(label(value, 226, 3, 90).addTooltipLine(tr("log.latency_hint"))));
+            list.child(
+                new ParentWidget<>().size(REPORT_WIDTH - 14, 18)
+                    .child(
+                        StationWidgets.item(stack, 122)
+                            .pos(4, 1))
+                    .child(label(Integer.toString(data[i + 2]), 130, 3, 34))
+                    .child(label(Integer.toString(data[i + 1]), 168, 3, 54))
+                    .child(label(value, 226, 3, 90).addTooltipLine(tr("log.latency_hint"))));
         }
         list.scheduleResize();
     }

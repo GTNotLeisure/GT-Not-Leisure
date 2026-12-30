@@ -51,8 +51,14 @@ public class StationNoticePacket extends ClientboundPacket {
             ItemStack icon = ProjectorMachines.stackOf(machine);
             if (icon == null) return;
             String status = StatCollector.translateToLocal("gtnl.projector.station.status." + result);
-            NotificationManager.getGuiNotification().queueNotification(
-                new Notification(AEApi.instance().storage().createItemStack(icon), icon.getDisplayName(), status + " #" + task));
+            NotificationManager.getGuiNotification()
+                .queueNotification(
+                    new Notification(
+                        AEApi.instance()
+                            .storage()
+                            .createItemStack(icon),
+                        icon.getDisplayName(),
+                        status + " #" + task));
         });
     }
 }

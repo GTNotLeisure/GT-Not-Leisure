@@ -363,8 +363,9 @@ public class ProjectorGui extends ModularPanel {
                             .tooltipBuilder(lines -> {
                                 if (remote.available()) lines.addLine(ProjectorStationGui.tr("direct_hint"));
                                 String reason = guiBuildBlocked(GuiScreen.isShiftKeyDown());
-                                if (reason != null) lines.addLine(EnumChatFormatting.RED
-                                    + StatCollector.translateToLocal(ProjectorHud.LANG + "blocked." + reason));
+                                if (reason != null) lines.addLine(
+                                    EnumChatFormatting.RED
+                                        + StatCollector.translateToLocal(ProjectorHud.LANG + "blocked." + reason));
                             })
                             .expanded()
                             .height(BUTTON)));
@@ -417,7 +418,10 @@ public class ProjectorGui extends ModularPanel {
                 step -> toggleSettings(),
                 () -> activePage() == SETTINGS));
         tools.tab(() -> AE2Icon.REMOTE_TERMINAL, () -> ProjectorStationGui.tr("remote"));
-        Widget<?> station = (Widget<?>) tools.getChildren().get(tools.getChildren().size() - 1);
+        Widget<?> station = (Widget<?>) tools.getChildren()
+            .get(
+                tools.getChildren()
+                    .size() - 1);
         station.setEnabledIf(widget -> remote.available());
         child(tools.pos(x, top));
     }

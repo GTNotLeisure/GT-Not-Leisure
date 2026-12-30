@@ -34,6 +34,7 @@ public class StationLog extends ParentWidget<StationLog> {
     private static final int EVENTS = 174, TIMES = StationPages.REPORT_WIDTH - EVENTS - 4;
 
     private record Line(String name, String value) {}
+
     private final Supplier<StationView> source;
     private final ProjectorStationSync sync;
     private final long task;
@@ -73,8 +74,12 @@ public class StationLog extends ParentWidget<StationLog> {
         int bottom = wide ? StationPages.REPORT_FOOT - 4 : BOTTOM;
         removeAll();
         size(width, bottom);
-        child(StationView.machine(row, wide ? 156 : width).pos(0, 0));
-        child(StationView.player(row, wide ? 150 : width).pos(wide ? 162 : 0, wide ? 0 : 19));
+        child(
+            StationView.machine(row, wide ? 156 : width)
+                .pos(0, 0));
+        child(
+            StationView.player(row, wide ? 150 : width)
+                .pos(wide ? 162 : 0, wide ? 0 : 19));
         child(label(StationView.number(row), 0, wide ? 22 : 41, width));
         if (wide) {
             child(label(tr("log.events"), 4, 39, EVENTS - 18));
@@ -84,15 +89,22 @@ public class StationLog extends ParentWidget<StationLog> {
         } else history = table(0, width, SHORT_TOP, bottom);
         populate();
         page.child(this);
-        page.child(ProjectorStationGui.button("log.materials", wide ? width - 132 : 0,
-            wide ? StationPages.REPORT_FOOT : StationPages.FOOT - 24, wide ? 132 : width,
-            () -> StationTimingTable.open(window, sync, row, source))
-            .available(() -> row.getInteger("TimedItems") > 0));
+        page.child(
+            ProjectorStationGui
+                .button(
+                    "log.materials",
+                    wide ? width - 132 : 0,
+                    wide ? StationPages.REPORT_FOOT : StationPages.FOOT - 24,
+                    wide ? 132 : width,
+                    () -> StationTimingTable.open(window, sync, row, source))
+                .available(() -> row.getInteger("TimedItems") > 0));
     }
 
     private ListWidget<IWidget, ?> table(int x, int width, int top, int bottom) {
         ListWidget<IWidget, ?> table = new GTNLListWidget<>().scrollDirection(new HandleScrollData(true).rows(PITCH))
-            .crossAxisAlignment(Alignment.CrossAxis.START).size(width, bottom - top).pos(x, top);
+            .crossAxisAlignment(Alignment.CrossAxis.START)
+            .size(width, bottom - top)
+            .pos(x, top);
         table.background(AE2PanelPainter.well(this, width - 14));
         child(table);
         return table;
@@ -113,12 +125,18 @@ public class StationLog extends ParentWidget<StationLog> {
     private void append(ListWidget<IWidget, ?> table, List<Line> rows, int width, int split) {
         for (Line line : rows) {
             int space = width - split - 4;
-            ParentWidget<?> entry = new ParentWidget<>().size(width, PITCH).child(label(line.name(), 4, 1, split - 6));
+            ParentWidget<?> entry = new ParentWidget<>().size(width, PITCH)
+                .child(label(line.name(), 4, 1, split - 6));
             if (line == activeLine || line == recoveryLine) {
                 Supplier<String> value = line == activeLine ? () -> elapsed : () -> recovery;
-                entry.child(IKey.dynamic(() -> ProjectorWidgets.trim(value.get(), space)).asWidget()
-                    .textAlign(Alignment.CenterLeft).size(space, 12).pos(split, 1)
-                    .tooltipAutoUpdate(true).tooltipBuilder(lines -> lines.addLine(value.get())));
+                entry.child(
+                    IKey.dynamic(() -> ProjectorWidgets.trim(value.get(), space))
+                        .asWidget()
+                        .textAlign(Alignment.CenterLeft)
+                        .size(space, 12)
+                        .pos(split, 1)
+                        .tooltipAutoUpdate(true)
+                        .tooltipBuilder(lines -> lines.addLine(value.get())));
             } else entry.child(label(line.value(), split, 1, space));
             table.child(entry);
         }
@@ -129,7 +147,8 @@ public class StationLog extends ParentWidget<StationLog> {
         super.onUpdate();
         if (row.hasKey("Result")) return;
         StationView view = source.get();
-        if (seen == view && clock == sync.snapshot().getLong("Time")) return;
+        if (seen == view && clock == sync.snapshot()
+            .getLong("Time")) return;
         seen = view;
         NBTTagCompound next = view.order(task);
         if (next == null) {
@@ -141,12 +160,15 @@ public class StationLog extends ParentWidget<StationLog> {
             }
         }
         if (next == null) {
-            clock = sync.snapshot().getLong("Time");
+            clock = sync.snapshot()
+                .getLong("Time");
             return;
         }
         if (!next.hasKey("Result") && sameEvents(next)) {
-            long now = sync.snapshot().getLong("Time");
-            if (activeLine != null && now != clock) elapsed = duration(elapsedBase + Math.max(0, now - next.getLong("Since")));
+            long now = sync.snapshot()
+                .getLong("Time");
+            if (activeLine != null && now != clock)
+                elapsed = duration(elapsedBase + Math.max(0, now - next.getLong("Since")));
             if (recoveryLine != null && next.getInteger("Reclaimed") != row.getInteger("Reclaimed"))
                 recovery = tr("log.recovered", next.getInteger("Reclaimed"));
             clock = now;
@@ -159,15 +181,18 @@ public class StationLog extends ParentWidget<StationLog> {
     }
 
     private boolean sameEvents(NBTTagCompound next) {
-        return row == next || row.getLong("Started") == next.getLong("Started")
-            && row.getString("Stage").equals(next.getString("Stage"))
+        return row == next || row.getLong("Started") == next.getLong("Started") && row.getString("Stage")
+            .equals(next.getString("Stage"))
             && row.getLong("Since") == next.getLong("Since")
             && row.hasKey("Reclaimed") == next.hasKey("Reclaimed")
             && row.getInteger("Submissions") == next.getInteger("Submissions")
             && Objects.equals(row.getTag("Times"), next.getTag("Times"))
-            && row.getString("Phase").equals(next.getString("Phase"))
-            && row.getString("Reason").equals(next.getString("Reason"))
-            && row.getString("Message").equals(next.getString("Message"))
+            && row.getString("Phase")
+                .equals(next.getString("Phase"))
+            && row.getString("Reason")
+                .equals(next.getString("Reason"))
+            && row.getString("Message")
+                .equals(next.getString("Message"))
             && row.getBoolean("EventsClipped") == next.getBoolean("EventsClipped")
             && Objects.equals(row.getTag("Events"), next.getTag("Events"));
     }
@@ -180,7 +205,8 @@ public class StationLog extends ParentWidget<StationLog> {
         if (row.getBoolean("EventsClipped")) events.add(new Line("...", tr("log.clipped")));
         NBTTagList entries = row.getTagList("Events", Constants.NBT.TAG_STRING);
         for (int i = 0; i < entries.tagCount(); i++) {
-            String[] item = entries.getStringTagAt(i).split(" ", 3);
+            String[] item = entries.getStringTagAt(i)
+                .split(" ", 3);
             if (item.length < 2) continue;
             long tick;
             try {
@@ -200,13 +226,26 @@ public class StationLog extends ParentWidget<StationLog> {
     }
 
     private void readTotals() {
-        clock = sync.snapshot().getLong("Time");
+        clock = sync.snapshot()
+            .getLong("Time");
         totals.clear();
         activeLine = recoveryLine = null;
         NBTTagCompound times = row.getCompoundTag("Times");
         String active = row.getString("Stage");
-        for (String phase : List.of("PLANNED", "CALCULATING", "WAITING", "CRAFTING", "DONE", "BUILDING",
-            "PAUSED", "station_wait", "station_su_wait", "station_short", "site_busy", "RECLAIMING", "RETURNING")) {
+        for (String phase : List.of(
+            "PLANNED",
+            "CALCULATING",
+            "WAITING",
+            "CRAFTING",
+            "DONE",
+            "BUILDING",
+            "PAUSED",
+            "station_wait",
+            "station_su_wait",
+            "station_short",
+            "site_busy",
+            "RECLAIMING",
+            "RETURNING")) {
             long ticks = times.getLong(phase);
             if (phase.equals(active) && !row.hasKey("Result")) {
                 elapsedBase = ticks;

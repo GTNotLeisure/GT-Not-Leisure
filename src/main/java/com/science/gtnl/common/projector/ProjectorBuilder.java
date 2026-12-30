@@ -138,7 +138,8 @@ public class ProjectorBuilder extends ProjectorSession {
         turns = preparation.turns.toIntArray();
         ledgerSite = ProjectorLedger.Site.of(owner, preparation.plan);
         long task = player instanceof StationOperator ? ProjectorServer.taskId(projector) : 0;
-        record = cells.length == 0 ? new ProjectorLedger.Build() : ProjectorLedger.begin(ledgerSite, task, cells.length);
+        record = cells.length == 0 ? new ProjectorLedger.Build()
+            : ProjectorLedger.begin(ledgerSite, task, cells.length);
         record.ensureCapacity(record.size() + cells.length);
         changed.ensureCapacity(cells.length + clears.length);
         placer = new ProjectorPlacer(this, arrangement);

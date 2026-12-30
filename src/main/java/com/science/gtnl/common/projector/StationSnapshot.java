@@ -22,8 +22,8 @@ import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation;
 import com.science.gtnl.common.block.blocks.tile.TileEntityProjectorStation.State;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.StationControls.Action;
-import com.science.gtnl.config.MachineConfig;
 import com.science.gtnl.compat.serverutilities.StationChunks;
+import com.science.gtnl.config.MachineConfig;
 import com.science.gtnl.loader.BlockLoader;
 
 import appeng.api.AEApi;
@@ -56,7 +56,8 @@ public class StationSnapshot {
     private StationSnapshot(NBTTagCompound root, Access access, EntityPlayerMP viewer,
         TileEntityProjectorStation station) {
         this.root = root;
-        dock = StationOperator.Dock.of(station).write();
+        dock = StationOperator.Dock.of(station)
+            .write();
         dock.setInteger("Dimension", station.getWorldObj().provider.dimensionId);
         root.setTag("Dock", dock);
         network = access.key();
@@ -101,10 +102,14 @@ public class StationSnapshot {
         if (access.security() == null) {
             IGridNode node = ProjectorNetwork.uniqueNode(grid);
             if (node == null || !node.isActive()) return null;
-            boolean owner = node.getPlayerID() == AEApi.instance().registries().players().getID(viewer);
+            boolean owner = node.getPlayerID() == AEApi.instance()
+                .registries()
+                .players()
+                .getID(viewer);
             return new Access(grid, ((TileEntityProjectorStation) node.getMachine()).stationId(), endpoint, owner);
         }
-        long key = access.security().getSecurityKey();
+        long key = access.security()
+            .getSecurityKey();
         IActionHost host = ProjectorNetwork.host(key);
         IGridNode authority = host == null ? null : host.getGridNode(ForgeDirection.UNKNOWN);
         if (authority == null || !authority.isActive() || authority.getGrid() != grid) return null;
@@ -152,8 +157,10 @@ public class StationSnapshot {
 
         public boolean manage(long[] tasks, Action action, String target, boolean reclaim) {
             if (action == Action.USE || action == Action.EXCLUDE) {
-                ICraftingGrid crafting = access.grid().getCache(ICraftingGrid.class);
-                if (target.isEmpty() || crafting.getCpus().stream()
+                ICraftingGrid crafting = access.grid()
+                    .getCache(ICraftingGrid.class);
+                if (target.isEmpty() || crafting.getCpus()
+                    .stream()
                     .noneMatch(cpu -> target.equals(StationControls.identity(cpu)))) return false;
             }
             int applied = 0;
@@ -179,8 +186,11 @@ public class StationSnapshot {
         Access access = access(link.grid(), viewer, link.key());
         if (access == null || access.key() != link.network()) return null;
         IGridNode node = ProjectorNetwork.uniqueNode(link.grid());
-        if (node == null || !node.isActive() || !(node.getMachine() instanceof TileEntityProjectorStation tile)
-            || expected != 0 && tile.stationId() != expected || tile.isInvalid() || tile.state() != State.ONLINE
+        if (node == null || !node.isActive()
+            || !(node.getMachine() instanceof TileEntityProjectorStation tile)
+            || expected != 0 && tile.stationId() != expected
+            || tile.isInvalid()
+            || tile.state() != State.ONLINE
             || !BlockLoader.projectorStation.isComplete(tile)) return null;
         return new Connection(tile, viewer, access);
     }
@@ -199,8 +209,8 @@ public class StationSnapshot {
         ItemStack tool = ProjectorServer.projectorAt(viewer, location);
         Connection current = connect(viewer, tool, expected);
         if (current == null || expected == 0) return Deployment.refused("station_refused");
-        return ProjectorOrders.deploy(viewer, tool, location, current.station, current.network(),
-            current.access.endpoint(), loadStation);
+        return ProjectorOrders
+            .deploy(viewer, tool, location, current.station, current.network(), current.access.endpoint(), loadStation);
     }
 
     public static boolean delegate(TileEntityProjectorStation station, EntityPlayerMP viewer, long task) {
@@ -217,8 +227,8 @@ public class StationSnapshot {
         return manage(station, viewer, new long[] { task }, Action.CANCEL, "");
     }
 
-    public static boolean manage(TileEntityProjectorStation station, EntityPlayerMP viewer, long[] tasks,
-        Action action, String target) {
+    public static boolean manage(TileEntityProjectorStation station, EntityPlayerMP viewer, long[] tasks, Action action,
+        String target) {
         Connection current = local(station, viewer);
         return current != null && current.manage(tasks, action, target, true);
     }
@@ -233,7 +243,8 @@ public class StationSnapshot {
 
     public static void describeLoad(TileEntityProjectorStation station, EntityPlayerMP viewer, NBTTagCompound tag) {
         Access access = access(station, viewer);
-        if (access != null) ProjectorOrders.load(station.stationId(), access.key(), viewer.getUniqueID(), access.admin(), tag);
+        if (access != null)
+            ProjectorOrders.load(station.stationId(), access.key(), viewer.getUniqueID(), access.admin(), tag);
     }
 
     public static NBTTagCompound capture(TileEntityProjectorStation station, EntityPlayerMP viewer) {
@@ -242,15 +253,18 @@ public class StationSnapshot {
 
     public static NBTTagCompound capture(TileEntityProjectorStation station, EntityPlayerMP viewer, int hostPage) {
         NBTTagCompound root = new NBTTagCompound();
-        root.setString("State", station.state().name());
+        root.setString(
+            "State",
+            station.state()
+                .name());
         Access access = access(station, viewer);
         if (access == null) return root;
         root.setLong("DockId", station.stationId());
         return capture(station, viewer, root, access, hostPage);
     }
 
-    private static NBTTagCompound capture(TileEntityProjectorStation station, EntityPlayerMP viewer, NBTTagCompound root,
-        Access access, int hostPage) {
+    private static NBTTagCompound capture(TileEntityProjectorStation station, EntityPlayerMP viewer,
+        NBTTagCompound root, Access access, int hostPage) {
         StationSnapshot snapshot = new StationSnapshot(root, access, viewer, station);
         root.setInteger("PersonalLimit", MachineConfig.projector.ordersPerPlayer);
         root.setInteger("SharedLimit", MachineConfig.projector.ordersPerNetwork);

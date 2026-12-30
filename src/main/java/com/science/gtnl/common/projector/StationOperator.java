@@ -47,8 +47,12 @@ public class StationOperator extends FakePlayer {
             WorldServer world = DimensionManager.getWorld(dimension);
             if (world == null || !world.blockExists(x, y, z)
                 || !(world.getTileEntity(x, y, z) instanceof TileEntityProjectorStation station)
-                || station.stationId() != id || station.isInvalid() || station.state() != State.ONLINE
-                || !station.getProxy().isReady() || !BlockLoader.projectorStation.isComplete(station)) return null;
+                || station.stationId() != id
+                || station.isInvalid()
+                || station.state() != State.ONLINE
+                || !station.getProxy()
+                    .isReady()
+                || !BlockLoader.projectorStation.isComplete(station)) return null;
             IGridNode node = station.getGridNode(ForgeDirection.UNKNOWN);
             return node != null && node.isActive() && node.getGrid() == grid ? world : null;
         }

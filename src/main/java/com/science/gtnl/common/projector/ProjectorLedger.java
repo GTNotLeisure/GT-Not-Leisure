@@ -54,8 +54,11 @@ public class ProjectorLedger extends WorldSavedData {
             Block block = world.getBlock(x, y, z);
             int id = Block.getIdFromBlock(block), meta = world.getBlockMetadata(x, y, z);
             int machine = machineAt(world, block, meta, x, y, z);
-            if (previous != null && previous.item == item && previous.damage == damage
-                && previous.block == id && previous.meta == meta && previous.machine == machine) return previous;
+            if (previous != null && previous.item == item
+                && previous.damage == damage
+                && previous.block == id
+                && previous.meta == meta
+                && previous.machine == machine) return previous;
             return new Kind(item, damage, id, meta, machine);
         }
 
@@ -261,7 +264,8 @@ public class ProjectorLedger extends WorldSavedData {
                 before = index;
             }
             byte[] bytes = new byte[length];
-            ByteBuf buffer = Unpooled.wrappedBuffer(bytes).clear();
+            ByteBuf buffer = Unpooled.wrappedBuffer(bytes)
+                .clear();
             buffer.writeInt(keys.length);
             buffer.writeInt(minX);
             buffer.writeInt(minY);
@@ -354,7 +358,8 @@ public class ProjectorLedger extends WorldSavedData {
         if (list == null) list = new ArrayList<>();
         list.add(build);
         for (int i = 0; list.size() > MAX_BUILDS && i < list.size() - 1;) {
-            if (list.get(i).pinned()) i++;
+            if (list.get(i)
+                .pinned()) i++;
             else list.remove(i);
         }
         ledger.builds.put(site, list);
@@ -472,11 +477,13 @@ public class ProjectorLedger extends WorldSavedData {
                 .equals(current);
             for (int i = 0; i < list.size() - (last ? 1 : 0)
                 && (all > MAX_TOTAL_CELLS || mine && (sites > MAX_SITES || own > MAX_CELLS));) {
-                if (list.get(i).pinned()) {
+                if (list.get(i)
+                    .pinned()) {
                     i++;
                     continue;
                 }
-                int cells = list.remove(i).size();
+                int cells = list.remove(i)
+                    .size();
                 all -= cells;
                 if (mine) own -= cells;
             }

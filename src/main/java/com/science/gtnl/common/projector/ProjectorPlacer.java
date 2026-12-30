@@ -311,9 +311,9 @@ public class ProjectorPlacer {
             // A custom ItemBlock can also write to neighboring cells outside the authorized plan.
             if (player instanceof StationOperator) {
                 if (snapshots.isEmpty()) return REFUSED;
-                for (BlockSnapshot snapshot : snapshots)
-                    if (snapshot.x != x || snapshot.y != y || snapshot.z != z || snapshot.getReplacedBlock() != Blocks.air)
-                        return REFUSED;
+                for (BlockSnapshot snapshot : snapshots) if (snapshot.x != x || snapshot.y != y
+                    || snapshot.z != z
+                    || snapshot.getReplacedBlock() != Blocks.air) return REFUSED;
             }
             if (snapshots.size() > 1) snapshots = new ArrayList<>(snapshots);
             TileEntity placedTile = world.getTileEntity(x, y, z);

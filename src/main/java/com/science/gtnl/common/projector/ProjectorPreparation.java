@@ -29,8 +29,8 @@ import com.science.gtnl.common.projector.ProjectorBroadcast.Box;
 import com.science.gtnl.common.projector.ProjectorBroadcast.Viewpoint;
 import com.science.gtnl.common.projector.ProjectorServer.Budget;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
-import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.common.structureanimation.StructureAnimationStyle;
+import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.config.MachineConfig;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -163,7 +163,8 @@ public class ProjectorPreparation {
     static void reclaim(StationOperator operator, ProjectorPlan plan, ItemStack tool, ProjectorLedger.Build build) {
         ProjectorPreparation job = new ProjectorPreparation(operator, Kind.UNDO, plan, tool, 0);
         job.undone = build;
-        List<ProjectorLedger.Build> history = ProjectorLedger.get().builds(ProjectorLedger.Site.of(job.owner, plan));
+        List<ProjectorLedger.Build> history = ProjectorLedger.get()
+            .builds(ProjectorLedger.Site.of(job.owner, plan));
         job.newer = new ArrayList<>(history.subList(history.indexOf(build) + 1, history.size()));
         WAITING.put(job.owner, job);
     }

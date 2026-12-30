@@ -58,7 +58,7 @@ public class StationWidgets {
     static void styleRow(ParentWidget<?> row, BooleanSupplier highlighted) {
         for (var child : row.getChildren()) {
             if (child instanceof Label label) label.highlighted = highlighted;
-            else if (child instanceof TextWidget<?> text) {
+            else if (child instanceof TextWidget<?>text) {
                 IntSupplier normal = text.getColor();
                 text.color(() -> {
                     AE2Look look = AE2Look.of(text);

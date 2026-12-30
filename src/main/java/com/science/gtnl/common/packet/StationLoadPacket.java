@@ -33,7 +33,8 @@ public class StationLoadPacket extends ClientboundPacket {
     // Waila only requests NBT for the port. All shell blocks share the same short-lived result.
     @SideOnly(Side.CLIENT)
     public static NBTTagCompound query(TileEntityProjectorStation station) {
-        long now = station.getWorldObj().getTotalWorldTime();
+        long now = station.getWorldObj()
+            .getTotalWorldTime();
         if (current.get() != station) {
             current = new WeakReference<>(station);
             requested = now - 10;
@@ -110,12 +111,12 @@ public class StationLoadPacket extends ClientboundPacket {
         @Override
         public void handleServer(EntityPlayerMP player) {
             ServerThreadUtil.addScheduledTask(() -> {
-                if (!ProjectorServer.STATION_LOAD.pass(player.getUniqueID())
-                    || player.getDistanceSq(x, y, z) > 256 || !player.worldObj.blockExists(x, y, z)) return;
+                if (!ProjectorServer.STATION_LOAD.pass(player.getUniqueID()) || player.getDistanceSq(x, y, z) > 256
+                    || !player.worldObj.blockExists(x, y, z)) return;
                 NBTTagCompound tag = new NBTTagCompound();
                 if (player.worldObj.getTileEntity(x, y, z) instanceof TileEntityProjectorStation tile
-                    && tile.canUse(player) && BlockLoader.projectorStation.isComplete(tile))
-                    StationSnapshot.describeLoad(tile, player, tag);
+                    && tile.canUse(player)
+                    && BlockLoader.projectorStation.isComplete(tile)) StationSnapshot.describeLoad(tile, player, tag);
                 StationLoadPacket reply = new StationLoadPacket();
                 reply.sequence = sequence;
                 reply.running = tag.hasKey("Running") ? tag.getInteger("Running") : -1;

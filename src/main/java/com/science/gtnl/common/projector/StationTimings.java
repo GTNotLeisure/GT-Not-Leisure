@@ -115,7 +115,8 @@ public class StationTimings {
         detail.setLong("Task", task);
         detail.setInteger("Page", page);
         detail.setInteger("Count", count);
-        detail.setIntArray(DATA, Arrays.copyOfRange(data, offset, Math.min(count * STRIDE, offset + PAGE_SIZE * STRIDE)));
+        detail
+            .setIntArray(DATA, Arrays.copyOfRange(data, offset, Math.min(count * STRIDE, offset + PAGE_SIZE * STRIDE)));
         return detail;
     }
 }

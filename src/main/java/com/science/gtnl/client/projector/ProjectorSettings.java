@@ -119,7 +119,8 @@ public class ProjectorSettings extends Flow {
     }
 
     static void style(Flow rows, int width) {
-        rows.crossAxisAlignment(Alignment.CrossAxis.START).width(width)
+        rows.crossAxisAlignment(Alignment.CrossAxis.START)
+            .width(width)
             .padding(0, 0, 1, 1)
             .background(AE2PanelPainter.well(rows, width))
             .disableHoverThemeBackground(true);

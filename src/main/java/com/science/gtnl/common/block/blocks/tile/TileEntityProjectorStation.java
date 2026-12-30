@@ -54,7 +54,8 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
     private static final State[] STATES = State.values();
     private volatile State state = State.OFFLINE;
 
-    private long stationId = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+    private long stationId = ThreadLocalRandom.current()
+        .nextLong(1, Long.MAX_VALUE);
 
     public long stationId() {
         return stationId;
@@ -169,7 +170,8 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
             .isEmpty()) return State.OFFLINE;
         IGrid grid = node.getGrid();
         if (grid == null) return State.OFFLINE;
-        if (grid.getMachines(TileEntityProjectorStation.class).size() > 1) return State.CONFLICT;
+        if (grid.getMachines(TileEntityProjectorStation.class)
+            .size() > 1) return State.CONFLICT;
         IPathingGrid path = grid.getCache(IPathingGrid.class);
         if (path.isNetworkBooting()) return State.STARTING;
         IEnergyGrid energy = grid.getCache(IEnergyGrid.class);

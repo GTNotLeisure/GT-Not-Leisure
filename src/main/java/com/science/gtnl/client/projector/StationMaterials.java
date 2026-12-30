@@ -55,7 +55,9 @@ public class StationMaterials {
     private boolean partial;
 
     private StationMaterials(List<NBTTagCompound> orders) {
-        tasks = orders.stream().mapToLong(row -> row.getLong("Task")).toArray();
+        tasks = orders.stream()
+            .mapToLong(row -> row.getLong("Task"))
+            .toArray();
         collect(orders);
     }
 
@@ -83,7 +85,8 @@ public class StationMaterials {
         if (sameMaterials(next)) return;
         boolean usage = pages.current() == Tab.USAGE;
         if (current != null) {
-            int scroll = current.getScrollData().getScroll();
+            int scroll = current.getScrollData()
+                .getScroll();
             if (usage) usageScroll = scroll;
             else pages.rememberScroll(scroll);
         }
@@ -135,7 +138,9 @@ public class StationMaterials {
 
     private void layout(StationPages pages) {
         List<Material> materials = new ArrayList<>(index.values());
-        materials.sort(Comparator.comparingLong((Material m) -> m.count).reversed());
+        materials.sort(
+            Comparator.comparingLong((Material m) -> m.count)
+                .reversed());
         int rows = rows();
         pages.open(Tab.MATERIALS, panel -> {
             if (orders.size() == 1) {
@@ -156,14 +161,17 @@ public class StationMaterials {
                 row.child(
                     StationWidgets.item(material.stack, COUNT - 8)
                         .pos(4, 1));
-                row.addTooltipLine(hint).onClick(button -> {
-                    if (button != 0) return false;
-                    pages.rememberScroll(list.getScrollData().getScroll());
-                    selected = Choice.idOf(material.stack);
-                    usageScroll = 0;
-                    usage(pages, material);
-                    return true;
-                });
+                row.addTooltipLine(hint)
+                    .onClick(button -> {
+                        if (button != 0) return false;
+                        pages.rememberScroll(
+                            list.getScrollData()
+                                .getScroll());
+                        selected = Choice.idOf(material.stack);
+                        usageScroll = 0;
+                        usage(pages, material);
+                        return true;
+                    });
                 list.child(row);
             }
             if (materials.isEmpty()) list.child(new ListRow(() -> tr(LANG + "empty")).size(WELL, ITEM_HEIGHT));
@@ -202,7 +210,8 @@ public class StationMaterials {
         panel.child(text(tr(LANG + "count"), COUNT, 26, COLUMN, true));
         panel.child(text(tr(LANG + "held"), COUNT + COLUMN, 26, COLUMN, true));
         int height = rows * rowHeight;
-        ListWidget<IWidget, ?> list = new GTNLListWidget<>(scroll).scrollDirection(new HandleScrollData(true).rows(rowHeight))
+        ListWidget<IWidget, ?> list = new GTNLListWidget<>(scroll)
+            .scrollDirection(new HandleScrollData(true).rows(rowHeight))
             .crossAxisAlignment(Alignment.CrossAxis.START)
             .pos(0, 1)
             .size(LIST, height);

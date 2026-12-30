@@ -56,7 +56,8 @@ public class ProjectorNetwork {
 
     static IGridNode uniqueNode(IGrid grid) {
         var nodes = grid.getMachines(TileEntityProjectorStation.class);
-        return nodes.size() == 1 ? nodes.iterator().next() : null;
+        return nodes.size() == 1 ? nodes.iterator()
+            .next() : null;
     }
 
     record Permissions(SecurityCache security) {
@@ -83,7 +84,8 @@ public class ProjectorNetwork {
         // AE also reports unavailable while a provider is booting, unpowered or in conflict.
         if (cache.getSecurityKey() != -1) return null;
         for (Class<? extends IGridHost> type : grid.getMachinesClasses()) {
-            if (ISecurityProvider.class.isAssignableFrom(type) && grid.getMachines(type).size() > 0) return null;
+            if (ISecurityProvider.class.isAssignableFrom(type) && grid.getMachines(type)
+                .size() > 0) return null;
         }
         return Permissions.OPEN;
     }

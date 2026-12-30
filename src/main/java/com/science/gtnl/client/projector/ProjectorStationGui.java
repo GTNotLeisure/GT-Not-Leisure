@@ -54,7 +54,6 @@ import com.gtnllib.gui.widget.VerticalButtonBar;
 import com.science.gtnl.client.projector.StationPages.Tab;
 import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.gui.modularui.ProjectorStationSync;
-import com.science.gtnl.common.projector.StationControls.Action;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.ConfigRegistry;
@@ -184,7 +183,8 @@ public class ProjectorStationGui extends ModularPanel {
         child(
             StationWidgets.player(viewer.getUniqueID(), viewer.getCommandSenderName(), 74)
                 .pos(379, 5));
-        ParentWidget<?> browser = new ParentWidget<>().size(WIDTH, HEIGHT).setEnabledIf(widget -> !pages.wide());
+        ParentWidget<?> browser = new ParentWidget<>().size(WIDTH, HEIGHT)
+            .setEnabledIf(widget -> !pages.wide());
         child(browser);
         if (page == Page.NETWORK) {
             browser.child(
@@ -194,13 +194,14 @@ public class ProjectorStationGui extends ModularPanel {
                     .size(LIST, 18)
                     .pos(LEFT, TOP));
         } else {
-            browser.child(new SearchInputWidget(tr(page == Page.PLAYERS ? "search_player" : "search"), () -> query, text -> {
-                query = text;
-                refresh = true;
-                if (entries != null && entries.isValid()) entries.getScrollData()
-                    .scrollTo(entries.getScrollArea(), 0);
-            }).size(LIST, 18)
-                .pos(LEFT, TOP));
+            browser.child(
+                new SearchInputWidget(tr(page == Page.PLAYERS ? "search_player" : "search"), () -> query, text -> {
+                    query = text;
+                    refresh = true;
+                    if (entries != null && entries.isValid()) entries.getScrollData()
+                        .scrollTo(entries.getScrollArea(), 0);
+                }).size(LIST, 18)
+                    .pos(LEFT, TOP));
         }
         browser.child(caption(tr("head." + page), LEFT + 4, 48, 112));
         if (tasks()) browser.child(caption(tr("owner"), LEFT + 111, 48, 65));
@@ -223,12 +224,20 @@ public class ProjectorStationGui extends ModularPanel {
         shownPlan = null;
         if (page == Page.HISTORY || page == Page.PLAYERS) {
             browser.child(
-                button("statistics", LEFT, TOP + StationPages.FOOT, 116,
+                button(
+                    "statistics",
+                    LEFT,
+                    TOP + StationPages.FOOT,
+                    116,
                     () -> statistics(page == Page.HISTORY ? shown : view.history())));
         } else if (page == Page.ORDERS) {
             browser.child(
-                button("totals", LEFT, TOP + StationPages.FOOT, 116, () -> StationMaterials.open(window, shown, () -> view))
-                    .available(() -> !shown.isEmpty()));
+                button(
+                    "totals",
+                    LEFT,
+                    TOP + StationPages.FOOT,
+                    116,
+                    () -> StationMaterials.open(window, shown, () -> view)).available(() -> !shown.isEmpty()));
         }
         browser.child(
             IKey.dynamic(() -> snapshot.getBoolean("Truncated") ? tr("limited") : tr("load", view.load()))
@@ -254,15 +263,22 @@ public class ProjectorStationGui extends ModularPanel {
             .toggle(() -> AE2Icon.FILTER, () -> tr("mine"), () -> ownOnly, () -> {
                 pages.reset();
                 ownOnly = !ownOnly;
-                entries.getScrollData().scrollTo(entries.getScrollArea(), 0);
+                entries.getScrollData()
+                    .scrollTo(entries.getScrollArea(), 0);
                 refresh = true;
             });
         if (page == Page.ORDERS) {
-            bar.toggle(() -> AE2Icon.FILE, () -> tr("batch"),
-                () -> pages.current() == Tab.BATCH || pages.current() == Tab.CONFIRM, () -> {
+            bar.toggle(
+                () -> AE2Icon.FILE,
+                () -> tr("batch"),
+                () -> pages.current() == Tab.BATCH || pages.current() == Tab.CONFIRM,
+                () -> {
                     pages.reset();
                     management.batch(shown);
-                }).available(() -> shown.stream().anyMatch(row -> row.getBoolean("Cancellable")));
+                })
+                .available(
+                    () -> shown.stream()
+                        .anyMatch(row -> row.getBoolean("Cancellable")));
         }
         child(bar.pos(0, TOP));
         Flow right = ProjectorWidgets.column()
@@ -288,24 +304,34 @@ public class ProjectorStationGui extends ModularPanel {
             tools.tab(() -> AE2Icon.MAXIMIZE, () -> tr("zoom"))
                 .available(() -> current != null && current.hasKey("Plan"));
             if (page == Page.ORDERS) tools.tab(() -> AE2Icon.PROCESSOR, () -> tr("manage"))
-                .available(() -> current != null && (current.getBoolean("Cancellable")
-                    || current.getBoolean("CanMove") && current.getLong("DockId") != snapshot.getLong("DockId")));
+                .available(
+                    () -> current != null && (current.getBoolean("Cancellable")
+                        || current.getBoolean("CanMove") && current.getLong("DockId") != snapshot.getLong("DockId")));
             right.child(tools.setEnabledIf(widget -> current != null));
         }
         IconButton settings = ProjectorWidgets.mode(() -> AE2Icon.GEAR, () -> tr("settings"), step -> {
             if (pages.current() == Tab.SETTINGS) pages.back();
             else pages.open(Tab.SETTINGS, section -> {
-                section.child(ProjectorWidgets.text(tr("settings")).width(DETAIL - ListRow.TEXT_INSET)
-                    .pos(ListRow.TEXT_INSET, 0));
+                section.child(
+                    ProjectorWidgets.text(tr("settings"))
+                        .width(DETAIL - ListRow.TEXT_INSET)
+                        .pos(ListRow.TEXT_INSET, 0));
                 int top = ProjectorWidgets.LINE + 4;
-                section.child(StationManagement.reclaimOption(DETAIL).height(StationPages.FOOT - top - 4).pos(0, top));
+                section.child(
+                    StationManagement.reclaimOption(DETAIL)
+                        .height(StationPages.FOOT - top - 4)
+                        .pos(0, top));
             });
         });
         IDrawable gear = AE2ButtonPainter.pageTab(settings, () -> AE2Icon.GEAR, () -> pages.current() == Tab.SETTINGS);
-        right.child(settings.background(gear).hoverBackground(gear).size(AE2Theme.PAGE_TAB_SIZE, AE2Theme.PAGE_TAB_SIZE));
+        right.child(
+            settings.background(gear)
+                .hoverBackground(gear)
+                .size(AE2Theme.PAGE_TAB_SIZE, AE2Theme.PAGE_TAB_SIZE));
         IconButton themeButton = ProjectorWidgets.mode(() -> AE2Icon.THEME, this::themeLabel, step -> {
             ClientConfig.projector.theme = ProjectorPlan.cycle(ClientConfig.projector.theme, step);
-            scroll = entries.getScrollData().getScroll();
+            scroll = entries.getScrollData()
+                .getScroll();
             changedTheme = true;
             rebuild = true;
         });
@@ -480,7 +506,8 @@ public class ProjectorStationGui extends ModularPanel {
 
     private static String taskStatus(NBTTagCompound row) {
         String suffix = row.getBoolean("Delegated") && !"DELEGATED".equals(row.getString("Phase"))
-            ? "  " + tr("status.DELEGATED") : "";
+            ? "  " + tr("status.DELEGATED")
+            : "";
         return status(row) + "  " + progress(row) + suffix + (row.getBoolean("SU") ? "  SU" : "");
     }
 
@@ -512,8 +539,9 @@ public class ProjectorStationGui extends ModularPanel {
                     .pos(0, 204)
                     .size(DETAIL, 12))
             .child(button("details", 0, 222, 82, () -> openDetails(row)))
-            .child(row.getBoolean("CanDelegate") ? button("delegate", 86, 222, 82, () -> confirm(row, true))
-                : button("record", 86, 222, 82, () -> openRecord(row)))
+            .child(
+                row.getBoolean("CanDelegate") ? button("delegate", 86, 222, 82, () -> confirm(row, true))
+                    : button("record", 86, 222, 82, () -> openRecord(row)))
             .child(
                 button(
                     "materials",
@@ -526,8 +554,11 @@ public class ProjectorStationGui extends ModularPanel {
     }
 
     private Widget<?> liveLabel(Supplier<String> value, int y) {
-        return IKey.dynamic(() -> ProjectorWidgets.trim(value.get(), DETAIL)).asWidget()
-            .textAlign(Alignment.CenterLeft).size(DETAIL, 12).pos(0, y);
+        return IKey.dynamic(() -> ProjectorWidgets.trim(value.get(), DETAIL))
+            .asWidget()
+            .textAlign(Alignment.CenterLeft)
+            .size(DETAIL, 12)
+            .pos(0, y);
     }
 
     private NBTTagCompound live(NBTTagCompound row) {
@@ -552,20 +583,29 @@ public class ProjectorStationGui extends ModularPanel {
                 return text;
             }
         };
-        return IKey.dynamic(message).asWidget()
-            .textAlign(Alignment.TopLeft).size(DETAIL, height).pos(0, y)
-            .tooltipAutoUpdate(true).tooltipBuilder(lines -> lines.addLine(message.get()));
+        return IKey.dynamic(message)
+            .asWidget()
+            .textAlign(Alignment.TopLeft)
+            .size(DETAIL, height)
+            .pos(0, y)
+            .tooltipAutoUpdate(true)
+            .tooltipBuilder(lines -> lines.addLine(message.get()));
     }
 
     private Widget<?> description(String value, int y, int height) {
-        return IKey.str(value).asWidget().textAlign(Alignment.TopLeft).size(DETAIL, height).pos(0, y)
+        return IKey.str(value)
+            .asWidget()
+            .textAlign(Alignment.TopLeft)
+            .size(DETAIL, height)
+            .pos(0, y)
             .addTooltipLine(value);
     }
 
     private void confirm(NBTTagCompound row, boolean delegating) {
         long task = row.getLong("Task");
         String permission = delegating ? "CanDelegate" : "Cancellable";
-        BooleanSupplier valid = () -> view.order(task) != null && view.order(task).getBoolean(permission);
+        BooleanSupplier valid = () -> view.order(task) != null && view.order(task)
+            .getBoolean(permission);
         pages.open(delegating ? Tab.DELEGATE : Tab.CANCEL, section -> {
             section.child(machine(row, DETAIL).pos(0, 0))
                 .child(label(number(row), ListRow.TEXT_INSET, 21, DETAIL - ListRow.TEXT_INSET))
@@ -573,17 +613,23 @@ public class ProjectorStationGui extends ModularPanel {
                     if (delegating) sync.delegate(task, false);
                     else sync.cancel(task);
                     pages.back();
-                }).addTooltipLine(tr(delegating ? "delegate_hint" : "cancel_hint")).available(valid));
-            if (!delegating && row.getBoolean("Delegated"))
-                section.child(StationManagement.reclaimOption(DETAIL).coverChildrenHeight().pos(0, 42));
-            if (delegating && !snapshot.getString("SU").isEmpty()) {
+                }).addTooltipLine(tr(delegating ? "delegate_hint" : "cancel_hint"))
+                    .available(valid));
+            if (!delegating && row.getBoolean("Delegated")) section.child(
+                StationManagement.reclaimOption(DETAIL)
+                    .coverChildrenHeight()
+                    .pos(0, 42));
+            if (delegating && !snapshot.getString("SU")
+                .isEmpty()) {
                 section.child(button("su.delegate", 0, 198, DETAIL, () -> {
                     sync.delegate(task, true);
                     pages.back();
-                }).tooltipAutoUpdate(true).tooltipBuilder(lines -> {
-                    String status = snapshot.getString("SU");
-                    if (!status.isEmpty()) lines.addLine(tr("su." + status));
-                }).available(() -> "ready".equals(snapshot.getString("SU")) && valid.getAsBoolean()));
+                }).tooltipAutoUpdate(true)
+                    .tooltipBuilder(lines -> {
+                        String status = snapshot.getString("SU");
+                        if (!status.isEmpty()) lines.addLine(tr("su." + status));
+                    })
+                    .available(() -> "ready".equals(snapshot.getString("SU")) && valid.getAsBoolean()));
             }
         });
     }
@@ -603,7 +649,12 @@ public class ProjectorStationGui extends ModularPanel {
         detail.child(player(row, DETAIL).pos(0, 2))
             .child(caption(tr(row.getBoolean("Online") ? "online" : "offline"), 0, 24, DETAIL))
             .child(label(tr("count", active.size(), past.size()), 0, 46, DETAIL))
-            .child(label(tr("quota", snapshot.getInteger("PersonalLimit"), snapshot.getInteger("SharedLimit")), 0, 68, DETAIL))
+            .child(
+                label(
+                    tr("quota", snapshot.getInteger("PersonalLimit"), snapshot.getInteger("SharedLimit")),
+                    0,
+                    68,
+                    DETAIL))
             .child(button("page.ORDERS", 0, 198, DETAIL, () -> changePage(Page.ORDERS, "@" + StationView.name(row))))
             .child(button("page.HISTORY", 0, 222, DETAIL, () -> changePage(Page.HISTORY, "@" + StationView.name(row))))
             .child(button("statistics", 0, 246, DETAIL, () -> statistics(past)));
@@ -612,12 +663,16 @@ public class ProjectorStationGui extends ModularPanel {
     private void stationDetail(NBTTagCompound dock) {
         int inset = ListRow.TEXT_INSET, width = DETAIL - 2 * inset;
         String position = tr("station_position", dock.getInteger("Dimension"), coordinates(dock));
-        String load = tr("load_detail", dock.getInteger("Running"), dock.getInteger("Waiting"),
+        String load = tr(
+            "load_detail",
+            dock.getInteger("Running"),
+            dock.getInteger("Waiting"),
             dock.getInteger("Blocked"));
-        detail.child(new ParentWidget<>().size(DETAIL, 38)
-            .background(AE2PanelPainter.well(this, DETAIL))
-            .child(label(position, inset, 4, width))
-            .child(label(load, inset, 22, width)));
+        detail.child(
+            new ParentWidget<>().size(DETAIL, 38)
+                .background(AE2PanelPainter.well(this, DETAIL))
+                .child(label(position, inset, 4, width))
+                .child(label(load, inset, 22, width)));
     }
 
     private void cpuDetail(NBTTagCompound row, int index) {
@@ -638,15 +693,25 @@ public class ProjectorStationGui extends ModularPanel {
                 .child(player(row, DETAIL).pos(0, 20))
                 .child(label(number(row), 0, 41, DETAIL))
                 .child(liveLabel(() -> taskStatus(live(row)), 60))
-                .child(label(tr("mode", tr(row.getBoolean("Build") ? "build" : "craft"), row.getInteger("Copies")),
-                    0, 79, DETAIL))
+                .child(
+                    label(
+                        tr("mode", tr(row.getBoolean("Build") ? "build" : "craft"), row.getInteger("Copies")),
+                        0,
+                        79,
+                        DETAIL))
                 .child(liveLabel(() -> orderTime(row), 98))
                 .child(label(tr("target", row.getInteger("Dimension"), coordinates(row)), 0, 117, DETAIL))
                 .child(reason(row, 137, 48))
                 .child(button("record", 0, 198, 82, () -> openRecord(row)))
                 .child(button("position", 86, 198, 82, () -> openPosition(row)))
-                .child(button("materials", 0, 222, DETAIL, () -> StationMaterials.open(window, List.of(live(row)), () -> view))
-                    .available(() -> row.hasKey("Items")));
+                .child(
+                    button(
+                        "materials",
+                        0,
+                        222,
+                        DETAIL,
+                        () -> StationMaterials.open(window, List.of(live(row)), () -> view))
+                            .available(() -> row.hasKey("Items")));
         });
     }
 
@@ -669,21 +734,31 @@ public class ProjectorStationGui extends ModularPanel {
     private void openPreview(NBTTagCompound row) {
         ProjectorPlan plan = StationView.plan(row);
         if (plan == null) return;
-        pages.open(Tab.PREVIEW, section -> section.child(StationWidgets.preview(plan, StationPages.WIDTH, 240))
-            .child(machine(row, 169).pos(122, 248))
-            .child(player(row, 129).pos(297, 248)));
+        pages.open(
+            Tab.PREVIEW,
+            section -> section.child(StationWidgets.preview(plan, StationPages.WIDTH, 240))
+                .child(machine(row, 169).pos(122, 248))
+                .child(player(row, 129).pos(297, 248)));
     }
 
     private void openRecord(NBTTagCompound row) {
-        pages.open(Tab.RECORD, section -> section.child(machine(row, DETAIL).pos(0, 0))
-            .child(player(row, DETAIL).pos(0, 20))
-            .child(label(number(row), 0, 41, DETAIL))
-            .child(liveLabel(() -> orderTime(row), 60))
-            .child(reason(row, 82, 104))
-            .child(button("details", 0, 198, 82, () -> openDetails(row)))
-            .child(button("materials", 86, 198, 82, () -> StationMaterials.open(window, List.of(live(row)), () -> view))
-                .available(() -> row.hasKey("Items")))
-            .child(button("timeline", 0, 222, DETAIL, () -> management.timeline(live(row)))));
+        pages.open(
+            Tab.RECORD,
+            section -> section.child(machine(row, DETAIL).pos(0, 0))
+                .child(player(row, DETAIL).pos(0, 20))
+                .child(label(number(row), 0, 41, DETAIL))
+                .child(liveLabel(() -> orderTime(row), 60))
+                .child(reason(row, 82, 104))
+                .child(button("details", 0, 198, 82, () -> openDetails(row)))
+                .child(
+                    button(
+                        "materials",
+                        86,
+                        198,
+                        82,
+                        () -> StationMaterials.open(window, List.of(live(row)), () -> view))
+                            .available(() -> row.hasKey("Items")))
+                .child(button("timeline", 0, 222, DETAIL, () -> management.timeline(live(row)))));
     }
 
     private void statistics(List<NBTTagCompound> history) {
@@ -734,7 +809,10 @@ public class ProjectorStationGui extends ModularPanel {
                 || previous.getInteger("HostPage") != next.getInteger("HostPage")
                 || previous.getInteger("HostPages") != next.getInteger("HostPages");
             // The totals include processors beyond the visible CPU list.
-            if (orders || history || cpus || hosts || previous.getInteger("CpuBusy") != next.getInteger("CpuBusy")
+            if (orders || history
+                || cpus
+                || hosts
+                || previous.getInteger("CpuBusy") != next.getInteger("CpuBusy")
                 || previous.getInteger("CpuTotal") != next.getInteger("CpuTotal")) {
                 view = new StationView(snapshot);
                 if (focusTask != 0 && snapshot.getBoolean("Allowed")) focusDeployment();
@@ -742,11 +820,13 @@ public class ProjectorStationGui extends ModularPanel {
             }
             // A busy CPU should not recreate the history rows under the mouse.
             refresh |= previous == null || previous.getBoolean("Allowed") != next.getBoolean("Allowed")
-                || !previous.getString("State").equals(next.getString("State")) || switch (page) {
-                    case ORDERS -> orders;
-                    case HISTORY -> history;
-                    case PLAYERS -> orders || history;
-                    case NETWORK -> cpus || orders || previous.getTag("Dock") != next.getTag("Dock");
+                || !previous.getString("State")
+                    .equals(next.getString("State"))
+                || switch (page) {
+                case ORDERS -> orders;
+                case HISTORY -> history;
+                case PLAYERS -> orders || history;
+                case NETWORK -> cpus || orders || previous.getTag("Dock") != next.getTag("Dock");
                 };
             if (!refresh && tasks() && current != null) elapsed = orderTime(current);
         }

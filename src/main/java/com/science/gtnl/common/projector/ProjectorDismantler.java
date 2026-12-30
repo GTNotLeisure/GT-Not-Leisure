@@ -441,8 +441,8 @@ public class ProjectorDismantler extends ProjectorSession {
             else if (end == End.DONE && outcomes[DENIED] == 0) ledger.forget(ledgerSite);
             else if (controllerTaken && ledger.last(ledgerSite) == null) ledger.keep(ledgerSite, remainder());
         }
-        if (delegated) ProjectorOrders.reclaimEnded(
-            this, end == End.LEFT ? "station_wait" : interruption, completed && leftover.size() == 0);
+        if (delegated) ProjectorOrders
+            .reclaimEnded(this, end == End.LEFT ? "station_wait" : interruption, completed && leftover.size() == 0);
         else if (player != null) tell(player, end);
     }
 

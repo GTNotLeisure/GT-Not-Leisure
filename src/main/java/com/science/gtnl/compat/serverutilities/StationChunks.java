@@ -155,7 +155,13 @@ public class StationChunks {
         private void relinquish(ClaimedChunk chunk) {
             if (SHARED.isEmpty()) return;
             ChunkDimPos pos = chunk.getPos();
-            Slot slot = SHARED.get(new Key(chunk.getTeam().getId(), pos.dim, pos.posX, pos.posZ));
+            Slot slot = SHARED.get(
+                new Key(
+                    chunk.getTeam()
+                        .getId(),
+                    pos.dim,
+                    pos.posX,
+                    pos.posZ));
             // SU posts our load before retain and our unload after removal. Any other edit belongs to the team.
             if (slot != null && slot.owned) {
                 slot.owned = false;
@@ -173,7 +179,11 @@ public class StationChunks {
             ClaimedChunk chunk = claims.getChunk(new ChunkDimPos(x >> 4, z >> 4, actor.dimension));
             if (chunk == null) return true;
             ForgePlayer owner = claims.universe.getPlayer(actor.getUniqueID());
-            return owner != null && (chunk.getTeam().hasStatus(owner, chunk.getData().getEditBlocksStatus())
+            return owner != null && (chunk.getTeam()
+                .hasStatus(
+                    owner,
+                    chunk.getData()
+                        .getEditBlocksStatus())
                 || ServerUtilitiesPermissions.hasBlockEditingPermission(actor, block));
         }
 
@@ -186,8 +196,7 @@ public class StationChunks {
             int x = station.xCoord - port.offsetX, z = station.zCoord - port.offsetZ;
             List<ChunkDimPos> positions = new ArrayList<>(4);
             for (int cx = (x - 1) >> 4; cx <= (x + 1) >> 4; cx++)
-                for (int cz = (z - 1) >> 4; cz <= (z + 1) >> 4; cz++)
-                    positions.add(new ChunkDimPos(cx, cz, dimension));
+                for (int cz = (z - 1) >> 4; cz <= (z + 1) >> 4; cz++) positions.add(new ChunkDimPos(cx, cz, dimension));
             return positions;
         }
 
@@ -222,9 +231,11 @@ public class StationChunks {
             ChunkDimPos pos = new ChunkDimPos();
             for (Slot slot : slots) {
                 Key key = slot.key;
-                if (!key.team().equals(player.team.getId())) return false;
+                if (!key.team()
+                    .equals(player.team.getId())) return false;
                 ClaimedChunk chunk = claims.getChunk(pos.set(key.x(), key.z(), key.dimension()));
-                if (chunk == null || chunk.getTeam() != player.team || !chunk.isLoaded()
+                if (chunk == null || chunk.getTeam() != player.team
+                    || !chunk.isLoaded()
                     || !chunk.getData().canForceChunks
                     || !Boolean.TRUE.equals(chunk.forced)) return false;
             }
@@ -236,12 +247,17 @@ public class StationChunks {
             ClaimedChunks claims = ClaimedChunks.instance;
             ChunkDimPos pos = new ChunkDimPos(key.x(), key.z(), key.dimension());
             ClaimedChunk chunk = claims.getChunk(pos);
-            if (chunk == null || !key.team().equals(chunk.getTeam().getId())) return;
+            if (chunk == null || !key.team()
+                .equals(
+                    chunk.getTeam()
+                        .getId()))
+                return;
             if (chunk.isLoaded()) claims.unloadChunk(null, pos);
             // SU restores dormant chunk loads on the next login, even after the order has expired.
             if (chunk.preDecay) {
                 chunk.preDecay = false;
-                chunk.getTeam().markDirty();
+                chunk.getTeam()
+                    .markDirty();
             }
         }
     }

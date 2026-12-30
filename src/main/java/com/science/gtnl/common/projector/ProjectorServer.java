@@ -219,11 +219,13 @@ public class ProjectorServer {
     }
 
     static void setTaskId(ItemStack tool, long id) {
-        tool.getTagCompound().setLong(TASK_TAG, id);
+        tool.getTagCompound()
+            .setLong(TASK_TAG, id);
     }
 
     static long newTaskId() {
-        return ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+        return ThreadLocalRandom.current()
+            .nextLong(1, Long.MAX_VALUE);
     }
 
     public static void startTask(EntityPlayerMP player, ItemStack projector, ItemStack snapshot) {
@@ -259,13 +261,14 @@ public class ProjectorServer {
                 ItemStack running = workingTool(id);
                 long task = running == null ? ProjectorOrders.taskId(id) : taskId(running);
                 byte state = task != 0 ? ProjectorTaskPacket.ORDER : ProjectorTaskPacket.IDLE;
-                if (running != null) state = ProjectorOrders.stationBuilding(id, running)
-                    ? ProjectorTaskPacket.STATION : ProjectorTaskPacket.RUNNING;
+                if (running != null) state = ProjectorOrders.stationBuilding(id, running) ? ProjectorTaskPacket.STATION
+                    : ProjectorTaskPacket.RUNNING;
                 Task previous = entry.getValue();
                 if (previous == null || previous.state() != state || previous.id() != task) {
                     EntityPlayerMP player = playerOf(id);
                     if (player == null) return true;
-                    ScienceNotLeisure.network.sendTo(new ProjectorTaskPacket(state, task, ProjectorOrders.tasks(id)), player);
+                    ScienceNotLeisure.network
+                        .sendTo(new ProjectorTaskPacket(state, task, ProjectorOrders.tasks(id)), player);
                     entry.setValue(new Task(state, task));
                 }
                 return state == ProjectorTaskPacket.IDLE;

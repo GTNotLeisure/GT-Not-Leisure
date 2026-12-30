@@ -50,12 +50,16 @@ public class ProjectorChunks {
     boolean reserve(EntityPlayerMP owner, Box bounds) {
         dimension = owner.dimension;
         for (Map.Entry<UUID, ProjectorChunks> entry : HOLDING.entrySet()) {
-            if (entry.getKey().equals(owner.getUniqueID())) continue;
+            if (entry.getKey()
+                .equals(owner.getUniqueID())) continue;
             ProjectorChunks job = entry.getValue();
             Box other = job.site;
-            if (other != null && job.dimension == dimension && other.minX() <= bounds.maxX()
-                && other.maxX() >= bounds.minX() && other.minY() <= bounds.maxY()
-                && other.maxY() >= bounds.minY() && other.minZ() <= bounds.maxZ()
+            if (other != null && job.dimension == dimension
+                && other.minX() <= bounds.maxX()
+                && other.maxX() >= bounds.minX()
+                && other.minY() <= bounds.maxY()
+                && other.maxY() >= bounds.minY()
+                && other.minZ() <= bounds.maxZ()
                 && other.maxZ() >= bounds.minZ()) return false;
         }
         site = bounds;

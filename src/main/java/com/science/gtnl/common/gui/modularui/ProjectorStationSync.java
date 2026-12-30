@@ -100,7 +100,8 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
             next.setInteger("Watch", watchId);
         } else next = StationSnapshot.capture(station, viewer, hostPage);
         if (next.hasKey("HostPage")) hostPage = next.getInteger("HostPage");
-        if (init || snapshot.hasNoTags() || next.getLong("DockId") != snapshot.getLong("DockId")
+        if (init || snapshot.hasNoTags()
+            || next.getLong("DockId") != snapshot.getLong("DockId")
             || next.getBoolean("Allowed") != snapshot.getBoolean("Allowed")
             || next.getBoolean("Admin") != snapshot.getBoolean("Admin")) {
             send(FULL, next);
@@ -295,7 +296,8 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
         for (int i = 0; i < count; i++) if (!ids.add(buffer.readLong())) return false;
         byte[] bytes = new byte[length];
         buffer.readBytes(bytes);
-        boolean applied = current.manage(ids.toLongArray(), action, new String(bytes, StandardCharsets.US_ASCII), reclaim);
+        boolean applied = current
+            .manage(ids.toLongArray(), action, new String(bytes, StandardCharsets.US_ASCII), reclaim);
         return applied || count > 1;
     }
 
@@ -311,7 +313,8 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
     @Override
     public void readOnServer(int id, PacketBuffer buffer) {
         PanelSyncManager manager = getSyncManager();
-        if (!(manager.getPlayer() instanceof EntityPlayerMP viewer) || viewer.openContainer != manager.getContainer()) return;
+        if (!(manager.getPlayer() instanceof EntityPlayerMP viewer) || viewer.openContainer != manager.getContainer())
+            return;
         if (id == RESYNC) {
             if (buffer.readableBytes() == Integer.BYTES && buffer.readInt() == watchId) snapshot = new NBTTagCompound();
             return;
@@ -392,7 +395,8 @@ public class ProjectorStationSync extends SyncHandler<ProjectorStationSync> {
         if (id == DELEGATE || id == DELEGATE_SU) {
             if (!current.delegate(task, id == DELEGATE_SU))
                 ProjectorServer.refuse(viewer, id == DELEGATE_SU ? "station_su_refused" : "station_refused");
-        } else if (!current.manage(new long[] { task }, Action.CANCEL, "", true)) ProjectorServer.refuse(viewer, "order_stale");
+        } else if (!current.manage(new long[] { task }, Action.CANCEL, "", true))
+            ProjectorServer.refuse(viewer, "order_stale");
         nextSync = 0;
     }
 }
