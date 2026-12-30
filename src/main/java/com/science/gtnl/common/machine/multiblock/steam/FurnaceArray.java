@@ -13,7 +13,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
-import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.jetbrains.annotations.NotNull;
@@ -23,8 +22,8 @@ import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
+import com.reavaritia.common.items.MatterCluster;
 import com.reavaritia.utils.item.ItemStackWrapper;
-import com.reavaritia.utils.item.ToolHelper;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.gui.modularui.multiblock.FurnaceArrayGui;
 import com.science.gtnl.common.machine.multiMachineBase.SteamMultiMachineBase;
@@ -122,25 +121,17 @@ public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements
         time = 0;
         List<ItemStack> tInput = getAllStoredInputs();
 
-        for (ItemStack input : tInput) {
-            if (GTUtility.areStacksEqual(input, FURNACE_STACK)) {
-                furnaceCount += input.stackSize;
-                depleteInput(input);
-                continue;
-            }
-            if (GTUtility.areStacksEqual(input, COAL_STACK)) {
-                coalCount += input.stackSize;
-                depleteInput(input);
-            }
-        }
-
-        if (tInput.isEmpty()) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
-
+        boolean upgraded = installUpgrades(tInput);
         long maxParallel = Math.min(furnaceCount, coalCount / 32);
-        if (maxParallel <= 0) {
+        if (tInput.isEmpty() || maxParallel <= 0) {
+            if (upgraded) updateSlots();
             return CheckRecipeResultRegistry.NO_RECIPE;
+        }
+
+        CheckRecipeResult result = prepareSmeltingOutputs(tInput, maxParallel);
+        if (!result.wasSuccessful()) {
+            if (upgraded) updateSlots();
+            return result;
         }
 
         MinecraftServer server = MinecraftServer.getServer();
@@ -160,9 +151,6 @@ public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements
             }
         }
 
-        CheckRecipeResult result = prepareSmeltingOutputs(tInput, maxParallel);
-        if (!result.wasSuccessful()) return result;
-
         this.mEfficiency = 10000 - (getIdealStatus() - getRepairStatus()) * 1000;
         this.mEfficiencyIncrease = 10000;
         this.mMaxProgresstime = 100;
@@ -170,6 +158,24 @@ public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements
         this.updateSlots();
 
         return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    private boolean installUpgrades(List<ItemStack> inputs) {
+        // Stored inputs are live slots. A second hatch search may remove a different stack or fail.
+        boolean changed = false;
+        for (ItemStack input : inputs) {
+            if (input.stackSize <= 0) continue;
+            if (GTUtility.areStacksEqual(input, FURNACE_STACK)) {
+                furnaceCount += input.stackSize;
+            } else if (GTUtility.areStacksEqual(input, COAL_STACK)) {
+                coalCount += input.stackSize;
+            } else {
+                continue;
+            }
+            input.stackSize = 0;
+            changed = true;
+        }
+        return changed;
     }
 
     @Override
@@ -200,33 +206,24 @@ public class FurnaceArray extends SteamMultiMachineBase<FurnaceArray> implements
         IGregTechTileEntity te = getBaseMetaTileEntity();
         if (te.isClientSide()) return;
 
-        World world = te.getWorld();
-        double x = te.getXCoord();
-        double y = te.getYCoord();
-        double z = te.getZCoord();
-
-        Object2IntOpenHashMap<ItemStackWrapper> mergedDrops = new Object2IntOpenHashMap<>();
-
-        if (furnaceCount > 1) {
-            long count = furnaceCount - 1;
-            while (count > 0) {
-                int amount = (int) Math.min(count, Integer.MAX_VALUE);
-                mergedDrops.addTo(new ItemStackWrapper(FURNACE_STACK), amount);
-                count -= amount;
-            }
-        }
-
-        if (coalCount >= 2) {
-            long count = coalCount / 2;
-            while (count > 0) {
-                int amount = (int) Math.min(count, Integer.MAX_VALUE);
-                mergedDrops.addTo(new ItemStackWrapper(COAL_STACK), amount);
-                count -= amount;
-            }
-        }
-
-        if (!mergedDrops.isEmpty()) {
-            ToolHelper.generateMatterCluster(world, x + 0.5, y + 0.5, z + 0.5, mergedDrops);
+        long furnaces = furnaceCount - 1;
+        long coal = coalCount / 2;
+        // Both the individual counts and the total of a matter cluster are signed integers.
+        var drops = new Object2IntOpenHashMap<ItemStackWrapper>(2);
+        while (furnaces > 0 || coal > 0) {
+            int furnaceDrop = (int) Math.min(furnaces, Integer.MAX_VALUE);
+            int coalDrop = (int) Math.min(coal, Integer.MAX_VALUE - furnaceDrop);
+            drops.clear();
+            if (furnaceDrop > 0) drops.put(new ItemStackWrapper(FURNACE_STACK), furnaceDrop);
+            if (coalDrop > 0) drops.put(new ItemStackWrapper(COAL_STACK), coalDrop);
+            GTUtility.dropItemToBlockPos(
+                te.getWorld(),
+                te.getXCoord(),
+                te.getYCoord(),
+                te.getZCoord(),
+                MatterCluster.makeReAvaritiaCluster(drops));
+            furnaces -= furnaceDrop;
+            coal -= coalDrop;
         }
     }
 

@@ -5,6 +5,8 @@ import static gregtech.api.recipe.RecipeMaps.simpleWasherRecipes;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.ObjLongConsumer;
 import java.util.function.Supplier;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -24,7 +26,9 @@ import org.jetbrains.annotations.NotNull;
 
 import com.cleanroommc.modularui.drawable.UITexture;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
+import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
+import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 
 import gregtech.api.enums.Materials;
 import gregtech.api.enums.VoidingMode;
@@ -39,10 +43,10 @@ import gregtech.api.util.GTRecipe;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
 import lombok.Getter;
 import lombok.Setter;
 import mcp.mobius.waila.api.IWailaConfigHandler;
@@ -72,9 +76,11 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
     public static final Int2ObjectLinkedOpenHashMap<GTRecipe> THERMAL_CACHE = new Int2ObjectLinkedOpenHashMap<>();
     public static final Int2ObjectLinkedOpenHashMap<GTRecipe> CENTRIFUGE_CACHE = new Int2ObjectLinkedOpenHashMap<>();
     public static final Int2ObjectLinkedOpenHashMap<GTRecipe> SIFTER_CACHE = new Int2ObjectLinkedOpenHashMap<>();
+    // Kept for API compatibility. Bath recipes depend on the fluids in the current machine.
     public static final Int2ObjectLinkedOpenHashMap<GTRecipe> CHEMBATH_CACHE = new Int2ObjectLinkedOpenHashMap<>();
     public static final Int2ObjectLinkedOpenHashMap<GTRecipe> HAMMER_CACHE = new Int2ObjectLinkedOpenHashMap<>();
     public static final Int2ObjectLinkedOpenHashMap<GTRecipe> SIMPLE_WASHER_CACHE = new Int2ObjectLinkedOpenHashMap<>();
+    // Legacy API. All processing stages now share the parallel helper's chance calculation.
     public static final ThreadLocal<Random> RAND = ThreadLocal.withInitial(Random::new);
     public static final ThreadLocal<GTNLOverclockCalculator> OC_CALC = ThreadLocal
         .withInitial(GTNLOverclockCalculator::new);
@@ -135,12 +141,8 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
             isInit = true;
         }
 
-        List<ItemStack> tInput = getStoredInputs();
-        List<FluidStack> tInputFluid = getStoredFluids();
-        if (tInput.isEmpty() || tInputFluid.isEmpty()) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
-        recipeInputFluids = tInputFluid.toArray(new FluidStack[0]);
+        List<ItemStack> inputs = getStoredInputs();
+        if (inputs.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
 
         currentCircuitMultiplier = 0;
         ItemStack circuit = getControllerSlot();
@@ -153,7 +155,7 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
         long availableEUt = GTUtility.roundUpVoltage(getBaseMetaTileEntity().getStoredEU());
 
         if (availableEUt < requiredEUt) {
-            return CheckRecipeResultRegistry.insufficientPower(RECIPE_EUT);
+            return CheckRecipeResultRegistry.insufficientPower(requiredEUt);
         }
 
         int maxParallel = MAX_PARA * powerMultiplier;
@@ -170,57 +172,36 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
 
         int currentParallel = (int) Math.min(maxParallel, availableEUt / requiredEUt);
 
-        int tLube = 0;
-        int tWater = 0;
-        for (FluidStack fluid : tInputFluid) {
-            if (fluid == null) continue;
-            if (fluid.equals(GTModHandler.getDistilledWater(1L))) {
-                tWater += fluid.amount;
-            } else if (fluid.equals(Materials.Lubricant.getFluid(1L))) {
-                tLube += fluid.amount;
-            }
+        if (currentParallel <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
+        var selected = new ReferenceLinkedOpenHashSet<ItemStack>();
+        int remaining = currentParallel;
+        for (ItemStack ore : inputs) {
+            if (ore == null || ore.stackSize <= 0
+                || !ALL_PROCESSABLE.contains(GTUtility.stackToInt(ore))
+                || !selected.add(ore)) continue;
+            remaining -= Math.min(ore.stackSize, remaining);
+            if (remaining == 0) break;
         }
-        currentParallel = Math.min(currentParallel, tLube);
-        currentParallel = Math.min(currentParallel, tWater / 10);
-        if (currentParallel <= 0) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
+        if (selected.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
 
-        int itemParallel = 0;
-        for (ItemStack ore : tInput) {
-            int tID = GTUtility.stackToInt(ore);
-            if (tID == 0) continue;
-            if (!ALL_PROCESSABLE.contains(tID)) continue;
-            int add = Math.min(ore.stackSize, currentParallel - itemParallel);
-            if (add <= 0) break;
-            itemParallel += add;
-            if (itemParallel >= currentParallel) break;
-        }
-        currentParallel = itemParallel;
-        if (currentParallel <= 0) {
-            return CheckRecipeResultRegistry.NO_RECIPE;
-        }
-
+        currentParallel = consumeBaseFluids(currentParallel - remaining);
+        if (currentParallel == 0) return CheckRecipeResultRegistry.NO_RECIPE;
         calculator.setCurrentParallel(currentParallel)
             .calculate();
 
-        ObjectArrayList<ItemStack> simulatedOres = new ObjectArrayList<>();
-        int remainingCost = currentParallel;
-        for (ItemStack ore : tInput) {
-            if (remainingCost <= 0) break;
-            int tID = GTUtility.stackToInt(ore);
-            if (tID == 0) continue;
-            if (!ALL_PROCESSABLE.contains(tID)) continue;
-            if (remainingCost >= ore.stackSize) {
-                simulatedOres.add(GTUtility.copy(ore));
-                remainingCost -= ore.stackSize;
-            } else {
-                simulatedOres.add(GTUtility.copyAmountUnsafe(remainingCost, ore));
-                break;
+        if (selected.size() == 1) {
+            midProduct = new ItemStack[] { GTUtility.copyAmountUnsafe(currentParallel, selected.first()) };
+        } else {
+            var ores = new MachineOutput.Batch();
+            remaining = currentParallel;
+            for (ItemStack ore : selected) {
+                int count = Math.min(remaining, ore.stackSize);
+                ores.addItem(ore, count);
+                remaining -= count;
+                if (remaining == 0) break;
             }
+            midProduct = ores.itemStacks(1, 1);
         }
-
-        midProduct = simulatedOres.toArray(new ItemStack[0]);
 
         switch (getProcessingMode()) {
             case MAC_WASH_THERMAL_MAC -> {
@@ -266,22 +247,13 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
 
         setCurrentParallelism(currentParallel);
 
-        int consumeLeft = currentParallel;
-        for (ItemStack ore : tInput) {
-            int tID = GTUtility.stackToInt(ore);
-            if (tID == 0) continue;
-            if (!ALL_PROCESSABLE.contains(tID)) continue;
-            if (consumeLeft >= ore.stackSize) {
-                consumeLeft -= ore.stackSize;
-                ore.stackSize = 0;
-            } else {
-                ore.stackSize -= consumeLeft;
-                break;
-            }
+        remaining = currentParallel;
+        for (ItemStack ore : selected) {
+            int count = Math.min(remaining, ore.stackSize);
+            ore.stackSize -= count;
+            remaining -= count;
+            if (remaining == 0) break;
         }
-
-        depleteInput(GTModHandler.getDistilledWater(currentParallel * 10L), false);
-        depleteInput(Materials.Lubricant.getFluid(currentParallel), false);
 
         this.mEfficiency = 10000;
         this.mEfficiencyIncrease = 10000;
@@ -294,6 +266,26 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
         this.updateSlots();
 
         return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    private int consumeBaseFluids(int runs) {
+        // The shared input snapshot counts duplicate ME views only once.
+        recipeInputFluids = getStoredFluids().toArray(new FluidStack[0]);
+        FluidStack lubricant = Materials.Lubricant.getFluid(runs);
+        FluidStack water = GTModHandler.getDistilledWater(runs * 10L);
+        runs = Math.min(runs, Math.min(getFluidAmount(lubricant), getFluidAmount(water) / 10));
+        if (runs == 0) return 0;
+
+        // Reserve both base fluids before the chemical bath can draw from the same hatches.
+        lubricant.amount = runs;
+        runs = depleteInputQuantity(lubricant, true);
+        if (runs == 0) return 0;
+        water.amount = runs * 10;
+        runs = depleteInputQuantity(water, true) / 10;
+        if (runs == 0) return 0;
+        water.amount = runs * 10;
+        lubricant.amount = depleteInputQuantity(water, false) / 10;
+        return lubricant.amount == 0 ? 0 : depleteInputQuantity(lubricant, false);
     }
 
     @Override
@@ -391,286 +383,176 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
         return Math.min(20, value);
     }
 
-    public void doMac(IntOpenHashSet... aTables) {
-        ObjectArrayList<ItemStack> tProduct = new ObjectArrayList<>();
-        if (midProduct != null) {
-            for (ItemStack aStack : midProduct) {
-                int tID = GTUtility.stackToInt(aStack);
-                if (checkTypes(tID, aTables)) {
-                    GTRecipe tRecipe = getCachedRecipe(
-                        MAC_CACHE,
-                        tID,
-                        () -> RecipeMaps.maceratorRecipes.findRecipeQuery()
-                            .caching(false)
-                            .items(aStack)
-                            .find());
-                    if (tRecipe != null) {
-                        tProduct.addAll(getOutputStack(tRecipe, aStack.stackSize));
-                    } else {
-                        tProduct.add(aStack);
-                    }
-                } else {
-                    tProduct.add(aStack);
-                }
-            }
-        }
-        doCompress(tProduct);
+    public void doMac(IntOpenHashSet... tables) {
+        processStage(
+            tables,
+            MAC_CACHE,
+            stack -> RecipeMaps.maceratorRecipes.findRecipeQuery()
+                .items(stack)
+                .find());
     }
 
-    public void doWash(IntOpenHashSet... aTables) {
-        ObjectArrayList<ItemStack> tProduct = new ObjectArrayList<>();
-        if (midProduct != null) {
-            for (ItemStack aStack : midProduct) {
-                int tID = GTUtility.stackToInt(aStack);
-                if (checkTypes(tID, aTables)) {
-                    GTRecipe tRecipe = getCachedRecipe(
-                        WASH_CACHE,
-                        tID,
-                        () -> RecipeMaps.oreWasherRecipes.findRecipeQuery()
-                            .caching(false)
-                            .items(aStack)
-                            .fluids(GTModHandler.getDistilledWater(Integer.MAX_VALUE))
-                            .find());
-                    if (tRecipe != null) {
-                        tProduct.addAll(getOutputStack(tRecipe, aStack.stackSize));
-                    } else {
-                        tProduct.add(aStack);
-                    }
-                } else {
-                    tProduct.add(aStack);
-                }
-            }
-        }
-        doCompress(tProduct);
+    public void doWash(IntOpenHashSet... tables) {
+        processStage(
+            tables,
+            WASH_CACHE,
+            stack -> RecipeMaps.oreWasherRecipes.findRecipeQuery()
+                .items(stack)
+                .fluids(GTModHandler.getDistilledWater(Integer.MAX_VALUE))
+                .find());
     }
 
-    public void doThermal(IntOpenHashSet... aTables) {
-        ObjectArrayList<ItemStack> tProduct = new ObjectArrayList<>();
-        if (midProduct != null) {
-            for (ItemStack aStack : midProduct) {
-                int tID = GTUtility.stackToInt(aStack);
-                if (checkTypes(tID, aTables)) {
-                    GTRecipe tRecipe = getCachedRecipe(
-                        THERMAL_CACHE,
-                        tID,
-                        () -> RecipeMaps.thermalCentrifugeRecipes.findRecipeQuery()
-                            .caching(false)
-                            .items(aStack)
-                            .find());
-                    if (tRecipe != null) {
-                        tProduct.addAll(getOutputStack(tRecipe, aStack.stackSize));
-                    } else {
-                        tProduct.add(aStack);
-                    }
-                } else {
-                    tProduct.add(aStack);
-                }
-            }
-        }
-        doCompress(tProduct);
+    public void doThermal(IntOpenHashSet... tables) {
+        processStage(
+            tables,
+            THERMAL_CACHE,
+            stack -> RecipeMaps.thermalCentrifugeRecipes.findRecipeQuery()
+                .items(stack)
+                .find());
     }
 
-    public void doCentrifuge(IntOpenHashSet... aTables) {
-        ObjectArrayList<ItemStack> tProduct = new ObjectArrayList<>();
-        if (midProduct != null) {
-            for (ItemStack aStack : midProduct) {
-                int tID = GTUtility.stackToInt(aStack);
-                if (checkTypes(tID, aTables)) {
-                    GTRecipe tRecipe = getCachedRecipe(
-                        CENTRIFUGE_CACHE,
-                        tID,
-                        () -> RecipeMaps.centrifugeRecipes.findRecipeQuery()
-                            .items(aStack)
-                            .find());
-                    if (tRecipe != null) {
-                        tProduct.addAll(getOutputStack(tRecipe, aStack.stackSize));
-                    } else {
-                        tProduct.add(aStack);
-                    }
-                } else {
-                    tProduct.add(aStack);
-                }
-            }
-        }
-        doCompress(tProduct);
+    public void doCentrifuge(IntOpenHashSet... tables) {
+        processStage(
+            tables,
+            CENTRIFUGE_CACHE,
+            stack -> RecipeMaps.centrifugeRecipes.findRecipeQuery()
+                .items(stack)
+                .find());
     }
 
-    public void doSift(IntOpenHashSet... aTables) {
-        ObjectArrayList<ItemStack> tProduct = new ObjectArrayList<>();
-        if (midProduct != null) {
-            for (ItemStack aStack : midProduct) {
-                int tID = GTUtility.stackToInt(aStack);
-                if (checkTypes(tID, aTables)) {
-                    GTRecipe tRecipe = getCachedRecipe(
-                        SIFTER_CACHE,
-                        tID,
-                        () -> RecipeMaps.sifterRecipes.findRecipeQuery()
-                            .items(aStack)
-                            .find());
-                    if (tRecipe != null) {
-                        tProduct.addAll(getOutputStack(tRecipe, aStack.stackSize));
-                    } else {
-                        tProduct.add(aStack);
-                    }
-                } else {
-                    tProduct.add(aStack);
-                }
-            }
-        }
-        doCompress(tProduct);
+    public void doSift(IntOpenHashSet... tables) {
+        processStage(
+            tables,
+            SIFTER_CACHE,
+            stack -> RecipeMaps.sifterRecipes.findRecipeQuery()
+                .items(stack)
+                .find());
     }
 
-    public void doForgeHammer(IntOpenHashSet... aTables) {
-        ObjectArrayList<ItemStack> tProduct = new ObjectArrayList<>();
-        if (midProduct != null) {
-            for (ItemStack aStack : midProduct) {
-                int tID = GTUtility.stackToInt(aStack);
-                if (checkTypes(tID, aTables)) {
-                    GTRecipe tRecipe = getCachedRecipe(
-                        HAMMER_CACHE,
-                        tID,
-                        () -> RecipeMaps.hammerRecipes.findRecipeQuery()
-                            .caching(false)
-                            .items(aStack)
-                            .find());
-                    if (tRecipe != null) {
-                        tProduct.addAll(getOutputStack(tRecipe, aStack.stackSize));
-                    } else {
-                        tProduct.add(aStack);
-                    }
-                } else {
-                    tProduct.add(aStack);
-                }
-            }
-        }
-        doCompress(tProduct);
+    public void doForgeHammer(IntOpenHashSet... tables) {
+        processStage(
+            tables,
+            HAMMER_CACHE,
+            stack -> RecipeMaps.hammerRecipes.findRecipeQuery()
+                .items(stack)
+                .find());
     }
 
-    public void doSimpleWash(IntOpenHashSet... aTables) {
-        ObjectArrayList<ItemStack> tProduct = new ObjectArrayList<>();
-        if (midProduct != null) {
-            for (ItemStack aStack : midProduct) {
-                int tID = GTUtility.stackToInt(aStack);
-                if (checkTypes(tID, aTables)) {
-                    GTRecipe tRecipe = getCachedRecipe(
-                        SIMPLE_WASHER_CACHE,
-                        tID,
-                        () -> simpleWasherRecipes.findRecipeQuery()
-                            .items(aStack)
-                            .fluids(Materials.Water.getFluid(100))
-                            .find());
-                    if (tRecipe != null) {
-                        tProduct.addAll(getOutputStack(tRecipe, aStack.stackSize));
-                    } else {
-                        tProduct.add(aStack);
-                    }
-                } else {
-                    tProduct.add(aStack);
-                }
-            }
-        }
-        doCompress(tProduct);
+    public void doSimpleWash(IntOpenHashSet... tables) {
+        processStage(
+            tables,
+            SIMPLE_WASHER_CACHE,
+            stack -> simpleWasherRecipes.findRecipeQuery()
+                .items(stack)
+                .fluids(Materials.Water.getFluid(100))
+                .find());
     }
 
-    public void doChemWash(IntOpenHashSet... aTables) {
-        ObjectArrayList<ItemStack> tProduct = new ObjectArrayList<>();
-        if (midProduct != null) {
-            for (ItemStack aStack : midProduct) {
-                int tID = GTUtility.stackToInt(aStack);
-                if (checkTypes(tID, aTables)) {
-                    GTRecipe tRecipe = getCachedRecipe(
-                        CHEMBATH_CACHE,
-                        tID,
-                        () -> RecipeMaps.chemicalBathRecipes.findRecipeQuery()
-                            .items(aStack)
-                            .fluids(recipeInputFluids)
-                            .find());
-                    if (tRecipe != null && tRecipe.getRepresentativeFluidInput(0) != null) {
-                        FluidStack tInputFluid = tRecipe.getRepresentativeFluidInput(0)
-                            .copy();
-                        int tStored = getFluidAmount(recipeInputFluids, tInputFluid);
-                        int tWashed = Math.min(tStored / tInputFluid.amount, aStack.stackSize);
-                        depleteInput(new FluidStack(tInputFluid.getFluid(), tWashed * tInputFluid.amount), false);
-                        tProduct.addAll(getOutputStack(tRecipe, tWashed));
-                        if (tWashed < aStack.stackSize) {
-                            tProduct.add(GTUtility.copyAmountUnsafe(aStack.stackSize - tWashed, aStack));
-                        }
-                    } else {
-                        tProduct.add(aStack);
-                    }
-                } else {
-                    tProduct.add(aStack);
-                }
-            }
+    private void processStage(IntOpenHashSet[] tables, Int2ObjectLinkedOpenHashMap<GTRecipe> cache,
+        Function<ItemStack, GTRecipe> lookup) {
+        if (midProduct == null || midProduct.length == 0) return;
+        int start = 0;
+        if (!mVoidStone) {
+            while (start < midProduct.length && !checkTypes(GTUtility.stackToInt(midProduct[start]), tables)) start++;
+            if (start == midProduct.length) return;
         }
-        doCompress(tProduct);
+        var products = new MachineOutput.Batch();
+        for (int i = 0; i < start; i++) products.addItem(midProduct[i], midProduct[i].stackSize);
+        for (int i = start; i < midProduct.length; i++) {
+            ItemStack stack = midProduct[i];
+            int key = GTUtility.stackToInt(stack);
+            GTRecipe recipe = null;
+            if (checkTypes(key, tables)) {
+                recipe = stack.hasTagCompound() ? lookup.apply(stack)
+                    : getCachedRecipe(cache, key, () -> lookup.apply(stack));
+            }
+            processStack(products, stack, recipe, false);
+        }
+        midProduct = products.itemStacks(1, 1);
     }
 
-    public int getFluidAmount(FluidStack aFluid) {
-        return getFluidAmount(recipeInputFluids, aFluid);
+    public void doChemWash(IntOpenHashSet... tables) {
+        if (midProduct == null || midProduct.length == 0) return;
+        // The same ore can have several bath recipes. Match against this machine's current fluids.
+        recipeInputFluids = getStoredFluids().toArray(new FluidStack[0]);
+        var products = new MachineOutput.Batch();
+        for (ItemStack stack : midProduct) {
+            GTRecipe recipe = null;
+            if (checkTypes(GTUtility.stackToInt(stack), tables)) {
+                recipe = RecipeMaps.chemicalBathRecipes.findRecipeQuery()
+                    .items(stack)
+                    .fluids(recipeInputFluids)
+                    .find();
+            }
+            processStack(products, stack, recipe, true);
+        }
+        midProduct = products.itemStacks(1, 1);
     }
 
-    public int getFluidAmount(FluidStack[] storedFluids, FluidStack aFluid) {
-        int tAmt = 0;
-        if (aFluid == null) return 0;
-        for (FluidStack fluid : storedFluids) {
-            if (aFluid.isFluidEqual(fluid)) {
-                tAmt += fluid.amount;
+    private void processStack(MachineOutput.Batch products, ItemStack stack, GTRecipe recipe, boolean chemicalBath) {
+        int remaining = stack.stackSize;
+        if (recipe != null && recipe.mInputs.length == 1 && recipe.mInputs[0].stackSize > 0) {
+            int perRun = recipe.mInputs[0].stackSize;
+            int runs = remaining / perRun;
+            if (chemicalBath) runs = drainBathFluid(recipe, runs);
+            if (runs > 0) {
+                collectOutputs(recipe, runs, (output, amount) -> addProduct(products, output, amount));
+                remaining -= perRun * runs;
             }
         }
-        return tAmt;
+        if (remaining > 0) addProduct(products, stack, remaining);
     }
 
-    public List<ItemStack> getOutputStack(GTRecipe aRecipe, int aTime) {
-        ObjectArrayList<ItemStack> tOutput = new ObjectArrayList<>();
-        Random random = RAND.get();
-        for (int i = 0; i < aRecipe.mOutputs.length; i++) {
-            if (aRecipe.getOutput(i) == null) {
-                continue;
-            }
-            int tChance = aRecipe.getOutputChance(i);
-            if (tChance == 10000) {
-                tOutput.add(GTUtility.copyAmountUnsafe(aTime * aRecipe.getOutput(i).stackSize, aRecipe.getOutput(i)));
-            } else {
-                double u = aTime * (tChance / 10000D);
-                double e = aTime * (tChance / 10000D) * (1 - (tChance / 10000D));
-                int tAmount = (int) Math.ceil(Math.sqrt(e) * random.nextGaussian() + u);
-                tOutput.add(
-                    GTUtility
-                        .copyAmountUnsafe(Math.max(0, tAmount) * aRecipe.getOutput(i).stackSize, aRecipe.getOutput(i)));
-            }
-        }
-        ObjectArrayList<ItemStack> filteredOutput = new ObjectArrayList<>(tOutput.size());
-        for (ItemStack output : tOutput) {
-            if (output != null && output.stackSize > 0) {
-                filteredOutput.add(output);
-            }
-        }
-        return filteredOutput;
+    private int drainBathFluid(GTRecipe recipe, int runs) {
+        if (runs == 0 || recipe.mFluidInputs.length != 1) return 0;
+        FluidStack fluid = recipe.getRepresentativeFluidInput(0);
+        if (fluid == null || fluid.amount <= 0) return 0;
+        int perRun = fluid.amount;
+        fluid.amount = (int) Math.min(getFluidAmount(fluid), (long) runs * perRun);
+        if (fluid.amount < perRun) return 0;
+        int available = depleteInputQuantity(fluid, true) / perRun;
+        if (available == 0) return 0;
+        fluid.amount = available * perRun;
+        return depleteInputQuantity(fluid, false) / perRun;
     }
 
-    public void doCompress(List<ItemStack> aList) {
-        Int2IntOpenHashMap rProduct = new Int2IntOpenHashMap();
-        for (ItemStack stack : aList) {
-            int tID = GTUtility.stackToInt(stack);
-            if (mVoidStone && GTUtility.areStacksEqual(getStone(), stack)) {
-                continue;
-            }
-            if (tID != 0) {
-                rProduct.addTo(tID, stack.stackSize);
-            }
-        }
-        midProduct = new ItemStack[rProduct.size()];
+    public int getFluidAmount(FluidStack fluid) {
+        return getFluidAmount(recipeInputFluids, fluid);
+    }
 
-        int cnt = 0;
-        var entries = rProduct.int2IntEntrySet()
-            .fastIterator();
-        while (entries.hasNext()) {
-            var entry = entries.next();
-            ItemStack stack = GTUtility.intToStack(entry.getIntKey());
-            midProduct[cnt] = GTUtility.copyAmountUnsafe(entry.getIntValue(), stack);
-            cnt++;
+    public int getFluidAmount(FluidStack[] storedFluids, FluidStack fluid) {
+        if (fluid == null) return 0;
+        long total = 0;
+        for (FluidStack stored : storedFluids) {
+            if (fluid.isFluidEqual(stored)) total += stored.amount;
         }
+        return (int) Math.min(Integer.MAX_VALUE, total);
+    }
+
+    public List<ItemStack> getOutputStack(GTRecipe recipe, int runs) {
+        var outputs = new ObjectArrayList<ItemStack>();
+        collectOutputs(recipe, runs, (stack, amount) -> GTNLParallelHelper.addItemsLong(outputs, stack, amount));
+        return outputs;
+    }
+
+    private static void collectOutputs(GTRecipe recipe, int runs, ObjLongConsumer<ItemStack> target) {
+        for (int i = 0; i < recipe.mOutputs.length; i++) {
+            ItemStack output = recipe.getClass() == GTRecipe.class ? recipe.mOutputs[i] : recipe.getOutput(i);
+            if (output == null || output.stackSize <= 0) continue;
+            long count = GTNLParallelHelper.calculateIntegralChancedOutputMultiplier(recipe.getOutputChance(i), runs);
+            if (count > 0) target.accept(output, count * output.stackSize);
+        }
+    }
+
+    private void addProduct(MachineOutput.Batch products, ItemStack stack, long amount) {
+        if (mVoidStone && GTUtility.areStacksEqual(getStone(), stack)) return;
+        products.addItem(stack, amount);
+    }
+
+    public void doCompress(List<ItemStack> stacks) {
+        var products = new MachineOutput.Batch();
+        for (ItemStack stack : stacks) addProduct(products, stack, stack.stackSize);
+        midProduct = products.itemStacks(1, 1);
     }
 
     public static void initHash() {
@@ -698,7 +580,7 @@ public class SteamOreProcessorModule extends SteamElevatorModuleBase {
             if (r != null) return r;
 
             r = supplier.get();
-            if (r != null) {
+            if (r != null && r.mInputs.length == 1 && r.mInputs[0].stackSize == 1) {
                 cache.put(key, r);
                 if (cache.size() > CACHE_MAX) cache.removeFirst();
             }

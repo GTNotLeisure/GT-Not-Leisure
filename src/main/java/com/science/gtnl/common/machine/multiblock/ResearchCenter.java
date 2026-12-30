@@ -14,6 +14,7 @@ import static gregtech.api.util.GTStructureUtility.chainAllGlasses;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -37,6 +38,7 @@ import com.science.gtnl.api.IMultiblockTooltipRules;
 import com.science.gtnl.api.mixinHelper.IResearchStationMarker;
 import com.science.gtnl.common.gui.modularui.multiblock.ResearchCenterGui;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
+import com.science.gtnl.common.recipe.AssemblyLineResearch;
 import com.science.gtnl.mixins.late.tecTech.AccessorMTEResearchStation;
 import com.science.gtnl.utils.StructureUtils;
 
@@ -49,14 +51,13 @@ import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.objects.GTItemStack;
-import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.RecipeMaps;
 import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
 import gregtech.api.recipe.check.SimpleCheckRecipeResult;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.AssemblyLineUtils;
-import gregtech.api.util.GTRecipe;
+import gregtech.api.util.GTRecipe.RecipeAssemblyLine;
 import gregtech.api.util.GTScannerResult;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
@@ -72,7 +73,8 @@ import tectech.thing.metaTileEntity.multi.base.TTMultiblockBase;
 import tectech.thing.metaTileEntity.multi.base.render.TTRenderedExtendedFacingTexture;
 
 @IMetaTileEntity.SkipGenerateDescription
-public class ResearchCenter extends MTEResearchStation implements IResearchStationMarker, IMultiblockTooltipRules {
+public class ResearchCenter extends MTEResearchStation
+    implements IResearchStationMarker, IMultiblockTooltipRules, AssemblyLineResearch.Scanner {
 
     private static final int MAX_PARALLEL = 4;
     private static final int FILTER_SLOTS = 4;
@@ -123,6 +125,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         return block == null ? Blocks.glowstone : block;
     }
 
+    private AssemblyLineResearch scannerRecipes;
     private int currentParallel = 1;
     private final ItemStack[] lockedOutputs = new ItemStack[FILTER_SLOTS];
     private int dataSticksToConsume;
@@ -462,8 +465,24 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
         int availableDataSticks = countAvailableDataSticks(inputs);
         if (availableDataSticks <= 0) return CheckRecipeResultRegistry.NO_DATA_STICKS;
 
+        scannerRecipes = new AssemblyLineResearch(RecipeAssemblyLine.sAssemblylineRecipes);
+        try {
+            return scanInputs(inputs, availableDataSticks);
+        } finally {
+            scannerRecipes = null;
+        }
+    }
+
+    @Override
+    public Stream<? extends RecipeAssemblyLine> gtnl$researchCandidates(ItemStack input,
+        Stream<RecipeAssemblyLine> original) {
+        return scannerRecipes == null ? original : scannerRecipes.matching(input, this::matchesAnyLockedOutput);
+    }
+
+    private CheckRecipeResult scanInputs(List<ItemStack> inputs, int availableDataSticks) {
         FluidStack fluid = getScannerFluid();
         CheckRecipeResult outputFull = null;
+        var researchRecipes = new AssemblyLineResearch(TecTechRecipeMaps.researchableALRecipeList);
 
         ItemStack controller = getStackInSlot(getControllerSlotIndex());
         if (GTUtility.isStackValid(controller) && !inputs.contains(controller)) inputs.add(controller);
@@ -486,15 +505,17 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
                 return applyDebugScannerSuccess(researchItem, scannerResult);
             }
 
-            GTRecipe fakeRecipe = findFakeScannerRecipe(researchItem);
-            if (fakeRecipe == null || researchItem.stackSize < fakeRecipe.mInputs[0].stackSize) {
-                continue;
-            }
-
-            GTRecipe.RecipeAssemblyLine assRecipe = findAssemblyLineRecipe(researchItem);
+            RecipeAssemblyLine assRecipe = researchRecipes.matching(researchItem, this::matchesAnyLockedOutput)
+                .findFirst()
+                .orElse(null);
             if (assRecipe == null) {
-                continue;
+                assRecipe = scannerRecipes.matching(researchItem, this::matchesAnyLockedOutput)
+                    .findFirst()
+                    .orElse(null);
             }
+            if (assRecipe == null) continue;
+            if (!AssemblyLineResearch.isRegistered(TecTechRecipeMaps.researchStationFakeRecipes, researchItem)
+                && !AssemblyLineResearch.isRegistered(RecipeMaps.scannerFakeRecipes, researchItem)) continue;
 
             ItemStack[] outputs = { outputDataStick(assRecipe) };
             if (protectsExcessItem() && !canOutputAll(outputs)) {
@@ -507,7 +528,8 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
             if (assRecipe.mOutput != null) {
                 this.researchOutputsForGUI.add(this.researchOutputForGUI);
             }
-            this.researchStacksToConsume.add(GTUtility.copyAmountUnsafe(fakeRecipe.mInputs[0].stackSize, researchItem));
+            this.researchStacksToConsume
+                .add(GTUtility.copyAmountUnsafe(assRecipe.mResearchItem.stackSize, researchItem));
             this.dataSticksToConsume = 1;
             this.mOutputItems = outputs;
             this.mMaxProgresstime = 1;
@@ -567,40 +589,7 @@ public class ResearchCenter extends MTEResearchStation implements IResearchStati
             || ItemList.Tool_DataOrb.isStackEqual(stack, false, true);
     }
 
-    private static GTRecipe findFakeScannerRecipe(ItemStack researchStack) {
-        GTRecipe recipe = findFakeRecipeInMap(TecTechRecipeMaps.researchStationFakeRecipes, researchStack);
-        if (recipe != null) {
-            return recipe;
-        }
-        return findFakeRecipeInMap(RecipeMaps.scannerFakeRecipes, researchStack);
-    }
-
-    private static GTRecipe findFakeRecipeInMap(RecipeMap<?> recipeMap, ItemStack researchStack) {
-        for (GTRecipe fakeRecipe : recipeMap.getAllRecipes()) {
-            if (fakeRecipe.mInputs.length > 0 && GTUtility.areStacksEqual(fakeRecipe.mInputs[0], researchStack, true)) {
-                return fakeRecipe;
-            }
-        }
-        return null;
-    }
-
-    private GTRecipe.RecipeAssemblyLine findAssemblyLineRecipe(ItemStack researchStack) {
-        for (GTRecipe.RecipeAssemblyLine assRecipe : TecTechRecipeMaps.researchableALRecipeList) {
-            if (GTUtility.areStacksEqual(assRecipe.mResearchItem, researchStack, true)
-                && matchesAnyLockedOutput(assRecipe.mOutput)) {
-                return assRecipe;
-            }
-        }
-        for (GTRecipe.RecipeAssemblyLine assRecipe : GTRecipe.RecipeAssemblyLine.sAssemblylineRecipes) {
-            if (GTUtility.areStacksEqual(assRecipe.mResearchItem, researchStack, true)
-                && matchesAnyLockedOutput(assRecipe.mOutput)) {
-                return assRecipe;
-            }
-        }
-        return null;
-    }
-
-    private ItemStack outputDataStick(GTRecipe.RecipeAssemblyLine assRecipe) {
+    private ItemStack outputDataStick(RecipeAssemblyLine assRecipe) {
         ItemStack output = ItemList.Tool_DataStick.get(1);
         output.setTagCompound(new NBTTagCompound());
         output.getTagCompound()

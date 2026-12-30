@@ -40,6 +40,7 @@ public class GTNLParallelHelper extends ParallelHelper {
     public static final CheckRecipeResult PARALLEL_ZERO = SimpleCheckRecipeResult.ofFailure("parallel_zero");
 
     public static final double MAX_BATCH_MODE_TICK_TIME = 128;
+    private static final int MIN_PARALLEL_FOR_GEOMETRIC_SAMPLING = 256;
 
     /**
      * Machine used for calculation
@@ -823,34 +824,43 @@ public class GTNLParallelHelper extends ParallelHelper {
     }
 
     public static double calculateChancedOutputMultiplier(int chanceInt, int parallel) {
-        // Multiply the integer part of the chance directly with parallel
-        double multiplier = (long) Math.floorDiv(chanceInt, 10000) * parallel;
-
+        if (chanceInt <= 0 || parallel <= 0) return 0;
+        long guaranteed = (long) (chanceInt / 10000) * parallel;
         int fractionalChance = chanceInt % 10000;
-        if (fractionalChance == 0) return multiplier;
+        if (fractionalChance == 0) return guaranteed;
 
-        // Calculation of the Decimal Part of chance
         double chance = fractionalChance / 10000.0;
         double mean = parallel * chance;
-        double stdDev = Math.sqrt(parallel * chance * (1 - chance));
-
-        // Check if everything within 3 standard deviations of mean is within the range
-        // of possible values (0 ~ currentParallel)
-        boolean isSuitableForFittingWithNormalDistribution = mean - 3 * stdDev >= 0 && mean + 3 * stdDev <= parallel;
-
-        if (isSuitableForFittingWithNormalDistribution) {
-            // Use Normal Distribution to fit Binomial Distribution
-            double tMultiplier = stdDev * XSTR.XSTR_INSTANCE.nextGaussian() + mean;
-            multiplier += Math.max(Math.min(tMultiplier, parallel), 0);
-        } else {
-            // Do Binomial Distribution by loop
-            for (int roll = 0; roll < parallel; roll++) {
-                if (fractionalChance > XSTR.XSTR_INSTANCE.nextInt(10000)) {
-                    multiplier += 1;
-                }
-            }
+        double stdDev = Math.sqrt(mean * (1 - chance));
+        if (mean - 3 * stdDev >= 0 && mean + 3 * stdDev <= parallel) {
+            double fitted = stdDev * XSTR.XSTR_INSTANCE.nextGaussian() + mean;
+            return guaranteed + Math.max(Math.min(fitted, parallel), 0);
         }
-        return multiplier;
+
+        if (parallel >= MIN_PARALLEL_FOR_GEOMETRIC_SAMPLING) {
+            int rare = Math.min(fractionalChance, 10000 - fractionalChance);
+            int hits = countRareEvents(rare / 10000.0, parallel);
+            return guaranteed + (fractionalChance == rare ? hits : parallel - hits);
+        }
+
+        int successes = 0;
+        for (int roll = 0; roll < parallel; roll++) {
+            if (fractionalChance > XSTR.XSTR_INSTANCE.nextInt(10000)) successes++;
+        }
+        return guaranteed + successes;
+    }
+
+    // Outside the normal fit, fewer than nine hits (or misses) are expected. Sample the gaps between them.
+    private static int countRareEvents(double probability, int remaining) {
+        double logMiss = Math.log1p(-probability);
+        int hits = 0;
+        while (remaining > 0) {
+            int gap = (int) (Math.log1p(-XSTR.XSTR_INSTANCE.nextDouble()) / logMiss);
+            if (gap >= remaining) break;
+            remaining -= gap + 1;
+            hits++;
+        }
+        return hits;
     }
 
     public static long calculateIntegralChancedOutputMultiplier(int chanceInt, int parallel) {

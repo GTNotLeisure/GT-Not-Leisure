@@ -3,9 +3,11 @@ package com.science.gtnl.common.crafting.quantum.crafting;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
 import com.gtnllib.utils.LongMath;
+import com.science.gtnl.common.crafting.quantum.api.crafting.IAssemblerPattern;
 import com.science.gtnl.common.crafting.quantum.api.crafting.IPatternDetails;
 import com.science.gtnl.common.crafting.quantum.api.stacks.AEKey;
 import com.science.gtnl.common.crafting.quantum.api.stacks.KeyAmounts;
@@ -31,7 +33,7 @@ import it.unimi.dsi.fastutil.objects.Reference2IntMap;
  * O(patterns + materials + slots) space; construction is linear apart from sorting competing claims per material.
  * Neither construction nor retained state depends on craft counts.
  */
-public final class CraftingSeedReservations {
+public class CraftingSeedReservations {
 
     private final Object2IntOpenHashMap<IPatternDetails> components = new Object2IntOpenHashMap<>();
     private final Object2ObjectOpenHashMap<AEKey, Seed> seeds = new Object2ObjectOpenHashMap<>();
@@ -41,6 +43,11 @@ public final class CraftingSeedReservations {
     private final ObjectOpenHashSet<IPatternDetails> singlePatternCycles = new ObjectOpenHashSet<>();
 
     public CraftingSeedReservations(Collection<IPatternDetails> patterns, ToLongFunction<IPatternDetails> remaining) {
+        this(patterns, remaining, CraftingSeedReservations::returnedInputs);
+    }
+
+    public CraftingSeedReservations(Collection<IPatternDetails> patterns, ToLongFunction<IPatternDetails> remaining,
+        Function<IAssemblerPattern, KeyCounter> gridReturns) {
         this.remaining = remaining;
         this.components.defaultReturnValue(-1);
         var active = new ObjectArrayList<IPatternDetails>();
@@ -56,7 +63,10 @@ public final class CraftingSeedReservations {
             var pattern = (IPatternDetails) activeElements[i];
             for (var output : pattern.getOutputs()) edges.get(material(materials, edges, output.what()))
                 .add(i);
-            var returned = returnedInputs(pattern);
+            // A tool may return in another slot. Use the complete grid result from this calculation.
+            var returned = pattern instanceof IAssemblerPattern assembler ? gridReturns.apply(assembler)
+                : returnedInputs(pattern);
+            if (returned == null) returned = KeyCounter.checked();
             returns.add(returned);
             for (var key : returned.keySet()) edges.get(material(materials, edges, key))
                 .add(i);
@@ -306,7 +316,7 @@ public final class CraftingSeedReservations {
 
     private record Claim(IPatternDetails pattern, long amount) {}
 
-    private static final class Seed {
+    private static class Seed {
 
         final int component;
         final ObjectArrayList<Claim> claims = new ObjectArrayList<>();

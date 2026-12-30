@@ -47,6 +47,7 @@ import appeng.util.item.AEFluidStack;
 import gregtech.api.enums.GTValues;
 import gregtech.api.interfaces.IConfigurationCircuitSupport;
 import gregtech.api.interfaces.ITexture;
+import gregtech.api.interfaces.OCMethod;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.MetaTileEntity;
@@ -170,9 +171,10 @@ public class SuperInputHatchME extends MTEHatchInputME implements IConfiguration
         Iterator<IAEFluidStack> iterator = inventory.getStorageList()
             .iterator();
         int index = 0;
+        int minimum = Math.max(1, minAutoPullAmount);
         while (index < SLOT_COUNT && iterator.hasNext()) {
             IAEFluidStack curr = iterator.next();
-            if (curr.getStackSize() < minAutoPullAmount) continue;
+            if (curr.getStackSize() < minimum) continue;
 
             FluidStack available = curr.getFluidStack();
             available.amount = Math.min(available.amount, storedStackSizes[index]);
@@ -230,7 +232,7 @@ public class SuperInputHatchME extends MTEHatchInputME implements IConfiguration
     public FluidStack drain(ForgeDirection side, FluidStack aFluid, int amount, boolean doDrain) {
         // this is an ME input hatch. allowing draining via logistics would be very wrong (and against
         // canTankBeEmptied()) but we do need to support draining from controller, which uses the UNKNOWN direction.
-        if (side != ForgeDirection.UNKNOWN) return null;
+        if (side != ForgeDirection.UNKNOWN || amount < 0) return null;
 
         if (processingRecipe) {
             int slot = getMatchingFluidSlotIndex(aFluid, true);
@@ -437,6 +439,12 @@ public class SuperInputHatchME extends MTEHatchInputME implements IConfiguration
     }
 
     @Override
+    @OCMethod
+    public void setAutoPullRefreshTime(int refreshTime) {
+        super.setAutoPullRefreshTime(Math.max(1, refreshTime));
+    }
+
+    @Override
     public void setAutoPullFluidList(boolean pullFluidList) {
         if (!autoPullAvailable) return;
 
@@ -524,6 +532,7 @@ public class SuperInputHatchME extends MTEHatchInputME implements IConfiguration
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
+        setAutoPullRefreshTime(getAutoPullRefreshTime());
         autoPullEnabled = autoPullFluidList;
         autoPullFluidList = false;
 
@@ -533,7 +542,7 @@ public class SuperInputHatchME extends MTEHatchInputME implements IConfiguration
                 NBTTagCompound tag = list.getCompoundTagAt(i);
                 int slot = tag.getInteger("slot");
                 int size = tag.getInteger("size");
-                if (slot < SLOT_COUNT) {
+                if (slot >= 0 && slot < SLOT_COUNT && size > 0) {
                     storedStackSizes[slot] = size;
                 }
             }
@@ -733,7 +742,7 @@ public class SuperInputHatchME extends MTEHatchInputME implements IConfiguration
     }
 
     public void setAutoPullRefreshTimeForGui(int refreshTime) {
-        setAutoPullRefreshTime(Math.max(1, refreshTime));
+        setAutoPullRefreshTime(refreshTime);
     }
 
     public FluidStack getFilterFluidForGui(int slot) {

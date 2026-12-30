@@ -70,6 +70,7 @@ import gregtech.api.util.AssemblyLineUtils;
 import gregtech.api.util.GTRecipe.RecipeAssemblyLine;
 import gregtech.api.util.GTRecipeBuilder;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.GTUtility.FluidId;
 import gregtech.api.util.IGTHatchAdder;
 import gregtech.api.util.ItemEjectionHelper;
 import gregtech.api.util.MultiblockTooltipBuilder;
@@ -83,6 +84,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import mcp.mobius.waila.api.IWailaConfigHandler;
 import mcp.mobius.waila.api.IWailaDataAccessor;
 
@@ -457,6 +459,8 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         private final double durationModifier = getDurationModifier();
         private final double powerModifier = getEUtDiscount();
         private final Object2LongOpenHashMap<ItemId> available = new Object2LongOpenHashMap<>();
+        private final ReferenceOpenHashSet<ItemStack> seenItems = new ReferenceOpenHashSet<>();
+        private final FluidStock fluidStock = new FluidStock();
         private final Object2LongOpenHashMap<ItemId> required = new Object2LongOpenHashMap<>();
         private final List<ItemStack> requirements = new ObjectArrayList<>();
         private ItemEjectionHelper outputCapacity;
@@ -475,12 +479,13 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
             ItemStack[] items = inventory.getItemInputs();
             if (items == null || items.length == 0) return;
             FluidStack[] fluids = inventory.getFluidInputs();
-            indexItems(items, available);
+            indexItems(items, available, seenItems);
+            fluidStock.reset(fluids);
 
             var candidates = index.candidates(available);
             for (int i = candidates.nextSetBit(0); i >= 0; i = candidates.nextSetBit(i + 1)) {
                 RecipeAssemblyLine recipe = index.recipes.get(i);
-                int parallel = matchInputs(recipe, fluids, remainingParallel);
+                int parallel = matchInputs(recipe, remainingParallel);
                 if (parallel <= 0) continue;
 
                 int duration = Math.max(1, (int) (recipe.mDuration * durationModifier * mConfigSpeedBoost));
@@ -513,13 +518,13 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
             }
         }
 
-        private int matchInputs(RecipeAssemblyLine recipe, FluidStack[] fluids, int limit) {
+        private int matchInputs(RecipeAssemblyLine recipe, int limit) {
             int runs = matchItems(available, limit, recipe, required, requirements);
             if (runs <= 0) return 0;
             int circuit = specialRecipe.get(recipe.getPersistentHash());
             if (circuit > 0 && !available.containsKey(getIngredientKey(GTUtility.getIntegratedCircuit(circuit))))
                 return 0;
-            return limitByFluids(fluids, recipe.mFluidInputs, runs);
+            return fluidStock.limitByFluids(recipe.mFluidInputs, runs);
         }
 
         private int reserveOutput(ItemStack output, int runs) {
@@ -589,8 +594,9 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
             // Other tasks may have consumed shared stacks since the base run was scheduled.
             ItemStack[] items = task.inventory.getItemInputs();
             FluidStack[] fluids = task.inventory.getFluidInputs();
-            indexItems(items, available);
-            int extra = matchInputs(task.recipe, fluids, limit);
+            indexItems(items, available, seenItems);
+            fluidStock.reset(fluids);
+            int extra = matchInputs(task.recipe, limit);
             if (extra <= 0) return 0;
             extra = reserveOutput(task.recipe.mOutput, extra);
             if (extra <= 0) return 0;
@@ -609,15 +615,18 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
 
     public static Object2LongOpenHashMap<ItemId> getInventoryItemMap(ItemStack[] inputs) {
         Object2LongOpenHashMap<ItemId> itemMap = new Object2LongOpenHashMap<>();
-        indexItems(inputs, itemMap);
+        indexItems(inputs, itemMap, new ReferenceOpenHashSet<>());
         return itemMap;
     }
 
-    private static void indexItems(ItemStack[] inputs, Object2LongOpenHashMap<ItemId> itemMap) {
+    private static void indexItems(ItemStack[] inputs, Object2LongOpenHashMap<ItemId> itemMap,
+        ReferenceOpenHashSet<ItemStack> seen) {
         itemMap.clear();
         if (inputs == null) return;
+        // A shared slot can appear again in the inventory view. Consumption mutates that same stack.
+        seen.clear();
         for (ItemStack stack : inputs) {
-            if (stack == null || stack.stackSize < 0) continue;
+            if (stack == null || stack.stackSize < 0 || !seen.add(stack)) continue;
             ItemId key = getIngredientKey(stack);
             itemMap.addTo(key, stack.stackSize);
             if (key.getItemMeta() != GTRecipeBuilder.WILDCARD) itemMap.addTo(wildcardKey(stack), stack.stackSize);
@@ -627,8 +636,9 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
     public static Object2LongOpenHashMap<Fluid> getInventoryFluidMap(FluidStack[] inputs) {
         Object2LongOpenHashMap<Fluid> fluidMap = new Object2LongOpenHashMap<>();
         if (inputs == null) return fluidMap;
+        var seen = new ReferenceOpenHashSet<FluidStack>();
         for (FluidStack fs : inputs) {
-            if (fs == null || fs.amount <= 0) continue;
+            if (fs == null || fs.amount <= 0 || !seen.add(fs)) continue;
             fluidMap.addTo(fs.getFluid(), fs.amount);
         }
         return fluidMap;
@@ -735,37 +745,69 @@ public class GrandAssemblyLine extends GTMMultiMachineBase<GrandAssemblyLine> im
         return tag == null || tag.hasNoTags() ? null : tag;
     }
 
-    private static int limitByFluids(FluidStack[] inputs, FluidStack[] requirements, int limit) {
-        // Assembly line recipes have few fluid slots. Match tags exactly as consumption does, without a map.
-        for (int i = 0; i < requirements.length; i++) {
-            FluidStack fluid = requirements[i];
-            if (fluid == null) continue;
-            if (inputs == null) return 0;
-            long available = 0;
-            for (FluidStack input : inputs) {
-                if (input != null && input.amount > 0 && GTUtility.areFluidsEqual(fluid, input))
-                    available += input.amount;
-            }
-            if (available == 0) return 0;
-            long amount = Math.max(0, fluid.amount);
-            for (int j = 0; j < i; j++) {
-                if (GTUtility.areFluidsEqual(fluid, requirements[j])) amount += Math.max(0, requirements[j].amount);
-            }
-            if (amount > 0) limit = (int) Math.min(limit, available / amount);
-            if (limit == 0) return 0;
+    /** Shared by candidate checks until a recipe consumes inputs or a different inventory is selected. */
+    private static class FluidStock {
+
+        private final Object2LongOpenHashMap<FluidId> amounts = new Object2LongOpenHashMap<>();
+        private final ReferenceOpenHashSet<FluidStack> seen = new ReferenceOpenHashSet<>();
+        private FluidStack[] inputs;
+        private boolean indexed;
+
+        private void reset(FluidStack[] inputs) {
+            this.inputs = inputs;
+            indexed = false;
         }
-        return limit;
+
+        private long available(FluidStack fluid) {
+            if (inputs == null || inputs.length == 0) return 0;
+            if (inputs.length == 1) {
+                return GTUtility.areFluidsEqual(fluid, inputs[0]) ? Math.max(0, inputs[0].amount) : 0;
+            }
+            if (!indexed) {
+                amounts.clear();
+                seen.clear();
+                for (FluidStack stack : inputs) {
+                    if (stack == null || stack.amount <= 0 || !seen.add(stack)) continue;
+                    amounts.addTo(FluidId.createNoCopy(stack.getFluid(), null, stack.tag), stack.amount);
+                }
+                indexed = true;
+            }
+            return amounts.getLong(FluidId.createNoCopy(fluid.getFluid(), null, fluid.tag));
+        }
+
+        private int limitByFluids(FluidStack[] requirements, int limit) {
+            for (int i = 0; i < requirements.length; i++) {
+                FluidStack fluid = requirements[i];
+                if (fluid == null) continue;
+                long available = available(fluid);
+                if (available == 0) return 0;
+                // Recipes have few fluid slots. Repeated slots share the same tagged supply.
+                long amount = Math.max(0, fluid.amount);
+                for (int j = 0; j < i; j++) {
+                    if (GTUtility.areFluidsEqual(fluid, requirements[j])) amount += Math.max(0, requirements[j].amount);
+                }
+                if (amount > 0) limit = (int) Math.min(limit, available / amount);
+                if (limit == 0) return 0;
+            }
+            return limit;
+        }
     }
 
     public static double calculateParallelByFluidsUnordered(Object2LongOpenHashMap<Fluid> availableMap,
         double currentParallel, FluidStack[] recipeFluids) {
         if (recipeFluids == null) return currentParallel;
 
-        for (FluidStack req : recipeFluids) {
+        for (int i = 0; i < recipeFluids.length; i++) {
+            FluidStack req = recipeFluids[i];
             if (req == null) continue;
             long available = availableMap.getLong(req.getFluid());
-            if (available <= 0 || available < req.amount) return 0;
-            if (req.amount > 0) currentParallel = Math.min(currentParallel, available / req.amount);
+            if (available <= 0) return 0;
+            long amount = Math.max(0, req.amount);
+            for (int j = 0; j < i; j++) {
+                FluidStack previous = recipeFluids[j];
+                if (previous != null && previous.getFluid() == req.getFluid()) amount += Math.max(0, previous.amount);
+            }
+            if (amount > 0) currentParallel = Math.min(currentParallel, available / amount);
         }
         return currentParallel;
     }

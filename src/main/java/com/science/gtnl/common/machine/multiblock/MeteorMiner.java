@@ -1,5 +1,6 @@
 package com.science.gtnl.common.machine.multiblock;
 
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -7,6 +8,7 @@ import java.util.Optional;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -67,12 +69,10 @@ import gregtech.api.util.GTRecipe;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
-import gregtech.api.util.shutdown.ShutDownReasonRegistry;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import mcp.mobius.waila.api.IWailaConfigHandler;
 import mcp.mobius.waila.api.IWailaDataAccessor;
 
@@ -106,9 +106,13 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
     public ObjectArrayFIFOQueue<BlockPos> scanQueue = new ObjectArrayFIFOQueue<>();
     public ObjectArrayFIFOQueue<ObjectList<BlockPos>> rowQueue = new ObjectArrayFIFOQueue<>();
 
-    public static final int SCAN_WIDTH = 100;
+    private BitSet pendingTargets;
+    private int nextTarget = -1;
+
+    private static final int SEARCH_PERIOD = 20;
+    public static final int SCAN_WIDTH = 101;
     public static final int SCAN_HEIGHT = 150;
-    public static final int SCAN_DEPTH = 100;
+    public static final int SCAN_DEPTH = 101;
     public static final int MAX_BLOCKS_PER_CYCLE = MachineConfig.meteor_miner.meteorMinerMaxBlockPerCycle;
     public static final int MAX_ROWS_PER_CYCLE = MachineConfig.meteor_miner.meteorMinerMaxRowPerCycle;
 
@@ -132,7 +136,14 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
 
     @Override
     public boolean shouldCheckRecipeThisTick(long aTick, IGregTechTileEntity aBaseMetaTileEntity) {
-        return super.shouldCheckRecipeThisTick(aTick, aBaseMetaTileEntity) || hasFinished && aTick % 20 == 0;
+        if (isResetting) return true;
+        if (isWaiting && isStartInitialized
+            && !aBaseMetaTileEntity.hasWorkJustBeenEnabled()
+            && !aBaseMetaTileEntity.hasInventoryBeenModified()) {
+            // Ignore repeated hatch notifications while looking for blocks. Only a hit needs a recipe transaction.
+            return probeBeam() || scanLoadedChunks(null, (int) (aTick % SEARCH_PERIOD), SEARCH_PERIOD);
+        }
+        return super.shouldCheckRecipeThisTick(aTick, aBaseMetaTileEntity) || aTick % SEARCH_PERIOD == 0;
     }
 
     @Override
@@ -208,13 +219,13 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
 
     @Override
     public void onDisableWorking() {
-        if (renderer != null) renderer.setShouldRender(false);
+        setLaserActive(false);
         super.onDisableWorking();
     }
 
     @Override
     public void onBlockDestroyed() {
-        if (renderer != null) renderer.setShouldRender(false);
+        setLaserActive(false);
         super.onBlockDestroyed();
     }
 
@@ -301,7 +312,20 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
         ItemStack aTool) {
         enableRender = !enableRender;
         GTUtility.sendChatTrans(aPlayer, "gtnl.machine.meteor_miner.render." + (enableRender ? "enabled" : "disabled"));
-        if (renderer != null) renderer.setShouldRender(enableRender);
+        setLaserActive(mMaxProgresstime > 0 && getBaseMetaTileEntity().isAllowedToWork());
+    }
+
+    private void setLaserActive(boolean active) {
+        boolean visible = active && enableRender;
+        if (renderer != null && renderer.shouldRender != visible) renderer.setShouldRender(visible);
+    }
+
+    private void aimLaser(int targetY) {
+        if (renderer == null || !enableRender) return;
+        if (renderer.red != 1 || renderer.green != 0 || renderer.blue != 0) renderer.setColors(1, 0, 0);
+        int range = targetY + 1 - renderer.yCoord;
+        if (renderer.getRange() != range) renderer.setRange(range);
+        setLaserActive(true);
     }
 
     @Override
@@ -330,11 +354,12 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
         }
         previousRenderer = null;
         if (!mMachine) {
-            if (renderer != null) renderer.setShouldRender(false);
+            setLaserActive(false);
             renderer = null;
         } else if (renderer != null) {
             setStartCoords();
             renderer.setRotationFields(getExtendedFacing());
+            setLaserActive(mMaxProgresstime > 0 && base.isAllowedToWork());
         }
         base.sendBlockEvent(GregTechTileClientEvents.CHANGE_CUSTOM_DATA, getUpdateData());
     }
@@ -400,6 +425,14 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
         isStartInitialized = false;
         hasFinished = aNBT.getBoolean("hasFinished");
         isWaiting = aNBT.getBoolean("isWaiting");
+        // Older saves used an active 200-tick recipe while waiting and stored consumption as positive EU/t.
+        if (isWaiting || mMaxProgresstime <= 0) {
+            mProgresstime = 0;
+            mMaxProgresstime = 0;
+            lEUt = 0;
+        } else if (lEUt > 0) {
+            lEUt = -lEUt;
+        }
         if (aNBT.hasKey("enableRender")) enableRender = aNBT.getBoolean("enableRender");
         tierMachine = aNBT.getByte("tierMachine");
         fortuneTier = aNBT.getInteger("fortuneTier");
@@ -408,86 +441,76 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
     @Override
     @NotNull
     public CheckRecipeResult checkProcessing() {
-        if (this.tierMachine != this.getTierMachine(mInventory[1])) {
-            stopMachine(ShutDownReasonRegistry.NONE);
-            return SimpleCheckRecipeResult.ofFailure("gtnl.missing_schematic");
+        if (isResetting) reset();
+        isWaiting = false;
+        if (tierMachine == 0 || tierMachine != getTierMachine(mInventory[1])) {
+            return idle(SimpleCheckRecipeResult.ofFailure("gtnl.missing_schematic"));
         }
 
-        if (renderer != null) {
-            renderer.setColors(1, 0, 0);
-        }
+        if ((tierMachine == 1 ? MAX_BLOCKS_PER_CYCLE : MAX_ROWS_PER_CYCLE) <= 0)
+            return idle(CheckRecipeResultRegistry.NO_RECIPE);
 
-        if (isResetting) {
-            this.reset();
-            return SimpleCheckRecipeResult.ofSuccess("gtnl.meteor_reset");
+        if (hasFinished || !isStartInitialized) {
+            setStartCoords();
+            if (tierMachine == 1) prepareScanQueue();
+            else prepareRowQueue();
+            if (hasFinished) return waitForMeteor();
         }
 
         setElectricityStats();
-        if (!isEnergyEnough()) {
-            return CheckRecipeResultRegistry.insufficientPower(lEUt);
-        }
+        if (!isEnergyEnough()) return idle(CheckRecipeResultRegistry.insufficientPower(-lEUt));
 
-        if (hasFinished) {
-            if (!isWaiting) {
-                isWaiting = true;
-                if (renderer != null) renderer.setShouldRender(false);
+        int targetY = tierMachine == 1 ? scanQueue.first().y
+            : rowQueue.first()
+                .get(0).y;
+        setFortuneTier();
+        boolean foundTarget = false;
+        if (tierMachine == 1) {
+            while (!scanQueue.isEmpty()) {
+                BlockPos pos = scanQueue.dequeue();
+                foundTarget |= mineIfPresent(pos.x, pos.y, pos.z);
+                BLOCK_POS_POOL.releaseInstance(pos);
             }
-            setElectricityStats();
-            if (!checkIsBlock()) {
-                return SimpleCheckRecipeResult.ofSuccess("gtnl.meteor_waiting");
-            }
-            isWaiting = false;
-            isStartInitialized = false;
-            hasFinished = false;
-            setElectricityStats();
-        }
-
-        if (!isStartInitialized) {
-            setStartCoords();
-            if (tierMachine == 1) {
-                prepareScanQueue();
-            } else {
-                prepareRowQueue();
+        } else {
+            while (!rowQueue.isEmpty()) {
+                List<BlockPos> row = rowQueue.dequeue();
+                for (BlockPos pos : row) foundTarget |= mineIfPresent(pos.x, pos.y, pos.z);
+                BLOCK_POS_POOL.releaseInstances(row);
             }
         }
 
-        if (!hasFinished) {
-            setFortuneTier();
-            if (tierMachine == 1) {
-                int done = 0;
-                while (done < MAX_BLOCKS_PER_CYCLE && !scanQueue.isEmpty()) {
-                    BlockPos pos = scanQueue.dequeue();
-                    mineAt(pos.x, pos.y, pos.z);
-                    BLOCK_POS_POOL.releaseInstance(pos);
-                    done++;
-                }
-            } else {
-                int rows = 0;
-                while (rows < MAX_ROWS_PER_CYCLE && !rowQueue.isEmpty()) {
-                    List<BlockPos> row = rowQueue.dequeue();
-                    for (BlockPos pos : row) {
-                        mineAt(pos.x, pos.y, pos.z);
-                    }
-                    BLOCK_POS_POOL.releaseInstances(row);
-                    rows++;
-                }
-            }
+        // An unloaded chunk or a second miner can invalidate an entire batch while power is unavailable.
+        if (!foundTarget) {
+            clearMiningQueues();
+            return waitForMeteor();
+        }
 
-            mOutputItems = itemDrop.toArray(new ItemStack[0]);
-            itemDrop.clear();
+        aimLaser(targetY);
+        mOutputItems = itemDrop.toArray(new ItemStack[0]);
+        itemDrop.clear();
 
-            boolean queueEmpty = tierMachine == 1 ? scanQueue.isEmpty() : rowQueue.isEmpty();
-            if (queueEmpty) {
-                hasFinished = true;
-                if (renderer != null) renderer.setShouldRender(false);
-                checkStructure(true, getBaseMetaTileEntity());
-            } else if (renderer != null) {
-                renderer.setShouldRender(true);
-                renderer.setRange(150);
-            }
+        if (nextTarget < 0) {
+            hasFinished = true;
+            checkStructure(true, getBaseMetaTileEntity());
+        } else {
+            queueNextCycle(tierMachine != 1);
         }
 
         return SimpleCheckRecipeResult.ofSuccess("gtnl.meteor_mining");
+    }
+
+    private CheckRecipeResult waitForMeteor() {
+        hasFinished = true;
+        isWaiting = true;
+        return idle(SimpleCheckRecipeResult.ofFailure("gtnl.meteor_waiting"));
+    }
+
+    private CheckRecipeResult idle(CheckRecipeResult result) {
+        mProgresstime = 0;
+        mMaxProgresstime = 0;
+        lEUt = 0;
+        setLaserActive(false);
+        return result;
     }
 
     public int getTierMachine(ItemStack inventory) {
@@ -498,7 +521,8 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
 
     public boolean isSpecificItem(ItemStack stack, String modId, String itemName) {
         ItemStack specificItem = GTModHandler.getModItem(modId, itemName, 1, 0);
-        return stack.getItem() == specificItem.getItem() && stack.getItemDamage() == specificItem.getItemDamage();
+        return specificItem != null && stack.getItem() == specificItem.getItem()
+            && stack.getItemDamage() == specificItem.getItemDamage();
     }
 
     public void reset() {
@@ -509,13 +533,15 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
     }
 
     private void clearMiningQueues() {
+        pendingTargets = null;
+        nextTarget = -1;
         while (!scanQueue.isEmpty()) BLOCK_POS_POOL.releaseInstance(scanQueue.dequeue());
         while (!rowQueue.isEmpty()) BLOCK_POS_POOL.releaseInstances(rowQueue.dequeue());
     }
 
     public void startReset() {
         this.isResetting = true;
-        stopMachine(ShutDownReasonRegistry.NONE);
+        // Finish an already mined batch before replacing its targets. Stopping would discard the drops.
         checkStructure(true, getBaseMetaTileEntity());
         enableWorking();
     }
@@ -561,99 +587,88 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
     }
 
     public void prepareScanQueue() {
-        while (!scanQueue.isEmpty()) BLOCK_POS_POOL.releaseInstance(scanQueue.dequeue());
-        World w = getBaseMetaTileEntity().getWorld();
-        int x0 = xStart - SCAN_WIDTH / 2;
-        int minY = Math.max(0, yStart);
-        int maxY = Math.min(w.getHeight(), yStart + SCAN_HEIGHT);
-        int z0 = zStart - SCAN_DEPTH / 2;
-        for (int y = minY; y < maxY; y++) {
-            for (int dx = 0; dx < SCAN_WIDTH; dx++) {
-                for (int dz = 0; dz < SCAN_DEPTH; dz++) {
-                    int x = x0 + dx;
-                    int z = z0 + dz;
-                    if (canMineBlock(w, x, y, z)) {
-                        scanQueue.enqueue(
-                            BLOCK_POS_POOL.getInstance()
-                                .set(x, y, z));
-                    }
-                }
-            }
-        }
-        isStartInitialized = true;
-        hasFinished = false;
+        prepareTargets(false);
     }
 
     public void prepareRowQueue() {
-        while (!rowQueue.isEmpty()) BLOCK_POS_POOL.releaseInstances(rowQueue.dequeue());
-        World w = getBaseMetaTileEntity().getWorld();
-        int x0 = xStart - SCAN_WIDTH / 2;
-        int minY = Math.max(0, yStart);
-        int maxY = Math.min(w.getHeight(), yStart + SCAN_HEIGHT);
-        int z0 = zStart - SCAN_DEPTH / 2;
-        for (int y = minY; y < maxY; y++) {
-            for (int dx = 0; dx < SCAN_WIDTH; dx++) {
-                ObjectList<BlockPos> row = new ObjectArrayList<>(SCAN_DEPTH);
-                for (int dz = 0; dz < SCAN_DEPTH; dz++) {
-                    int x = x0 + dx;
-                    int z = z0 + dz;
-                    if (canMineBlock(w, x, y, z)) {
-                        row.add(
-                            BLOCK_POS_POOL.getInstance()
-                                .set(x, y, z));
-                    }
-                }
-                if (!row.isEmpty()) {
-                    rowQueue.enqueue(row);
-                }
-            }
-        }
+        prepareTargets(true);
+    }
+
+    private void prepareTargets(boolean byRow) {
+        clearMiningQueues();
+        BitSet targets = new BitSet();
+        hasFinished = !scanLoadedChunks(targets, 0, 1);
         isStartInitialized = true;
-        hasFinished = false;
+        if (hasFinished) return;
+
+        pendingTargets = targets;
+        nextTarget = targets.nextSetBit(0);
+        queueNextCycle(byRow);
+    }
+
+    // Only materialize the current cycle. Bit order preserves Y/X/Z even across chunk borders.
+    private void queueNextCycle(boolean byRow) {
+        int limit = byRow ? MAX_ROWS_PER_CYCLE : MAX_BLOCKS_PER_CYCLE;
+        for (int i = 0; i < limit && nextTarget >= 0; i++) {
+            int row = nextTarget / SCAN_DEPTH;
+            int y = yStart + row / SCAN_WIDTH;
+            int x = xStart - SCAN_WIDTH / 2 + row % SCAN_WIDTH;
+            ObjectList<BlockPos> positions = byRow ? new ObjectArrayList<>() : null;
+            do {
+                int z = zStart - SCAN_DEPTH / 2 + nextTarget % SCAN_DEPTH;
+                BlockPos pos = BLOCK_POS_POOL.getInstance()
+                    .set(x, y, z);
+                if (byRow) positions.add(pos);
+                else scanQueue.enqueue(pos);
+                nextTarget = pendingTargets.nextSetBit(nextTarget + 1);
+            } while (byRow && nextTarget >= 0 && nextTarget / SCAN_DEPTH == row);
+            if (byRow) rowQueue.enqueue(positions);
+        }
+        if (nextTarget < 0) pendingTargets = null;
     }
 
     public void mineAt(int x, int y, int z) {
+        mineIfPresent(x, y, z);
+    }
+
+    private boolean mineIfPresent(int x, int y, int z) {
         World w = getBaseMetaTileEntity().getWorld();
-        if (!canMineBlock(w, x, y, z)) return;
+        if (!canMineBlock(w, x, y, z)) return false;
 
         Block target = w.getBlock(x, y, z);
         int meta = w.getBlockMetadata(x, y, z);
 
         Collection<ItemStack> drops = target.getDrops(w, x, y, z, meta, 0);
-
-        if (GTUtility.isOre(target, meta)) {
-            itemDrop.addAll(getOutputByDrops(drops));
-        } else {
-            itemDrop.addAll(drops);
+        if (w.setBlockToAir(x, y, z)) {
+            itemDrop.addAll(GTUtility.isOre(target, meta) ? getOutputByDrops(drops) : drops);
         }
-        w.setBlockToAir(x, y, z);
-        w.removeTileEntity(x, y, z);
+        // A rejected removal is still a live target. Advance past it instead of restarting on the same block.
+        return true;
     }
 
     public Collection<ItemStack> getOutputByDrops(Collection<ItemStack> oreBlockDrops) {
         long voltage = getMaxInputVoltage();
-        Collection<ItemStack> outputItems = new ObjectOpenHashSet<>();
-        oreBlockDrops.forEach(currentItem -> {
+        List<ItemStack> outputItems = new ObjectArrayList<>(oreBlockDrops.size());
+        for (ItemStack currentItem : oreBlockDrops) {
             if (!doUseMaceratorRecipe(currentItem)) {
                 outputItems.add(multiplyStackSize(currentItem));
-                return;
+                continue;
             }
-            GTRecipe tRecipe = RecipeMaps.maceratorRecipes.findRecipeQuery()
+            GTRecipe recipe = RecipeMaps.maceratorRecipes.findRecipeQuery()
                 .items(currentItem)
                 .voltage(voltage)
                 .find();
-            if (tRecipe == null) {
+            if (recipe == null) {
                 outputItems.add(currentItem);
-                return;
+                continue;
             }
-            for (int i = 0; i < tRecipe.mOutputs.length; i++) {
-                ItemStack recipeOutput = tRecipe.mOutputs[i].copy();
-                if (getBaseMetaTileEntity().getRandomNumber(10000) < tRecipe.getOutputChance(i)) {
-                    multiplyStackSize(recipeOutput);
-                }
-                outputItems.add(recipeOutput);
+            for (int i = 0; i < recipe.mOutputs.length; i++) {
+                ItemStack output = recipe.mOutputs[i];
+                if (output == null || getBaseMetaTileEntity().getRandomNumber(10000) >= recipe.getOutputChance(i))
+                    continue;
+                outputItems.add(multiplyStackSize(output.copy()));
             }
-        });
+        }
         return outputItems;
     }
 
@@ -675,17 +690,18 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
     }
 
     public void setStartCoords() {
-        ForgeDirection facing = getBaseMetaTileEntity().getBackFacing();
-        if (facing == ForgeDirection.NORTH || facing == ForgeDirection.SOUTH) {
-            xStart = getBaseMetaTileEntity().getXCoord();
-            zStart = (this.tierMachine == 1 ? 2 : 6) * getExtendedFacing().getRelativeBackInWorld().offsetZ
-                + getBaseMetaTileEntity().getZCoord();
-        } else {
-            xStart = (this.tierMachine == 1 ? 2 : 6) * getExtendedFacing().getRelativeBackInWorld().offsetX
-                + getBaseMetaTileEntity().getXCoord();
-            zStart = getBaseMetaTileEntity().getZCoord();
-        }
-        yStart = (this.tierMachine == 1 ? 14 : 16) + getBaseMetaTileEntity().getYCoord();
+        var base = getBaseMetaTileEntity();
+        ForgeDirection back = getExtendedFacing().getRelativeBackInWorld();
+        int offset = tierMachine == 1 ? 2 : 6;
+        int x = base.getXCoord() + offset * back.offsetX;
+        int y = base.getYCoord() + (tierMachine == 1 ? 14 : 16);
+        int z = base.getZCoord() + offset * back.offsetZ;
+        if (xStart == x && yStart == y && zStart == z) return;
+        clearMiningQueues();
+        isStartInitialized = false;
+        xStart = x;
+        yStart = y;
+        zStart = z;
     }
 
     public void initializeDrillPos() {
@@ -695,26 +711,51 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
 
     public boolean checkIsBlock() {
         setStartCoords();
+        return scanLoadedChunks(null, 0, 1);
+    }
+
+    // A centered impact can start on the next machine tick, even between visits to its chunk.
+    private boolean probeBeam() {
         World world = getBaseMetaTileEntity().getWorld();
-        int minX = xStart - SCAN_WIDTH / 2;
-        int minZ = zStart - SCAN_DEPTH / 2;
-        int maxChunkX = (minX + SCAN_WIDTH - 1) >> 4;
-        int maxChunkZ = (minZ + SCAN_DEPTH - 1) >> 4;
-        for (int chunkX = minX >> 4; chunkX <= maxChunkX; chunkX++) {
-            for (int chunkZ = minZ >> 4; chunkZ <= maxChunkZ; chunkZ++) {
-                if (!world.getChunkProvider()
-                    .chunkExists(chunkX, chunkZ)) continue;
-                if (hasMineableBlocks(world, world.getChunkFromChunkCoords(chunkX, chunkZ))) return true;
+        int chunkX = xStart >> 4;
+        int chunkZ = zStart >> 4;
+        if (!world.getChunkProvider()
+            .chunkExists(chunkX, chunkZ)) return false;
+        Chunk chunk = world.getChunkFromChunkCoords(chunkX, chunkZ);
+        int maxY = Math.min(world.getHeight(), yStart + SCAN_HEIGHT);
+        for (ExtendedBlockStorage section : chunk.getBlockStorageArray()) {
+            if (section == null || section.isEmpty()) continue;
+            int toY = Math.min(maxY, section.getYLocation() + 16);
+            for (int y = Math.max(yStart, section.getYLocation()); y < toY; y++) {
+                Block block = section.getBlockByExtId(xStart & 15, y & 15, zStart & 15);
+                if (isMineable(block, world, xStart, y, zStart)) return true;
             }
         }
         return false;
     }
 
-    private boolean hasMineableBlocks(World world, Chunk chunk) {
+    // Idle probes visit a slice of the area. Only a mining pass builds the ordered target set.
+    private boolean scanLoadedChunks(BitSet targets, int first, int stride) {
+        World world = getBaseMetaTileEntity().getWorld();
+        var provider = world.getChunkProvider();
+        int minX = (xStart - SCAN_WIDTH / 2) >> 4;
+        int minZ = (zStart - SCAN_DEPTH / 2) >> 4;
+        int width = ((xStart + SCAN_WIDTH / 2) >> 4) - minX + 1;
+        int depth = ((zStart + SCAN_DEPTH / 2) >> 4) - minZ + 1;
+        for (int index = first; index < width * depth; index += stride) {
+            int chunkX = minX + index / depth;
+            int chunkZ = minZ + index % depth;
+            if (!provider.chunkExists(chunkX, chunkZ)) continue;
+            if (scanChunk(world, world.getChunkFromChunkCoords(chunkX, chunkZ), targets)) return true;
+        }
+        return targets != null && !targets.isEmpty();
+    }
+
+    private boolean scanChunk(World world, Chunk chunk, BitSet targets) {
         int minX = Math.max(xStart - SCAN_WIDTH / 2, chunk.xPosition << 4);
-        int maxX = Math.min(xStart - SCAN_WIDTH / 2 + SCAN_WIDTH, (chunk.xPosition + 1) << 4);
+        int maxX = Math.min(xStart + SCAN_WIDTH / 2 + 1, (chunk.xPosition + 1) << 4);
         int minZ = Math.max(zStart - SCAN_DEPTH / 2, chunk.zPosition << 4);
-        int maxZ = Math.min(zStart - SCAN_DEPTH / 2 + SCAN_DEPTH, (chunk.zPosition + 1) << 4);
+        int maxZ = Math.min(zStart + SCAN_DEPTH / 2 + 1, (chunk.zPosition + 1) << 4);
         int minY = Math.max(0, yStart);
         int maxY = Math.min(world.getHeight(), yStart + SCAN_HEIGHT);
 
@@ -724,9 +765,14 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
             int fromY = Math.max(minY, section.getYLocation());
             int toY = Math.min(maxY, section.getYLocation() + 16);
             for (int y = fromY; y < toY; y++) {
-                for (int x = minX; x < maxX; x++) {
-                    for (int z = minZ; z < maxZ; z++) {
-                        if (canMineBlock(world, x, y, z)) return true;
+                int layer = ((y - yStart) * SCAN_WIDTH + minX - xStart + SCAN_WIDTH / 2) * SCAN_DEPTH;
+                for (int z = minZ; z < maxZ; z++) {
+                    int index = layer + z - zStart + SCAN_DEPTH / 2;
+                    for (int x = minX; x < maxX; x++, index += SCAN_DEPTH) {
+                        Block block = section.getBlockByExtId(x & 15, y & 15, z & 15);
+                        if (!isMineable(block, world, x, y, z)) continue;
+                        if (targets == null) return true;
+                        targets.set(index);
                     }
                 }
             }
@@ -734,14 +780,16 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
         return false;
     }
 
+    private boolean isMineable(Block block, World world, int x, int y, int z) {
+        return block != Blocks.air && !block.isAir(world, x, y, z) && block.getBlockHardness(world, x, y, z) >= 0;
+    }
+
     protected boolean canMineBlock(World world, int x, int y, int z) {
         if (!world.blockExists(x, y, z)) return false;
-        Block block = world.getBlock(x, y, z);
-        return !block.isAir(world, x, y, z) && block.getBlockHardness(world, x, y, z) >= 0;
+        return isMineable(world.getBlock(x, y, z), world, x, y, z);
     }
 
     public void setElectricityStats() {
-        this.mOutputItems = new ItemStack[0];
         this.mEfficiency = 10000;
         this.mEfficiencyIncrease = 10000;
 
@@ -752,12 +800,12 @@ public class MeteorMiner extends MultiMachineBase<MeteorMiner> implements ISurvi
             .setAmperageOC(true)
             .setExtraDurationModifier(mConfigSpeedBoost);
         calculator.calculate();
-        this.mMaxProgresstime = isWaiting ? 200 : calculator.getDuration();
-        this.lEUt = calculator.getConsumption() / (isWaiting ? 8 : 1);
+        this.mMaxProgresstime = calculator.getDuration();
+        this.lEUt = -calculator.getConsumption();
     }
 
     public boolean isEnergyEnough() {
-        long requiredEnergy = 512 + getMaxInputVoltage() * 4;
+        long requiredEnergy = Math.max(-lEUt, 512 + getMaxInputVoltage() * 4);
         for (MTEHatchEnergy energyHatch : mEnergyHatches) {
             requiredEnergy -= energyHatch.getEUVar();
             if (requiredEnergy <= 0) return true;

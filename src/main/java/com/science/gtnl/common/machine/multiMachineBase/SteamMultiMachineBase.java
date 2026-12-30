@@ -103,6 +103,7 @@ import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSteam
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchSteamBusOutput;
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTEHatchCustomFluidBase;
 import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTESteamMultiBlockBase;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import mcp.mobius.waila.api.IWailaConfigHandler;
@@ -951,29 +952,48 @@ public abstract class SteamMultiMachineBase<T extends SteamMultiMachineBase<T>> 
         return output;
     }
 
+    protected record SmeltingResult(CheckRecipeResult status, long operations) {}
+
     protected CheckRecipeResult prepareSmeltingOutputs(List<ItemStack> inputs, long remaining) {
-        ItemEjectionHelper capacity = new ItemEjectionHelper(getOutputBusses(), protectsExcessItem(), true);
+        return smeltInputs(inputs, remaining).status();
+    }
+
+    protected SmeltingResult smeltInputs(List<ItemStack> inputs, long limit) {
+        // Input sizes change as we consume them. Only the item, metadata and NBT identify a recipe.
+        var results = new Object2ObjectOpenCustomHashMap<ItemStack, ItemStack>(ItemId.STACK_ITEM_META_NBT_STRATEGY);
+        ItemEjectionHelper capacity = null;
         List<ItemStack> outputs = new ObjectArrayList<>();
+        long remaining = limit;
         boolean full = false;
         for (ItemStack input : inputs) {
-            if (input.stackSize <= 0) continue;
-            ItemStack result = GTModHandler.getSmeltingOutput(input, false, null);
-            if (result == null) continue;
-            int runs = capacity.ejectItems(List.of(result), (int) Math.min(remaining, input.stackSize));
-            if (runs == 0) {
-                full = true;
-                continue;
+            if (remaining <= 0) break;
+            if (input == null || input.stackSize <= 0) continue;
+            ItemStack result = results.get(input);
+            if (result == null && !results.containsKey(input)) {
+                result = GTModHandler.getSmeltingOutput(input, false, null);
+                results.put(input, result);
             }
+            if (result == null || result.stackSize <= 0) continue;
+            if (capacity == null) capacity = new ItemEjectionHelper(getOutputBusses(), protectsExcessItem(), true);
+            int requested = (int) Math.min(remaining, input.stackSize);
+            int runs = capacity.ejectItems(List.of(result), requested);
+            if (runs < requested) {
+                // This reservation can only lose space. Other products may still fit filtered buses.
+                full = true;
+                results.put(input, null);
+            }
+            if (runs == 0) continue;
             GTNLParallelHelper.addItemsLong(outputs, result, (long) runs * result.stackSize);
             input.stackSize -= runs;
             remaining -= runs;
-            if (remaining == 0) break;
         }
         if (outputs.isEmpty()) {
-            return full ? CheckRecipeResultRegistry.ITEM_OUTPUT_FULL : CheckRecipeResultRegistry.NO_RECIPE;
+            return new SmeltingResult(
+                full ? CheckRecipeResultRegistry.ITEM_OUTPUT_FULL : CheckRecipeResultRegistry.NO_RECIPE,
+                0);
         }
         mOutputItems = outputs.toArray(new ItemStack[0]);
-        return CheckRecipeResultRegistry.SUCCESSFUL;
+        return new SmeltingResult(CheckRecipeResultRegistry.SUCCESSFUL, limit - remaining);
     }
 
     public ArrayList<ItemStack> getStoredOutputs() {

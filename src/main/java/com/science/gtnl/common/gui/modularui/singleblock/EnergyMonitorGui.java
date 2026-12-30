@@ -2,10 +2,14 @@ package com.science.gtnl.common.gui.modularui.singleblock;
 
 import static gregtech.api.metatileentity.BaseTileEntity.TOOLTIP_DELAY;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTSizeTracker;
+import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 
@@ -19,6 +23,7 @@ import com.cleanroommc.modularui.factory.PosGuiData;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.UISettings;
 import com.cleanroommc.modularui.utils.Alignment;
+import com.cleanroommc.modularui.value.sync.GenericSyncValue;
 import com.cleanroommc.modularui.value.sync.IntSyncValue;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.StringSyncValue;
@@ -47,7 +52,6 @@ import gregtech.api.modularui2.GTGuiTextures;
 import gregtech.api.modularui2.GTGuis;
 import gregtech.api.util.GTUtility;
 import gregtech.common.gui.modularui.singleblock.base.MTETieredMachineBlockBaseGui;
-import gregtech.common.gui.modularui.synchandler.NBTSerializableSyncHandler;
 
 public class EnergyMonitorGui extends MTETieredMachineBlockBaseGui<EnergyMonitor> {
 
@@ -114,27 +118,68 @@ public class EnergyMonitorGui extends MTETieredMachineBlockBaseGui<EnergyMonitor
                 () -> machine.getStatisticsMode()
                     .ordinal(),
                 value -> machine.setStatisticsMode(resolveMode(value))).allowC2S());
+        var window = new DisplayWindow();
         syncManager.syncValue(
             VISIBLE_ROW_COUNT_SYNC_KEY,
-            new IntSyncValue(machine::getVisibleRowCount, machine::setVisibleRowCount).allowC2S());
+            new IntSyncValue(
+                machine::getVisibleRowCount,
+                machine::setVisibleRowCount,
+                () -> window.visible,
+                window::resize).allowC2S());
         syncManager.syncValue(
             SNAPSHOT_SYNC_KEY,
-            new NBTSerializableSyncHandler<>(
-                EnergyMonitorSnapshot::empty,
-                machine::getSnapshotForSync,
-                machine::setSnapshotFromSync).withEqualityFunc((left, right) -> {
-                    if (left == right) {
-                        return true;
-                    }
-                    if (left == null || right == null) {
-                        return false;
-                    }
-                    EnergyMonitorSnapshot leftSnapshot = EnergyMonitorSnapshot.empty();
-                    leftSnapshot.deserializeNBT(left);
-                    EnergyMonitorSnapshot rightSnapshot = EnergyMonitorSnapshot.empty();
-                    rightSnapshot.deserializeNBT(right);
-                    return leftSnapshot.sameAs(rightSnapshot);
-                }));
+            GenericSyncValue.builder(EnergyMonitorSnapshot.class)
+                .getter(() -> window.read(machine.getSnapshotForSync()))
+                .setter(machine::setSnapshotFromSync)
+                .serializer(DisplayWindow::write)
+                .deserializer(DisplayWindow::decode)
+                .equals(EnergyMonitorSnapshot::sameAs)
+                .copy(EnergyMonitorSnapshot::copy)
+                .build());
+    }
+
+    // Each viewer requests pages independently. The machine replaces its snapshot on each refresh.
+    private static class DisplayWindow {
+
+        private static final long NBT_READ_LIMIT = 16L * 1024 * 1024;
+        private int visible = EnergyMonitor.DEFAULT_VISIBLE_ROWS;
+        private EnergyMonitorSnapshot source;
+        private EnergyMonitorSnapshot display;
+
+        // Vanilla prefixes compressed NBT with a signed short. Deep scrolls can exceed that length.
+        private static void write(PacketBuffer buffer, EnergyMonitorSnapshot snapshot) throws IOException {
+            byte[] data = CompressedStreamTools.compress(snapshot.serializeNBT());
+            buffer.writeVarIntToBuffer(data.length);
+            buffer.writeBytes(data);
+        }
+
+        private static EnergyMonitorSnapshot decode(PacketBuffer buffer) throws IOException {
+            int length = buffer.readVarIntFromBuffer();
+            if (length < 0 || length > buffer.readableBytes())
+                throw new IOException("Invalid energy monitor snapshot length");
+            byte[] data = new byte[length];
+            buffer.readBytes(data);
+            return EnergyMonitorSnapshot
+                .fromNBT(CompressedStreamTools.func_152457_a(data, new NBTSizeTracker(NBT_READ_LIMIT)));
+        }
+
+        private void resize(int requested) {
+            int next = Math.clamp(
+                requested,
+                EnergyMonitor.DEFAULT_VISIBLE_ROWS,
+                (int) Math.min(Integer.MAX_VALUE, (long) visible + EnergyMonitor.LOAD_MORE_ROWS));
+            if (visible == next) return;
+            visible = next;
+            source = null;
+        }
+
+        private EnergyMonitorSnapshot read(EnergyMonitorSnapshot current) {
+            if (source != current) {
+                display = current.forDisplay(visible);
+                source = current;
+            }
+            return display;
+        }
     }
 
     private IWidget createTerminal(PanelSyncManager syncManager) {
@@ -516,6 +561,8 @@ public class EnergyMonitorGui extends MTETieredMachineBlockBaseGui<EnergyMonitor
             boolean handled = super.onMouseScroll(scrollDirection, amount);
             if (scrollDirection.isDown() && machine.hasMoreRowsForGui() && isAtBottom()) {
                 machine.loadMoreRows();
+                syncManager.findSyncHandler(VISIBLE_ROW_COUNT_SYNC_KEY, IntSyncValue.class)
+                    .setIntValue(machine.getVisibleRowCount(), false, true);
                 rebuildDynamicRows();
                 return true;
             }

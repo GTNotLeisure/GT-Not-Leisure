@@ -38,6 +38,7 @@ import com.gtnewhorizon.gtnhlib.util.numberformatting.NumberFormatUtil;
 import com.science.gtnl.api.IDistinctDualInputInventory;
 import com.science.gtnl.api.IRecipeProcessingAwareDualHatch;
 import com.science.gtnl.common.gui.modularui.hatch.SuperDualInputHatchMEGui;
+import com.science.gtnl.common.me.MEItemView;
 import com.science.gtnl.utils.enums.GTNLItemList;
 import com.science.gtnl.utils.machine.FluidTankG;
 import com.science.gtnl.utils.machine.ItemStackG;
@@ -528,9 +529,9 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
 
         boolean changed = false;
         int index = 0;
-        for (IAEItemStack entry : storage.getItemInventory()
-            .getStorageList()) {
-            if (entry.getStackSize() < minAutoPullItemAmount) continue;
+        long itemMinimum = Math.max(1L, minAutoPullItemAmount);
+        for (IAEItemStack entry : MEItemView.readOnly(storage.getItemInventory())) {
+            if (entry.getStackSize() < itemMinimum) continue;
             ItemStack item = entry.getItemStack();
             if (!GTUtility.areStacksEqual(i_mark[index], item)) {
                 i_mark[index] = GTUtility.copyAmount(1, item);
@@ -549,9 +550,10 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         }
 
         index = 0;
+        long fluidMinimum = Math.max(1L, minAutoPullFluidAmount);
         for (IAEFluidStack entry : storage.getFluidInventory()
             .getStorageList()) {
-            if (entry.getStackSize() < minAutoPullFluidAmount) continue;
+            if (entry.getStackSize() < fluidMinimum) continue;
             FluidStack fluid = entry.getFluidStack();
             if (!GTUtility.areFluidsEqual(f_mark[index], fluid)) {
                 f_mark[index] = GTUtility.copyAmount(1, fluid);
@@ -902,7 +904,8 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound entry = list.getCompoundTagAt(i);
             int slot = entry.getInteger("slot");
-            if (slot >= 0 && slot < limits.length) limits[slot] = entry.getLong("size");
+            long size = entry.getLong("size");
+            if (slot >= 0 && slot < limits.length && size > 0) limits[slot] = size;
         }
     }
 
@@ -1000,7 +1003,7 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
 
         if (aNBT.hasKey("sizesF")) {
             int[] size = aNBT.getIntArray("sizesF");
-            for (int i = 0; i < SLOT_COUNT; i++) {
+            for (int i = 0; i < SLOT_COUNT && i < size.length; i++) {
                 if (f_mark[i] != null) {
                     f_display[i] = f_mark[i].copy();
                     f_display[i].amount = size[i];
@@ -1020,19 +1023,16 @@ public class SuperDualInputHatchME extends MTEHatchInputBus
 
             }
         }
-        if (aNBT.hasKey("clientDisplayValue")) {
-            ByteBuffer b = ByteBuffer.allocate(8 * SLOT_COUNT);
-            b.put(aNBT.getByteArray("clientDisplayValue"));
-            b.flip();
-            LongBuffer l = b.asLongBuffer();
-            for (int i = 0; i < SLOT_COUNT; i++) i_client[i] = l.get();
+        readDisplayAmounts(aNBT.getByteArray("clientDisplayValue"), i_client);
+        readDisplayAmounts(aNBT.getByteArray("clientDisplayValueF"), f_client);
+    }
 
-            b = ByteBuffer.allocate(8 * SLOT_COUNT);
-            b.put(aNBT.getByteArray("clientDisplayValueF"));
-            b.flip();
-            l = b.asLongBuffer();
-            for (int i = 0; i < SLOT_COUNT; i++) f_client[i] = l.get();
-        }
+    private static void readDisplayAmounts(byte[] data, long[] amounts) {
+        LongBuffer values = ByteBuffer.wrap(data)
+            .asLongBuffer();
+        int count = Math.min(values.remaining(), amounts.length);
+        values.get(amounts, 0, count);
+        Arrays.fill(amounts, count, amounts.length, 0L);
     }
 
     protected void refreshGuiStateOnOpen() {
