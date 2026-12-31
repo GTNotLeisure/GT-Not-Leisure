@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.Comparator;
 
 import appeng.api.networking.GridFlags;
+import appeng.api.networking.IGrid;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.pathing.IPathingGrid;
 
@@ -18,20 +19,28 @@ public record WirelessNetworkStatistics(int nodes, int devices, int online, int 
     public static WirelessNetworkStatistics measure(Collection<IGridNode> nodes, boolean channelsEnabled) {
         int devices = 0, online = 0, missing = 0;
         boolean stable = true;
+        IGrid lastGrid = null;
         for (IGridNode node : nodes) {
             if (!node.hasFlag(GridFlags.REQUIRE_CHANNEL)) continue;
             devices++;
             if (node.isActive()) online++;
             if (channelsEnabled && !node.meetsChannelRequirements()) missing++;
-            stable &= channelsStable(node);
+            if (stable) {
+                IGrid grid = node.getGrid();
+                if (grid == null || grid != lastGrid && !gridStable(grid)) stable = false;
+                lastGrid = grid;
+            }
         }
         return new WirelessNetworkStatistics(nodes.size(), devices, online, missing, stable);
     }
 
     static boolean channelsStable(IGridNode node) {
-        if (node == null || node.getGrid() == null) return false;
-        IPathingGrid path = node.getGrid()
-            .getCache(IPathingGrid.class);
+        return node != null && gridStable(node.getGrid());
+    }
+
+    private static boolean gridStable(IGrid grid) {
+        if (grid == null) return false;
+        IPathingGrid path = grid.getCache(IPathingGrid.class);
         return path != null && !path.isNetworkBooting()
             && (!(path instanceof IWirelessPathingState state) || !state.gtnl$isRepathPending());
     }

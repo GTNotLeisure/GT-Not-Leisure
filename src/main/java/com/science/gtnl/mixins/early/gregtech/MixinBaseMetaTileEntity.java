@@ -6,6 +6,7 @@ import net.minecraft.util.IChatComponent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
+import com.science.gtnl.api.BoundedMachineRenderer;
 import com.science.gtnl.api.ITileEntityTickAcceleration;
 import com.science.gtnl.asm.GTNLEarlyCoreMod;
 import com.science.gtnl.common.me.InterfaceNameLocalization;
@@ -26,6 +27,9 @@ public abstract class MixinBaseMetaTileEntity extends CommonBaseMetaTileEntity i
     @Override
     @SideOnly(Side.CLIENT)
     public AxisAlignedBB getRenderBoundingBox() {
+        if (!GTNLEarlyCoreMod.enableAprilFool && mMetaTileEntity instanceof BoundedMachineRenderer renderer) {
+            return renderer.getRenderBoundingBox(xCoord, yCoord, zCoord);
+        }
         if (GTNLEarlyCoreMod.enableAprilFool || mMetaTileEntity instanceof IMTERenderer) {
             return AxisAlignedBB.getBoundingBox(
                 this.xCoord - 1024,

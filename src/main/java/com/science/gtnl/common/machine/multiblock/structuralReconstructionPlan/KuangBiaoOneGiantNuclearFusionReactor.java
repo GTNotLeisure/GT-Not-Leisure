@@ -947,7 +947,8 @@ public abstract class KuangBiaoOneGiantNuclearFusionReactor
                 @Override
                 public @NotNull GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
                     GTNLParallelHelper helper = super.createParallelHelper(recipe);
-                    return wirelessMode ? wirelessBatch.limit(helper, maxParallelStored) : helper;
+                    return wirelessMode ? wirelessBatch.limit(helper, maxParallelStored, isAlwaysMaxParallel())
+                        : helper;
                 }
 
                 @Override

@@ -66,6 +66,7 @@ import com.science.gtnl.common.crafting.quantum.hooks.ticking.TickHandler;
 import appeng.api.config.Actionable;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
@@ -405,6 +406,32 @@ public class CraftingCalculation {
 
     public CraftingAssemblerSimulation assemblerSimulation(IAssemblerPattern pattern) {
         return this.assemblerSimulations.computeIfAbsent(pattern, p -> new CraftingAssemblerSimulation(p, this.level));
+    }
+
+    /**
+     * Candidate discovery only. The compactor accounts for actual amounts and the CPU verifies the final schedule.
+     */
+    public ChildCraftingSimulationState repairCandidates(CraftingPlan plan) {
+        var candidates = new ChildCraftingSimulationState(networkInv);
+        // Boundary-only entries do not participate in fuzzy lookup. Insert into a private child,
+        // saturating gross production because intermediates can exceed the final net amount.
+        ObjLongConsumer<AEKey> supply = (key, amount) -> candidates
+            .insert(key, Math.min(amount, Long.MAX_VALUE - candidates.getAvailableAmount(key)), Actionable.MODULATE);
+        plan.emittedItems()
+            .forEach(supply);
+        plan.missingItems()
+            .forEach(supply);
+        for (var it = Object2LongMaps.fastIterator(plan.patternTimes()); it.hasNext();) {
+            var entry = it.next();
+            var pattern = entry.getKey();
+            long times = entry.getLongValue();
+            CollectionLoops.forEach(
+                pattern.getOutputs(),
+                output -> supply.accept(output.what(), LongMath.saturatedMultiply(output.amount(), times)));
+        }
+        for (var returned : plan.remainderAllocations()
+            .values()) returned.forEach(supply);
+        return candidates;
     }
 
     public Comparator<IPatternDetails> getCpuTaskComparator() {

@@ -14,6 +14,7 @@ import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 import static gregtech.api.util.GTStructureUtility.ofFrame;
 import static tectech.thing.block.TileEntityEyeOfHarmony.generateRandomFloat;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -53,6 +54,7 @@ import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.api.mixinHelper.IEyeOfHarmonyControllerLink;
 import com.science.gtnl.api.mixinHelper.LinkedEyeOfHarmonyUnit;
 import com.science.gtnl.common.gui.modularui.multiblock.EyeOfHarmonyInjectorGui;
+import com.science.gtnl.common.machine.hatch.HatchFluidDrain.FluidSupply;
 import com.science.gtnl.common.machine.multiMachineBase.TTMultiMachineBase;
 import com.science.gtnl.common.render.tile.EyeOfHarmonyInjectorRenderer;
 import com.science.gtnl.utils.StructureUtils;
@@ -227,6 +229,7 @@ public class EyeOfHarmonyInjector extends TTMultiMachineBase
         if (!aBaseMetaTileEntity.isServerSide()) return;
         if (aTick % 100 == 0) {
             for (LinkedEyeOfHarmonyUnit unit : mLinkedUnits) {
+                if (unit.mMetaTileEntity == null) continue;
                 IEyeOfHarmonyControllerLink link = (IEyeOfHarmonyControllerLink) unit.mMetaTileEntity;
                 long heliumStored = link.gtnl$getHeliumStored();
                 long hydrogenStored = link.gtnl$getHydrogenStored();
@@ -549,7 +552,8 @@ public class EyeOfHarmonyInjector extends TTMultiMachineBase
     public void onBlockDestroyed() {
         // When the controller is destroyed we want to notify all currently linked units
         for (LinkedEyeOfHarmonyUnit unit : this.mLinkedUnits) {
-            ((IEyeOfHarmonyControllerLink) unit.mMetaTileEntity).gtnl$unlinkController();
+            if (unit.mMetaTileEntity != null)
+                ((IEyeOfHarmonyControllerLink) unit.mMetaTileEntity).gtnl$unlinkController();
         }
         super.onBlockDestroyed();
     }
@@ -557,19 +561,9 @@ public class EyeOfHarmonyInjector extends TTMultiMachineBase
     @NotNull
     @Override
     public CheckRecipeResult checkProcessing_EM() {
-        this.onMachineBlockUpdate();
-        List<FluidStack> inputFluidStack = getStoredFluidsForColor(Optional.empty());
-        List<FluidStack> outputFluidStack = new ObjectArrayList<>();
-        List<ItemStack> inputItemStack = getStoredInputs();
+        InjectionBatch batch = null;
         boolean hasUpdate = false;
-
-        int totalUnits = mLinkedUnits.size();
-        int currentIndex = 0;
-
         for (LinkedEyeOfHarmonyUnit unit : mLinkedUnits) {
-            currentIndex++;
-            boolean isLast = currentIndex == totalUnits;
-
             MTEEyeOfHarmony core = unit.mMetaTileEntity;
             if (core == null) continue;
             IEyeOfHarmonyControllerLink link = (IEyeOfHarmonyControllerLink) core;
@@ -618,90 +612,112 @@ public class EyeOfHarmonyInjector extends TTMultiMachineBase
             long storedHydrogen = link.gtnl$getHydrogenStored();
             long storedRawstarmatter = link.gtnl$getStellarPlasmaStored();
 
-            long workingHelium = storedHelium;
-            long workingHydrogen = storedHydrogen;
-            long workingRawstarmatter = storedRawstarmatter;
-
             if (storedHelium >= heliumMaxAmount && storedHydrogen >= hydrogenMaxAmount
                 && storedRawstarmatter >= rawstarmatterMaxAmount) {
                 continue;
             }
 
-            for (ItemStack stack : inputItemStack) {
-                if (!(stack.getItem() instanceof ItemFluidPacket)) continue;
-                NBTTagCompound stackNbt = stack.getTagCompound();
-                if (stackNbt == null) continue;
-                NBTTagCompound fluidNBT = stackNbt.getCompoundTag("FluidStack");
-                String fluidName = fluidNBT.getString("FluidName");
-                long amount = fluidNBT.getLong("Amount");
+            if (batch == null) batch = new InjectionBatch(getStoredFluids(), getStoredInputs());
+            unit.heliumAmount = batch.helium.fill(storedHelium, heliumMaxAmount);
+            unit.hydrogenAmount = batch.hydrogen.fill(storedHydrogen, hydrogenMaxAmount);
+            unit.rawStarMatterAmount = batch.starMatter.fill(storedRawstarmatter, rawstarmatterMaxAmount);
 
-                switch (fluidName) {
-                    case "helium" -> workingHelium = handleFluidInput(
-                        Materials.Helium.mGas,
-                        workingHelium,
-                        amount,
-                        heliumMaxAmount,
-                        outputFluidStack);
-                    case "hydrogen" -> workingHydrogen = handleFluidInput(
-                        Materials.Hydrogen.mGas,
-                        workingHydrogen,
-                        amount,
-                        hydrogenMaxAmount,
-                        outputFluidStack);
-                    case "rawstarmatter" -> workingRawstarmatter = handleFluidInput(
-                        Materials.RawStarMatter.mFluid,
-                        workingRawstarmatter,
-                        amount,
-                        rawstarmatterMaxAmount,
-                        outputFluidStack);
-                }
-                stack.stackSize--;
-            }
+            if (storedHelium == unit.heliumAmount && storedHydrogen == unit.hydrogenAmount
+                && storedRawstarmatter == unit.rawStarMatterAmount) continue;
 
-            workingHelium = tryConsumeFluidLong(inputFluidStack, Materials.Helium.mGas, workingHelium, heliumMaxAmount);
-            workingHydrogen = tryConsumeFluidLong(
-                inputFluidStack,
-                Materials.Hydrogen.mGas,
-                workingHydrogen,
-                hydrogenMaxAmount);
-            workingRawstarmatter = tryConsumeFluidLong(
-                inputFluidStack,
-                Materials.RawStarMatter.mFluid,
-                workingRawstarmatter,
-                rawstarmatterMaxAmount);
-
-            updateSlots();
-
-            unit.heliumAmount = workingHelium;
-            unit.hydrogenAmount = workingHydrogen;
-            unit.rawStarMatterAmount = workingRawstarmatter;
-
-            if (!outputFluidStack.isEmpty() || storedHelium != workingHelium
-                || storedHydrogen != workingHydrogen
-                || storedRawstarmatter != workingRawstarmatter) {
-
-                link.gtnl$setHeliumStored(workingHelium);
-                link.gtnl$setHydrogenStored(workingHydrogen);
-                link.gtnl$setStellarPlasmaStored(workingRawstarmatter);
-
-                if (!isLast) {
-                    mergeFluidStacks(inputFluidStack, outputFluidStack);
-                    outputFluidStack.clear();
-                }
-
-                hasUpdate = true;
-            }
+            link.gtnl$setHeliumStored(unit.heliumAmount);
+            link.gtnl$setHydrogenStored(unit.hydrogenAmount);
+            link.gtnl$setStellarPlasmaStored(unit.rawStarMatterAmount);
+            hasUpdate = true;
         }
 
-        if (hasUpdate) {
-            mEfficiency = 10000;
-            mEfficiencyIncrease = 10000;
-            mMaxProgresstime = 20;
-            mOutputFluids = outputFluidStack.toArray(new FluidStack[0]);
-            return CheckRecipeResultRegistry.SUCCESSFUL;
+        if (!hasUpdate) return CheckRecipeResultRegistry.NO_RECIPE;
+        List<FluidStack> fluids = new ObjectArrayList<>(3);
+        List<ItemStack> packets = new ObjectArrayList<>();
+        batch.helium.returnExcess(fluids, packets);
+        batch.hydrogen.returnExcess(fluids, packets);
+        batch.starMatter.returnExcess(fluids, packets);
+        mOutputFluids = fluids.toArray(new FluidStack[0]);
+        mOutputItems = packets.toArray(new ItemStack[0]);
+        updateSlots();
+        mEfficiency = 10000;
+        mEfficiencyIncrease = 10000;
+        mMaxProgresstime = 20;
+        return CheckRecipeResultRegistry.SUCCESSFUL;
+    }
+
+    private static class InjectionBatch {
+
+        private final InjectionSupply helium;
+        private final InjectionSupply hydrogen;
+        private final InjectionSupply starMatter;
+
+        private InjectionBatch(List<FluidStack> fluids, List<ItemStack> items) {
+            helium = new InjectionSupply(fluids, heliumStack);
+            hydrogen = new InjectionSupply(fluids, hydrogenStack);
+            starMatter = new InjectionSupply(fluids, rawStarMatterStack);
+            for (ItemStack stack : items) {
+                if (stack.stackSize <= 0 || !(stack.getItem() instanceof ItemFluidPacket)
+                    || ItemFluidPacket.isDisplay(stack)
+                    || ItemFluidPacket.getFluidAmount(stack) <= 0) continue;
+                FluidStack fluid = ItemFluidPacket.getFluidStack(stack);
+                if (fluid == null) continue;
+                if (fluid.isFluidEqual(heliumStack)) helium.packets.addLast(stack);
+                else if (fluid.isFluidEqual(hydrogenStack)) hydrogen.packets.addLast(stack);
+                else if (fluid.isFluidEqual(rawStarMatterStack)) starMatter.packets.addLast(stack);
+            }
+        }
+    }
+
+    private static class InjectionSupply {
+
+        private final FluidSupply tanks;
+        private final ArrayDeque<ItemStack> packets = new ArrayDeque<>();
+        private final FluidStack fluid;
+        private long remainder;
+        private ItemStack openedPacket;
+
+        private InjectionSupply(List<FluidStack> inputs, FluidStack fluid) {
+            this.fluid = fluid;
+            tanks = new FluidSupply(inputs, fluid);
         }
 
-        return CheckRecipeResultRegistry.NO_RECIPE;
+        private long fill(long stored, long limit) {
+            if (stored >= limit) return stored;
+
+            // Pass unused packet contents to the next core before opening another packet.
+            long taken = Math.min(limit - stored, remainder);
+            remainder -= taken;
+            stored += taken;
+            while (stored < limit && !packets.isEmpty()) {
+                ItemStack packet = packets.getFirst();
+                long amount = ItemFluidPacket.getFluidAmount(packet);
+                int whole = (int) Math.min(packet.stackSize, (limit - stored) / amount);
+                packet.stackSize -= whole;
+                stored += whole * amount;
+                if (stored < limit && packet.stackSize > 0) {
+                    packet.stackSize--;
+                    openedPacket = packet;
+                    remainder = amount - (limit - stored);
+                    stored = limit;
+                }
+                if (packet.stackSize == 0) packets.removeFirst();
+            }
+            return stored + tanks.drain(limit - stored);
+        }
+
+        private void returnExcess(List<FluidStack> fluids, List<ItemStack> items) {
+            if (remainder == 0) return;
+            if (remainder <= Integer.MAX_VALUE) {
+                fluids.add(new FluidStack(fluid, (int) remainder));
+            } else {
+                // A long-sized AE packet can exceed the size of a Java array when split into fluid stacks.
+                ItemStack packet = openedPacket.copy();
+                packet.stackSize = 1;
+                ItemFluidPacket.setFluidAmount(packet, remainder);
+                items.add(packet);
+            }
+        }
     }
 
     public long handleFluidInput(Fluid fluid, long current, long amount, long max, List<FluidStack> outputs) {
@@ -817,12 +833,9 @@ public class EyeOfHarmonyInjector extends TTMultiMachineBase
             }
         }
 
+        rList.addAll(inputsFromME.values());
         for (IDualInputHatch dualInputHatch : mDualInputHatches) {
-            appendNonNullFluidStacks(rList, dualInputHatch.getAllFluids());
-        }
-
-        if (!inputsFromME.isEmpty()) {
-            rList.addAll(inputsFromME.values());
+            if (dualInputHatch.supportsFluids()) appendNonNullFluidStacks(rList, dualInputHatch.getAllFluids());
         }
         return rList;
     }

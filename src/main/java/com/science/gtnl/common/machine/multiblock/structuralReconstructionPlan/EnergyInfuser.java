@@ -48,17 +48,17 @@ import gregtech.api.enums.Materials;
 import gregtech.api.enums.SoundResource;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
+import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.SimpleCheckRecipeResult;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTUtility;
+import gregtech.api.util.ItemEjectionHelper;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
 import gregtech.common.misc.WirelessNetworkManager;
 import ic2.api.item.ElectricItem;
 import ic2.api.item.IElectricItem;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import tectech.thing.metaTileEntity.hatch.MTEHatchEnergyMulti;
 
 @IMetaTileEntity.SkipGenerateDescription
 @IMetaTileEntity.SkipGenerateName
@@ -162,27 +162,13 @@ public class EnergyInfuser extends TTMultiMachineBase implements IConstructable,
     public CheckRecipeResult checkProcessing_EM() {
         mEfficiencyIncrease = 10000;
         mMaxProgresstime = 1;
-        List<ItemStack> toStore = new ObjectArrayList<>();
-
         for (ItemStack stack : getAllStoredInputs()) {
-            if (ItemUtil.isStackInvalid(stack)) continue;
-            if (!isItemStackFullyCharged(stack) || !isItemStackFullyRepaired(stack)) {
-                toStore.add(stack.copy());
-                stack.stackSize = 0;
-            }
+            if (ItemUtil.isStackEmpty(stack) || ready(stack)) continue;
+            mStoredItems.add(stack.copy());
+            stack.stackSize = 0;
         }
-
-        mStoredItems.addAll(toStore);
-
-        if (!mStoredItems.isEmpty()) {
-            return SimpleCheckRecipeResult.ofSuccess("gtnl.charging");
-        }
-
-        if (toStore.isEmpty()) {
-            return SimpleCheckRecipeResult.ofFailure("gtnl.no_chargeable_item");
-        }
-
-        return SimpleCheckRecipeResult.ofSuccess("gtnl.charging");
+        return mStoredItems.isEmpty() ? SimpleCheckRecipeResult.ofFailure("gtnl.no_chargeable_item")
+            : SimpleCheckRecipeResult.ofSuccess("gtnl.charging");
     }
 
     @Override
@@ -192,145 +178,177 @@ public class EnergyInfuser extends TTMultiMachineBase implements IConstructable,
             return;
         }
 
-        List<ItemStack> remaining = new ObjectArrayList<>(mStoredItems.size());
-        long totalEU = getMaxStoredEU();
-        long euPerItem = totalEU / mStoredItems.size();
-        int remainingUum = getAvailableUumAmount();
-
-        for (ItemStack stack : mStoredItems) {
-            if (ItemUtil.isStackInvalid(stack)) continue;
-
-            for (int i = 0; i < stack.stackSize; i++) {
-                ItemStack individualStack = stack.copy();
-                individualStack.stackSize = 1;
-                Item item = individualStack.getItem();
-                long remainingEU = euPerItem;
-
-                if (item != null && item.isRepairable()) {
-                    int currentDamage = item.getDamage(individualStack);
-                    if (currentDamage > 0) {
-                        int maxRepair = Math.min(currentDamage, maxRepairedDamagePerOperation);
-                        long possibleRepair = Math.min(maxRepair, remainingEU / usedEuPerDurability);
-                        int uumNeeded = (int) (possibleRepair * usedUumPerDurability);
-
-                        if (possibleRepair > 0 && uumNeeded <= remainingUum
-                            && depleteInput(new FluidStack(Materials.UUMatter.mFluid, uumNeeded))) {
-                            remainingUum -= uumNeeded;
-                            item.setDamage(individualStack, currentDamage - (int) possibleRepair);
-                            long repairedEU = possibleRepair * usedEuPerDurability;
-                            decreaseEUValue(repairedEU);
-                            remainingEU -= repairedEU;
-                        }
-                    }
-                }
-
-                if (item instanceof IElectricItem electricItem) {
-                    double missingItemCharge = electricItem.getMaxCharge(individualStack)
-                        - ElectricItem.manager.getCharge(individualStack);
-                    double charge = Math.min(Math.max(0, missingItemCharge), remainingEU);
-                    long charged = Math.min(
-                        remainingEU,
-                        (long) Math.ceil(
-                            ElectricItem.manager
-                                .charge(individualStack, charge, electricItem.getTier(individualStack), true, false)));
-                    decreaseEUValue(charged);
-                } else if (RfItems.isRfItem(item)) {
-                    long missingRF = Math
-                        .max(0L, (long) RfItems.capacity(individualStack) - RfItems.stored(individualStack));
-                    long rfBudget = toRfBudget(remainingEU);
-                    int rfToCharge = (int) Math.min(missingRF, rfBudget);
-                    if (rfToCharge > 0) {
-                        int receivedRF = RfItems.receive(individualStack, rfToCharge);
-                        long acceptedRF = Math.max(0L, Math.min((long) receivedRF, rfToCharge));
-                        long consumedEU = Math.min(remainingEU, toEuCost(acceptedRF));
-                        decreaseEUValue(consumedEU);
-                    }
-                }
-
-                if ((isItemStackFullyCharged(individualStack) && isItemStackFullyRepaired(individualStack))
-                    || outputAllItems) {
-                    if (addOutputAtomic(individualStack)) {
-                        continue;
-                    }
-                }
-
-                remaining.add(individualStack);
-            }
+        long count = 0;
+        for (var stack : mStoredItems) {
+            if (!ItemUtil.isStackEmpty(stack)) count += stack.stackSize;
         }
-
-        mStoredItems.clear();
-        mStoredItems.addAll(remaining);
-        saveNBTData(new NBTTagCompound());
+        if (count > 0) {
+            var cycle = new ChargingCycle(count);
+            try {
+                for (var stack : mStoredItems) {
+                    if (!ItemUtil.isStackEmpty(stack)) cycle.process(stack);
+                }
+            } finally {
+                if (cycle.readingFluids) endRecipeProcessing();
+            }
+            if (cycle.output != null) cycle.output.commit();
+            mStoredItems = cycle.pending;
+        } else {
+            mStoredItems.clear();
+        }
         outputAllItems = false;
     }
 
-    public int getAvailableUumAmount() {
-        int totalUum = 0;
-        for (FluidStack fluidStack : getStoredFluids()) {
-            if (fluidStack != null && GTUtility.areFluidsEqual(fluidStack, UUM_TEMPLATE)) {
-                totalUum += fluidStack.amount;
-            }
+    private class ChargingCycle {
+
+        // Modded charging callbacks can assign unique NBT. Run them on individual copies, never clone a charged result.
+        private static final int MAX_OPERATIONS = 4096;
+        private final List<ItemStack> pending = new ObjectArrayList<>(mStoredItems.size());
+        private final IGregTechTileEntity source = wirelessMode ? null : fullestHatch();
+        private long available = storedEnergy(source);
+        private final long share;
+        private int operations;
+        private boolean readingFluids;
+        private ItemEjectionHelper output;
+
+        private ChargingCycle(long count) {
+            share = Math.max(1, available / count);
         }
-        return totalUum;
+
+        private void process(ItemStack stack) {
+            if (ready(stack)) {
+                eject(stack);
+                return;
+            }
+            while (stack.stackSize > 0 && available > 0 && operations < MAX_OPERATIONS) {
+                ItemStack unit = GTUtility.copyAmountUnsafe(1, stack);
+                long budget = Math
+                    .min(available, isItemStackFullyRepaired(unit) ? share : Math.max(share, usedEuPerDurability));
+                long repaired = repair(unit, budget);
+                // Keep a paid repair even if the subsequent charge cannot be paid.
+                ItemStack candidate = repaired == 0 ? unit : unit.copy();
+                long charged = charge(candidate, budget - repaired);
+                if (charged > 0 && pay(source, charged)) unit = candidate;
+                else charged = 0;
+                if (repaired == 0 && charged == 0) break;
+                available -= repaired + charged;
+                operations++;
+                stack.stackSize--;
+                if (outputAllItems || ready(unit)) eject(unit);
+                else retain(unit);
+            }
+            if (stack.stackSize == 0) return;
+            if (outputAllItems) eject(stack);
+            else retain(stack);
+        }
+
+        private long repair(ItemStack stack, long budget) {
+            Item item = stack.getItem();
+            if (!item.isRepairable() || budget < usedEuPerDurability) return 0;
+            int damage = item.getDamage(stack);
+            int repair = (int) Math.min(Math.min(damage, maxRepairedDamagePerOperation), budget / usedEuPerDurability);
+            if (repair <= 0) return 0;
+            if (!readingFluids) {
+                startRecipeProcessing();
+                readingFluids = true;
+            }
+            var request = new FluidStack(UUM_TEMPLATE, repair * usedUumPerDurability);
+            if (!depleteInput(request, true) || !pay(source, repair * usedEuPerDurability)) return 0;
+            int restored = depleteInputQuantity(request, false) / usedUumPerDurability;
+            if (restored < repair) {
+                long refund = (repair - restored) * usedEuPerDurability;
+                if (wirelessMode) WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, refund);
+                else source.increaseStoredEnergyUnits(refund, true);
+            }
+            item.setDamage(stack, damage - restored);
+            return restored * usedEuPerDurability;
+        }
+
+        private void eject(ItemStack stack) {
+            if (output == null) output = new ItemEjectionHelper(EnergyInfuser.this);
+            output.ejectStack(stack);
+            if (stack.stackSize > 0) retain(stack);
+        }
+
+        private void retain(ItemStack stack) {
+            if (!pending.isEmpty()) {
+                ItemStack last = pending.getLast();
+                if (last.stackSize <= Integer.MAX_VALUE - stack.stackSize && last.isItemEqual(stack)
+                    && ItemStack.areItemStackTagsEqual(last, stack)) {
+                    last.stackSize += stack.stackSize;
+                    return;
+                }
+            }
+            pending.add(stack);
+        }
+    }
+
+    private long charge(ItemStack stack, long budget) {
+        if (budget == 0) return 0;
+        Item item = stack.getItem();
+        if (item instanceof IElectricItem electric) {
+            double missing = electric.getMaxCharge(stack) - ElectricItem.manager.getCharge(stack);
+            if (missing <= 0) return 0;
+            double accepted = ElectricItem.manager
+                .charge(stack, Math.min(missing, budget), electric.getTier(stack), true, false);
+            return Math.clamp((long) Math.ceil(accepted), 0L, budget);
+        }
+        if (RfItems.isRfItem(item)) {
+            long missing = (long) RfItems.capacity(stack) - RfItems.stored(stack);
+            int requested = (int) Math.min(missing, toRfBudget(budget));
+            if (requested <= 0) return 0;
+            int accepted = Math.clamp(RfItems.receive(stack, requested), 0, requested);
+            return toEuCost(accepted);
+        }
+        return 0;
+    }
+
+    public int getAvailableUumAmount() {
+        return depleteInputQuantity(new FluidStack(UUM_TEMPLATE, Integer.MAX_VALUE), true);
+    }
+
+    private boolean ready(ItemStack stack) {
+        return isItemStackFullyCharged(stack) && isItemStackFullyRepaired(stack);
     }
 
     private boolean isItemStackFullyCharged(ItemStack stack) {
-        if (ItemUtil.isStackInvalid(stack)) {
-            return true;
-        }
         Item item = stack.getItem();
-
-        for (int i = 0; i < stack.stackSize; i++) {
-            if (item instanceof IElectricItem electricItem) {
-                if (ElectricItem.manager.getCharge(stack) < electricItem.getMaxCharge(stack)) {
-                    return false;
-                }
-            } else if (RfItems.isRfItem(item)) {
-                if (item instanceof DraconiumItemBlock && stack.getItemDamage() == 2) return true;
-                if (RfItems.stored(stack) < RfItems.capacity(stack)) {
-                    return false;
-                }
-            }
+        if (item instanceof IElectricItem electric) {
+            return ElectricItem.manager.getCharge(stack) >= electric.getMaxCharge(stack);
         }
-        return true;
+        if (!RfItems.isRfItem(item)) return true;
+        if (item instanceof DraconiumItemBlock && stack.getItemDamage() == 2) return true;
+        return RfItems.stored(stack) >= RfItems.capacity(stack);
     }
 
     private boolean isItemStackFullyRepaired(ItemStack stack) {
-        if (ItemUtil.isStackInvalid(stack)) {
-            return true;
-        }
         Item item = stack.getItem();
+        return !item.isRepairable() || item.getDamage(stack) <= 0;
+    }
 
-        for (int i = 0; i < stack.stackSize; i++) {
-            if (item.isRepairable() && item.getDamage(stack) > 0) {
-                return false;
+    private IGregTechTileEntity fullestHatch() {
+        IGregTechTileEntity source = null;
+        long maximum = 0;
+        for (List<? extends MTEHatch> hatches : List.of(mEnergyHatches, eEnergyMulti, mExoticEnergyHatches)) {
+            for (var hatch : GTUtility.validMTEList(hatches)) {
+                var tile = hatch.getBaseMetaTileEntity();
+                long stored = tile.getStoredEU();
+                if (stored > maximum) {
+                    maximum = stored;
+                    source = tile;
+                }
             }
         }
-        return true;
+        return source;
+    }
+
+    private long storedEnergy(IGregTechTileEntity source) {
+        if (wirelessMode) return MathUtils.toLongSafe(WirelessNetworkManager.getUserEU(ownerUUID));
+        return source == null ? 0 : source.getStoredEU();
     }
 
     public long getMaxStoredEU() {
-        if (wirelessMode) {
-            return MathUtils.toLongSafe(WirelessNetworkManager.getUserEU(ownerUUID));
-        }
-
-        long maxStoredEU = 0;
-
-        for (MTEHatchEnergy tHatch : GTUtility.validMTEList(mEnergyHatches)) {
-            maxStoredEU = Math.max(
-                maxStoredEU,
-                tHatch.getBaseMetaTileEntity()
-                    .getStoredEU());
-        }
-
-        for (MTEHatchEnergyMulti tHatch : GTUtility.validMTEList(eEnergyMulti)) {
-            maxStoredEU = Math.max(
-                maxStoredEU,
-                tHatch.getBaseMetaTileEntity()
-                    .getStoredEU());
-        }
-
-        return maxStoredEU;
+        return storedEnergy(wirelessMode ? null : fullestHatch());
     }
 
     private long toRfBudget(long availableEU) {
@@ -355,45 +373,13 @@ public class EnergyInfuser extends TTMultiMachineBase implements IConstructable,
         return (scaledRF + GregTechAPI.mEUtoRF - 1L) / GregTechAPI.mEUtoRF;
     }
 
+    private boolean pay(IGregTechTileEntity source, long cost) {
+        return wirelessMode ? WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, -cost)
+            : source != null && source.decreaseStoredEnergyUnits(cost, false);
+    }
+
     public void decreaseEUValue(long energyToRemove) {
-        if (energyToRemove <= 0) {
-            return;
-        }
-
-        if (wirelessMode) {
-            WirelessNetworkManager.addEUToGlobalEnergyMap(ownerUUID, -energyToRemove);
-            return;
-        }
-
-        long maxStoredEU = 0;
-        MTEHatchEnergy targetEnergyHatch = null;
-        MTEHatchEnergyMulti targetEnergyMulti = null;
-
-        for (MTEHatchEnergy tHatch : GTUtility.validMTEList(mEnergyHatches)) {
-            long storedEU = tHatch.getBaseMetaTileEntity()
-                .getStoredEU();
-            if (storedEU > maxStoredEU) {
-                maxStoredEU = storedEU;
-                targetEnergyHatch = tHatch;
-            }
-        }
-
-        for (MTEHatchEnergyMulti tHatch : GTUtility.validMTEList(eEnergyMulti)) {
-            long storedEU = tHatch.getBaseMetaTileEntity()
-                .getStoredEU();
-            if (storedEU > maxStoredEU) {
-                maxStoredEU = storedEU;
-                targetEnergyMulti = tHatch;
-            }
-        }
-
-        if (targetEnergyHatch != null) {
-            targetEnergyHatch.getBaseMetaTileEntity()
-                .decreaseStoredEnergyUnits(energyToRemove, false);
-        } else if (targetEnergyMulti != null) {
-            targetEnergyMulti.getBaseMetaTileEntity()
-                .decreaseStoredEnergyUnits(energyToRemove, false);
-        }
+        if (energyToRemove > 0) pay(wirelessMode ? null : fullestHatch(), energyToRemove);
     }
 
     @Override
@@ -454,30 +440,13 @@ public class EnergyInfuser extends TTMultiMachineBase implements IConstructable,
     public void setItemNBT(NBTTagCompound aNBT) {
         super.setItemNBT(aNBT);
 
-        NBTTagList storedItemsList = new NBTTagList();
-        for (ItemStack stack : mStoredItems) {
-            if (stack != null) {
-                NBTTagCompound itemTag = new NBTTagCompound();
-                stack.writeToNBT(itemTag);
-                storedItemsList.appendTag(itemTag);
-            }
-        }
-        aNBT.setTag("mStoredItems", storedItemsList);
+        aNBT.setTag("mStoredItems", GTUtility.saveItemList(mStoredItems));
     }
 
     @Override
     public void saveNBTData(NBTTagCompound aNBT) {
         super.saveNBTData(aNBT);
-
-        NBTTagList storedItemsList = new NBTTagList();
-        for (ItemStack stack : mStoredItems) {
-            if (stack != null) {
-                NBTTagCompound itemTag = new NBTTagCompound();
-                stack.writeToNBT(itemTag);
-                storedItemsList.appendTag(itemTag);
-            }
-        }
-        aNBT.setTag("mStoredItems", storedItemsList);
+        aNBT.setTag("mStoredItems", GTUtility.saveItemList(mStoredItems));
     }
 
     @Override
@@ -489,9 +458,10 @@ public class EnergyInfuser extends TTMultiMachineBase implements IConstructable,
         for (int i = 0; i < storedItemsList.tagCount(); i++) {
             NBTTagCompound itemTag = storedItemsList.getCompoundTagAt(i);
             ItemStack stack = ItemStack.loadItemStackFromNBT(itemTag);
-            if (stack != null) {
-                mStoredItems.add(stack);
-            }
+            if (stack == null) continue;
+            // Preserve exact charged tools without ore unification. Legacy saves used a byte count.
+            stack.stackSize = itemTag.getInteger("Count");
+            if (stack.stackSize > 0) mStoredItems.add(stack);
         }
     }
 

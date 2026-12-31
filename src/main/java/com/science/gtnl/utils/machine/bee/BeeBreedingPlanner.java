@@ -6,7 +6,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,32 +21,64 @@ public class BeeBreedingPlanner {
 
     private static final double MIN_CHANCE_FOR_COST = 0.01D;
 
+    private static volatile MutationIndex index;
+
     private BeeBreedingPlanner() {}
+
+    // The helper publishes a new immutable list whenever its catalog changes.
+    private static MutationIndex mutations() {
+        var source = BeeBreedingHelper.getAllMutations();
+        MutationIndex current = index;
+        if (current == null || current.source() != source) {
+            current = MutationIndex.build(source);
+            index = current;
+        }
+        return current;
+    }
+
+    private record MutationIndex(List<MutationData> source, Map<String, List<MutationData>> byParent,
+        Map<String, List<MutationData>> byResult) {
+
+        private static MutationIndex build(List<MutationData> source) {
+            Map<String, List<MutationData>> byParent = new HashMap<>();
+            Map<String, List<MutationData>> byResult = new HashMap<>();
+            for (var mutation : source) {
+                byParent.computeIfAbsent(mutation.parent1, ignored -> new ArrayList<>())
+                    .add(mutation);
+                if (!mutation.parent1.equals(mutation.parent2))
+                    byParent.computeIfAbsent(mutation.parent2, ignored -> new ArrayList<>())
+                        .add(mutation);
+                if (!mutation.parent1.isEmpty() && !mutation.parent2.isEmpty()
+                    && !mutation.parent1.equals(mutation.result)
+                    && !mutation.parent2.equals(mutation.result)) {
+                    byResult.computeIfAbsent(mutation.result, ignored -> new ArrayList<>())
+                        .add(mutation);
+                }
+            }
+            var order = Comparator.comparing((MutationData mutation) -> mutation.parent1)
+                .thenComparing(mutation -> mutation.parent2)
+                .thenComparingDouble(mutation -> -mutation.chance);
+            for (var alternatives : byResult.values()) alternatives.sort(order);
+            return new MutationIndex(source, byParent, byResult);
+        }
+    }
 
     public static List<String> findReachableSpecies(Set<String> unlockedSpecies) {
         if (unlockedSpecies == null || unlockedSpecies.isEmpty()) return Collections.emptyList();
+        var dependents = mutations().byParent();
         Set<String> reachable = new HashSet<>(unlockedSpecies);
-        Map<String, List<MutationData>> dependents = new HashMap<>();
-        Map<MutationData, Integer> remaining = new IdentityHashMap<>();
-        for (MutationData mutation : BeeBreedingHelper.getAllMutations()) {
-            boolean sameParent = mutation.parent1.equals(mutation.parent2);
-            remaining.put(mutation, sameParent ? 1 : 2);
-            dependents.computeIfAbsent(mutation.parent1, ignored -> new ArrayList<>())
-                .add(mutation);
-            if (!sameParent) dependents.computeIfAbsent(mutation.parent2, ignored -> new ArrayList<>())
-                .add(mutation);
-        }
         ArrayDeque<String> ready = new ArrayDeque<>(unlockedSpecies);
+        List<String> result = new ArrayList<>();
         while (!ready.isEmpty()) {
             String parent = ready.removeFirst();
-            for (MutationData mutation : dependents.getOrDefault(parent, List.of())) {
-                int needed = remaining.get(mutation) - 1;
-                remaining.put(mutation, needed);
-                if (needed == 0 && reachable.add(mutation.result)) ready.addLast(mutation.result);
+            for (var mutation : dependents.getOrDefault(parent, List.of())) {
+                if (reachable.contains(mutation.parent1) && reachable.contains(mutation.parent2)
+                    && reachable.add(mutation.result)) {
+                    ready.addLast(mutation.result);
+                    result.add(mutation.result);
+                }
             }
         }
-        reachable.removeAll(unlockedSpecies);
-        List<String> result = new ArrayList<>(reachable);
         Collections.sort(result);
         return result;
     }
@@ -57,7 +88,7 @@ public class BeeBreedingPlanner {
 
         Set<String> unlocked = unlockedSpecies == null ? Collections.emptySet() : new HashSet<>(unlockedSpecies);
         if (!unlocked.isEmpty()) unlocked.remove(targetUID);
-        Candidate candidate = resolve(targetUID, unlocked, new HashSet<>(), new HashMap<>());
+        Candidate candidate = resolve(targetUID, unlocked, new HashSet<>(), new HashMap<>(), mutations().byResult());
         if (candidate == null) {
             return new Plan(
                 targetUID,
@@ -73,29 +104,19 @@ public class BeeBreedingPlanner {
     }
 
     private static Candidate resolve(String species, Set<String> unlocked, Set<String> visiting,
-        Map<String, Candidate> memo) {
-        if (unlocked.contains(species)) return Candidate.empty();
+        Map<String, Candidate> memo, Map<String, List<MutationData>> byResult) {
+        if (unlocked.contains(species)) return Candidate.EMPTY;
 
         Candidate cached = memo.get(species);
         if (cached != null && Collections.disjoint(cached.stepsByResult.keySet(), visiting)) return cached;
         if (!visiting.add(species)) return null;
 
-        List<MutationData> mutations = BeeBreedingHelper.getMutationsForUID(species);
-        mutations.removeIf(
-            mutation -> mutation.parent1 == null || mutation.parent1.isEmpty()
-                || mutation.parent2 == null
-                || mutation.parent2.isEmpty()
-                || mutation.parent1.equals(species)
-                || mutation.parent2.equals(species));
-        mutations.sort(
-            Comparator.comparing((MutationData mutation) -> mutation.parent1)
-                .thenComparing(mutation -> mutation.parent2)
-                .thenComparingDouble(mutation -> -mutation.chance));
-
+        List<MutationData> mutations = byResult.getOrDefault(species, List.of());
         Candidate best = null;
         for (MutationData mutation : mutations) {
-            Candidate parent1 = resolve(mutation.parent1, unlocked, visiting, memo);
-            Candidate parent2 = resolve(mutation.parent2, unlocked, visiting, memo);
+            Candidate parent1 = resolve(mutation.parent1, unlocked, visiting, memo, byResult);
+            Candidate parent2 = mutation.parent1.equals(mutation.parent2) ? parent1
+                : resolve(mutation.parent2, unlocked, visiting, memo, byResult);
             if (parent1 == null || parent2 == null) continue;
 
             Candidate candidate = Candidate.combine(
@@ -130,6 +151,8 @@ public class BeeBreedingPlanner {
 
     private static class Candidate {
 
+        private static final Candidate EMPTY = new Candidate(new LinkedHashMap<>(), new LinkedHashSet<>());
+
         private final LinkedHashMap<String, BreedingStep> stepsByResult;
         private final LinkedHashSet<String> missingSpecies;
         private final double expectedAttempts;
@@ -144,10 +167,6 @@ public class BeeBreedingPlanner {
             expectedAttempts = attempts;
         }
 
-        private static Candidate empty() {
-            return new Candidate(new LinkedHashMap<>(), new LinkedHashSet<>());
-        }
-
         private static Candidate missing(String species) {
             LinkedHashSet<String> missing = new LinkedHashSet<>();
             missing.add(species);
@@ -157,11 +176,11 @@ public class BeeBreedingPlanner {
         private static Candidate combine(Candidate parent1, Candidate parent2, BreedingStep resultStep) {
             LinkedHashMap<String, BreedingStep> steps = new LinkedHashMap<>();
             steps.putAll(parent1.stepsByResult);
-            steps.putAll(parent2.stepsByResult);
+            if (parent1 != parent2) steps.putAll(parent2.stepsByResult);
             steps.put(resultStep.result, resultStep);
 
             LinkedHashSet<String> missing = new LinkedHashSet<>(parent1.missingSpecies);
-            missing.addAll(parent2.missingSpecies);
+            if (parent1 != parent2) missing.addAll(parent2.missingSpecies);
             return new Candidate(steps, missing);
         }
 

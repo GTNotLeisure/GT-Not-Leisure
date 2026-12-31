@@ -72,7 +72,7 @@ public class HighwayToHellGui extends GTNLMultiBlockBaseGui<HighwayToHell> {
                     .childPadding(4)
                     .child(
                         new TextWidget<>(IKey.lang("GT5U.gui.text.turbine_title")).size(96, 18)
-                            .alignment(Alignment.Center))
+                            .textAlign(Alignment.Center))
                     .child(
                         SlotGroupWidget.builder()
                             .matrix("II", "II")

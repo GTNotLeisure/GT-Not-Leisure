@@ -1,5 +1,7 @@
 package com.science.gtnl.common.crafting.cycle;
 
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Function;
@@ -27,6 +29,7 @@ import it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 
 /**
  * Finds the crafting cycles a request can run into, whatever calculates it: the patterns reachable from the requested
@@ -52,7 +55,7 @@ public class RecursivePatternFinder {
     private final Function<ICraftingPatternDetails, ItemStack> icons;
     private final List<IAEStack<?>> keys = new ObjectArrayList<>();
     private final Object2IntOpenHashMap<IAEStack<?>> index = new Object2IntOpenHashMap<>();
-    // Per key, the patterns making it and, per pattern, the keys it takes
+    // Each key has its producing patterns and the distinct input keys they require.
     private final List<List<ICraftingPatternDetails>> patterns = new ObjectArrayList<>();
     private final List<int[]> edges = new ObjectArrayList<>();
 
@@ -62,6 +65,7 @@ public class RecursivePatternFinder {
         this.craftingFor = craftingFor;
         this.machines = machines;
         this.icons = icons;
+        this.index.defaultReturnValue(-1);
     }
 
     public static List<Cycle> find(CraftingGridCache crafting, IAEStack<?> request) {
@@ -104,46 +108,44 @@ public class RecursivePatternFinder {
     }
 
     private int indexOf(IAEStack<?> stack) {
-        var key = stack.copy();
-        key.setStackSize(1);
-        int known = this.index.getOrDefault(key, -1);
-        if (known >= 0) {
-            return known;
-        }
+        var key = normalized(stack);
+        int known = this.index.getInt(key);
+        if (known >= 0 || this.keys.size() == MAX_KEYS) return known;
         int id = this.keys.size();
         this.keys.add(key);
         this.index.put(key, id);
-        this.patterns.add(null);
-        this.edges.add(null);
         return id;
     }
 
-    // Breadth-first over every key the request can need, with the patterns that make each one
     private void explore(IAEStack<?> request) {
-        var queue = new IntArrayList();
-        queue.add(indexOf(request));
-        for (int head = 0; head < queue.size() && this.keys.size() < MAX_KEYS; head++) {
-            int id = queue.getInt(head);
-            if (this.patterns.get(id) != null) continue;
-            var found = new ObjectArrayList<>(this.craftingFor.apply(this.keys.get(id)));
-            this.patterns.set(id, found);
-            var targets = new IntLinkedOpenHashSet();
+        // IDs are assigned in discovery order, so the key list doubles as the breadth-first queue.
+        // At the limit we still visit known keys and keep edges between them.
+        indexOf(request);
+        var targets = new IntArrayList();
+        var seen = new BitSet();
+        for (int id = 0; id < this.keys.size(); id++) {
+            var found = List.copyOf(this.craftingFor.apply(this.keys.get(id)));
+            this.patterns.add(found);
+            targets.clear();
+            seen.clear();
             for (var pattern : found) {
                 for (var input : pattern.getCondensedAEInputs()) {
                     if (input == null) continue;
                     int target = indexOf(input);
-                    if (targets.add(target) && this.patterns.get(target) == null) {
-                        queue.add(target);
-                    }
+                    if (target < 0 || seen.get(target)) continue;
+                    seen.set(target);
+                    targets.add(target);
                 }
             }
-            this.edges.set(id, targets.toIntArray());
+            this.edges.add(targets.toIntArray());
         }
     }
 
-    private int[] edgesOf(int id) {
-        var targets = this.edges.get(id);
-        return targets == null ? new int[0] : targets;
+    private static boolean hasSelfLoop(int node, int[] targets) {
+        for (int target : targets) {
+            if (target == node) return true;
+        }
+        return false;
     }
 
     // Iterative Tarjan: every strongly connected group of keys with a pattern leading back into it
@@ -152,43 +154,50 @@ public class RecursivePatternFinder {
         int[] order = new int[count];
         int[] low = new int[count];
         boolean[] onStack = new boolean[count];
-        java.util.Arrays.fill(order, -1);
-        var stack = new IntArrayList();
+        Arrays.fill(order, -1);
+        var stack = new IntArrayList(count);
+        int[] path = new int[count];
+        int[] nextEdge = new int[count];
         var result = new ObjectArrayList<Cycle>();
         int counter = 0;
         for (int start = 0; start < count; start++) {
             if (order[start] >= 0) continue;
-            var work = new ObjectArrayList<int[]>();
-            work.add(new int[] { start, 0 });
+            int depth = 0;
+            path[depth++] = start;
             order[start] = low[start] = counter++;
             stack.add(start);
             onStack[start] = true;
-            while (!work.isEmpty()) {
-                var frame = work.get(work.size() - 1);
-                int node = frame[0];
-                var targets = edgesOf(node);
-                if (frame[1] < targets.length) {
-                    int next = targets[frame[1]++];
+            while (depth > 0) {
+                int node = path[depth - 1];
+                var targets = this.edges.get(node);
+                if (nextEdge[node] < targets.length) {
+                    int next = targets[nextEdge[node]++];
                     if (order[next] < 0) {
                         order[next] = low[next] = counter++;
                         stack.add(next);
                         onStack[next] = true;
-                        work.add(new int[] { next, 0 });
+                        path[depth++] = next;
                     } else if (onStack[next]) {
                         low[node] = Math.min(low[node], order[next]);
                     }
                     continue;
                 }
-                work.remove(work.size() - 1);
-                if (!work.isEmpty()) {
-                    int parent = work.get(work.size() - 1)[0];
+                depth--;
+                if (depth > 0) {
+                    int parent = path[depth - 1];
                     low[parent] = Math.min(low[parent], low[node]);
                 }
                 if (low[node] == order[node]) {
+                    // A singleton without a self-loop cannot take part in a crafting cycle.
+                    if (stack.topInt() == node && !hasSelfLoop(node, targets)) {
+                        stack.popInt();
+                        onStack[node] = false;
+                        continue;
+                    }
                     var members = new IntLinkedOpenHashSet();
                     int member;
                     do {
-                        member = stack.removeInt(stack.size() - 1);
+                        member = stack.popInt();
                         onStack[member] = false;
                         members.add(member);
                     } while (member != node);
@@ -205,44 +214,42 @@ public class RecursivePatternFinder {
     }
 
     private @Nullable Cycle describe(IntSet members) {
-        var inCycle = new ObjectArrayList<ICraftingPatternDetails>();
+        var inCycle = new ObjectLinkedOpenHashSet<ICraftingPatternDetails>();
         boolean netOutput = false;
         for (IntIterator it = members.iterator(); it.hasNext();) {
             int member = it.nextInt();
             var made = this.patterns.get(member);
-            if (made == null) continue;
             for (var pattern : made) {
                 long taken = 0;
                 boolean closes = false;
                 for (var input : pattern.getCondensedAEInputs()) {
                     if (input == null) continue;
-                    int key = this.index.getOrDefault(normalized(input), -1);
+                    int key = knownKey(input);
                     if (key >= 0 && members.contains(key)) {
                         closes = true;
                         taken += input.getStackSize();
                     }
                 }
-                if (!closes || inCycle.contains(pattern)) continue;
+                if (!closes || !inCycle.add(pattern)) continue;
                 long given = 0;
                 for (var output : pattern.getCondensedAEOutputs()) {
                     if (output == null) continue;
-                    int key = this.index.getOrDefault(normalized(output), -1);
+                    int key = knownKey(output);
                     if (key >= 0 && members.contains(key)) {
                         given += output.getStackSize();
                     }
                 }
-                inCycle.add(pattern);
                 netOutput |= given > taken;
             }
         }
         if (inCycle.isEmpty()) {
             return null;
         }
-        var items = new ObjectArrayList<IAEStack<?>>();
+        var items = new ObjectArrayList<IAEStack<?>>(members.size());
         for (IntIterator it = members.iterator(); it.hasNext();) {
             items.add(this.keys.get(it.nextInt()));
         }
-        var located = new ObjectArrayList<PatternLocation>();
+        var located = new ObjectArrayList<PatternLocation>(inCycle.size());
         for (var pattern : inCycle) {
             var outputs = pattern.getCondensedAEOutputs();
             var output = outputs.length > 0 && outputs[0] != null ? outputs[0].copy() : null;
@@ -257,6 +264,10 @@ public class RecursivePatternFinder {
                     icon == null ? null : icon.copy()));
         }
         return new Cycle(netOutput, items, located);
+    }
+
+    private int knownKey(IAEStack<?> stack) {
+        return this.index.getInt(stack.getStackSize() == 1 ? stack : normalized(stack));
     }
 
     private static IAEStack<?> normalized(IAEStack<?> stack) {

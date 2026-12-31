@@ -74,6 +74,7 @@ public enum GTNLItemList implements IItemContainer {
     PartUniversalExportBus,
     SuperDenseEnergyCell,
     BlockBeamFormer,
+    ProjectorStation,
 
     BronzeBrickCasing,
     SteelBrickCasing,
@@ -376,6 +377,7 @@ public enum GTNLItemList implements IItemContainer {
     Stick,
     WirelessUpgradeChip,
     WirelessFrequencyCard,
+    MultiblockProjector,
     MEMiniPortableTerminal,
     YogSothothTerminal,
 

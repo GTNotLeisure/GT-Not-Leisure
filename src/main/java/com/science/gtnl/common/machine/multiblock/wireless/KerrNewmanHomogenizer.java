@@ -6,22 +6,25 @@ import static com.science.gtnl.common.machine.multiMachineBase.MultiMachineBase.
 import java.util.List;
 
 import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MathHelper;
 import net.minecraftforge.common.util.ForgeDirection;
 
-import com.gtnewhorizon.structurelib.alignment.enumerable.Rotation;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.gtnewhorizon.structurelib.structure.StructureDefinition;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
-import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.api.BoundedMachineRenderer;
 import com.science.gtnl.api.casing.GTNLCasings;
 import com.science.gtnl.common.machine.multiMachineBase.WirelessEnergyMultiMachineBase;
 import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
-import com.science.gtnl.common.render.entity.EntityParticleBeam;
 import com.science.gtnl.common.render.tile.KerrNewmanHomogenizerRenderer;
+import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.utils.StructureUtils;
 
 import cpw.mods.fml.relauncher.Side;
@@ -43,12 +46,11 @@ import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.api.util.GTUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
-import gregtech.common.render.IMTERenderer;
 import gtPlusPlus.core.material.MaterialsAlloy;
 
 @IMetaTileEntity.SkipGenerateDescription
 public class KerrNewmanHomogenizer extends WirelessEnergyMultiMachineBase<KerrNewmanHomogenizer>
-    implements IMTERenderer {
+    implements BoundedMachineRenderer {
 
     private static final int HORIZONTAL_OFF_SET = 41;
     private static final int VERTICAL_OFF_SET = 12;
@@ -57,6 +59,10 @@ public class KerrNewmanHomogenizer extends WirelessEnergyMultiMachineBase<KerrNe
     private static final String KNH_STRUCTURE_FILE_PATH = RESOURCE_ROOT_ID + ":" + "multiblock/kerr_newman_homogenizer";
     private static final String[][] shape = StructureUtils.readStructureFromFile(KNH_STRUCTURE_FILE_PATH);
 
+    public static final int CORE_DEPTH = 34;
+    private static final int RENDER_RADIUS = 32;
+    private static final int RENDER_DISTANCE = 128;
+    private static final int PULL_RANGE = 32;
     public static double ROTATION_SPEED = 1.2;
 
     public double rotation = 0;
@@ -64,7 +70,7 @@ public class KerrNewmanHomogenizer extends WirelessEnergyMultiMachineBase<KerrNe
     public boolean enableRender = true;
 
     @SideOnly(Side.CLIENT)
-    public EntityParticleBeam beamUp, beamDown;
+    private int lastPullTick;
 
     public KerrNewmanHomogenizer(String aName) {
         super(aName);
@@ -77,14 +83,36 @@ public class KerrNewmanHomogenizer extends WirelessEnergyMultiMachineBase<KerrNe
     @Override
     public void onFirstTick(IGregTechTileEntity aBaseMetaTileEntity) {
         super.onFirstTick(aBaseMetaTileEntity);
-        getBaseMetaTileEntity().sendBlockEvent(GregTechTileClientEvents.CHANGE_CUSTOM_DATA, getUpdateData());
+        if (aBaseMetaTileEntity.isServerSide()) {
+            aBaseMetaTileEntity.sendBlockEvent(GregTechTileClientEvents.CHANGE_CUSTOM_DATA, getUpdateData());
+        }
     }
 
     @SideOnly(Side.CLIENT)
     @Override
     public void renderTESR(double x, double y, double z, float timeSinceLastTick) {
-        if (!mMachine || !enableRender) return;
+        if (!mMachine || !enableRender || ClientConfig.blackHoleQuality == 0) return;
         KerrNewmanHomogenizerRenderer.renderTileEntityAt(this, x, y, z, timeSinceLastTick);
+    }
+
+    @Override
+    public AxisAlignedBB getRenderBoundingBox(int x, int y, int z) {
+        ForgeDirection back = getExtendedFacing().getRelativeBackInWorld();
+        double cx = x + 0.5 + CORE_DEPTH * back.offsetX;
+        double cy = y + 0.5 + CORE_DEPTH * back.offsetY;
+        double cz = z + 0.5 + CORE_DEPTH * back.offsetZ;
+        return AxisAlignedBB.getBoundingBox(
+            cx - RENDER_RADIUS,
+            cy - RENDER_RADIUS,
+            cz - RENDER_RADIUS,
+            cx + RENDER_RADIUS,
+            cy + RENDER_RADIUS,
+            cz + RENDER_RADIUS);
+    }
+
+    @Override
+    public double getMaxRenderDistanceSquared() {
+        return (RENDER_DISTANCE + CORE_DEPTH) * (RENDER_DISTANCE + CORE_DEPTH);
     }
 
     @Override
@@ -102,64 +130,62 @@ public class KerrNewmanHomogenizer extends WirelessEnergyMultiMachineBase<KerrNe
     }
 
     @Override
-    public void onPostTick(IGregTechTileEntity aBaseMetaTileEntity, long aTick) {
-        super.onPostTick(aBaseMetaTileEntity, aTick);
-        prevRotation = rotation;
-        rotation = (rotation + ROTATION_SPEED) % 360d;
+    public boolean needsClientTick() {
+        return true;
+    }
 
-        if (aBaseMetaTileEntity.getWorld().isRemote) {
-            if (!mMachine || !enableRender) {
-                if (beamUp != null) beamUp.setDead();
-                if (beamDown != null) beamDown.setDead();
-                return;
-            }
-            double x = aBaseMetaTileEntity.getXCoord() + 0.5;
-            double y = aBaseMetaTileEntity.getYCoord() + 0.5;
-            double z = aBaseMetaTileEntity.getZCoord() + 0.5;
+    @Override
+    public void onPostTick(IGregTechTileEntity base, long tick) {
+        super.onPostTick(base, tick);
+        if (base.isClientSide()) tickClientEffects(base);
+    }
 
-            ForgeDirection back = getExtendedFacing().getRelativeBackInWorld();
-            Rotation rot = getExtendedFacing().getRotation();
-
-            double offsetX = 34 * back.offsetX;
-            double offsetY = 34 * back.offsetY;
-            double offsetZ = 34 * back.offsetZ;
-
-            double[] off = rotateOffset(back, rot);
-
-            double startUpX = x + offsetX + off[0];
-            double startUpY = y + offsetY + off[1];
-            double startUpZ = z + offsetZ + off[2];
-
-            double startDownX = x + offsetX - off[0];
-            double startDownY = y + offsetY - off[1];
-            double startDownZ = z + offsetZ - off[2];
-
-            double beamEndX = x + offsetX;
-            double beamEndY = y + offsetY;
-            double beamEndZ = z + offsetZ;
-
-            beamUp = ScienceNotLeisure.proxy
-                .particleBeam(startUpX, startUpY, startUpZ, beamEndX, beamEndY, beamEndZ, 6, beamUp, true);
-            if (beamUp != null) {
-                beamUp.startX = startUpX;
-                beamUp.startY = startUpY;
-                beamUp.startZ = startUpZ;
-                beamUp.endX = beamEndX;
-                beamUp.endY = beamEndY;
-                beamUp.endZ = beamEndZ;
-            }
-
-            beamDown = ScienceNotLeisure.proxy
-                .particleBeam(startDownX, startDownY, startDownZ, beamEndX, beamEndY, beamEndZ, 6, beamDown, true);
-            if (beamDown != null) {
-                beamDown.startX = startDownX;
-                beamDown.startY = startDownY;
-                beamDown.startZ = startDownZ;
-                beamDown.endX = beamEndX;
-                beamDown.endY = beamEndY;
-                beamDown.endZ = beamEndZ;
-            }
+    @SideOnly(Side.CLIENT)
+    private void tickClientEffects(IGregTechTileEntity base) {
+        Minecraft client = Minecraft.getMinecraft();
+        EntityPlayer player = client.thePlayer;
+        if (!mMachine || !enableRender
+            || player == null
+            || player.worldObj != base.getWorld()
+            || client.theWorld != player.worldObj) {
+            return;
         }
+
+        ExtendedFacing facing = getExtendedFacing();
+        ForgeDirection back = facing.getRelativeBackInWorld();
+        double x = base.getXCoord() + 0.5 + CORE_DEPTH * back.offsetX;
+        double y = base.getYCoord() + 0.5 + CORE_DEPTH * back.offsetY;
+        double z = base.getZCoord() + 0.5 + CORE_DEPTH * back.offsetZ;
+        pullPlayer(player, x, y, z);
+
+        if (ClientConfig.blackHoleQuality == 0) return;
+        prevRotation = rotation;
+        // Independent orbit rates need a continuous angle across revolutions.
+        rotation += ROTATION_SPEED;
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void pullPlayer(EntityPlayer player, double x, double y, double z) {
+        if (player.isDead || lastPullTick == player.ticksExisted) return;
+        lastPullTick = player.ticksExisted;
+        double dx = x - player.posX;
+        double dy = y - player.posY;
+        double dz = z - player.posZ;
+        double distanceSq = dx * dx + dy * dy + dz * dz;
+        if (distanceSq >= PULL_RANGE * PULL_RANGE || distanceSq <= 1.0e-6) return;
+
+        double distance = Math.sqrt(distanceSq);
+        double intensity = 1 - distance / PULL_RANGE;
+        double pull = intensity / distance;
+        // Different frequencies keep the shake irregular without accumulating random camera drift.
+        double shakeX = Math.sin(lastPullTick * 0.79) * intensity;
+        double shakeZ = Math.cos(lastPullTick * 1.03) * intensity;
+        // Vanilla resolves the forced movement on its next step, preserving collision and ground state.
+        player.motionX += dx * pull * 0.018 + shakeX * 0.026;
+        player.motionY += dy * pull * 0.009;
+        player.motionZ += dz * pull * 0.018 + shakeZ * 0.026;
+        player.rotationYaw -= (float) shakeX;
+        player.rotationPitch = MathHelper.clamp_float(player.rotationPitch - (float) shakeZ, -90, 90);
     }
 
     public IStructureDefinition<KerrNewmanHomogenizer> getStructureDefinition() {
@@ -371,37 +397,7 @@ public class KerrNewmanHomogenizer extends WirelessEnergyMultiMachineBase<KerrNe
         if (aNBT.hasKey("enableRender")) enableRender = aNBT.getBoolean("enableRender");
     }
 
-    public double[] rotateOffset(ForgeDirection facing, Rotation rot) {
-        double d = 5.5d;
-        double x = 0;
-        double y = 0;
-        double z = 0;
-
-        boolean vertical = facing.offsetY != 0;
-
-        if (!vertical) {
-            if (rot == Rotation.NORMAL || rot == Rotation.UPSIDE_DOWN) {
-                y = d;
-            } else if (facing.offsetX != 0) {
-                z = d;
-            } else {
-                x = d;
-            }
-        } else if (rot == Rotation.NORMAL || rot == Rotation.UPSIDE_DOWN) {
-            z = d;
-        } else {
-            x = d;
-        }
-
-        return new double[] { x, y, z };
-    }
-
     public double getInterpolatedRotation(float partialTicks) {
-        double delta = rotation - prevRotation;
-
-        if (delta < -180.0) delta += 360.0;
-        if (delta > 180.0) delta -= 360.0;
-
-        return (prevRotation + delta * partialTicks) % 360.0;
+        return prevRotation + (rotation - prevRotation) * partialTicks;
     }
 }

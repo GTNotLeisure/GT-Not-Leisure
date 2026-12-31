@@ -235,6 +235,12 @@ public class LibraryOfRuina extends GTMMultiMachineBase<LibraryOfRuina> implemen
         return tt;
     }
 
+    @Override
+    public void onBlockDestroyed() {
+        if (getBaseMetaTileEntity().isServerSide()) replacePortalWithWater();
+        super.onBlockDestroyed();
+    }
+
     public void replaceWaterWithPortal() {
         IGregTechTileEntity aBaseMetaTileEntity = this.getBaseMetaTileEntity();
         World world = aBaseMetaTileEntity.getWorld();

@@ -3,7 +3,6 @@ package com.reavaritia.common.items;
 import static com.reavaritia.ReAvaritia.RESOURCE_ROOT_ID;
 
 import java.util.List;
-import java.util.Map.Entry;
 
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.texture.IIconRegister;
@@ -29,6 +28,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import fox.spiteful.avaritia.items.ItemMatterCluster;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
@@ -110,51 +110,45 @@ public class MatterCluster extends ItemMatterCluster {
     }
 
     public static ObjectArrayList<ItemStack> makeReAvaritiaClusters(Object2IntOpenHashMap<ItemStackWrapper> items) {
+        return makeReAvaritiaClusters((Object2IntMap<ItemStackWrapper>) items);
+    }
+
+    public static ObjectArrayList<ItemStack> makeReAvaritiaClusters(Object2IntMap<ItemStackWrapper> items) {
         ObjectArrayList<ItemStack> clusters = new ObjectArrayList<>();
-        ObjectArrayList<Entry<ItemStackWrapper, Integer>> itemlist = new ObjectArrayList<>(items.object2IntEntrySet());
-
-        int currentTotal = 0;
-        Object2IntOpenHashMap<ItemStackWrapper> currentItems = new Object2IntOpenHashMap<>();
-
-        while (!itemlist.isEmpty()) {
-            Entry<ItemStackWrapper, Integer> e = itemlist.get(0);
-            ItemStackWrapper wrap = e.getKey();
-            int wrapcount = e.getValue();
-
-            int count = Math.min(CAPACITY - currentTotal, wrapcount);
-
-            currentItems.put(wrap, currentItems.getInt(wrap) + count);
-            currentTotal += count;
-
-            e.setValue(wrapcount - count);
-
-            if (e.getValue() == 0) {
-                itemlist.remove(0);
-            }
-
-            if (currentTotal == CAPACITY) {
-                ItemStack cluster = makeReAvaritiaCluster(currentItems);
-                clusters.add(cluster);
-
-                currentTotal = 0;
-                currentItems.clear();
+        NBTTagList entries = new NBTTagList();
+        int total = 0;
+        for (var entry : Object2IntMaps.fastIterable(items)) {
+            ItemStackWrapper key = entry.getKey();
+            if (key == null || key.stack() == null) continue;
+            int remaining = entry.getIntValue();
+            while (remaining > 0) {
+                int count = Math.min(CAPACITY - total, remaining);
+                appendEntry(entries, key.stack(), count);
+                total += count;
+                remaining -= count;
+                if (total == CAPACITY) {
+                    clusters.add(createCluster(entries, total));
+                    entries = new NBTTagList();
+                    total = 0;
+                }
             }
         }
-
-        if (currentTotal > 0) {
-            ItemStack cluster = makeReAvaritiaCluster(currentItems);
-            clusters.add(cluster);
-        }
-
+        if (total > 0) clusters.add(createCluster(entries, total));
         return clusters;
+    }
+
+    private static ItemStack createCluster(NBTTagList entries, int total) {
+        ItemStack cluster = new ItemStack(ItemLoader.MatterCluster);
+        writeCluster(cluster, entries, total);
+        return cluster;
     }
 
     public static ItemStack makeReAvaritiaCluster(Object2IntOpenHashMap<ItemStackWrapper> input) {
         ItemStack cluster = new ItemStack(ItemLoader.MatterCluster);
         int total = 0;
-        for (int num : input.values()) {
-            total += num;
-        }
+        var counts = input.values()
+            .iterator();
+        while (counts.hasNext()) total += counts.nextInt();
         setReAvaritiaClusterData(cluster, input, total);
         return cluster;
     }
@@ -167,7 +161,7 @@ public class MatterCluster extends ItemMatterCluster {
         NBTTagCompound tag = cluster.getTagCompound()
             .getCompoundTag(MAINTAG);
         NBTTagList list = tag.getTagList(LISTTAG, 10);
-        Object2IntOpenHashMap<ItemStackWrapper> data = new Object2IntOpenHashMap<>();
+        Object2IntOpenHashMap<ItemStackWrapper> data = new Object2IntOpenHashMap<>(list.tagCount());
 
         for (int i = 0; i < list.tagCount(); i++) {
             NBTTagCompound entry = list.getCompoundTagAt(i);
@@ -177,7 +171,7 @@ public class MatterCluster extends ItemMatterCluster {
             }
             ItemStackWrapper wrap = new ItemStackWrapper(stack);
             int count = entry.getInteger(COUNTTAG);
-            data.put(wrap, count);
+            data.addTo(wrap, count);
         }
         return data;
     }
@@ -195,94 +189,69 @@ public class MatterCluster extends ItemMatterCluster {
     public static void setReAvaritiaClusterData(ItemStack stack, Object2IntMap<ItemStackWrapper> data, int count) {
         if (stack == null || data == null) return;
 
-        if (!stack.hasTagCompound()) {
-            stack.setTagCompound(new NBTTagCompound());
-        }
-
-        NBTTagCompound clustertag = new NBTTagCompound();
-        NBTTagList list = new NBTTagList();
-
-        var it = data.object2IntEntrySet()
-            .iterator();
-
-        while (it.hasNext()) {
-            Entry<ItemStackWrapper, Integer> entry = it.next();
+        NBTTagList entries = new NBTTagList();
+        for (var entry : Object2IntMaps.fastIterable(data)) {
             ItemStackWrapper key = entry.getKey();
-            int value = entry.getValue();
-
-            if (key == null || key.stack() == null || value <= 0) {
-                it.remove();
-                continue;
-            }
-
-            NBTTagCompound itemtag = new NBTTagCompound();
-            itemtag.setTag(
-                ITEMTAG,
-                key.stack()
-                    .writeToNBT(new NBTTagCompound()));
-            itemtag.setInteger(COUNTTAG, value);
-            list.appendTag(itemtag);
+            int value = entry.getIntValue();
+            if (key != null && key.stack() != null && value > 0) appendEntry(entries, key.stack(), value);
         }
+        writeCluster(stack, entries, count);
+    }
 
-        clustertag.setTag(LISTTAG, list);
-        clustertag.setInteger(MAINCOUNTTAG, count);
+    private static void appendEntry(NBTTagList entries, ItemStack stack, int count) {
+        NBTTagCompound entry = new NBTTagCompound();
+        entry.setTag(ITEMTAG, stack.writeToNBT(new NBTTagCompound()));
+        entry.setInteger(COUNTTAG, count);
+        entries.appendTag(entry);
+    }
 
+    private static void writeCluster(ItemStack stack, NBTTagList entries, int count) {
+        if (!stack.hasTagCompound()) stack.setTagCompound(new NBTTagCompound());
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setTag(LISTTAG, entries);
+        tag.setInteger(MAINCOUNTTAG, count);
         stack.getTagCompound()
-            .setTag(MAINTAG, clustertag);
+            .setTag(MAINTAG, tag);
+    }
+
+    private static boolean hasCompleteContents(Object2IntMap<ItemStackWrapper> contents, int expected) {
+        long total = 0;
+        var counts = contents.values()
+            .iterator();
+        while (counts.hasNext()) {
+            int count = counts.nextInt();
+            if (count <= 0) return false;
+            total += count;
+        }
+        return total == expected;
     }
 
     public static void mergeReAvaritiaClusters(ItemStack donor, ItemStack recipient) {
-        int donorcount = getReAvaritiaClusterSize(donor);
-        int recipientcount = getReAvaritiaClusterSize(recipient);
+        if (donor == recipient) return;
+        int donorCount = getReAvaritiaClusterSize(donor);
+        int recipientCount = getReAvaritiaClusterSize(recipient);
+        if (donorCount <= 0 || donorCount >= CAPACITY || recipientCount >= CAPACITY) return;
 
-        if (donorcount <= 0 || donorcount >= CAPACITY || recipientcount >= CAPACITY) {
-            return;
+        var source = getReAvaritiaClusterData(donor);
+        var target = getReAvaritiaClusterData(recipient);
+        // Keep the original NBT if a missing item prevented a complete read.
+        if (!hasCompleteContents(source, donorCount) || !hasCompleteContents(target, recipientCount)) return;
+
+        var it = Object2IntMaps.fastIterator(source);
+        while (recipientCount < CAPACITY && it.hasNext()) {
+            var entry = it.next();
+            int count = entry.getIntValue();
+            int move = Math.min(CAPACITY - recipientCount, count);
+            target.addTo(entry.getKey(), move);
+            donorCount -= move;
+            recipientCount += move;
+            if (move == count) it.remove();
+            else entry.setValue(count - move);
         }
 
-        Object2IntOpenHashMap<ItemStackWrapper> donordata = getReAvaritiaClusterData(donor);
-        Object2IntOpenHashMap<ItemStackWrapper> recipientdata = getReAvaritiaClusterData(recipient);
-
-        donordata.object2IntEntrySet()
-            .removeIf(
-                e -> e.getKey() == null || e.getKey()
-                    .stack() == null);
-        recipientdata.object2IntEntrySet()
-            .removeIf(
-                e -> e.getKey() == null || e.getKey()
-                    .stack() == null);
-
-        var it = donordata.object2IntEntrySet()
-            .iterator();
-
-        while (recipientcount < CAPACITY && donorcount > 0 && it.hasNext()) {
-            Entry<ItemStackWrapper, Integer> e = it.next();
-            ItemStackWrapper wrap = e.getKey();
-            int wrapcount = e.getValue();
-
-            if (wrap == null || wrap.stack() == null || wrapcount <= 0) {
-                it.remove();
-                continue;
-            }
-
-            int move = Math.min(CAPACITY - recipientcount, wrapcount);
-
-            recipientdata.put(wrap, recipientdata.getOrDefault(wrap, 0) + move);
-
-            donorcount -= move;
-            recipientcount += move;
-
-            int left = wrapcount - move;
-            if (left > 0) {
-                e.setValue(left);
-            } else {
-                it.remove();
-            }
-        }
-
-        setReAvaritiaClusterData(recipient, recipientdata, recipientcount);
-
-        if (donorcount > 0 && !donordata.isEmpty()) {
-            setReAvaritiaClusterData(donor, donordata, donorcount);
+        setReAvaritiaClusterData(recipient, target, recipientCount);
+        if (donorCount > 0) {
+            setReAvaritiaClusterData(donor, source, donorCount);
         } else {
             donor.setTagCompound(null);
             donor.stackSize = 0;
@@ -292,18 +261,19 @@ public class MatterCluster extends ItemMatterCluster {
     @Override
     public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
         // Super-critical clusters must be unpacked by the Matter Cluster Decompressor.
-        if (getReAvaritiaClusterSize(stack) > CAPACITY) return stack;
-        if (!world.isRemote) {
-            List<ItemStack> drops = ToolHelper.collateMatterClusterContents(getReAvaritiaClusterData(stack));
+        int count = getReAvaritiaClusterSize(stack);
+        if (count > CAPACITY || world.isRemote) return stack;
+        var contents = getReAvaritiaClusterData(stack);
+        if (!hasCompleteContents(contents, count)) return stack;
+        List<ItemStack> drops = ToolHelper.collateMatterClusterContents(contents);
 
-            for (ItemStack drop : drops) {
-                ToolHelper.dropItem(
-                    drop,
-                    world,
-                    MathHelper.floor_double(player.posX),
-                    MathHelper.floor_double(player.posY),
-                    MathHelper.floor_double(player.posZ));
-            }
+        for (ItemStack drop : drops) {
+            ToolHelper.dropItem(
+                drop,
+                world,
+                MathHelper.floor_double(player.posX),
+                MathHelper.floor_double(player.posY),
+                MathHelper.floor_double(player.posZ));
         }
 
         stack.stackSize = 0;

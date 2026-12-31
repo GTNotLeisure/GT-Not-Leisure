@@ -124,6 +124,7 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         super.clearHatches();
         mEssentiaHatch.clear();
         tierMachine = -1;
+        mTierLimit = -1;
         mStableValue = 0;
     }
 
@@ -139,24 +140,14 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         for (TileEntityEssentiaHatch hatch : mEssentiaHatch) {
             hatch.mState = mUpgrade;
         }
-        switch (tierMachine) {
-            case 0 -> {
-                ++mStableValue;
-                mTierLimit = Math.max(mTierLimit, 4);
-            }
-            case 1 -> {
-                mStableValue += 2;
-                mTierLimit = Math.max(mTierLimit, 6);
-            }
-            case 2 -> {
-                mStableValue += 5;
-                mTierLimit = Math.max(mTierLimit, 8);
-            }
-            case 3 -> {
-                mStableValue += 10;
-                mTierLimit = Math.max(mTierLimit, 10);
-            }
-        }
+        mStableValue = switch (tierMachine) {
+            case 0 -> 1;
+            case 1 -> 2;
+            case 2 -> 5;
+            case 3 -> 10;
+            default -> 0;
+        };
+        mTierLimit = mStableValue == 0 ? -1 : 4 + 2 * tierMachine;
     }
 
     @Override
@@ -293,6 +284,11 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         };
     }
 
+    // A failed real drain can still consume a partial tank. Check the whole dose before trying each alternative.
+    private boolean useFluid(FluidStack fluid, boolean simulate) {
+        return fluid != null && depleteInput(fluid, true) && (simulate || depleteInput(fluid, false));
+    }
+
     public long normalEssentia(Aspect aspect, int amount) {
         return LargeEssentiaEnergyData.getAspectFuelValue(aspect);
     }
@@ -305,9 +301,9 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         long baseValue = LargeEssentiaEnergyData.getAspectFuelValue(aspect);
         double ceoOutput = 0;
         long ceoInput = (long) (LargeEssentiaEnergyData.getAspectCeo(aspect) * 8L);
-        if (depleteInput(Materials.LiquidAir.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        if (useFluid(Materials.LiquidAir.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 1.5D;
-        } else if (depleteInput(Materials.Air.getGas(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        } else if (useFluid(Materials.Air.getGas(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 1.0D;
         }
         return (long) (baseValue * ceoOutput);
@@ -321,17 +317,17 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         long baseValue = LargeEssentiaEnergyData.getAspectFuelValue(aspect);
         double ceoOutput = 0;
         long ceoInput = (long) LargeEssentiaEnergyData.getAspectCeo(aspect) * 2;
-        if (depleteInput(Materials.SuperCoolant.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        if (useFluid(Materials.SuperCoolant.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 9.0D;
-        } else if (depleteInput(createFluidStack(GTPPFluids.Cryotheum, ceoInput, amount), simulate)) {
+        } else if (useFluid(createFluidStack(GTPPFluids.Cryotheum, ceoInput, amount), simulate)) {
             ceoOutput = 5.0D;
-        } else if (depleteInput(GTModHandler.getIC2Coolant(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        } else if (useFluid(GTModHandler.getIC2Coolant(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 1.5D;
-        } else if (depleteInput(Materials.Water.getSolid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        } else if (useFluid(Materials.Water.getSolid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 1.2D;
-        } else if (depleteInput(GTModHandler.getDistilledWater(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        } else if (useFluid(GTModHandler.getDistilledWater(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 1.0D;
-        } else if (depleteInput(Materials.Water.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        } else if (useFluid(Materials.Water.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 0.5D;
         }
 
@@ -346,24 +342,19 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         long baseValue = LargeEssentiaEnergyData.getAspectFuelValue(aspect);
         double ceoOutput = 0;
         long ceoInput = (long) LargeEssentiaEnergyData.getAspectCeo(aspect) * 4;
-        if (depleteInput(WerkstoffLoader.Xenon.getFluidOrGas(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        if (useFluid(WerkstoffLoader.Xenon.getFluidOrGas(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 4.0D;
-        } else if (depleteInput(
-            WerkstoffLoader.Krypton.getFluidOrGas(GTUtility.safeInt(ceoInput * amount, 0)),
-            simulate)) {
-                ceoOutput = 3.0D;
-            } else if (depleteInput(Materials.Argon.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
-                ceoOutput = 2.5D;
-            } else if (depleteInput(
-                WerkstoffLoader.Neon.getFluidOrGas(GTUtility.safeInt(ceoInput * amount, 0)),
-                simulate)) {
-                    ceoOutput = 2.2D;
-                } else if (depleteInput(Materials.Helium.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
-                    ceoOutput = 2.0D;
-                } else
-                    if (depleteInput(Materials.Nitrogen.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
-                        ceoOutput = 1.0D;
-                    }
+        } else if (useFluid(WerkstoffLoader.Krypton.getFluidOrGas(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+            ceoOutput = 3.0D;
+        } else if (useFluid(Materials.Argon.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+            ceoOutput = 2.5D;
+        } else if (useFluid(WerkstoffLoader.Neon.getFluidOrGas(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+            ceoOutput = 2.2D;
+        } else if (useFluid(Materials.Helium.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+            ceoOutput = 2.0D;
+        } else if (useFluid(Materials.Nitrogen.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+            ceoOutput = 1.0D;
+        }
         return (long) (baseValue * ceoOutput);
     }
 
@@ -375,9 +366,9 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         long baseValue = LargeEssentiaEnergyData.getAspectFuelValue(aspect);
         double ceoOutput = 1.0D;
         long ceoInput = (long) LargeEssentiaEnergyData.getAspectCeo(aspect) * 18;
-        if (depleteInput(createFluidStack(XPJUICE, ceoInput, amount), simulate)) {
+        if (useFluid(createFluidStack(XPJUICE, ceoInput, amount), simulate)) {
             ceoOutput = 2.0D;
-        } else if (depleteInput(createFluidStack(LIFEESSENCE, ceoInput, amount), simulate)) {
+        } else if (useFluid(createFluidStack(LIFEESSENCE, ceoInput, amount), simulate)) {
             ceoOutput = 6.0D;
         }
         return (long) (baseValue * ceoOutput);
@@ -392,10 +383,10 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         double ceoOutput = 1.0D;
         long ceoInput = (long) LargeEssentiaEnergyData.getAspectCeo(aspect) * 3;
         int chance = 2000;
-        if (depleteInput(createFluidStack(PURE, ceoInput, amount), simulate)) {
+        if (useFluid(createFluidStack(PURE, ceoInput, amount), simulate)) {
             ceoOutput = 60.0D;
             chance = 0;
-        } else if (depleteInput(createFluidStack(DEATH, ceoInput, amount), simulate)) {
+        } else if (useFluid(createFluidStack(DEATH, ceoInput, amount), simulate)) {
             ceoOutput = Math.pow(25000D / baseValue, 4);
             chance = 4000;
         }
@@ -439,7 +430,7 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         long baseValue = LargeEssentiaEnergyData.getAspectFuelValue(aspect);
         double ceoOutput = 0;
         long ceoInput = (long) LargeEssentiaEnergyData.getAspectCeo(aspect) * 20;
-        if (depleteInput(Materials.Lubricant.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        if (useFluid(Materials.Lubricant.getFluid(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 1.0D;
         }
         return (long) (baseValue * ceoOutput);
@@ -453,9 +444,9 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         long baseValue = LargeEssentiaEnergyData.getAspectFuelValue(aspect);
         double ceoOutput = 1.0D;
         long ceoInput = (long) LargeEssentiaEnergyData.getAspectCeo(aspect) * 2;
-        if (depleteInput(createFluidStack(SPIRIT, ceoInput, amount), simulate)) {
+        if (useFluid(createFluidStack(SPIRIT, ceoInput, amount), simulate)) {
             ceoOutput = 10D * (1 + mStableValue / 100D);
-        } else if (depleteInput(createFluidStack(HOLLOW_TEARS, ceoInput, amount), simulate)) {
+        } else if (useFluid(createFluidStack(HOLLOW_TEARS, ceoInput, amount), simulate)) {
             ceoOutput = 15D * (1 + 100D / mStableValue);
         }
         return (long) (baseValue * ceoOutput);
@@ -469,13 +460,13 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         long baseValue = LargeEssentiaEnergyData.getAspectFuelValue(aspect);
         double ceoOutput = 1.0D;
         long ceoInput = (long) LargeEssentiaEnergyData.getAspectCeo(aspect) * 6;
-        if (depleteInput(Materials.Caesium.getMolten(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        if (useFluid(Materials.Caesium.getMolten(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 2.0D;
-        } else if (depleteInput(Materials.Uranium235.getMolten(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        } else if (useFluid(Materials.Uranium235.getMolten(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 3.0D;
-        } else if (depleteInput(Materials.Naquadah.getMolten(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
+        } else if (useFluid(Materials.Naquadah.getMolten(GTUtility.safeInt(ceoInput * amount, 0)), simulate)) {
             ceoOutput = 4.0D;
-        } else if (depleteInput(
+        } else if (useFluid(
             GGMaterial.atomicSeparationCatalyst.getMolten(GTUtility.safeInt(ceoInput * amount, 0)),
             simulate)) {
                 ceoOutput = 16.0D;
@@ -515,11 +506,11 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
                         continue;
                     }
 
-                    long perEU = getPerAspectEnergy(aspect, 1, true) * mStableValue / 25;
-                    if (perEU <= 0) continue;
-
                     long needEU = maxEU - eut;
                     if (needEU <= 0) break;
+
+                    long perEU = getPerAspectEnergy(aspect, 1, true) * mStableValue / 25;
+                    if (perEU <= 0) continue;
 
                     long canConsume = needEU / perEU;
 
@@ -529,15 +520,11 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
                         } else continue;
                     }
 
-                    if (canConsume > amount) canConsume = amount;
-                    int consumeAmount = GTUtility.safeInt(canConsume, 0);
-                    EssentiaConsumption consumption = adjustConsumableEssentia(aspect, consumeAmount, needEU);
-                    if (consumption.energyPerEssentia() <= 0 || consumption.amount() <= 0) continue;
-
-                    perEU = getPerAspectEnergy(aspect, consumption.amount(), false) * mStableValue / 25;
+                    int consumeAmount = adjustConsumableEssentia(aspect, (int) Math.min(canConsume, amount), needEU);
+                    perEU = getPerAspectEnergy(aspect, consumeAmount, false) * mStableValue / 25;
                     if (perEU <= 0) continue;
 
-                    long add = (long) consumption.amount() * perEU;
+                    long add = (long) consumeAmount * perEU;
 
                     if (Long.MAX_VALUE - eut < add) {
                         eut = Long.MAX_VALUE;
@@ -545,7 +532,7 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
                         eut += add;
                     }
 
-                    hatch.reduceStoredEssentia(aspect, consumption.amount());
+                    hatch.reduceStoredEssentia(aspect, consumeAmount);
                 }
             }
         }
@@ -563,23 +550,28 @@ public class LargeEssentiaGenerator extends MultiMachineBase<LargeEssentiaGenera
         this.lEUt = euVoltage * euAmp;
     }
 
-    private EssentiaConsumption adjustConsumableEssentia(Aspect aspect, int amount, long needEU) {
-        int currentAmount = amount;
-        while (currentAmount > 0) {
-            long perEU = getPerAspectEnergy(aspect, currentAmount, true) * mStableValue / 25;
+    private int adjustConsumableEssentia(Aspect aspect, int amount, long needEU) {
+        // One unit has already passed simulation. Only mandatory fluids can make a larger dose unavailable.
+        while (amount > 1) {
+            long perEU = getPerAspectEnergy(aspect, amount, true) * mStableValue / 25;
             if (perEU > 0) {
-                long neededAmount = needEU / perEU;
-                if (neededAmount <= 0) neededAmount = 1;
-                if (neededAmount >= currentAmount) return new EssentiaConsumption(currentAmount, perEU);
-                currentAmount = GTUtility.safeInt(neededAmount, 0);
+                long limit = needEU / perEU;
+                if (limit >= amount) return amount;
+                amount = (int) Math.max(1, limit);
                 continue;
             }
-            currentAmount--;
-        }
-        return new EssentiaConsumption(0, 0);
-    }
 
-    private record EssentiaConsumption(int amount, long energyPerEssentia) {}
+            int available = 1;
+            int unavailable = amount;
+            while (unavailable - available > 1) {
+                int probe = (available + unavailable) >>> 1;
+                if (getPerAspectEnergy(aspect, probe, true) > 0) available = probe;
+                else unavailable = probe;
+            }
+            amount = available;
+        }
+        return amount;
+    }
 
     private FluidStack createFluidStack(Fluid fluid, long multiplier, int amount) {
         if (fluid == null) return null;

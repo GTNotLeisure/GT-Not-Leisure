@@ -146,9 +146,7 @@ public class CraftingTreeCycleController {
             || !CraftingTreeRings.isRequest(node)) return null;
         var ring = this.rings.get(node);
         if (ring != null) return () -> this.views.add(new CraftingRingView(tree, ring));
-        if (this.index == null || view.ring()
-            .members()
-            .contains(node)) return null;
+        if (this.index == null || view.isMember(node)) return null;
         var stack = CraftingTreeRings.request(node).stack;
         var shown = view.cycle();
         var entryStack = CraftingTreeRings.request(
@@ -228,10 +226,13 @@ public class CraftingTreeCycleController {
             }
         }
         var view = ringView();
+        boolean currentView = view != null && shown == view.nodes();
         var shownMatches = view != null && !view.ofTree() ? view.matches() : matches();
         for (var entry : shownMatches.entrySet()) {
             var node = entry.getKey();
-            if (shown == null ? !CraftingTreeRings.visible(node) : !shown.contains(node)) continue;
+            boolean visible = shown == null ? CraftingTreeRings.visible(node)
+                : currentView ? view.contains(node) : shown.contains(node);
+            if (!visible) continue;
             if (entry.getValue()
                 .blocking()) GL11.glColor4f(1, 0.4f, 0.4f, 1);
             RecursivePatternButton

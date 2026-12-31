@@ -17,15 +17,16 @@ public class FluidTankG {
     public ObjectArrayList<FluidStack> arr = new ObjectArrayList<>();
 
     public boolean isEmpty() {
-        return arr.stream()
-            .anyMatch(s -> s.amount > 0);
+        for (int i = 0; i < arr.size(); i++) {
+            if (arr.get(i).amount > 0) return false;
+        }
+        return true;
     }
 
     public long getFluidAmount() {
-
-        return arr.stream()
-            .mapToLong(s -> s.amount)
-            .sum();
+        long total = 0;
+        for (int i = 0; i < arr.size(); i++) total += arr.get(i).amount;
+        return total;
     }
 
     /**
@@ -92,60 +93,39 @@ public class FluidTankG {
     }
 
     public int fill(FluidStack resource, boolean doFill) {
-        if (resource == null) {
-            return 0;
-        }
-        if (!doFill) {
-            return resource.amount;
-        }
+        if (resource == null || resource.amount <= 0) return 0;
+        if (!arr.isEmpty() && !arr.get(0)
+            .isFluidEqual(resource)) return 0;
+        if (!doFill) return resource.amount;
 
-        if (!arr.isEmpty() && arr.get(0)
-            .getFluid() != resource.getFluid()) {
-            return 0;
+        int remaining = resource.amount;
+        for (FluidStack stack : arr) {
+            int moved = Math.min(Integer.MAX_VALUE - stack.amount, remaining);
+            stack.amount += moved;
+            remaining -= moved;
+            if (remaining == 0) return resource.amount;
         }
-        int todo = resource.amount;
-        for (FluidStack is : arr) {
-            int cando = Math.min(
-
-                Integer.MAX_VALUE
-                    // 64
-
-                    - is.amount,
-                todo);
-            todo -= cando;
-            is.amount += cando;
-            if (todo <= 0) return resource.amount;
-        }
-        FluidStack i = resource.copy();
-        i.amount = todo;
-        arr.add(i);
-
+        FluidStack tail = resource.copy();
+        tail.amount = remaining;
+        arr.add(tail);
         return resource.amount;
     }
 
     public FluidStack drain(int maxDrain, boolean doDrain) {
-        if (getFluidAmount() == 0) {
-            return null;
+        if (maxDrain <= 0 || arr.isEmpty()) return null;
+        int remaining = maxDrain;
+        for (FluidStack stack : arr) {
+            int moved = Math.min(stack.amount, remaining);
+            if (doDrain) stack.amount -= moved;
+            remaining -= moved;
+            if (remaining == 0) break;
         }
-        FluidStack cp = arr.get(0)
+        if (remaining == maxDrain) return null;
+        FluidStack drained = arr.get(0)
             .copy();
-        if (!doDrain) {
-            cp.amount = (int) Math.min(getFluidAmount(), Integer.MAX_VALUE);
-            return cp;
-        }
-        cp.amount = maxDrain;
-        for (FluidStack fs : arr) {
-
-            int todo = Math.min(fs.amount, maxDrain);
-            fs.amount -= todo;
-            maxDrain -= todo;
-            if (maxDrain <= 0) break;
-        }
-
-        cp.amount = cp.amount - maxDrain;
-
-        adjust();
-        return cp;
+        drained.amount = maxDrain - remaining;
+        if (doDrain) adjust();
+        return drained;
     }
 
     public FluidTankInfo getInfo() {
@@ -159,24 +139,26 @@ public class FluidTankG {
     }
 
     public void adjust() {
-        boolean dirty = false;
-        for (int i = 0; i < arr.size() - 1; i++) {
-            if (arr.get(i).amount < Integer.MAX_VALUE) {
-                if (arr.get(i + 1).amount > 0) {
-                    int todo = Math.min(Integer.MAX_VALUE - arr.get(i).amount, arr.get(i + 1).amount);
-                    arr.get(i).amount += todo;
-                    arr.get(i + 1).amount -= todo;
-                    dirty = true;
+        int size = arr.size();
+        if (size < 2) return;
 
-                }
+        // Keep the first stack as the ME extraction template even when everything was consumed.
+        FluidStack target = arr.get(0);
+        int kept = 1;
+        for (int i = 1; i < size; i++) {
+            FluidStack source = arr.get(i);
+            if (source.amount <= 0) continue;
+            if (target.amount < Integer.MAX_VALUE) {
+                int moved = Math.min(Integer.MAX_VALUE - target.amount, source.amount);
+                target.amount += moved;
+                source.amount -= moved;
+                if (source.amount == 0) continue;
             }
-
+            if (kept != i) arr.set(kept, source);
+            kept++;
+            target = source;
         }
-
-        if (dirty) {
-            arr.removeIf(fluidStack -> fluidStack.amount <= 0);
-
-        }
+        if (kept < size) arr.removeElements(kept, size);
     }
 
     public void fromAE(@NotNull IAEFluidStack possible, int intmaxs) {
@@ -210,13 +192,7 @@ public class FluidTankG {
         }
         long todo = l;
         for (FluidStack is : arr) {
-            long cando = Math.min(
-
-                Integer.MAX_VALUE
-                    // 64
-
-                    - is.amount,
-                todo);
+            long cando = Math.min(Integer.MAX_VALUE - is.amount, todo);
             todo -= cando;
             is.amount += (int) cando;
             if (todo <= 0) return;

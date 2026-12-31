@@ -14,6 +14,8 @@ import lombok.Getter;
 
 public class TileEntityEnderElevator extends TileEntity {
 
+    private static final int RANGE = 64;
+
     @Getter
     private Block disguiseBlock = null;
     @Getter
@@ -40,6 +42,9 @@ public class TileEntityEnderElevator extends TileEntity {
         if (compound.hasKey("disguiseId")) {
             this.disguiseBlock = Block.getBlockById(compound.getInteger("disguiseId"));
             this.disguiseMeta = compound.getInteger("disguiseMeta");
+        } else {
+            disguiseBlock = null;
+            disguiseMeta = 0;
         }
     }
 
@@ -86,44 +91,40 @@ public class TileEntityEnderElevator extends TileEntity {
     }
 
     public BlockPos findTarget(boolean up, int color, int currentY) {
-        if (this.hasCache) {
-            boolean cacheDirectionValid = up ? (cacheY > currentY) : (cacheY < currentY);
-            if (cacheDirectionValid && isValid(cacheX, cacheY, cacheZ, color)) {
-                return new BlockPos(cacheX, cacheY, cacheZ);
-            } else {
-                this.hasCache = false;
-            }
+        if (hasCache && (up ? cacheY > currentY : cacheY < currentY) && isValid(cacheX, cacheY, cacheZ, color)) {
+            return new BlockPos(cacheX, cacheY, cacheZ);
         }
+        hasCache = false;
+        if (up ? currentY >= 255 : currentY <= 0) return null;
 
-        if (up) {
-            for (int ty = currentY + 1; ty < 256; ty++) {
-                BlockPos result = scanLayer(ty, color);
-                if (result != null) return result;
-            }
-        } else {
-            for (int ty = currentY - 1; ty >= 0; ty--) {
-                BlockPos result = scanLayer(ty, color);
-                if (result != null) return result;
-            }
-        }
-        return null;
-    }
-
-    private BlockPos scanLayer(int ty, int color) {
-        for (int dx = -64; dx <= 64; dx++) {
-            for (int dz = -64; dz <= 64; dz++) {
-                int tx = xCoord + dx;
-                int tz = zCoord + dz;
-                if (isValid(tx, ty, tz, color)) {
-                    this.cacheX = tx;
-                    this.cacheY = ty;
-                    this.cacheZ = tz;
-                    this.hasCache = true;
-                    return new BlockPos(tx, ty, tz);
+        // All elevator variants have a tile. Chunk maps have no defined iteration order.
+        int step = up ? 1 : -1;
+        int minX = xCoord - RANGE, maxX = xCoord + RANGE;
+        int minZ = zCoord - RANGE, maxZ = zCoord + RANGE;
+        for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+            for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+                var chunk = worldObj.getChunkFromChunkCoords(cx, cz);
+                for (Object entry : chunk.chunkTileEntityMap.values()) {
+                    if (!(entry instanceof TileEntityEnderElevator tile) || tile.isInvalid()) continue;
+                    int x = tile.xCoord, y = tile.yCoord, z = tile.zCoord;
+                    if (x < minX || x > maxX || z < minZ || z > maxZ || y < 0 || y >= 256) continue;
+                    if ((y - currentY) * step <= 0 || !precedesTarget(x, y, z, step)) continue;
+                    if (!isValid(x, y, z, color)) continue;
+                    cacheX = x;
+                    cacheY = y;
+                    cacheZ = z;
+                    hasCache = true;
                 }
             }
+            if (hasCache && cacheY == currentY + step) break;
         }
-        return null;
+        return hasCache ? new BlockPos(cacheX, cacheY, cacheZ) : null;
+    }
+
+    private boolean precedesTarget(int x, int y, int z, int step) {
+        if (!hasCache) return true;
+        if (y != cacheY) return (y - cacheY) * step < 0;
+        return x < cacheX || x == cacheX && z < cacheZ;
     }
 
     private boolean isValid(int x, int y, int z, int color) {

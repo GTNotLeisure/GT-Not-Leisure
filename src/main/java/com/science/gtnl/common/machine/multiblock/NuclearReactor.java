@@ -48,6 +48,8 @@ import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.PositionedStructureError;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.structure.error.StructureErrorRegistry;
+import gregtech.api.structure.error.StructureErrors;
+import gregtech.api.structure.error.TranslatableText;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.api.util.MultiblockTooltipBuilder;
 import gregtech.common.gui.modularui.multiblock.base.MTEMultiBlockBaseGui;
@@ -591,7 +593,7 @@ public class NuclearReactor extends MultiMachineBase<NuclearReactor>
             errors.add(new PositionedStructureError(pos[0], pos[1], pos[2], Collections.singletonList(langKey)));
             return;
         }
-        errors.add(StructureErrorRegistry.UNKNOWN_STRUCTURE_ERROR);
+        errors.add(StructureErrors.of("GT5U.gui.text.structure_error.missing_hatch", TranslatableText.lang(langKey)));
     }
 
     protected int resolvePreviewTier(ItemStack trigger) {

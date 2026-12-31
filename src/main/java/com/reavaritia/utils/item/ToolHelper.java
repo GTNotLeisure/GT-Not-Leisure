@@ -2,7 +2,6 @@ package com.reavaritia.utils.item;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -51,15 +50,7 @@ public class ToolHelper {
             return;
         }
 
-        Object2IntOpenHashMap<ItemStackWrapper> clusterContents = new Object2IntOpenHashMap<>();
-        for (Object2IntMap.Entry<ItemStackWrapper> entry : Object2IntMaps.fastIterable(items)) {
-            ItemStackWrapper key = entry.getKey();
-            int count = entry.getIntValue();
-            if (key == null || key.stack() == null || count <= 0) continue;
-            clusterContents.addTo(key, count);
-        }
-
-        for (ItemStack cluster : MatterCluster.makeReAvaritiaClusters(clusterContents)) {
+        for (ItemStack cluster : MatterCluster.makeReAvaritiaClusters(items)) {
             EntityItem entity = new EntityItem(world, x, y, z, cluster);
             entity.delayBeforeCanPickup = 0;
             world.spawnEntityInWorld(entity);
@@ -186,8 +177,8 @@ public class ToolHelper {
         List<ItemStack> collated = new ObjectArrayList<>();
         if (input == null) return collated;
 
-        for (Entry<ItemStackWrapper, Integer> e : input.object2IntEntrySet()) {
-            int count = e.getValue();
+        for (var e : Object2IntMaps.fastIterable(input)) {
+            int count = e.getIntValue();
             ItemStackWrapper wrap = e.getKey();
 
             int size = wrap.stack()
@@ -218,12 +209,7 @@ public class ToolHelper {
 
         if (input != null) {
             for (ItemStack stack : input) {
-                ItemStackWrapper wrap = new ItemStackWrapper(stack);
-                if (!counts.containsKey(wrap)) {
-                    counts.put(wrap, 0);
-                }
-
-                counts.addTo(wrap, stack.stackSize);
+                if (stack != null && stack.stackSize > 0) counts.addTo(new ItemStackWrapper(stack), stack.stackSize);
             }
         }
 

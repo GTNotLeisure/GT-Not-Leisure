@@ -16,8 +16,10 @@ public class ItemStackG {
     public ObjectArrayList<ItemStack> arr = new ObjectArrayList<>();
 
     public boolean isEmpty() {
-        return arr.stream()
-            .anyMatch(s -> s.stackSize > 0);
+        for (int i = 0; i < arr.size(); i++) {
+            if (arr.get(i).stackSize > 0) return false;
+        }
+        return true;
     }
 
     public static ItemStackG neo(ItemStack is) {
@@ -33,8 +35,7 @@ public class ItemStackG {
     }
 
     public ItemStack getZero() {
-        ItemStack is = arr.get(0);
-        return is;
+        return arr.get(0);
     }
 
     public NBTTagCompound writeToNBT(NBTTagCompound p_77955_1_) {
@@ -90,9 +91,9 @@ public class ItemStackG {
     }
 
     public long stackSize() {
-        return arr.stream()
-            .mapToLong(s -> s.stackSize)
-            .sum();
+        long total = 0;
+        for (int i = 0; i < arr.size(); i++) total += arr.get(i).stackSize;
+        return total;
     }
 
     public Item getItem() {
@@ -111,13 +112,7 @@ public class ItemStackG {
     public void stackSizeInc(int todo) {
 
         for (ItemStack is : arr) {
-            int cando = Math.min(
-
-                Integer.MAX_VALUE
-                    // 64
-
-                    - is.stackSize,
-                todo);
+            int cando = Math.min(Integer.MAX_VALUE - is.stackSize, todo);
             todo -= cando;
             is.stackSize += cando;
             if (todo <= 0) return;
@@ -141,9 +136,7 @@ public class ItemStackG {
 
     public void stackSize(int i) {
 
-        if (arr.size() > 1) {
-            arr.remove(1);
-        }
+        if (arr.size() > 1) arr.removeElements(1, arr.size());
         arr.get(0).stackSize = i;
     }
 
@@ -162,31 +155,26 @@ public class ItemStackG {
     }
 
     public void adjust() {
-        boolean dirty = false;
-        for (int i = 0; i < arr.size() - 1; i++) {
-            if (arr.get(i).stackSize < Integer.MAX_VALUE) {
-                if (arr.get(i + 1).stackSize > 0) {
-                    int todo = Math.min(Integer.MAX_VALUE - arr.get(i).stackSize, arr.get(i + 1).stackSize);
-                    arr.get(i).stackSize += todo;
-                    arr.get(i + 1).stackSize -= todo;
-                    dirty = true;
+        int size = arr.size();
+        if (size < 2) return;
 
-                }
+        // Keep the first stack as the ME extraction template even when everything was consumed.
+        ItemStack target = arr.get(0);
+        int kept = 1;
+        for (int i = 1; i < size; i++) {
+            ItemStack source = arr.get(i);
+            if (source.stackSize <= 0) continue;
+            if (target.stackSize < Integer.MAX_VALUE) {
+                int moved = Math.min(Integer.MAX_VALUE - target.stackSize, source.stackSize);
+                target.stackSize += moved;
+                source.stackSize -= moved;
+                if (source.stackSize == 0) continue;
             }
-
+            if (kept != i) arr.set(kept, source);
+            kept++;
+            target = source;
         }
-
-        if (dirty) {
-            // Keep the first stack as the extraction template even when it is empty.
-            int kept = 1;
-            for (int i = 1; i < arr.size(); i++) {
-                ItemStack stack = arr.get(i);
-                if (stack.stackSize <= 0) continue;
-                if (kept != i) arr.set(kept, stack);
-                kept++;
-            }
-            arr.removeElements(kept, arr.size());
-        }
+        if (kept < size) arr.removeElements(kept, size);
     }
 
     public static ItemStackG fromAE(@NotNull IAEItemStack possible, int intmaxs) {

@@ -106,11 +106,28 @@ public record CraftingCycleIndex(IAEStack<?> request, List<Cycle> cycles, Set<Cy
         return making.isEmpty() ? all : making;
     }
 
-    public boolean blocks(IAEStack<?> stack) {
-        for (var cycle : cyclesWith(stack)) {
-            if (this.blocking.contains(cycle)) return true;
+    public enum Mark {
+        NONE,
+        NORMAL,
+        BLOCKING
+    }
+
+    public Mark markFor(IAEStack<?> stack) {
+        Mark mark = Mark.NONE;
+        for (Cycle cycle : cycles) {
+            for (var item : cycle.items()) {
+                if (!item.isSameType(stack)) continue;
+                if (blocking.contains(cycle)) return Mark.BLOCKING;
+                if (blocking.isEmpty()) return Mark.NORMAL;
+                mark = Mark.NORMAL;
+                break;
+            }
         }
-        return false;
+        return mark;
+    }
+
+    public boolean blocks(IAEStack<?> stack) {
+        return markFor(stack) == Mark.BLOCKING;
     }
 
     public List<Match> all(Iterable<Cycle> cycles) {

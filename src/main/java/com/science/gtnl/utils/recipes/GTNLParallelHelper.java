@@ -40,6 +40,7 @@ public class GTNLParallelHelper extends ParallelHelper {
     public static final CheckRecipeResult PARALLEL_ZERO = SimpleCheckRecipeResult.ofFailure("parallel_zero");
 
     public static final double MAX_BATCH_MODE_TICK_TIME = 128;
+    private static final int MIN_PARALLEL_FOR_GEOMETRIC_SAMPLING = 256;
 
     /**
      * Machine used for calculation
@@ -71,6 +72,8 @@ public class GTNLParallelHelper extends ParallelHelper {
     public int maxParallel = 1;
     /** Total recipe runs allowed, including sub-tick overclocking and batch mode. */
     private int maxTotalParallel = Integer.MAX_VALUE;
+    private int maxParallelPerTick = Integer.MAX_VALUE;
+    private int itemOutputMultiplier = 1;
     private boolean aggregateOutputs;
     private MachineOutput.Batch outputBatch;
     private int[] adjustedItemChances;
@@ -272,8 +275,21 @@ public class GTNLParallelHelper extends ParallelHelper {
         return this;
     }
 
+    /** The strictest limit across machine settings, output space and consumables applies to the whole batch. */
     public GTNLParallelHelper setMaxTotalParallel(int maxTotalParallel) {
-        this.maxTotalParallel = Math.max(0, maxTotalParallel);
+        this.maxTotalParallel = Math.min(this.maxTotalParallel, Math.max(0, maxTotalParallel));
+        return this;
+    }
+
+    /** Limits sub-tick overclocking without restricting sequential batches. */
+    public GTNLParallelHelper setMaxParallelPerTick(int limit) {
+        maxParallelPerTick = limit;
+        return this;
+    }
+
+    /** Repeats the result of each item roll without changing fluid outputs or the chance of success. */
+    public GTNLParallelHelper setItemOutputMultiplier(int multiplier) {
+        itemOutputMultiplier = multiplier;
         return this;
     }
 
@@ -483,8 +499,9 @@ public class GTNLParallelHelper extends ParallelHelper {
         int originalMaxParallel = maxParallel;
         calculator.setParallel(originalMaxParallel);
 
-        // A hard run limit already filled by normal parallels leaves no room for sub-tick or batch expansion.
-        if (maxParallel < maxTotalParallel) {
+        // Extra batches run sequentially and must not increase sub-tick throughput.
+        int parallelLimit = Math.min(maxParallelPerTick, maxTotalParallel);
+        if (maxParallel < parallelLimit) {
             if (calculator.hasDurationUnderOneTickSupplier()) {
                 double ticks = calculator.getDurationUnderOneTickSupplier();
                 if (ticks < 1) maxParallel = GTUtility.safeInt((long) (maxParallel / ticks), 0);
@@ -492,6 +509,7 @@ public class GTNLParallelHelper extends ParallelHelper {
                 maxParallel = GTUtility.safeInt((long) (maxParallel * calculator.calculateMultiplierUnderOneTick()), 0);
             }
         }
+        maxParallel = Math.min(maxParallel, parallelLimit);
         int maxParallelBeforeBatchMode = maxParallel;
         if (batchMode && maxParallel < maxTotalParallel) {
             maxParallel = GTUtility.safeInt((long) maxParallel * batchModifier, 0);
@@ -617,6 +635,20 @@ public class GTNLParallelHelper extends ParallelHelper {
                 }
             }
 
+            if (protectExcessItem && itemOutputMultiplier > 1 && voidProtectionItemOutputs.length > 0) {
+                // GT caps each protection template at 64 items. Repeat the templates instead of increasing stack sizes.
+                int count = voidProtectionItemOutputs.length;
+                ItemStack[] copies = new ItemStack[count * itemOutputMultiplier];
+                int[] indexes = new int[copies.length];
+                for (int i = 0; i < copies.length; i++) {
+                    int source = i % count;
+                    copies[i] = voidProtectionItemOutputs[source];
+                    indexes[i] = itemOutputIndexes == null ? source : itemOutputIndexes[source];
+                }
+                voidProtectionItemOutputs = copies;
+                itemOutputIndexes = indexes;
+            }
+
             final int[] finalItemOutputIndexes = itemOutputIndexes;
             final int[] finalFluidOutputIndexes = fluidOutputIndexes;
             VoidProtectionHelper voidProtectionHelper = new VoidProtectionHelper().setMachine(machine)
@@ -684,21 +716,20 @@ public class GTNLParallelHelper extends ParallelHelper {
             && (currentParallel == actualMaxParallel || recipe.mInputChances != null
                 || recipe.mFluidInputChances != null
                 || recipe.mAltFluidInputs != null)) {
-            int tExtraParallels;
-            double batchMultiplierMax = MAX_BATCH_MODE_TICK_TIME / calculator.getDuration();
-            final int maxExtraParallels = (int) Math.floor(
-                Math.min(
-                    currentParallel * Math.min(batchMultiplierMax - 1, batchModifier - 1),
-                    maxParallel - currentParallel));
-            if (recipeCheck != null) {
-                tExtraParallels = recipeCheck.checkRecipeInputs(true, maxExtraParallels, itemInputs, fluidInputs);
-            } else {
-                tExtraParallels = (int) maxParallelCalculator
-                    .calculate(recipe, maxExtraParallels, fluidInputs, itemInputs);
-                inputConsumer.consume(recipe, tExtraParallels, fluidInputs, itemInputs);
+            long timeLimit = (long) MAX_BATCH_MODE_TICK_TIME * currentParallel / Math.max(1, calculator.getDuration());
+            long batchLimit = (long) currentParallel * batchModifier;
+            int extraLimit = (int) Math.min(maxParallel, Math.min(timeLimit, batchLimit)) - currentParallel;
+            if (extraLimit > 0) {
+                int extra;
+                if (recipeCheck != null) {
+                    extra = recipeCheck.checkRecipeInputs(true, extraLimit, itemInputs, fluidInputs);
+                } else {
+                    extra = (int) maxParallelCalculator.calculate(recipe, extraLimit, fluidInputs, itemInputs);
+                    inputConsumer.consume(recipe, extra, fluidInputs, itemInputs);
+                }
+                durationMultiplier = 1.0D + (double) extra / currentParallel;
+                currentParallel += extra;
             }
-            durationMultiplier = 1.0D + (double) tExtraParallels / currentParallel;
-            currentParallel += tExtraParallels;
         }
 
         // If we want to calculate outputs we do it here
@@ -787,7 +818,7 @@ public class GTNLParallelHelper extends ParallelHelper {
         for (int i = 0; i < truncatedItemOutputs.length; i++) {
             ItemStack origin = recipe.getClass() == GTRecipe.class ? truncatedItemOutputs[i] : recipe.getOutput(i);
             if (origin == null) continue;
-            long amount = (long) origin.stackSize
+            long amount = (long) origin.stackSize * itemOutputMultiplier
                 * calculateIntegralChancedOutputMultiplier((int) (itemChance(i) * chanceMultiplier), currentParallel);
             if (amount <= 0) continue;
             if (!aggregateOutputs) addItemsLong(itemOutputsList, origin, amount);
@@ -823,34 +854,43 @@ public class GTNLParallelHelper extends ParallelHelper {
     }
 
     public static double calculateChancedOutputMultiplier(int chanceInt, int parallel) {
-        // Multiply the integer part of the chance directly with parallel
-        double multiplier = (long) Math.floorDiv(chanceInt, 10000) * parallel;
-
+        if (chanceInt <= 0 || parallel <= 0) return 0;
+        long guaranteed = (long) (chanceInt / 10000) * parallel;
         int fractionalChance = chanceInt % 10000;
-        if (fractionalChance == 0) return multiplier;
+        if (fractionalChance == 0) return guaranteed;
 
-        // Calculation of the Decimal Part of chance
         double chance = fractionalChance / 10000.0;
         double mean = parallel * chance;
-        double stdDev = Math.sqrt(parallel * chance * (1 - chance));
-
-        // Check if everything within 3 standard deviations of mean is within the range
-        // of possible values (0 ~ currentParallel)
-        boolean isSuitableForFittingWithNormalDistribution = mean - 3 * stdDev >= 0 && mean + 3 * stdDev <= parallel;
-
-        if (isSuitableForFittingWithNormalDistribution) {
-            // Use Normal Distribution to fit Binomial Distribution
-            double tMultiplier = stdDev * XSTR.XSTR_INSTANCE.nextGaussian() + mean;
-            multiplier += Math.max(Math.min(tMultiplier, parallel), 0);
-        } else {
-            // Do Binomial Distribution by loop
-            for (int roll = 0; roll < parallel; roll++) {
-                if (fractionalChance > XSTR.XSTR_INSTANCE.nextInt(10000)) {
-                    multiplier += 1;
-                }
-            }
+        double stdDev = Math.sqrt(mean * (1 - chance));
+        if (mean - 3 * stdDev >= 0 && mean + 3 * stdDev <= parallel) {
+            double fitted = stdDev * XSTR.XSTR_INSTANCE.nextGaussian() + mean;
+            return guaranteed + Math.max(Math.min(fitted, parallel), 0);
         }
-        return multiplier;
+
+        if (parallel >= MIN_PARALLEL_FOR_GEOMETRIC_SAMPLING) {
+            int rare = Math.min(fractionalChance, 10000 - fractionalChance);
+            int hits = countRareEvents(rare / 10000.0, parallel);
+            return guaranteed + (fractionalChance == rare ? hits : parallel - hits);
+        }
+
+        int successes = 0;
+        for (int roll = 0; roll < parallel; roll++) {
+            if (fractionalChance > XSTR.XSTR_INSTANCE.nextInt(10000)) successes++;
+        }
+        return guaranteed + successes;
+    }
+
+    // Outside the normal fit, fewer than nine hits (or misses) are expected. Sample the gaps between them.
+    private static int countRareEvents(double probability, int remaining) {
+        double logMiss = Math.log1p(-probability);
+        int hits = 0;
+        while (remaining > 0) {
+            int gap = (int) (Math.log1p(-XSTR.XSTR_INSTANCE.nextDouble()) / logMiss);
+            if (gap >= remaining) break;
+            remaining -= gap + 1;
+            hits++;
+        }
+        return hits;
     }
 
     public static long calculateIntegralChancedOutputMultiplier(int chanceInt, int parallel) {

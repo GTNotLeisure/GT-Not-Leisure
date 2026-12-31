@@ -114,7 +114,8 @@ public class CraftingPlan {
         this.dispatchOrder = List.copyOf(order);
     }
 
-    void recordCachedDispatchOrder(CraftingExecutionCache.EncodedOrder order) {
+    // The cache already owns an immutable list. Java 8's backport of List.copyOf would copy it on every hit.
+    void recordCachedDispatchOrder(List<CraftingDispatchOrder.Batch<IPatternDetails>> order) {
         this.dispatchOrder = order;
     }
 

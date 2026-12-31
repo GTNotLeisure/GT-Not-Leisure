@@ -17,6 +17,7 @@ import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.event.world.BlockEvent;
 
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.projector.ProjectorSimulationWorld;
 
 public class BlockEntityTagPlacement {
 
@@ -25,6 +26,9 @@ public class BlockEntityTagPlacement {
     public static Boolean placeItemIntoWorld(ItemStack itemstack, EntityPlayer player, World world, int x, int y, int z,
         int side, float hitX, float hitY, float hitZ) {
         if (world.isRemote || itemstack == null) return null;
+        // Nobody watches the projector's own world, so it needs no snapshots and no place events.
+        if (world instanceof ProjectorSimulationWorld) return itemstack.getItem()
+            .onItemUse(itemstack, player, world, x, y, z, side, hitX, hitY, hitZ);
         int meta = itemstack.getItemDamage();
         int size = itemstack.stackSize;
         NBTTagCompound nbt = null;

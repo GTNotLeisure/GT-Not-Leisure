@@ -1,5 +1,8 @@
 package com.science.gtnl.client.quantum;
 
+import static com.science.gtnl.client.quantum.CraftingTreeRings.STACK_TYPE;
+
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -20,8 +23,7 @@ import appeng.client.gui.widgets.GuiCraftingTree;
 import appeng.crafting.v2.CraftingRequest;
 import appeng.crafting.v2.resolvers.CraftableItemResolver.CraftFromPatternTask;
 import appeng.util.item.AEItemStack;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenCustomHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -69,86 +71,96 @@ public class CraftingCycleRings {
             located.add(match);
         }
         if (patterns.isEmpty()) return null;
-        var items = cycle.items();
-        var order = new ObjectArrayList<IAEStack<?>>();
-        if (start != null) {
-            for (var item : items) {
-                if (item.isSameType(start)) order.add(item);
-            }
+        var types = new Object2ObjectLinkedOpenCustomHashMap<IAEStack<?>, Vertex>(STACK_TYPE);
+        for (var item : cycle.items()) {
+            types.computeIfAbsent(item, Vertex::new);
         }
-        for (var item : items) {
-            if (!order.contains(item)) order.add(item);
+        if (start != null) types.getAndMoveToFirst(start);
+        for (int p = 0; p < patterns.size(); p++) {
+            indexPattern(types, patterns.get(p), p);
         }
-        for (var first : order) {
-            var search = new Search(first, patterns, items);
-            search.from(first);
-            if (search.best != null) {
-                return assemble(tree, first, search.best, search.bestChain, patterns, located);
-            }
+
+        var search = new Search(types.size(), patterns.size());
+        for (var first : types.values()) {
+            var path = search.from(first);
+            if (path != null) return assemble(tree, first.item, path, patterns, located);
         }
         return null;
     }
 
-    // The longest way around the cycle from an item back to it, through each pattern at most once
-    private static class Search {
+    private static class Vertex {
 
-        private final IAEStack<?> start;
-        private final List<ICraftingPatternDetails> patterns;
-        private final List<IAEStack<?>> items;
-        private final boolean[] used;
-        private final IntArrayList path = new IntArrayList();
-        private final List<IAEStack<?>> chain = new ObjectArrayList<>();
-        private IntArrayList best;
-        private List<IAEStack<?>> bestChain;
-        private int steps;
+        private final IAEStack<?> item;
+        private final List<Edge> edges = new ObjectArrayList<>();
+        private boolean active;
+        private int next;
 
-        private Search(IAEStack<?> start, List<ICraftingPatternDetails> patterns, List<IAEStack<?>> items) {
-            this.start = start;
-            this.patterns = patterns;
-            this.items = items;
-            this.used = new boolean[patterns.size()];
-        }
-
-        private boolean inCycle(IAEStack<?> stack) {
-            for (var item : this.items) {
-                if (item.isSameType(stack)) return true;
-            }
-            return false;
-        }
-
-        private void from(IAEStack<?> item) {
-            if (this.steps++ > MAX_STEPS) return;
-            for (int p = 0; p < this.patterns.size(); p++) {
-                if (this.used[p] || !makes(this.patterns.get(p), item)) continue;
-                this.used[p] = true;
-                this.path.add(p);
-                for (var input : this.patterns.get(p)
-                    .getCondensedAEInputs()) {
-                    if (input == null || !inCycle(input)) continue;
-                    if (input.isSameType(this.start)) {
-                        if (this.best == null || this.path.size() > this.best.size()) {
-                            this.best = new IntArrayList(this.path);
-                            this.bestChain = new ObjectArrayList<>(this.chain);
-                            this.bestChain.add(input);
-                        }
-                    } else if (this.chain.stream()
-                        .noneMatch(input::isSameType)) {
-                            this.chain.add(input);
-                            from(input);
-                            this.chain.remove(this.chain.size() - 1);
-                        }
-                }
-                this.path.removeInt(this.path.size() - 1);
-                this.used[p] = false;
-            }
+        private Vertex(IAEStack<?> item) {
+            this.item = item;
         }
     }
 
-    private static boolean makes(ICraftingPatternDetails pattern, IAEStack<?> item) {
-        for (var output : pattern.getCondensedAEOutputs()) {
-            if (output != null && output.isSameType(item)) return true;
+    private record Edge(int pattern, Vertex target, IAEStack<?> input) {}
+
+    private static void indexPattern(Map<IAEStack<?>, Vertex> types, ICraftingPatternDetails pattern, int index) {
+        var edges = new ObjectArrayList<Edge>();
+        for (var input : pattern.getCondensedAEInputs()) {
+            if (input == null) continue;
+            var target = types.get(input);
+            if (target != null) edges.add(new Edge(index, target, input));
         }
-        return false;
+        if (edges.isEmpty()) return;
+        for (var output : pattern.getCondensedAEOutputs()) {
+            if (output == null) continue;
+            var source = types.get(output);
+            if (source == null) continue;
+            var choices = source.edges;
+            // Multiple outputs of the same type still give the pattern just one turn.
+            if (choices.isEmpty() || choices.get(choices.size() - 1).pattern != index) choices.addAll(edges);
+        }
+    }
+
+    // Depth-first search in pattern and input order. Each type and pattern occurs at most once on a path.
+    private static class Search {
+
+        private final boolean[] used;
+        private final Edge[] path;
+
+        private Search(int types, int patterns) {
+            this.used = new boolean[patterns];
+            this.path = new Edge[Math.min(types, patterns)];
+        }
+
+        private Edge[] from(Vertex start) {
+            Edge[] best = null;
+            int depth = 0;
+            int steps = 0;
+            start.active = true;
+            while (true) {
+                var node = depth == 0 ? start : path[depth - 1].target;
+                if (node.next == node.edges.size()) {
+                    node.active = false;
+                    node.next = 0;
+                    if (depth == 0) return best;
+                    used[path[--depth].pattern] = false;
+                    continue;
+                }
+                var edge = node.edges.get(node.next++);
+                if (used[edge.pattern]) continue;
+                if (edge.target == start) {
+                    if (best == null || depth + 1 > best.length) {
+                        path[depth] = edge;
+                        if (depth + 1 == path.length) return path;
+                        best = Arrays.copyOf(path, depth + 1);
+                    }
+                } else if (!edge.target.active && steps < MAX_STEPS) {
+                    steps++;
+                    edge.target.active = true;
+                    used[edge.pattern] = true;
+                    path[depth++] = edge;
+                }
+            }
+        }
     }
 
     private static long made(ICraftingPatternDetails pattern, IAEStack<?> item) {
@@ -168,9 +180,9 @@ public class CraftingCycleRings {
             x -> true);
     }
 
-    private static Built assemble(GuiCraftingTree tree, IAEStack<?> start, IntList path, List<IAEStack<?>> chain,
+    private static Built assemble(GuiCraftingTree tree, IAEStack<?> start, Edge[] path,
         List<ICraftingPatternDetails> patterns, List<Match> located) {
-        var first = patterns.get(path.getInt(0));
+        var first = patterns.get(path[0].pattern);
         var request = request(
             null,
             start.copy()
@@ -181,9 +193,9 @@ public class CraftingCycleRings {
         var external = new ObjectArrayList<Object>();
         var matches = new Reference2ObjectOpenHashMap<Object, Match>();
         Object parent = entry;
-        for (int k = 0; k < path.size(); k++) {
-            var pattern = patterns.get(path.getInt(k));
-            var match = located.get(path.getInt(k));
+        for (var edge : path) {
+            var pattern = patterns.get(edge.pattern);
+            var match = located.get(edge.pattern);
             var task = new CraftFromPatternTask(request, pattern, 0, false, false);
             CraftingTreeRings.setCraftsDone(task, 1);
             var icon = match.location()
@@ -194,7 +206,7 @@ public class CraftingCycleRings {
             var taskNode = CraftingTreeRings.newTaskNode(tree, parent, resolver);
             members.add(taskNode);
             matches.put(taskNode, match);
-            var next = chain.get(k);
+            var next = edge.input;
             Object nextNode = null;
             CraftingRequest nextRequest = null;
             for (var input : pattern.getCondensedAEInputs()) {
@@ -214,6 +226,6 @@ public class CraftingCycleRings {
         }
         var back = new ReferenceOpenHashSet<>();
         back.add(parent);
-        return new Built(new Ring(entry, members, back, external), matches, patterns.size() - path.size());
+        return new Built(new Ring(entry, members, back, external), matches, patterns.size() - path.length);
     }
 }

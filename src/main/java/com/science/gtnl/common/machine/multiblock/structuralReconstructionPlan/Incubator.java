@@ -15,6 +15,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
@@ -65,6 +66,7 @@ import gregtech.api.metatileentity.implementations.MTEHatchInput;
 import gregtech.api.recipe.RecipeMap;
 import gregtech.api.recipe.check.CheckRecipeResult;
 import gregtech.api.recipe.check.CheckRecipeResultRegistry;
+import gregtech.api.recipe.check.SingleRecipeCheck;
 import gregtech.api.render.TextureFactory;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.util.GTRecipe;
@@ -283,9 +285,37 @@ public class Incubator extends MultiMachineBase<Incubator> implements ISurvivalC
             public GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
                 return super.createParallelHelper(
                     LargeIncubator
-                        .recipeWithMultiplier(recipe, inputFluids, getPrimaryOutputHatch(), getTrueParallel()));
+                        .recipeWithMultiplier(recipe, inputFluids, getPrimaryOutputHatch(), getTrueParallel()))
+                            .setRecipeLocked(null, false)
+                            .setInputConsumer((adjustedRecipe, amountMultiplier, fluids, items) -> {
+                                if (isRecipeLocked && getSingleRecipeCheck() == null) {
+                                    ItemStack[] copiedItems = GTUtility.copyItemArray(items);
+                                    FluidStack[] copiedFluids = GTUtility.copyFluidArray(fluids);
+                                    SingleRecipeCheck.Builder builder = SingleRecipeCheck.builder(getRecipeMap())
+                                        .setRecipe(recipe)
+                                        .setBefore(copiedItems, copiedFluids);
+                                    recipe.consumeInput(1, copiedFluids, copiedItems);
+                                    setSingleRecipeCheck(
+                                        builder.setAfter(copiedItems, copiedFluids)
+                                            .build());
+                                }
+                                adjustedRecipe.consumeInput(amountMultiplier, fluids, items);
+                            });
             }
         };
+    }
+
+    @Override
+    protected SingleRecipeCheck loadSingleRecipeChecker(NBTTagCompound aNBT) {
+        SingleRecipeCheck check = super.loadSingleRecipeChecker(aNBT);
+        if (check == null || check.getRecipe() == null) return check;
+        FluidStack[] inputFluids = check.getRecipe().mFluidInputs;
+        if (inputFluids == null || inputFluids.length == 0 || inputFluids[0] == null) return check;
+        FluidStack inputFluid = inputFluids[0];
+        GTUtility.streamCompounds(aNBT.getTagList("fluidCost", Constants.NBT.TAG_COMPOUND))
+            .filter(cost -> FluidRegistry.getFluid(cost.getString("id")) == inputFluid.getFluid())
+            .forEach(cost -> cost.setInteger("count", inputFluid.amount));
+        return super.loadSingleRecipeChecker(aNBT);
     }
 
     @Override

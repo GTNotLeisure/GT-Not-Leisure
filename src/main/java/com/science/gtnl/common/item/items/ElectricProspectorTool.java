@@ -16,6 +16,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IIcon;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
@@ -28,7 +29,6 @@ import com.science.gtnl.common.item.ItemStaticDataClientOnly;
 import com.science.gtnl.common.packet.ProspectingPacket;
 import com.science.gtnl.compat.visualprospecting.ProspectionResults;
 import com.science.gtnl.loader.ItemLoader;
-import com.science.gtnl.utils.ColorUtils;
 import com.science.gtnl.utils.item.ItemUtils;
 import com.science.gtnl.utils.item.MetaItemStackUtils;
 
@@ -54,14 +54,9 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 
 public class ElectricProspectorTool extends Item {
 
-    private static final int DEFAULT_SCAN_COLOR = ColorUtils.prospectorScanGray.getColor();
     private static final int MODE_FLUIDS = ProspectingPacket.MODE_FLUIDS;
     private static final int MODE_POLLUTION = ProspectingPacket.MODE_POLLUTION;
-    private static final ScannerBlockResult UNSCANNABLE_BLOCK = new ScannerBlockResult(
-        "",
-        DEFAULT_SCAN_COLOR,
-        "",
-        false);
+    private static final ScannerBlockResult UNSCANNABLE_BLOCK = new ScannerBlockResult("", false);
 
     public String unlocalizedName = "item.gtnl.electric_prospector_tool";
     public int mCosts = 1;
@@ -177,27 +172,23 @@ public class ElectricProspectorTool extends Item {
             }
 
             final int scanMode = data;
-            final int chunkX = ((int) aPlayer.posX) >> 4;
-            final int chunkZ = ((int) aPlayer.posZ) >> 4;
+            final int posX = MathHelper.floor_double(aPlayer.posX);
+            final int posZ = MathHelper.floor_double(aPlayer.posZ);
+            final int chunkX = posX >> 4;
+            final int chunkZ = posZ >> 4;
             final int radius = Math.max(0, rangeMap.leftInt() - 1);
             final List<Chunk> chunks = collectScannableChunks(aWorld, chunkX, chunkZ, radius);
             aPlayer.addChatMessage(new ChatComponentTranslation("gui.detrav.scanner.chat.scanning"));
 
-            ProspectingPacket packet = new ProspectingPacket(
-                chunkX,
-                chunkZ,
-                (int) aPlayer.posX,
-                (int) aPlayer.posZ,
-                radius,
-                scanMode);
+            ProspectingPacket packet = new ProspectingPacket(chunkX, chunkZ, posX, posZ, radius, scanMode);
             if (!aPlayer.capabilities.isCreativeMode) {
                 ItemUtils.setToolDamage(
                     aStack,
                     MetaGeneratedTool.getToolDamage(aStack) + (long) this.mCosts * chunks.size());
             }
 
+            Long2ObjectOpenHashMap<ScannerBlockResult> blockCache = new Long2ObjectOpenHashMap<>();
             Future<?> task = CooperativeScheduler.INSTANCE.schedule(ctx -> {
-                Long2ObjectOpenHashMap<ScannerBlockResult> blockCache = new Long2ObjectOpenHashMap<>();
                 while (!ctx.shouldYield()) {
                     if (chunks.isEmpty()) {
                         ctx.stop(null);
@@ -215,7 +206,7 @@ public class ElectricProspectorTool extends Item {
                         return;
                     }
                     ScienceNotLeisure.network.sendTo(packet, (EntityPlayerMP) aPlayer);
-                    sendVisualProspectingResults(aWorld, (EntityPlayerMP) aPlayer, scanMode, radius);
+                    sendVisualProspectingResults(aWorld, (EntityPlayerMP) aPlayer, packet);
                     if (MetaGeneratedTool.getToolDamage(aStack) >= MetaGeneratedTool.getToolMaxDamage(aStack)
                         && aStack.stackSize > 0) {
                         aStack.stackSize--;
@@ -228,15 +219,11 @@ public class ElectricProspectorTool extends Item {
     }
 
     private static List<Chunk> collectScannableChunks(World world, int chunkX, int chunkZ, int radius) {
-        int scanRadius = radius + 1;
-        List<Chunk> chunks = new ObjectArrayList<>((2 * scanRadius + 1) * (2 * scanRadius + 1));
-        for (int offsetX = -scanRadius; offsetX <= scanRadius; offsetX++) {
-            for (int offsetZ = -scanRadius; offsetZ <= scanRadius; offsetZ++) {
-                if (offsetX != -scanRadius && offsetX != scanRadius
-                    && offsetZ != -scanRadius
-                    && offsetZ != scanRadius) {
-                    chunks.add(world.getChunkFromChunkCoords(chunkX + offsetX, chunkZ + offsetZ));
-                }
+        int width = 2 * radius + 1;
+        List<Chunk> chunks = new ObjectArrayList<>(width * width);
+        for (int offsetX = -radius; offsetX <= radius; offsetX++) {
+            for (int offsetZ = -radius; offsetZ <= radius; offsetZ++) {
+                chunks.add(world.getChunkFromChunkCoords(chunkX + offsetX, chunkZ + offsetZ));
             }
         }
         return chunks;
@@ -248,8 +235,8 @@ public class ElectricProspectorTool extends Item {
             case ProspectingPacket.MODE_BIG_ORES, ProspectingPacket.MODE_ALL_ORES -> scanChunkOres(
                 chunk,
                 scanMode,
-                packet,
-                blockCache);
+                blockCache,
+                (x, y, z, block, meta, name) -> packet.addBlock(x, y, z, block, meta));
             case MODE_FLUIDS -> packet
                 .addFluid(chunk.xPosition, chunk.zPosition, UndergroundOil.undergroundOil(chunk, -1));
             case MODE_POLLUTION -> packet.addPollution(chunk.xPosition, chunk.zPosition, Pollution.getPollution(chunk));
@@ -257,33 +244,49 @@ public class ElectricProspectorTool extends Item {
         }
     }
 
-    private void scanChunkOres(Chunk chunk, int scanMode, ProspectingPacket packet,
-        Long2ObjectOpenHashMap<ScannerBlockResult> blockCache) {
+    @FunctionalInterface
+    private interface OreVisitor {
+
+        void accept(int x, int y, int z, Block block, int meta, String name);
+    }
+
+    private void scanChunkOres(Chunk chunk, int scanMode, Long2ObjectOpenHashMap<ScannerBlockResult> blockCache,
+        OreVisitor visitor) {
+        var seenKeys = new LongOpenHashSet(8);
         for (int localX = 0; localX < 16; localX++) {
             for (int localZ = 0; localZ < 16; localZ++) {
-                int surfaceY = chunk.getHeightValue(localX, localZ);
-                LongOpenHashSet seenKeys = new LongOpenHashSet(8);
-                for (int y = surfaceY - 1; y >= 1; y--) {
+                seenKeys.clear();
+                Block previous = null;
+                int previousMeta = -1;
+                for (int y = chunk.getHeightValue(localX, localZ) - 1; y >= 1; y--) {
                     Block block = chunk.getBlock(localX, y, localZ);
-                    int blockMeta = chunk.getBlockMetadata(localX, y, localZ);
-                    if (!seenKeys.add(getBlockKey(block, blockMeta))) {
-                        continue;
+                    int meta = chunk.getBlockMetadata(localX, y, localZ);
+                    if (block == previous && meta == previousMeta) continue;
+                    previous = block;
+                    previousMeta = meta;
+
+                    long key = getBlockKey(block, meta);
+                    if (!seenKeys.add(key)) continue;
+                    ScannerBlockResult result = resolveScannerBlock(blockCache, key, block, meta, scanMode);
+                    if (result.scannable()) {
+                        visitor.accept(
+                            chunk.xPosition * 16 + localX,
+                            y,
+                            chunk.zPosition * 16 + localZ,
+                            block,
+                            meta,
+                            result.displayName());
                     }
-                    ScannerBlockResult result = resolveScannerBlock(blockCache, block, blockMeta, scanMode);
-                    if (!result.scannable()) {
-                        continue;
-                    }
-                    packet.addBlock(chunk.xPosition * 16 + localX, y, chunk.zPosition * 16 + localZ, block, blockMeta);
                 }
             }
         }
     }
 
-    private void sendVisualProspectingResults(World world, EntityPlayerMP player, int scanMode, int radius) {
-        if (scanMode == ProspectingPacket.MODE_BIG_ORES || scanMode == ProspectingPacket.MODE_ALL_ORES) {
-            ProspectionResults.sendOres(world, player, (int) player.posX, (int) player.posZ, radius * 16);
-        } else if (scanMode == MODE_FLUIDS) {
-            ProspectionResults.sendFluids(world, player, (int) player.posX, (int) player.posZ, radius * 16);
+    private void sendVisualProspectingResults(World world, EntityPlayerMP player, ProspectingPacket packet) {
+        if (packet.ptype == ProspectingPacket.MODE_BIG_ORES || packet.ptype == ProspectingPacket.MODE_ALL_ORES) {
+            ProspectionResults.sendOres(world, player, packet.posX, packet.posZ, packet.size * 16);
+        } else if (packet.ptype == MODE_FLUIDS) {
+            ProspectionResults.sendFluids(world, player, packet.posX, packet.posZ, packet.size * 16);
         }
     }
 
@@ -365,7 +368,12 @@ public class ElectricProspectorTool extends Item {
         int scanMode = getDetravData(aStack);
         Long2ObjectOpenHashMap<ScannerBlockResult> blockCache = new Long2ObjectOpenHashMap<>();
 
-        ScannerBlockResult targetResult = resolveScannerBlock(blockCache, block, meta, scanMode);
+        ScannerBlockResult targetResult = resolveScannerBlock(
+            blockCache,
+            getBlockKey(block, meta),
+            block,
+            meta,
+            scanMode);
         if (targetResult.scannable()) {
             incrementOreCount(oreCounts, targetResult.displayName());
             damageTool(aStack, aPlayer, mCosts);
@@ -387,23 +395,11 @@ public class ElectricProspectorTool extends Item {
             return;
         }
 
-        Chunk chunk = world.getChunkFromBlockCoords(x, z);
-        for (int localX = 0; localX < 16; localX++) {
-            for (int localZ = 0; localZ < 16; localZ++) {
-                int surfaceY = chunk.getHeightValue(localX, localZ);
-                LongOpenHashSet seenKeys = new LongOpenHashSet(8);
-                for (int localY = surfaceY - 1; localY >= 1; localY--) {
-                    Block chunkBlock = chunk.getBlock(localX, localY, localZ);
-                    int chunkMeta = chunk.getBlockMetadata(localX, localY, localZ);
-                    if (!seenKeys.add(getBlockKey(chunkBlock, chunkMeta))) {
-                        continue;
-                    }
-                    if (resolveScannerBlock(blockCache, chunkBlock, chunkMeta, scanMode).scannable()) {
-                        incrementOreCount(oreCounts, new ItemStack(chunkBlock, 1, chunkMeta).getDisplayName());
-                    }
-                }
-            }
-        }
+        scanChunkOres(
+            world.getChunkFromBlockCoords(x, z),
+            scanMode,
+            blockCache,
+            (oreX, oreY, oreZ, ore, oreMeta, name) -> incrementOreCount(oreCounts, name));
         damageTool(aStack, aPlayer, mCosts);
     }
 
@@ -416,9 +412,8 @@ public class ElectricProspectorTool extends Item {
             : fluidStack.getLocalizedName();
     }
 
-    private ScannerBlockResult resolveScannerBlock(Long2ObjectOpenHashMap<ScannerBlockResult> blockCache, Block block,
-        int meta, int scanMode) {
-        long blockKey = getBlockKey(block, meta);
+    private ScannerBlockResult resolveScannerBlock(Long2ObjectOpenHashMap<ScannerBlockResult> blockCache, long blockKey,
+        Block block, int meta, int scanMode) {
         ScannerBlockResult cached = blockCache.get(blockKey);
         if (cached != null) {
             return cached;
@@ -432,11 +427,7 @@ public class ElectricProspectorTool extends Item {
     private ScannerBlockResult resolveUncached(Block block, int meta, int scanMode) {
         try (var info = OreManager.getOreInfo(block, meta)) {
             if (info != null && (scanMode == ProspectingPacket.MODE_ALL_ORES || !info.isSmall)) {
-                return new ScannerBlockResult(
-                    new ItemStack(block, 1, meta).getDisplayName(),
-                    DEFAULT_SCAN_COLOR,
-                    "",
-                    true);
+                return new ScannerBlockResult(new ItemStack(block, 1, meta).getDisplayName(), true);
             }
         }
         return UNSCANNABLE_BLOCK;
@@ -477,5 +468,5 @@ public class ElectricProspectorTool extends Item {
         nbt.setInteger("DetravData", data);
     }
 
-    private record ScannerBlockResult(String displayName, int color, String materialName, boolean scannable) {}
+    private record ScannerBlockResult(String displayName, boolean scannable) {}
 }

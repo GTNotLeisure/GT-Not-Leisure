@@ -3,7 +3,6 @@ package com.science.gtnl.common.machine.multiblock;
 import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
 
-import com.brandon3055.draconicevolution.common.utils.Utils;
 import com.brandon3055.draconicevolution.common.utils.handlers.IProcess;
 import com.brandon3055.draconicevolution.common.utils.handlers.ProcessHandler;
 
@@ -36,21 +35,31 @@ public class PortalToAlfheimExplosion implements IProcess {
 
     @Override
     public void updateProcess() {
-
         int size = (int) expansion;
-        for (int x = xCoord - size; x < xCoord + size; x++) {
-            for (int z = zCoord - size; z < zCoord + size; z++) {
-                double distance = Utils.getDistanceAtoB(x, z, xCoord, zCoord);
-                if (distance < expansion && distance >= size - 1) {
-                    float tracePower = power - (float) (expansion / 10D);
-                    tracePower *= (float) (1F + (world.rand.nextFloat() - 0.5F) * 0.2);
-                    ProcessHandler.addProcess(new PortalToAlfheimExplosionTrace(world, x, yCoord, z, tracePower));
-                }
+        int innerSquared = (size - 1) * (size - 1);
+        double outerSquared = expansion * expansion;
+        float basePower = power - (float) (expansion / 10D);
+
+        // Visit only the two spans of the annulus, in the original X/Z order for the world RNG.
+        for (int dx = -size; dx < size; dx++) {
+            int xSquared = dx * dx;
+            int inner = (int) Math.ceil(Math.sqrt(Math.max(0, innerSquared - xSquared)));
+            int outer = (int) Math.ceil(Math.sqrt(outerSquared - xSquared)) - 1;
+            for (int dz = -outer; dz <= -inner; dz++) {
+                scheduleTrace(xCoord + dx, zCoord + dz, basePower);
+            }
+            for (int dz = Math.max(1, inner); dz <= outer && dz < size; dz++) {
+                scheduleTrace(xCoord + dx, zCoord + dz, basePower);
             }
         }
 
         isDead = expansion >= power * 2;
         expansion += 1;
+    }
+
+    private void scheduleTrace(int x, int z, float basePower) {
+        float tracePower = basePower * (float) (1F + (world.rand.nextFloat() - 0.5F) * 0.2);
+        ProcessHandler.addProcess(new PortalToAlfheimExplosionTrace(world, x, yCoord, z, tracePower));
     }
 
     @Override

@@ -62,54 +62,38 @@ public class MachineUtils {
         }
     }
 
-    public static ItemStack[] flat(ItemStackG[] mStoredItemInternal2) {
-        if (mStoredItemInternal2 == null || mStoredItemInternal2.length == 0) {
-            return new ItemStack[0];
-        }
+    public static ItemStack[] flat(ItemStackG[] groups) {
+        if (groups == null || groups.length == 0) return new ItemStack[0];
         int size = 0;
-        for (ItemStackG itemStackG : mStoredItemInternal2) {
-            if (itemStackG != null) {
-                size += itemStackG.flat().length;
-            }
-        }
-        if (size == 0) {
-            return new ItemStack[0];
+        for (ItemStackG group : groups) {
+            if (group == null) continue;
+            group.adjust();
+            size += group.arr.size();
         }
         ItemStack[] flattened = new ItemStack[size];
-        int index = 0;
-        for (ItemStackG itemStackG : mStoredItemInternal2) {
-            if (itemStackG == null) {
-                continue;
-            }
-            ItemStack[] stacks = itemStackG.flat();
-            System.arraycopy(stacks, 0, flattened, index, stacks.length);
-            index += stacks.length;
+        int offset = 0;
+        for (ItemStackG group : groups) {
+            if (group == null) continue;
+            group.arr.getElements(0, flattened, offset, group.arr.size());
+            offset += group.arr.size();
         }
         return flattened;
     }
 
-    public static FluidStack[] flat(FluidTankG[] mStoredItemInternal2) {
-        if (mStoredItemInternal2 == null || mStoredItemInternal2.length == 0) {
-            return new FluidStack[0];
-        }
+    public static FluidStack[] flat(FluidTankG[] groups) {
+        if (groups == null || groups.length == 0) return new FluidStack[0];
         int size = 0;
-        for (FluidTankG fluidTankG : mStoredItemInternal2) {
-            if (fluidTankG != null) {
-                size += fluidTankG.flat().length;
-            }
-        }
-        if (size == 0) {
-            return new FluidStack[0];
+        for (FluidTankG group : groups) {
+            if (group == null) continue;
+            group.adjust();
+            size += group.arr.size();
         }
         FluidStack[] flattened = new FluidStack[size];
-        int index = 0;
-        for (FluidTankG fluidTankG : mStoredItemInternal2) {
-            if (fluidTankG == null) {
-                continue;
-            }
-            FluidStack[] stacks = fluidTankG.flat();
-            System.arraycopy(stacks, 0, flattened, index, stacks.length);
-            index += stacks.length;
+        int offset = 0;
+        for (FluidTankG group : groups) {
+            if (group == null) continue;
+            group.arr.getElements(0, flattened, offset, group.arr.size());
+            offset += group.arr.size();
         }
         return flattened;
     }

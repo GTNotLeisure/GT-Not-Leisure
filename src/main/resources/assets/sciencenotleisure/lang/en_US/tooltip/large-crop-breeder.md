@@ -1,4 +1,5 @@
-Insert an analyzed seed into an input bus to archive its species and stats. The machine consumes one seed per new species
+Place an analyzed seed in an {white:input bus} to record its species and stats on the first scan. The seed is {green:not consumed} and can be removed after scanning
+In old saves, right-click a crop with a green recovery hint in the Archive to reclaim one seed with its current stats, once per species
 Select a target in the controller to breed it from archived parents, including intermediate generations
 Newly bred species start at 1/1/1. Subsequent production uses their archived stats
 Archived targets can produce seeds in breeding mode without a parent route, substrates or catalysts. The archive is retained

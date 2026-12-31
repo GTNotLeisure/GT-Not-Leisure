@@ -91,16 +91,32 @@ public class CropBreedingPlanner {
     private static Candidate resolve(ICropMutation mutation, Map<String, Candidate> candidates) {
         String output = mutation.getOutput()
             .getId();
-        for (ICropCard parent : mutation.getParents()) {
+        var parents = mutation.getParents();
+        for (ICropCard parent : parents) {
             Candidate source = candidates.get(parent.getId());
             if (source == null || parent.getId()
                 .equals(output) || source.steps.containsKey(output)) return null;
         }
         Candidate result = new Candidate();
-        for (ICropCard parent : mutation.getParents()) result.steps.putAll(candidates.get(parent.getId()).steps);
+        boolean conflictingSteps = false;
+        for (ICropCard parent : parents) {
+            var source = candidates.get(parent.getId());
+            for (var step : source.steps.entrySet()) {
+                var previous = result.steps.put(step.getKey(), step.getValue());
+                if (previous != null && previous != step.getValue()) conflictingSteps = true;
+            }
+        }
         result.steps.put(output, mutation);
-        Map<String, ICropMutation> pending = new LinkedHashMap<>(result.steps);
-        result.steps.clear();
+        // Merging ordered paths preserves dependency order unless a shared crop changes its recipe.
+        if (conflictingSteps && !orderSteps(result.steps, candidates)) return null;
+        for (ICropMutation step : result.steps.values())
+            result.cost += CropBreedingRecipeRules.baseDuration(step.getOutput());
+        return result;
+    }
+
+    private static boolean orderSteps(Map<String, ICropMutation> steps, Map<String, Candidate> candidates) {
+        Map<String, ICropMutation> pending = new LinkedHashMap<>(steps);
+        steps.clear();
         while (!pending.isEmpty()) {
             boolean added = false;
             var iterator = pending.entrySet()
@@ -118,15 +134,13 @@ public class CropBreedingPlanner {
                     }
                 }
                 if (!ready) continue;
-                result.steps.put(entry.getKey(), entry.getValue());
+                steps.put(entry.getKey(), entry.getValue());
                 iterator.remove();
                 added = true;
             }
-            if (!added) return null;
+            if (!added) return false;
         }
-        for (ICropMutation step : result.steps.values())
-            result.cost += CropBreedingRecipeRules.baseDuration(step.getOutput());
-        return result;
+        return true;
     }
 
     private static String signature(ICropMutation mutation) {

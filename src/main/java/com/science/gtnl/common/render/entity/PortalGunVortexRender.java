@@ -40,6 +40,48 @@ public class PortalGunVortexRender {
         SHINE = { 1F, 1F, 1F, 0.94F }, HALO = { 0.59F, 0.88F, 0.98F, 0.26F }, DROP_HALO = { 0.59F, 0.88F, 0.98F, 0.2F },
         CLEAR_HALO = { 0.59F, 0.88F, 0.98F, 0F };
 
+    private static final double[] ANGLES = new double[SEGMENTS + 1], COS = new double[SEGMENTS + 1],
+        SIN = new double[SEGMENTS + 1];
+    private static final Flame[] FLAME_SHAPES = new Flame[FLAMES];
+
+    static {
+        for (int k = 0; k <= SEGMENTS; k++) {
+            double angle = 2 * Math.PI * k / SEGMENTS;
+            ANGLES[k] = angle;
+            COS[k] = Math.cos(angle);
+            SIN[k] = Math.sin(angle);
+        }
+        for (int i = 0; i < FLAMES; i++) {
+            FLAME_SHAPES[i] = new Flame(
+                2 * Math.PI * (i + 0.8 * flame(i, 0)) / FLAMES,
+                2 * Math.PI * flame(i, 1),
+                0.06 + 0.2 * flame(i, 2),
+                0.3 + 0.7 * flame(i, 3),
+                0.1 + 0.12 * flame(i, 4),
+                2 * Math.PI * flame(i, 5),
+                0.7 * (flame(i, 6) - 0.5),
+                1.2 + 2.5 * flame(i, 7));
+        }
+    }
+
+    private record Flame(double angle, double phase, double width, double length, double speed, double pulse,
+        double lean, double exponent) {
+
+        private double center(float ticks) {
+            return angle + 0.04 * Math.sin(ticks * 0.05 + phase);
+        }
+
+        private double height(float ticks) {
+            return length * (0.78 + 0.22 * Math.sin(ticks * speed + pulse));
+        }
+
+        private double reach(double angle, double center, double height) {
+            double offset = wrap(angle - center) / width;
+            offset *= offset < 0 ? 1 + lean : 1 - lean;
+            return height * Math.exp(-Math.pow(Math.abs(offset), exponent));
+        }
+    }
+
     public record Flow(List<double[]> points, float open) {}
 
     public record Outline(double[][] points, double[][] normals, double[] widths, double[] outer, double[] inner,
@@ -75,15 +117,13 @@ public class PortalGunVortexRender {
 
     public static double flameRadius(double angle, float ticks) {
         double reach = 0;
-        for (int i = 0; i < FLAMES; i++) {
-            double center = 2 * Math.PI * (i + 0.8 * flame(i, 0)) / FLAMES
-                + 0.04 * Math.sin(ticks * 0.05 + 2 * Math.PI * flame(i, 1)), width = 0.06 + 0.2 * flame(i, 2),
-                length = 0.3 + 0.7 * flame(i, 3),
-                breathe = 0.78 + 0.22 * Math.sin(ticks * (0.1 + 0.12 * flame(i, 4)) + 2 * Math.PI * flame(i, 5)),
-                lean = 0.7 * (flame(i, 6) - 0.5), offset = wrap(angle - center) / width;
-            offset *= offset < 0 ? 1 + lean : 1 - lean;
-            reach = Math.max(reach, length * breathe * Math.exp(-Math.pow(Math.abs(offset), 1.2 + 2.5 * flame(i, 7))));
+        for (Flame flame : FLAME_SHAPES) {
+            reach = Math.max(reach, flame.reach(angle, flame.center(ticks), flame.height(ticks)));
         }
+        return flameRadius(angle, ticks, reach);
+    }
+
+    private static double flameRadius(double angle, float ticks, double reach) {
         double ripple = 0.05 * (1 + Math.sin(angle * 23 + ticks * 0.21))
             + 0.035 * (1 + Math.sin(angle * 41 - ticks * 0.17));
         return FLAME_BASE - FLAME_DEPTH * Math.min(1, reach + ripple * (1 - 0.5 * reach));
@@ -239,10 +279,20 @@ public class PortalGunVortexRender {
     private static void drawRim(float ticks, float open) {
         float bloom = bloom(open);
         double[] flames = new double[SEGMENTS + 1], wavy = new double[SEGMENTS + 1];
+        if (bloom > 0) {
+            for (Flame flame : FLAME_SHAPES) {
+                double center = flame.center(ticks);
+                double height = flame.height(ticks);
+                for (int k = 0; k <= SEGMENTS; k++) {
+                    flames[k] = Math.max(flames[k], flame.reach(ANGLES[k], center, height));
+                }
+            }
+        }
         for (int k = 0; k <= SEGMENTS; k++) {
-            double angle = 2 * Math.PI * k / SEGMENTS;
+            double angle = ANGLES[k];
             wavy[k] = RIM_WAVE * (1 - bloom) * Math.sin(9 * angle + ticks * 0.6);
-            flames[k] = FLAME_BASE + (flameRadius(angle, ticks) - FLAME_BASE) * bloom + wavy[k];
+            double radius = bloom > 0 ? flameRadius(angle, ticks, flames[k]) : FLAME_BASE;
+            flames[k] = FLAME_BASE + (radius - FLAME_BASE) * bloom + wavy[k];
         }
         float[] fill = mix(LAVENDER, ROSE, bloom), rim = mix(LAVENDER_GLOW, RIM_PINK, bloom),
             clearRim = { rim[0], rim[1], rim[2], 0F };
@@ -250,15 +300,15 @@ public class PortalGunVortexRender {
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         tessellator.startDrawingQuads();
-        band(flames, 0, ring(RIM_INNER, wavy), 0, fill, fill, 1F);
+        band(flames, 0, wavy, RIM_INNER, fill, fill, 1F);
         tessellator.draw();
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
         tessellator.startDrawingQuads();
         band(flames, -FLAME_GLOW, flames, 0, CLEAR_PINK, PINK, bloom);
         band(flames, -OUTLINE, flames, OUTLINE, WHITE, WHITE, bloom);
-        band(ring(RIM_INNER, wavy), 0, ring(RIM_CORE, wavy), 0, WHITE, WHITE, 1F);
-        band(ring(RIM_CORE, wavy), 0, ring(RIM_GLOW, wavy), 0, rim, clearRim, 1F);
-        band(ring(RIM_GLOW, wavy), 0, ring(RIM_HAZE, wavy), 0, HAZE_PINK, CLEAR_PINK, 1F);
+        band(wavy, RIM_INNER, wavy, RIM_CORE, WHITE, WHITE, 1F);
+        band(wavy, RIM_CORE, wavy, RIM_GLOW, rim, clearRim, 1F);
+        band(wavy, RIM_GLOW, wavy, RIM_HAZE, HAZE_PINK, CLEAR_PINK, 1F);
         tessellator.draw();
         GL11.glEnable(GL11.GL_TEXTURE_2D);
     }
@@ -471,21 +521,18 @@ public class PortalGunVortexRender {
         float[] outerColor, float alpha) {
         if (alpha <= 0.01F) return;
         for (int k = 0; k < SEGMENTS; k++) {
-            double a0 = 2 * Math.PI * k / SEGMENTS, a1 = 2 * Math.PI * (k + 1) / SEGMENTS;
             color(innerColor, alpha);
-            vertex(ellipse(inner[k] + innerOffset, a0));
+            rimVertex(inner[k] + innerOffset, k);
             color(outerColor, alpha);
-            vertex(ellipse(outer[k] + outerOffset, a0));
-            vertex(ellipse(outer[k + 1] + outerOffset, a1));
+            rimVertex(outer[k] + outerOffset, k);
+            rimVertex(outer[k + 1] + outerOffset, k + 1);
             color(innerColor, alpha);
-            vertex(ellipse(inner[k + 1] + innerOffset, a1));
+            rimVertex(inner[k + 1] + innerOffset, k + 1);
         }
     }
 
-    private static double[] ring(double radius, double[] wavy) {
-        double[] radii = new double[SEGMENTS + 1];
-        for (int k = 0; k <= SEGMENTS; k++) radii[k] = radius + wavy[k];
-        return radii;
+    private static void rimVertex(double radius, int index) {
+        Tessellator.instance.addVertex(radius * RX * COS[index], radius * RY * SIN[index], 0);
     }
 
     private static float[] mix(float[] from, float[] to, float blend) {

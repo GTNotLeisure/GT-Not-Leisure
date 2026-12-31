@@ -38,15 +38,10 @@ import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 /**
- * Replays a plan the way a crafting CPU runs it. The CPU starts with the used, emitted and missing items of the plan
- * and visits its tasks in turn, in the order of
- * {@link com.science.gtnl.common.crafting.quantum.crafting.execution.ExecutingCraftingJob#tasks}, pushing one
- * craft per visit whose inputs it holds, see {@link appeng.me.cluster.implementations.CraftingCPUCluster}. Like
- * {@link com.science.gtnl.common.crafting.quantum.crafting.execution.CraftingCpuHelper#extractPatternInputs}, an input
- * takes its possible stacks, and the keys
- * of their fuzzy groups the input accepts, in order until it has enough.
+ * Validates a plan in CPU task order. Processing-only cycles use dispatch batches, while
+ * assembler grids replay stock-dependent choices and account for their actual returns.
  */
-public final class CraftingCpuReplay {
+public class CraftingCpuReplay {
 
     private static final int MAX_PASSES = 1_000_000;
     private static final int WINDOW_SIZE = 64;
@@ -79,8 +74,13 @@ public final class CraftingCpuReplay {
     private final CraftingFlow.Builder flowScratch = new CraftingFlow.Builder(flowIndex);
     private final Map<IPatternDetails, Task> allTasks;
     private AEKey2LongMap passDelta;
-    @SuppressWarnings("MismatchedQueryAndUpdateOfCollection")
-    private AEKey2LongMap passTaken;
+    private int indexedKeys;
+    private AEKey2LongMap gridCapacity;
+    private AEKey2LongMap gridMinimum;
+    private CraftingReplayWindow gridPass;
+    private CraftingReplayWindow gridPeriod;
+    private int periodLength, checkpoint = 1;
+    private long skippedPasses;
     // A Taken value is consumed before the next takeOnce call. Reuse its maps across replay passes.
     private AEKey2LongMap takenKeys;
     private AEKey2LongMap takenContainers;
@@ -127,7 +127,11 @@ public final class CraftingCpuReplay {
         for (int i = 0; i < this.indexedTasks.length; i++) this.patternIds.put(this.indexedTasks[i].pattern, i);
         this.windowTaskGroups = new WindowGroup[this.indexedTasks.length];
         this.countScratch = new WindowCounts.Builder(this.indexedTasks.length);
-        this.seeds = new CraftingSeedReservations(taskMap.keySet(), pattern -> taskMap.get(pattern).remaining);
+        this.seeds = new CraftingSeedReservations(
+            taskMap.keySet(),
+            pattern -> taskMap.get(pattern).remaining,
+            assembler -> calculation.assemblerSimulation(assembler)
+                .defaultRemainders());
         for (var key : this.inventory.keySet()) {
             index(key);
         }
@@ -245,7 +249,7 @@ public final class CraftingCpuReplay {
                             .amount()),
                     Integer.toString(MAX_PASSES));
             }
-            var shortages = replay.shortages();
+            var shortages = replay.shortages(plan.finalOutput());
             if (shortages.isEmpty()) {
                 var pending = CollectionLoops.findFirst(replay.tasks, task -> task.remaining > 0)
                     .orElseThrow();
@@ -329,7 +333,7 @@ public final class CraftingCpuReplay {
     }
 
     /** Intermediate products and sums may exceed long even when the final balance fits. */
-    private static final class MaterialBalance {
+    private static class MaterialBalance {
 
         private final AEKey2LongMap balance;
         private Object2ObjectOpenHashMap<AEKey, BigInteger> overflow;
@@ -768,6 +772,7 @@ public final class CraftingCpuReplay {
         var group = this.keysByGroup.computeIfAbsent(key.getPrimaryKey(), g -> new ObjectArrayList<>(1));
         if (!group.contains(key)) {
             group.add(key);
+            indexedKeys++;
             this.candidates.clear();
         }
     }
@@ -996,33 +1001,29 @@ public final class CraftingCpuReplay {
 
     private boolean run(boolean recordRequiredStock) throws InterruptedException {
         if (this.staticComponent && !recordRequiredStock) return runStaticComponent();
-        this.independentCycleBatches = !this.conservative;
-        boolean captureWindow = this.recordDispatchOrder;
-        // Stock trimming is for assembler remainders. Ordinary processing plans do not need a second inventory
-        // or a per-craft peak counter, including large legacy trees with processing cycles.
-        if (recordRequiredStock
-            || CollectionLoops.anyMatch(this.tasks, task -> task.pattern instanceof IAssemblerPattern)) {
+        boolean hasAssembler = CollectionLoops.anyMatch(this.tasks, task -> task.pattern instanceof IAssemblerPattern);
+        if (recordRequiredStock || hasAssembler) {
             this.initialInventory = new AEKey2LongMap.CheckedOpenHashMap();
             this.initialInventory.putAll(this.inventory);
         }
-        // Totals-only validation never needs replay scratch state.
-        this.passDelta = new AEKey2LongMap.CheckedOpenHashMap(this.tasks.size());
-        this.passTaken = new AEKey2LongMap.CheckedOpenHashMap(this.tasks.size());
-        this.passReserve = new AEKey2LongMap.CheckedOpenHashMap();
-        this.batchDelta = new AEKey2LongMap.CheckedOpenHashMap();
         this.takenKeys = new AEKey2LongMap.CheckedOpenHashMap(4);
         this.takenContainers = new AEKey2LongMap.CheckedOpenHashMap(1);
         this.taken = new Taken(this.takenKeys, this.takenContainers);
+        if (hasAssembler) return runGrids();
+
+        this.independentCycleBatches = !this.conservative;
+        this.passDelta = new AEKey2LongMap.CheckedOpenHashMap(this.tasks.size());
+        this.passReserve = new AEKey2LongMap.CheckedOpenHashMap();
+        this.batchDelta = new AEKey2LongMap.CheckedOpenHashMap();
         var crafted = new ObjectArrayList<Task>(this.tasks.size());
         var previousCrafted = new ObjectArrayList<Task>(this.tasks.size());
         var previousDelta = new AEKey2LongMap.CheckedOpenHashMap(this.tasks.size());
         var idle = new ObjectArrayList<Task>();
         for (int pass = 0; pass < this.maximumPasses; pass++) {
-            if (this.recordDispatchOrder || captureWindow) this.passOrder = new ObjectArrayList<>();
+            if (this.recordDispatchOrder) this.passOrder = new ObjectArrayList<>();
             crafted.clear();
             idle.clear();
             this.passDelta.clear();
-            this.passTaken.clear();
             this.passReserve.clear();
             this.passRequired.clear();
             boolean exact = true;
@@ -1047,40 +1048,12 @@ public final class CraftingCpuReplay {
                     continue;
                 }
                 apply(task, taken);
-                this.exactCertificate &= taken.exact && task.lastAssemblerResult == null;
+                this.exactCertificate &= taken.exact;
                 long before = task.remaining;
                 task.remaining--;
                 crafted.add(task);
-                boolean sameGrid = task.lastAssemblerResult == null ? taken.exact
-                    : task.previousAssemblerResult != null && task.lastAssemblerResult.inputs()
-                        .equals(task.previousAssemblerResult.inputs());
-                task.previousAssemblerResult = task.lastAssemblerResult;
-                exact &= sameGrid && !repeatIndependentCycle(task, taken);
-                if (this.recordDispatchOrder || captureWindow) this.passOrder.add(task.step(before - task.remaining));
-                if (taskCount == 1 && task.lastAssemblerResult != null) {
-                    var next = task.remaining > 0 ? task.assemblerSimulation.select(view(task), false) : null;
-                    if (next != null) {
-                        var batch = CraftingAssemblerBatch
-                            .plan(task.assemblerSimulation, next, view(task), task.remaining);
-                        if (task.consumed == null) {
-                            task.consumed = KeyCounter.checked();
-                            addEncodedInputs(task, task.consumed, task.total - task.remaining);
-                            if (this.inputAllocations == null) this.inputAllocations = new Object2ObjectOpenHashMap<>();
-                            this.inputAllocations.put(task.pattern, task.consumed);
-                        }
-                        task.consumed.addAll(batch.consumed);
-                        batch.peak.forEach(this::require);
-                        batch.delta.forEach((key, amount) -> {
-                            index(key);
-                            this.inventory.addTo(key, amount);
-                        });
-                        if (!batch.returned.isEmpty())
-                            this.remainderAllocations.computeIfAbsent(task.pattern, p -> KeyCounter.checked())
-                                .addAll(batch.returned);
-                        task.remaining -= batch.crafts;
-                        exact = false;
-                    }
-                }
+                exact &= taken.exact && !repeatIndependentCycle(task, taken);
+                if (this.recordDispatchOrder) this.passOrder.add(task.step(before - task.remaining));
             }
             if (crafted.isEmpty()) {
                 return idle.isEmpty();
@@ -1089,7 +1062,7 @@ public final class CraftingCpuReplay {
             if (exact && crafted.equals(previousCrafted) && this.passDelta.equals(previousDelta)) {
                 repeatPass(crafted, idle);
             }
-            if (captureWindow && this.exactCertificate) {
+            if (this.recordDispatchOrder && this.exactCertificate) {
                 var cyclicSteps = new ObjectArrayList<CraftingDispatchOrder.Step<IPatternDetails>>();
                 Object[] stepElements = this.passOrder.elements();
                 for (int stepIndex = 0, stepCount = this.passOrder.size(); stepIndex < stepCount; stepIndex++) {
@@ -1113,6 +1086,89 @@ public final class CraftingCpuReplay {
         }
         this.passLimitReached = true;
         return false;
+    }
+
+    private boolean runGrids() throws InterruptedException {
+        int size = tasks.size();
+        gridPass = new CraftingReplayWindow(size);
+        gridPeriod = new CraftingReplayWindow(size);
+        for (int pass = 1; pass <= maximumPasses; pass++) {
+            int keysBefore = indexedKeys;
+            gridPass.beginPass();
+            boolean progress = false;
+            int remaining = 0;
+            for (int i = 0; i < size; i++) {
+                calculation.handlePausing();
+                var task = (Task) taskElements[i];
+                if (task.remaining <= 0) continue;
+                var taken = takeOnce(task);
+                if (taken != null) {
+                    apply(task, taken);
+                    task.remaining--;
+                    gridPass.recordCraft(i);
+                    progress = true;
+                }
+                if (task.remaining > 0) taskElements[remaining++] = task;
+            }
+            if (size != remaining) tasks.size(remaining);
+            if (remaining == 0 || !progress) {
+                reportPasses(pass);
+                return remaining == 0;
+            }
+            if (keysBefore != indexedKeys || remaining != size) {
+                // A new candidate or a released seed can change the very next visit.
+                resetPeriod();
+                size = remaining;
+            } else {
+                advanceGrids(size);
+            }
+        }
+        reportPasses(maximumPasses);
+        passLimitReached = true;
+        return false;
+    }
+
+    private void reportPasses(int passes) {
+        calculation.recordPerformanceCount("replayPasses", passes);
+        if (skippedPasses > 0) calculation.recordPerformanceCount("replaySkippedPasses", skippedPasses);
+    }
+
+    /**
+     * Unlike the processing-only dispatch proof, a grid may change the selected stacks and return
+     * different containers. Keep CPU order, including idle visits, and test a growing prefix for
+     * repetition. Doubling the checkpoint finds non-power-of-two periods without storing a trace.
+     */
+    private void advanceGrids(int size) {
+        repeatGrids(gridPass, size);
+        gridPeriod.append(gridPass, size);
+        periodLength++;
+        if (periodLength > 1) repeatGrids(gridPeriod, size);
+        if (periodLength == checkpoint) {
+            gridPeriod.clear();
+            periodLength = 0;
+            checkpoint *= 2;
+        }
+    }
+
+    private void resetPeriod() {
+        periodLength = 0;
+        checkpoint = 1;
+        gridPeriod.clear();
+    }
+
+    private void repeatGrids(CraftingReplayWindow window, int size) {
+        long limit = window.repetitions(Long.MAX_VALUE);
+        // Leave the last craft to the ordinary visit: later tasks in that pass may use its released seed.
+        for (int i = 0; i < size && limit > 0; i++) {
+            long count = window.crafts(i);
+            if (count != 0) limit = Math.min(limit, (((Task) taskElements[i]).remaining - 1) / count);
+        }
+        if (limit == 0) return;
+        skippedPasses = LongMath.saturatedAdd(skippedPasses, LongMath.saturatedMultiply(window.passes(), limit));
+        for (int i = 0; i < size; i++) {
+            ((Task) taskElements[i]).remaining -= window.crafts(i) * limit;
+        }
+        window.repeat(limit, inventory, initialInventory, required);
     }
 
     /**
@@ -1259,16 +1315,7 @@ public final class CraftingCpuReplay {
             var task = ((Task) craftedElements[patternIndex]);
             task.remaining -= repeats;
             repeatRemainders(task, repeats);
-            if (task.consumed != null) {
-                if (task.lastAssemblerResult != null) {
-                    for (var input : task.lastAssemblerResult.consumed()) {
-                        task.consumed
-                            .add(input.getKey(), KeyAmounts.multiply(input.getKey(), input.getLongValue(), repeats));
-                    }
-                } else {
-                    addEncodedInputs(task, task.consumed, repeats);
-                }
-            }
+            if (task.consumed != null) addEncodedInputs(task, task.consumed, repeats);
         }
         for (var iterator = Object2LongMaps.fastIterator(this.passDelta); iterator.hasNext();) {
             var entry = iterator.next();
@@ -1280,28 +1327,47 @@ public final class CraftingCpuReplay {
         if (!taken.containers.isEmpty()) {
             var returned = this.remainderAllocations.computeIfAbsent(task.pattern, p -> KeyCounter.checked());
             taken.containers.forEachEntry(returned::add);
-            if (task.lastReturns == null) task.lastReturns = KeyCounter.checked();
-            task.lastReturns.clear();
-            taken.containers.forEachEntry(task.lastReturns::add);
+            if (gridPass != null) {
+                gridPass.allocated(returned, taken.containers);
+            } else {
+                if (task.lastReturns == null) task.lastReturns = KeyCounter.checked();
+                task.lastReturns.clear();
+                taken.containers.forEachEntry(task.lastReturns::add);
+            }
         } else if (task.lastReturns != null) task.lastReturns.clear();
         // Store only deviations from encoded inputs, aggregated per recipe/key. Fixed-input plans need no trace,
         // and repeated passes add a count rather than one allocation record per craft.
         if (!taken.exact && task.consumed == null) {
+            // The new allocation includes earlier encoded crafts. Start its repeatable portion
+            // at this pass so a period cannot omit the encoded prefix preceding a switch.
+            if (gridPass != null) resetPeriod();
             task.consumed = KeyCounter.checked();
             addEncodedInputs(task, task.consumed, task.total - task.remaining);
             if (this.inputAllocations == null) this.inputAllocations = new Object2ObjectOpenHashMap<>();
             this.inputAllocations.put(task.pattern, task.consumed);
         }
+        if (gridPass != null && task.consumed != null) gridPass.allocated(task.consumed, taken.keys);
         taken.keys.forEachEntry((key, amount) -> {
             if (task.consumed != null) task.consumed.add(key, amount);
-            this.passReserve.put(key, Math.max(this.passReserve.getLong(key), reserved(task, key)));
-            applyTaken(key, amount);
+            long reserve = reserved(task, key);
+            require(key, amount);
+            long after = this.inventory.addTo(key, -amount) - amount;
+            if (gridPass != null) {
+                gridPass.consumed(key, amount, after, reserve);
+            } else {
+                this.passReserve.put(key, Math.max(this.passReserve.getLong(key), reserve));
+                this.passRequired.set(
+                    key,
+                    Math.max(
+                        this.passRequired.get(key),
+                        KeyAmounts.subtract(key, amount, this.passDelta.getLong(key))));
+                this.passDelta.addTo(key, -amount);
+            }
         });
         taken.containers.forEachEntry(this::applyContainer);
         for (int i = 0, iLimit = task.outputCount; i < iLimit; i++) {
             var output = ((GenericStack) task.outputs[i]);
-            this.inventory.addTo(output.what(), output.amount());
-            this.passDelta.addTo(output.what(), output.amount());
+            produce(output.what(), output.amount());
         }
     }
 
@@ -1309,16 +1375,6 @@ public final class CraftingCpuReplay {
         if (task.lastReturns == null || task.lastReturns.isEmpty()) return;
         var returned = this.remainderAllocations.get(task.pattern);
         task.lastReturns.forEach((key, count) -> returned.add(key, KeyAmounts.multiply(key, count, repeats)));
-    }
-
-    private void applyTaken(AEKey key, long amount) {
-        require(key, amount);
-        this.passRequired.set(
-            key,
-            Math.max(this.passRequired.get(key), KeyAmounts.subtract(key, amount, this.passDelta.getLong(key))));
-        this.inventory.addTo(key, -amount);
-        this.passDelta.addTo(key, -amount);
-        this.passTaken.addTo(key, amount);
     }
 
     private void require(AEKey key, long amount) {
@@ -1332,16 +1388,18 @@ public final class CraftingCpuReplay {
 
     private void applyContainer(AEKey key, long amount) {
         index(key);
-        this.inventory.addTo(key, amount);
-        this.passDelta.addTo(key, amount);
+        produce(key, amount);
+    }
+
+    private void produce(AEKey key, long amount) {
+        long after = this.inventory.addTo(key, amount) + amount;
+        if (gridPass != null) gridPass.produced(key, amount, after);
+        else this.passDelta.addTo(key, amount);
     }
 
     // What one craft takes from the current inventory, or null when it cannot run
     private @Nullable Taken takeOnce(Task task) {
         var pattern = task.pattern;
-        if (pattern instanceof IAssemblerPattern && CraftingCalculation.isCalculationThread()) {
-            return CraftingCalculation.runOnMainThread(() -> takeOnce(task));
-        }
         var keys = this.takenKeys;
         var containers = this.takenContainers;
         keys.clear();
@@ -1349,9 +1407,9 @@ public final class CraftingCpuReplay {
         if (pattern instanceof IAssemblerPattern assembler) {
             if (task.assemblerSimulation == null)
                 task.assemblerSimulation = this.calculation.assemblerSimulation(assembler);
-            var result = task.assemblerSimulation.select(view(task), false);
+            if (task.checkedKeys != indexedKeys) prepareGridStock(task);
+            var result = task.gridStock.select(task.assemblerSimulation, view(task), gridPass);
             if (result == null) return null;
-            task.lastAssemblerResult = result;
             result.consumed()
                 .forEach(keys::addTo);
             result.returned()
@@ -1384,6 +1442,15 @@ public final class CraftingCpuReplay {
                 long available = this.inventory.getLong(candidate.what()) - keys.getLong(candidate.what())
                     - reserved(task, candidate.what());
                 long templates = Math.min(Math.max(0, available) / per, need);
+                if (gridPass != null) {
+                    long capacity = LongMath.saturatedMultiply(need, per);
+                    if (candidateIndexLimit == 1 && templates < need) {
+                        gridPass.shortage(candidate.what(), available, capacity);
+                    } else {
+                        // Preserve the greedy choice even when a later slot fails the whole visit.
+                        gridPass.observe(candidate.what(), available, capacity);
+                    }
+                }
                 if (templates <= 0) continue;
                 if (!candidate.what()
                     .equals(first) || templates < need) {
@@ -1403,6 +1470,101 @@ public final class CraftingCpuReplay {
         }
         this.taken.exact = exact;
         return this.taken;
+    }
+
+    // Legacy AE2 permits joint substitutions. Observe the entire candidate group and let
+    // the normal main-thread selection validate the complete grid when stock changes.
+    private void prepareGridStock(Task task) {
+        task.checkedKeys = indexedKeys;
+        if (gridCapacity == null) {
+            gridCapacity = new AEKey2LongMap.SaturatingOpenHashMap(task.inputs.length);
+            gridMinimum = new AEKey2LongMap.SaturatingOpenHashMap(task.inputs.length);
+        } else {
+            gridCapacity.clear();
+            gridMinimum.clear();
+        }
+        for (var input : task.inputs) {
+            var choices = input.possibleInputs();
+            AEKey only = null;
+            boolean multiple = false;
+            long minimum = Long.MAX_VALUE;
+            for (int c = 0; c < choices.length; c++) {
+                var choice = choices[c];
+                if (c > 0 && choice.equals(choices[0])) continue;
+                var group = this.keysByGroup.get(
+                    choice.what()
+                        .getPrimaryKey());
+                if (group == null) continue;
+                long amount = LongMath.saturatedMultiply(choice.amount(), input.getMultiplier());
+                Object[] keys = group.elements();
+                for (int i = 0, size = group.size(); i < size; i++) {
+                    var key = (AEKey) keys[i];
+                    gridCapacity.addTo(key, amount);
+                    if (only == null) only = key;
+                    else if (!only.equals(key)) multiple = true;
+                    minimum = Math.min(minimum, amount);
+                }
+            }
+            if (only != null && !multiple && minimum > 0) gridMinimum.addTo(only, minimum);
+        }
+        task.gridStock = new GridStock(gridCapacity, gridMinimum);
+    }
+
+    /**
+     * A replay's candidate order is stable until index() sees a new key. Reuse both successful and
+     * unsuccessful selections while the stock usable by one grid, after seed reservations, is unchanged.
+     */
+    private static class GridStock {
+
+        private final AEKey[] keys;
+        private final long[] limits;
+        private final long[] mandatory;
+        private final long[] held;
+        private boolean initialized;
+        private @Nullable CraftingAssemblerSimulation.Result choice;
+
+        private GridStock(AEKey2LongMap capacity, AEKey2LongMap required) {
+            int size = capacity.size();
+            keys = new AEKey[size];
+            limits = new long[size];
+            mandatory = new long[required.size()];
+            held = new long[size];
+            int i = 0, optional = mandatory.length;
+            for (var it = Object2LongMaps.fastIterator(capacity); it.hasNext();) {
+                var entry = it.next();
+                long minimum = required.getLong(entry.getKey());
+                int position = minimum == 0 ? optional++ : i++;
+                keys[position] = entry.getKey();
+                limits[position] = entry.getLongValue();
+                if (minimum > 0) mandatory[position] = minimum;
+            }
+        }
+
+        private @Nullable CraftingAssemblerSimulation.Result select(CraftingAssemblerSimulation simulation,
+            ICraftingInventory view, CraftingReplayWindow pass) {
+            // Three equal slots need three units at the same time. An idle grid need not observe
+            // any other candidate until at least this mandatory amount becomes available.
+            for (int i = 0; i < mandatory.length; i++) {
+                long amount = view.extract(keys[i], mandatory[i], Actionable.SIMULATE);
+                if (amount < mandatory[i]) {
+                    pass.shortage(keys[i], amount, mandatory[i]);
+                    return null;
+                }
+            }
+            boolean changed = !initialized;
+            for (int i = 0; i < keys.length; i++) {
+                long available = view.extract(keys[i], Long.MAX_VALUE, Actionable.SIMULATE);
+                pass.observe(keys[i], available, limits[i]);
+                long amount = Math.min(available, limits[i]);
+                changed |= amount != held[i];
+                held[i] = amount;
+            }
+            if (changed) {
+                choice = simulation.select(view, false);
+                initialized = true;
+            }
+            return choice;
+        }
     }
 
     private ICraftingInventory view(Task task) {
@@ -1426,9 +1588,10 @@ public final class CraftingCpuReplay {
     }
 
     // What each planned craft that cannot run lacks for one craft, on the first possible stack of each short input
-    private KeyCounter shortages() {
+    private KeyCounter shortages(GenericStack target) {
         var result = KeyCounter.checked();
         var reserved = this.takenKeys;
+        Task rejected = null;
         for (int i = 0, iLimit = this.tasks.size(); i < iLimit; i++) {
             var task = ((Task) this.taskElements[i]);
             if (task.remaining <= 0) continue;
@@ -1442,6 +1605,7 @@ public final class CraftingCpuReplay {
                         });
                     continue;
                 }
+                if (rejected == null) rejected = task;
             }
             reserved.clear();
             for (var input : task.inputs) {
@@ -1465,6 +1629,24 @@ public final class CraftingCpuReplay {
                     result.add(possible[0].what(), KeyAmounts.multiply(possible[0].what(), need, possible[0].amount()));
                 }
             }
+        }
+        if (result.isEmpty() && rejected != null) {
+            // Each task owns a distinct pattern simulation. Use the rejection captured above, without
+            // executing another recipe callback or blaming an unrelated task waiting on this one.
+            var output = rejected.pattern.getPrimaryOutput();
+            var cause = rejected.assemblerSimulation.selectionFailure(
+                output.what(),
+                LongMath.saturatedMultiply(output.amount(), rejected.remaining),
+                "cpu-replay-with-missing");
+            // The legacy job protocol sends a single localized message key to the client.
+            var failure = CraftingCalculationFailure.withDetails(
+                cause.getDiagnosticReason(),
+                target.what(),
+                target.amount(),
+                output.what(),
+                rejected.remaining);
+            failure.initCause(cause);
+            throw failure;
         }
         return result;
     }
@@ -1494,7 +1676,7 @@ public final class CraftingCpuReplay {
         return result;
     }
 
-    private static final class WindowGroup {
+    private static class WindowGroup {
 
         // At most 64 leaf passes, 32 disjoint pairs, 16 groups of four, and so on.
         // A shifted window can evict a slot, but reuse always requires the identical end pass.
@@ -1508,7 +1690,7 @@ public final class CraftingCpuReplay {
         }
     }
 
-    private static final class ReplayPass {
+    private static class ReplayPass {
 
         final ObjectArrayList<CraftingDispatchOrder.Step<IPatternDetails>> steps;
         final int id;
@@ -1580,7 +1762,7 @@ public final class CraftingCpuReplay {
             return Arrays.binarySearch(ids, id) >= 0;
         }
 
-        static final class Builder {
+        private static class Builder {
 
             final long[] values;
             final int[] stamps, touched;
@@ -1628,7 +1810,7 @@ public final class CraftingCpuReplay {
      * same as long as that stack lasts; otherwise an input that moved on to a later stack may come back to an earlier
      * one as soon as a craft makes it.
      */
-    private static final class Taken {
+    private static class Taken {
 
         final AEKey2LongMap keys;
         final AEKey2LongMap containers;
@@ -1640,7 +1822,7 @@ public final class CraftingCpuReplay {
         }
     }
 
-    private static final class Task {
+    private static class Task {
 
         final IPatternDetails pattern;
         final IPatternDetails.IInput[] inputs;
@@ -1653,8 +1835,8 @@ public final class CraftingCpuReplay {
         KeyCounter consumed;
         KeyCounter lastReturns;
         CraftingAssemblerSimulation assemblerSimulation;
-        CraftingAssemblerSimulation.Result lastAssemblerResult;
-        CraftingAssemblerSimulation.Result previousAssemblerResult;
+        int checkedKeys = -1;
+        GridStock gridStock;
         ICraftingInventory view;
         AEKey2LongMap idlePrefix;
         private Long2ObjectOpenHashMap<CraftingDispatchOrder.Step<IPatternDetails>> batchSteps;
@@ -1690,7 +1872,7 @@ public final class CraftingCpuReplay {
     /**
      * Resource events preserve the original ascending task order and one visit per task in each pass.
      */
-    private final class StaticWakeups {
+    private class StaticWakeups {
 
         private final int[][] watchers;
         private long[] current, following;

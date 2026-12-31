@@ -441,6 +441,7 @@ public class EdenGarden extends MultiMachineBase<EdenGarden> implements IGreenHo
 
     @Override
     public String[] getInfoData() {
+        int used = getTotalStoredCropCount();
         List<String> info = new ObjectArrayList<>(
             Arrays.asList(
                 IGregTechDeviceInformation.encode(
@@ -457,11 +458,10 @@ public class EdenGarden extends MultiMachineBase<EdenGarden> implements IGreenHo
 
                 IGregTechDeviceInformation.encode(
                     "gtnl.machine.eden_garden.info.used_slots",
-                    ((this.getTotalStoredCropCount() > maxSeedCount) ? EnumChatFormatting.RED
-                        : EnumChatFormatting.GREEN),
-                    this.getTotalStoredCropCount())));
+                    used > maxSeedCount ? EnumChatFormatting.RED : EnumChatFormatting.GREEN,
+                    used)));
 
-        if (this.getTotalStoredCropCount() > this.maxSeedCount) {
+        if (used > this.maxSeedCount) {
             info.add(
                 IGregTechDeviceInformation.encode(
                     "gtnl.machine.eden_garden.info.too_many_seeds.format",

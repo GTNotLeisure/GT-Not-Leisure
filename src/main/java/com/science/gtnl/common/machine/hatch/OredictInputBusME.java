@@ -1,7 +1,6 @@
 package com.science.gtnl.common.machine.hatch;
 
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.Objects;
 import java.util.function.Predicate;
 
@@ -23,6 +22,7 @@ import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.science.gtnl.api.mixinHelper.ICommonMetaTileEntityInventory;
 import com.science.gtnl.api.mixinHelper.IMetaTileEntityInventoryHandler;
 import com.science.gtnl.common.gui.modularui.hatch.OredictInputBusMEGui;
+import com.science.gtnl.common.me.MEItemView;
 import com.science.gtnl.common.me.OreDictionaryFilter;
 import com.science.gtnl.utils.enums.GTNLItemList;
 
@@ -41,6 +41,7 @@ import appeng.util.item.AEItemStack;
 import gregtech.api.enums.GTValues;
 import gregtech.api.interfaces.IDataCopyable;
 import gregtech.api.interfaces.ITexture;
+import gregtech.api.interfaces.OCMethod;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechDeviceInformation;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -176,15 +177,14 @@ public class OredictInputBusME extends MTEHatchInputBusME
         boolean configChanged = false;
         if (filter != null) {
             try {
-                Iterator<IAEItemStack> items = getProxy().getStorage()
-                    .getItemInventory()
-                    .getStorageList()
-                    .iterator();
+                var inventory = getProxy().getStorage()
+                    .getItemInventory();
                 int limit = getConfiguredFilterSlotCount();
-                while (index < limit && items.hasNext()) {
-                    IAEItemStack item = items.next();
-                    if (item.getStackSize() < minAutoPullStackSize || !filter.test(item)) continue;
+                int minimum = Math.max(1, minAutoPullStackSize);
+                for (IAEItemStack item : MEItemView.readOnly(inventory)) {
+                    if (item.getStackSize() < minimum || !filter.test(item)) continue;
                     configChanged |= updateAutoPullSlot(index++, item);
+                    if (index == limit) break;
                 }
             } catch (GridAccessException ignored) {}
         }
@@ -366,6 +366,7 @@ public class OredictInputBusME extends MTEHatchInputBusME
     @Override
     public void loadNBTData(NBTTagCompound aNBT) {
         super.loadNBTData(aNBT);
+        setAutoPullRefreshTime(getAutoPullRefreshTime());
         loadFilter(aNBT);
         if (isSuper) {
             Arrays.fill(mInventory, 0, SIDE_SLOT_COUNT, null);
@@ -398,6 +399,12 @@ public class OredictInputBusME extends MTEHatchInputBusME
 
     public void loadFilter(NBTTagCompound aNBT) {
         oreDict = aNBT.hasKey("oreDict") ? aNBT.getString("oreDict") : null;
+    }
+
+    @Override
+    @OCMethod
+    public void setAutoPullRefreshTime(int refreshTime) {
+        super.setAutoPullRefreshTime(Math.max(1, refreshTime));
     }
 
     @Override
@@ -447,6 +454,7 @@ public class OredictInputBusME extends MTEHatchInputBusME
         boolean refresh = autoPullItemList && nbt.getBoolean("autoPull");
         minAutoPullStackSize = nbt.getInteger("minStackSize");
         if (!super.pasteCopiedData(player, normalized)) return false;
+        setAutoPullRefreshTime(getAutoPullRefreshTime());
         if (refresh) refreshItemList();
         if (isSuper && !autoPullItemList) {
             Arrays.fill(mInventory, 0, SIDE_SLOT_COUNT, null);
