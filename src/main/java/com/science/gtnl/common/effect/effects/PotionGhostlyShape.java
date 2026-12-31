@@ -101,6 +101,7 @@ public class PotionGhostlyShape extends EffectBase {
 
     @SubscribeEvent
     public static void onLivingHurt(LivingHurtEvent event) {
+        if (event.source == DamageSource.outOfWorld) return;
         if (event.entityLiving instanceof EntityPlayer player) {
             if (player.isPotionActive(EffectLoader.ghostly_shape)) {
                 player.worldObj.playSoundAtEntity(player, "random.hurt", 1.0F, 1.0F);
