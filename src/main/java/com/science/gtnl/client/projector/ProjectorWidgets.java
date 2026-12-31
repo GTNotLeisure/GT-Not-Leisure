@@ -1,5 +1,6 @@
 package com.science.gtnl.client.projector;
 
+import java.util.Locale;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -112,8 +113,14 @@ public class ProjectorWidgets {
         return variant == null ? WARNING : variant.colors.warning();
     }
 
+    public static String enumLabel(String prefix, Enum<?> value) {
+        return StatCollector.translateToLocal(
+            prefix + value.name()
+                .toLowerCase(Locale.ROOT));
+    }
+
     public static String styleName(StructureAnimationStyle style) {
-        return StatCollector.translateToLocal(ProjectorGui.LANG + "style." + style.name());
+        return enumLabel(ProjectorGui.LANG + "style.", style);
     }
 
     private static boolean cycle(int button, IntConsumer action) {

@@ -288,7 +288,7 @@ public class ProjectorInput {
     private static void cycleDisplay(ProjectorPlan plan) {
         ProjectorPlan.Display next = ProjectorPlan.next(plan.display);
         edit(copy -> copy.display = next);
-        hint(ProjectorClient.LANG + "display." + next.name());
+        say(ProjectorWidgets.enumLabel(ProjectorClient.LANG + "display.", next));
     }
 
     public static void hint(String key) {

@@ -37,8 +37,7 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
             .size(width, ProjectorGui.PAGE_HEIGHT - 2);
         for (int i = 0; i < AXES.length; i++) {
             int axis = i;
-            Supplier<String> mode = () -> StatCollector
-                .translateToLocal(LANG + "snap." + gui.working.chunkSnap[axis].name());
+            Supplier<String> mode = () -> ProjectorWidgets.enumLabel(LANG + "snap.", gui.working.chunkSnap[axis]);
             rows.child(
                 new ListRow(() -> StatCollector.translateToLocalFormatted(LANG + "snap_axis", AXES[axis])).width(width)
                     .control(
@@ -92,7 +91,7 @@ public class ProjectorChunkTab extends ParentWidget<ProjectorChunkTab> {
         var front = preview.previewFacing()
             .getDirection();
         int axis = front.offsetX != 0 ? 0 : front.offsetY != 0 ? 1 : 2;
-        return COLORS[axis] + StatCollector.translateToLocal(LANG + "snap_face." + front.name());
+        return COLORS[axis] + ProjectorWidgets.enumLabel(LANG + "snap_face.", front);
     }
 
     private static ListRow value(int width, Supplier<String> label, Supplier<String> value) {

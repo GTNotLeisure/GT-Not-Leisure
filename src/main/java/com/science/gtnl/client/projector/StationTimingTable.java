@@ -89,7 +89,7 @@ public class StationTimingTable extends ParentWidget<StationTimingTable> {
                 .background(AE2PanelPainter.well(this, REPORT_WIDTH - 14))
                 .disableHoverThemeBackground(true)
                 .child(list));
-        if (received == null) message("status.WAITING");
+        if (received == null) message("status.waiting");
         else populate(received);
         if (pages() == 1) return;
         int footer = height - 20;
@@ -123,7 +123,7 @@ public class StationTimingTable extends ParentWidget<StationTimingTable> {
         retry = 0;
         list.getScrollData()
             .scrollTo(list.getScrollArea(), 0);
-        message("status.WAITING");
+        message("status.waiting");
     }
 
     private void message(String key) {
@@ -180,7 +180,7 @@ public class StationTimingTable extends ParentWidget<StationTimingTable> {
             int time = data[i + 3];
             waiting |= time == StationTimings.WAITING;
             String value = switch (time) {
-                case StationTimings.WAITING -> tr("status.WAITING");
+                case StationTimings.WAITING -> tr("status.waiting");
                 case StationTimings.STOPPED -> tr("log.stopped");
                 default -> time < 0 ? tr("log.by_delivery", StationView.duration(-3L - time))
                     : StationView.duration(time);

@@ -30,11 +30,18 @@ public class WirelessRecipeBatch {
     private MachineOutput.Batch totals;
 
     public GTNLParallelHelper limit(GTNLParallelHelper helper, int remaining) {
+        return limit(helper, remaining, false);
+    }
+
+    public GTNLParallelHelper limit(GTNLParallelHelper helper, int remaining, boolean automaticParallel) {
+        // Automatic batching repeats the powered parallels over time. A manual setting caps the whole run.
+        if (automaticParallel) helper.setMaxParallelPerTick(remaining);
+        else helper.setMaxTotalParallel(remaining);
+
         // The output buses are unchanged between input inventories. Reserve their capacity only once.
         Run previous = runs == null ? null : runs.get(helper.recipe);
-        int limit = previous == null ? remaining : Math.min(remaining, previous.remainingOutputs());
-        this.helper = helper.setMaxTotalParallel(limit)
-            .aggregateOutputs();
+        if (previous != null) helper.setMaxTotalParallel(previous.remainingOutputs());
+        this.helper = helper.aggregateOutputs();
         return helper;
     }
 

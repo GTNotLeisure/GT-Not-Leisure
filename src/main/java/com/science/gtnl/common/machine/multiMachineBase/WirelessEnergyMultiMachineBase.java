@@ -135,7 +135,7 @@ public abstract class WirelessEnergyMultiMachineBase<T extends WirelessEnergyMul
         @Override
         public @NotNull GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
             GTNLParallelHelper helper = super.createParallelHelper(recipe);
-            return wirelessMode ? wirelessBatch.limit(helper, remainingParallel) : helper;
+            return wirelessMode ? wirelessBatch.limit(helper, remainingParallel, isAlwaysMaxParallel()) : helper;
         }
 
         @Override

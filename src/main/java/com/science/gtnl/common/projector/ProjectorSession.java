@@ -68,7 +68,7 @@ public abstract class ProjectorSession {
     /** Uses at most the given time and returns how the job ended, or null while it goes on. */
     protected abstract End work(EntityPlayerMP player, long nanos);
 
-    /** Hands everything back and reports the result; the player is null once they are offline. */
+    /** Returns the materials and reports the result. The player is null after logout. */
     protected abstract void finish(EntityPlayerMP player, End end);
 
     /** Brings a client that only now got the animation to where the job stands. */

@@ -270,7 +270,7 @@ public class StationLog extends ParentWidget<StationLog> {
     private static String event(String action, String detail) {
         return switch (action) {
             case "STAGE" -> tr("status." + detail);
-            case "SUBMIT" -> tr("event.SUBMIT", detail);
+            case "SUBMIT" -> tr("event.submit", detail);
             case "NEXT", "PREVIOUS" -> tr("event." + action) + "  " + tr("priority." + detail);
             case "NOTIFY" -> tr("notify." + detail);
             case "FAILOVER" -> tr("fallback." + detail);

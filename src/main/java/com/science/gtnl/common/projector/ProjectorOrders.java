@@ -308,7 +308,7 @@ public class ProjectorOrders {
         private final StationControls controls = new StationControls();
         private final ProjectorPlan plan;
         private final List<ItemStack> targets = new ArrayList<>();
-        // Personal inventory is not available to an offline station.
+        // Delegated orders cannot draw from the player inventory.
         private final List<ItemStack> carried = new ArrayList<>();
         private final List<ItemStack> missingInputs = new ArrayList<>();
         private int nextTarget;
@@ -555,7 +555,7 @@ public class ProjectorOrders {
                 EntityPlayerMP player = ProjectorServer.playerOf(owner);
                 if (player == null || !player.isEntityAlive()) {
                     row.setString("Phase", "WAIT_PLAYER");
-                    row.setString("Reason", ProjectorServer.LANG + "order_offline");
+                    row.setString("Reason", ProjectorServer.LANG + "order_wait_player");
                 } else if (player.dimension != plan.dimension) {
                     row.setString("Phase", "WAIT_DIMENSION");
                     row.setString("Reason", ProjectorServer.LANG + "order_away");
@@ -697,7 +697,7 @@ public class ProjectorOrders {
                 }
             }
             if (!holding() && !returning.isEmpty() && now >= nextReturn) {
-                returnReason = security == null || networkFailed ? ProjectorNetwork.OFFLINE
+                returnReason = security == null || networkFailed ? ProjectorNetwork.UNAVAILABLE
                     : security.allows(player, playerId, SecurityPermissions.INJECT) ? null : "order_return_permission";
                 giveBack(returnReason == null ? grid : null, player, now, workUntil);
             }
@@ -1785,7 +1785,7 @@ public class ProjectorOrders {
                 return "station_wait";
             return order.permitted(security, null) ? null : ProjectorNetwork.NO_PERMISSION;
         }
-        if (security == null) return ProjectorNetwork.OFFLINE;
+        if (security == null) return ProjectorNetwork.UNAVAILABLE;
         return order.permitted(security, player) ? null : ProjectorNetwork.NO_PERMISSION;
     }
 

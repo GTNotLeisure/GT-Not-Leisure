@@ -27,6 +27,7 @@ import com.science.gtnl.client.projector.ProjectorClient;
 import com.science.gtnl.client.projector.ProjectorGui;
 import com.science.gtnl.client.projector.ProjectorHud;
 import com.science.gtnl.client.projector.ProjectorInput;
+import com.science.gtnl.client.projector.ProjectorWidgets;
 import com.science.gtnl.common.gui.modularui.ProjectorStationSync;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
@@ -192,7 +193,7 @@ public class MultiblockProjector extends Item
                 AQUA + StatCollector.translateToLocalFormatted(
                     LANG + "machine",
                     machine == null ? "?" : machine.getDisplayName(),
-                    StatCollector.translateToLocal(LANG + "state." + plan.state.name())));
+                    ProjectorWidgets.enumLabel(LANG + "state.", plan.state)));
         } else {
             tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "no_machine"));
         }

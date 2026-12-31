@@ -15,7 +15,7 @@
     "tile3": "sciencenotleisure:blocks/projector_station/atlas_3",
     "tile4": "sciencenotleisure:blocks/projector_station/atlas_4",
     "panel": "sciencenotleisure:blocks/projector_station/panel",
-    "activity": "sciencenotleisure:blocks/projector_station/offline",
+    "activity": "sciencenotleisure:blocks/projector_station/inactive",
     "particle": "sciencenotleisure:blocks/projector_station/particle"
   },
   "elements": [

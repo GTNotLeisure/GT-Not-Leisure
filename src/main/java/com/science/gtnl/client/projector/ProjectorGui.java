@@ -7,6 +7,7 @@ import static com.science.gtnl.client.projector.ProjectorWidgets.MENU;
 import static com.science.gtnl.client.projector.ProjectorWidgets.SMALL;
 import static com.science.gtnl.client.projector.ProjectorWidgets.WARNING;
 import static com.science.gtnl.client.projector.ProjectorWidgets.column;
+import static com.science.gtnl.client.projector.ProjectorWidgets.enumLabel;
 import static com.science.gtnl.client.projector.ProjectorWidgets.text;
 import static com.science.gtnl.client.projector.ProjectorWidgets.trim;
 
@@ -292,8 +293,7 @@ public class ProjectorGui extends ModularPanel {
                     .child(
                         ProjectorWidgets
                             .mode(
-                                () -> StatCollector
-                                    .translateToLocal(ProjectorClient.LANG + "display." + working.display.name()),
+                                () -> enumLabel(ProjectorClient.LANG + "display.", working.display),
                                 this::cycleDisplay)
                             .expanded()
                             .height(BUTTON)));
@@ -517,8 +517,7 @@ public class ProjectorGui extends ModularPanel {
                     Action.LAYER,
                     ProjectorWidgets.mode(
                         () -> AE2Icon.LAYERS,
-                        () -> StatCollector
-                            .translateToLocal(LANG + "layer_start." + ClientConfig.projector.layerStart.name()),
+                        () -> enumLabel(LANG + "layer_start.", ClientConfig.projector.layerStart),
                         step -> {
                             ClientConfig.projector.layerStart = ProjectorPlan
                                 .cycle(ClientConfig.projector.layerStart, step);

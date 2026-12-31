@@ -42,7 +42,7 @@ import io.netty.buffer.ByteBuf;
 public class TileEntityProjectorStation extends AENetworkTile implements IGuiHolder<PosGuiData> {
 
     public enum State {
-        OFFLINE,
+        DISCONNECTED,
         UNPOWERED,
         NO_CHANNEL,
         STARTING,
@@ -52,7 +52,7 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
 
     public static final int POWER = 1024;
     private static final State[] STATES = State.values();
-    private volatile State state = State.OFFLINE;
+    private volatile State state = State.DISCONNECTED;
 
     private long stationId = ThreadLocalRandom.current()
         .nextLong(1, Long.MAX_VALUE);
@@ -142,7 +142,7 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
                 if (!isInvalid()) worldObj.removeTileEntity(xCoord, yCoord, zCoord);
             } else if (getProxy().isReady()) {
                 getProxy().invalidate();
-                state = State.OFFLINE;
+                state = State.DISCONNECTED;
                 markForUpdate();
             }
             return;
@@ -162,14 +162,14 @@ public class TileEntityProjectorStation extends AENetworkTile implements IGuiHol
     public State state() {
         // Grid membership can change before AE sends the next channel or boot event.
         if (worldObj == null || worldObj.isRemote) return state;
-        return getProxy().isReady() ? networkState(getProxy().getNode()) : State.OFFLINE;
+        return getProxy().isReady() ? networkState(getProxy().getNode()) : State.DISCONNECTED;
     }
 
     private static State networkState(IGridNode node) {
         if (node == null || node.getConnections()
-            .isEmpty()) return State.OFFLINE;
+            .isEmpty()) return State.DISCONNECTED;
         IGrid grid = node.getGrid();
-        if (grid == null) return State.OFFLINE;
+        if (grid == null) return State.DISCONNECTED;
         if (grid.getMachines(TileEntityProjectorStation.class)
             .size() > 1) return State.CONFLICT;
         IPathingGrid path = grid.getCache(IPathingGrid.class);

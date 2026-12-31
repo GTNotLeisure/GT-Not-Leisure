@@ -1,6 +1,7 @@
 package com.science.gtnl.client.projector;
 
 import java.util.Collection;
+import java.util.Locale;
 import java.util.Map;
 
 import net.minecraft.item.ItemStack;
@@ -44,7 +45,7 @@ public class ProjectorChannels {
     }
 
     public static String shortName(String channel) {
-        String key = "gtnl.projector.channel." + channel;
+        String key = "gtnl.projector.channel." + channel.toLowerCase(Locale.ROOT);
         return StatCollector.canTranslate(key) ? StatCollector.translateToLocal(key) : title(channel);
     }
 

@@ -1,7 +1,6 @@
 package com.science.gtnl.client.projector;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -797,10 +796,7 @@ public class ProjectorHud {
     private static String stateLine() {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan == null) return "";
-        return StatCollector.translateToLocal(
-            LANG + "projection."
-                + plan.state.name()
-                    .toLowerCase(Locale.ROOT));
+        return ProjectorWidgets.enumLabel(LANG + "projection.", plan.state);
     }
 
     private static String shortLine() {

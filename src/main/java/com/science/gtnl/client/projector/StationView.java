@@ -102,7 +102,7 @@ public class StationView {
     }
 
     public static Widget<?> player(NBTTagCompound row, int width) {
-        // Offline servers can assign the local player a different UUID from the client session.
+        // Servers without authentication can assign a UUID that differs from the client session UUID.
         UUID id = row.getBoolean("Self") ? Minecraft.getMinecraft().thePlayer.getUniqueID()
             : UUID.fromString(row.getString("Owner"));
         return StationWidgets.player(id, name(row), width);

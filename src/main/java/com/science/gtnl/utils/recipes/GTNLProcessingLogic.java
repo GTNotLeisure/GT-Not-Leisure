@@ -631,7 +631,10 @@ public class GTNLProcessingLogic extends ProcessingLogic {
      */
     public double calculateDuration(@NotNull GTRecipe recipe, @NotNull GTNLParallelHelper helper,
         @NotNull GTNLOverclockCalculator calculator) {
-        return calculator.getDuration() * helper.getDurationMultiplierDouble();
+        if (helper.getDurationMultiplierDouble() <= 1) return calculator.getDuration();
+        // A partially filled last tick still costs one tick of power.
+        return GTUtility
+            .ceilDiv((long) calculator.getDuration() * helper.getCurrentParallel(), calculator.getCurrentParallel());
     }
 
     /**

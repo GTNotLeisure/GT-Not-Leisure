@@ -342,7 +342,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     public IconButton guidesButton() {
         return ProjectorWidgets.mode(
             () -> guides.icon,
-            () -> StatCollector.translateToLocal(ProjectorGui.LANG + "guides." + guides.name()),
+            () -> ProjectorWidgets.enumLabel(ProjectorGui.LANG + "guides.", guides),
             step -> guides = ProjectorPlan.cycle(guides, step));
     }
 

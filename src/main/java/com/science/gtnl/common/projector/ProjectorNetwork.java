@@ -35,7 +35,7 @@ import appeng.util.Platform;
 public class ProjectorNetwork {
 
     public static final double MIN_POWER = 0.5;
-    public static final String NOT_LINKED = "ae_not_linked", OFFLINE = "ae_offline", NO_POWER = "ae_no_power",
+    public static final String NOT_LINKED = "ae_not_linked", UNAVAILABLE = "ae_unavailable", NO_POWER = "ae_no_power",
         NO_PERMISSION = "ae_no_permission";
 
     // The AE key locates one device. The network groups orders across access points on the same grid.
@@ -110,7 +110,7 @@ public class ProjectorNetwork {
         IActionHost host = host(key);
         IGridNode node = host == null ? null : host.getGridNode(ForgeDirection.UNKNOWN);
         IGrid grid = node == null ? null : node.getGrid();
-        if (grid == null || !node.isActive()) return Connection.failed(OFFLINE);
+        if (grid == null || !node.isActive()) return Connection.failed(UNAVAILABLE);
         IEnergyGrid energy = grid.getCache(IEnergyGrid.class);
         if (!energy.isNetworkPowered()) return Connection.failed(NO_POWER);
         return connect(player, host, grid, energy, key, permissions);
@@ -161,7 +161,7 @@ public class ProjectorNetwork {
         if (host.extractAEPower(MIN_POWER, Actionable.SIMULATE, PowerMultiplier.CONFIG) < MIN_POWER)
             return Connection.failed(NO_POWER);
         IGridNode node = host.getActionableNode();
-        if (node == null || !node.isActive()) return Connection.failed(OFFLINE);
+        if (node == null || !node.isActive()) return Connection.failed(UNAVAILABLE);
         return connect(player, host, grid, host, Long.parseLong(handler.getEncryptionKey(terminal)), permissions);
     }
 
@@ -184,7 +184,7 @@ public class ProjectorNetwork {
     private static Connection connect(EntityPlayerMP player, IActionHost host, IGrid grid, IEnergySource power,
         long key, SecurityPermissions[] permissions) {
         Permissions access = permissions(grid);
-        if (access == null) return Connection.failed(OFFLINE);
+        if (access == null) return Connection.failed(UNAVAILABLE);
         for (SecurityPermissions permission : permissions) {
             if (!access.allows(player, -1, permission)) return Connection.failed(NO_PERMISSION);
         }

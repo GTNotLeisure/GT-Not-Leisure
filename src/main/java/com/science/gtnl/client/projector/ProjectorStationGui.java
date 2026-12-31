@@ -109,7 +109,7 @@ public class ProjectorStationGui extends ModularPanel {
     }
 
     public static String tr(String suffix, Object... args) {
-        String key = "gtnl.projector.station." + suffix;
+        String key = "gtnl.projector.station." + suffix.toLowerCase(Locale.ROOT);
         return args.length == 0 ? StatCollector.translateToLocal(key)
             : StatCollector.translateToLocalFormatted(key, args);
     }
@@ -250,7 +250,7 @@ public class ProjectorStationGui extends ModularPanel {
     }
 
     private String state() {
-        return tr("state." + (snapshot.hasKey("State") ? snapshot.getString("State") : "STARTING"));
+        return tr("state." + (snapshot.hasKey("State") ? snapshot.getString("State") : "starting"));
     }
 
     private void buildBars() {
@@ -467,7 +467,7 @@ public class ProjectorStationGui extends ModularPanel {
                 .child(caption(page == Page.HISTORY ? duration(row.getLong("Elapsed")) : progress(row), 182, 17, 54));
         } else if (page == Page.PLAYERS) {
             content.child(player(row, 147).pos(4, 8))
-                .child(label(tr(row.getBoolean("Online") ? "online" : "offline"), 182, 10, 54));
+                .child(label(tr(row.getBoolean("Online") ? "online" : "absent"), 182, 10, 54));
         } else {
             NBTTagCompound order = view.assigned(index);
             content.child(label(cpuName(row, index), 4, 2, 165))
@@ -506,7 +506,7 @@ public class ProjectorStationGui extends ModularPanel {
 
     private static String taskStatus(NBTTagCompound row) {
         String suffix = row.getBoolean("Delegated") && !"DELEGATED".equals(row.getString("Phase"))
-            ? "  " + tr("status.DELEGATED")
+            ? "  " + tr("status.delegated")
             : "";
         return status(row) + "  " + progress(row) + suffix + (row.getBoolean("SU") ? "  SU" : "");
     }
@@ -647,7 +647,7 @@ public class ProjectorStationGui extends ModularPanel {
         List<NBTTagCompound> active = owned(view.orders(), row);
         List<NBTTagCompound> past = owned(view.history(), row);
         detail.child(player(row, DETAIL).pos(0, 2))
-            .child(caption(tr(row.getBoolean("Online") ? "online" : "offline"), 0, 24, DETAIL))
+            .child(caption(tr(row.getBoolean("Online") ? "online" : "absent"), 0, 24, DETAIL))
             .child(label(tr("count", active.size(), past.size()), 0, 46, DETAIL))
             .child(
                 label(
@@ -655,8 +655,8 @@ public class ProjectorStationGui extends ModularPanel {
                     0,
                     68,
                     DETAIL))
-            .child(button("page.ORDERS", 0, 198, DETAIL, () -> changePage(Page.ORDERS, "@" + StationView.name(row))))
-            .child(button("page.HISTORY", 0, 222, DETAIL, () -> changePage(Page.HISTORY, "@" + StationView.name(row))))
+            .child(button("page.orders", 0, 198, DETAIL, () -> changePage(Page.ORDERS, "@" + StationView.name(row))))
+            .child(button("page.history", 0, 222, DETAIL, () -> changePage(Page.HISTORY, "@" + StationView.name(row))))
             .child(button("statistics", 0, 246, DETAIL, () -> statistics(past)));
     }
 

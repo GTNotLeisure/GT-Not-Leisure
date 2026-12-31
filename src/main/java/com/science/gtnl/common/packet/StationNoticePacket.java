@@ -1,5 +1,7 @@
 package com.science.gtnl.common.packet;
 
+import java.util.Locale;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -50,7 +52,8 @@ public class StationNoticePacket extends ClientboundPacket {
         minecraft.func_152344_a(() -> {
             ItemStack icon = ProjectorMachines.stackOf(machine);
             if (icon == null) return;
-            String status = StatCollector.translateToLocal("gtnl.projector.station.status." + result);
+            String status = StatCollector
+                .translateToLocal("gtnl.projector.station.status." + result.toLowerCase(Locale.ROOT));
             NotificationManager.getGuiNotification()
                 .queueNotification(
                     new Notification(
