@@ -74,6 +74,9 @@ public class ProjectorStationGui extends ModularPanel {
 
     private static final int WIDTH = 480, HEIGHT = 303, LEFT = 27, RIGHT = 285, TOP = 27;
     private static final int LIST = 252, DETAIL = StationPages.SIDE, TAB_X = WIDTH - AE2Theme.PAGE_TAB_SIZE;
+    private static final int WELL_WIDTH = LIST - 14, ROW_WIDTH = WELL_WIDTH - 2 * AE2Look.WELL_EDGE;
+    private static final int ROW_LEFT = LEFT + AE2Look.WELL_EDGE, ROW_HEIGHT = 32;
+    private static final int NAME_X = 3, OWNER_X = 110, STATUS_X = 181;
     private final StationPages pages = new StationPages();
     private final ProjectorStationSync sync;
     private final StationManagement management;
@@ -203,15 +206,16 @@ public class ProjectorStationGui extends ModularPanel {
                 }).size(LIST, 18)
                     .pos(LEFT, TOP));
         }
-        browser.child(caption(tr("head." + page), LEFT + 4, 48, 112));
-        if (tasks()) browser.child(caption(tr("owner"), LEFT + 111, 48, 65));
-        browser.child(caption(tr(page == Page.HISTORY ? "result" : "status"), LEFT + 182, 48, 66));
-        entries = new GTNLListWidget<>(scroll).scrollDirection(new HandleScrollData(true).rows(32))
+        browser.child(caption(tr("head." + page), ROW_LEFT + NAME_X, 48, 112));
+        if (tasks()) browser.child(caption(tr("owner"), ROW_LEFT + OWNER_X, 48, 65));
+        browser.child(caption(tr(page == Page.HISTORY ? "result" : "status"), ROW_LEFT + STATUS_X, 48, 66));
+        entries = new GTNLListWidget<>(scroll).scrollDirection(new HandleScrollData(true).rows(ROW_HEIGHT))
             .crossAxisAlignment(Alignment.CrossAxis.START)
+            .padding(AE2Look.WELL_EDGE, 0)
             .size(LIST, 209)
             .pos(LEFT, 62);
         scroll = 0;
-        entries.background(AE2PanelPainter.well(this, LIST - 14));
+        entries.background(AE2PanelPainter.well(this, WELL_WIDTH));
         browser.child(entries);
         detail = new ParentWidget<>().size(DETAIL, 266)
             .pos(RIGHT, TOP);
@@ -422,7 +426,7 @@ public class ProjectorStationGui extends ModularPanel {
             entries.child(
                 IKey.str(empty)
                     .asWidget()
-                    .size(LIST - 14, 36)
+                    .size(ROW_WIDTH, 36)
                     .textAlign(Alignment.Center));
         }
         select(selectedIndex);
@@ -457,27 +461,27 @@ public class ProjectorStationGui extends ModularPanel {
     }
 
     private ButtonWidget<?> entry(NBTTagCompound row, String id, int index) {
-        int width = LIST - 14;
-        ParentWidget<?> content = new ParentWidget<>().size(width, 32);
+        ParentWidget<?> content = new ParentWidget<>().size(ROW_WIDTH, ROW_HEIGHT);
         if (tasks()) {
-            content.child(machine(row, 105).pos(4, 2))
-                .child(player(row, 69).pos(111, 8))
-                .child(label(number(row), 4, 18, 103))
-                .child(label(status(row), 182, 4, 54))
-                .child(caption(page == Page.HISTORY ? duration(row.getLong("Elapsed")) : progress(row), 182, 17, 54));
+            String value = page == Page.HISTORY ? duration(row.getLong("Elapsed")) : progress(row);
+            content.child(machine(row, 105).pos(NAME_X, 2))
+                .child(player(row, 69).pos(OWNER_X, 8))
+                .child(label(number(row), NAME_X, 18, 103))
+                .child(label(status(row), STATUS_X, 4, 54))
+                .child(caption(value, STATUS_X, 17, 54));
         } else if (page == Page.PLAYERS) {
-            content.child(player(row, 147).pos(4, 8))
-                .child(label(tr(row.getBoolean("Online") ? "online" : "absent"), 182, 10, 54));
+            content.child(player(row, 147).pos(NAME_X, 8))
+                .child(label(tr(row.getBoolean("Online") ? "online" : "absent"), STATUS_X, 10, 54));
         } else {
             NBTTagCompound order = view.assigned(index);
-            content.child(label(cpuName(row, index), 4, 2, 165))
-                .child(label(tr(row.getBoolean("Busy") ? "busy" : "idle"), 182, 4, 54))
-                .child(caption(progress(row), 182, 17, 54));
-            if (order != null) content.child(machine(order, 105).pos(4, 14))
-                .child(player(order, 67).pos(111, 14));
-            else content.child(caption(row.getLong("Bytes") + " B", 4, 16, 166));
+            content.child(label(cpuName(row, index), NAME_X, 2, 165))
+                .child(label(tr(row.getBoolean("Busy") ? "busy" : "idle"), STATUS_X, 4, 54))
+                .child(caption(progress(row), STATUS_X, 17, 54));
+            if (order != null) content.child(machine(order, 105).pos(NAME_X, 14))
+                .child(player(order, 67).pos(OWNER_X, 14));
+            else content.child(caption(row.getLong("Bytes") + " B", NAME_X, 16, 166));
         }
-        ButtonWidget<?> button = new ButtonWidget<>().size(width, 32)
+        ButtonWidget<?> button = new ButtonWidget<>().size(ROW_WIDTH, ROW_HEIGHT)
             .child(content);
         BooleanSupplier highlighted = () -> id.equals(selected);
         StationWidgets.styleRow(content, highlighted);
