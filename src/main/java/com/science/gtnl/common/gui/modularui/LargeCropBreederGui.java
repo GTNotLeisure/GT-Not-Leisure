@@ -105,6 +105,7 @@ public class LargeCropBreederGui extends GTNLMultiBlockBaseGui<LargeCropBreeder>
     private static final int ROUTE_WIDTH = WIDTH - CONTROL_COLUMN_WIDTH - 4, ROUTE_HEIGHT = BODY_HEIGHT - 18;
     private static final float MIN_ROUTE_ZOOM = 0.25F, MAX_ROUTE_ZOOM = 2F;
     private static final int JUNCTION_RISE = 24;
+    private static final String RECOVER_SEED = "cropRecoverSeed";
     private static final String[] WASH_STAT_KEYS = { "gtnl.crop_breeder.stat_growth", "gtnl.crop_breeder.stat_gain",
         "gtnl.crop_breeder.stat_resistance" };
     private static final UITexture ROUTE_ARROW_EMPTY = new RouteArrowTexture(false, 0);
@@ -124,6 +125,7 @@ public class LargeCropBreederGui extends GTNLMultiBlockBaseGui<LargeCropBreeder>
     private String substrateTarget = "";
     private List<String> archive = Collections.emptyList(), reachable = Collections.emptyList();
     private Set<String> archiveSet = Collections.emptySet();
+    private final Set<String> recoverableSeeds = new ObjectOpenHashSet<>();
     private List<NBTTagCompound> route = Collections.emptyList();
     private final NBTTagCompound productionStep = new NBTTagCompound();
     private final SpeciesView archiveView = new SpeciesView(() -> archive);
@@ -184,18 +186,27 @@ public class LargeCropBreederGui extends GTNLMultiBlockBaseGui<LargeCropBreeder>
                 multiblock.setTargetCrop(draftText);
             }
         }));
+        sync.registerSyncedAction(RECOVER_SEED, false, true, buffer -> {
+            if (sync.getCursorItem() != null) return;
+            ItemStack seed = multiblock.recoverSeed(ByteBufUtils.readUTF8String(buffer));
+            if (seed != null) sync.setCursorItem(seed);
+        });
         sync.syncValue("cropArchive", tagListSync(this::archiveSnapshot, value -> {
             List<String> crops = new ArrayList<>();
             icons.clear();
+            recoverableSeeds.clear();
             for (NBTTagCompound tag : value) {
                 ItemStack stack = ItemStack.loadItemStackFromNBT(tag);
                 ICropCard crop = stack == null ? null : CropRegistry.instance.get(stack, false);
                 if (crop == null) continue;
                 crops.add(crop.getId());
                 icons.put(crop.getId(), stack);
+                if (tag.getBoolean("recoverable")) recoverableSeeds.add(crop.getId());
             }
-            archive = crops;
-            archiveSet = new ObjectOpenHashSet<>(crops);
+            if (!archive.equals(crops)) {
+                archive = crops;
+                archiveSet = new ObjectOpenHashSet<>(crops);
+            }
         }));
         sync.syncValue(
             "cropReachable",
@@ -270,7 +281,10 @@ public class LargeCropBreederGui extends GTNLMultiBlockBaseGui<LargeCropBreeder>
         List<NBTTagCompound> result = new ArrayList<>();
         for (String id : multiblock.getArchivedCrops()) {
             ItemStack seed = multiblock.getArchivedSeed(id);
-            if (seed != null) result.add(seed.writeToNBT(new NBTTagCompound()));
+            if (seed == null) continue;
+            NBTTagCompound tag = seed.writeToNBT(new NBTTagCompound());
+            if (multiblock.canRecoverSeed(id)) tag.setBoolean("recoverable", true);
+            result.add(tag);
         }
         return archiveSnapshot = result;
     }
@@ -362,8 +376,8 @@ public class LargeCropBreederGui extends GTNLMultiBlockBaseGui<LargeCropBreeder>
         PagedWidget<?> content = new PagedWidget<>().controller(pages)
             .size(WIDTH, BODY_HEIGHT)
             .addPage(operationPage(panel, sync))
-            .addPage(speciesPage(archiveView))
-            .addPage(speciesPage(reachableView))
+            .addPage(speciesPage(archiveView, sync))
+            .addPage(speciesPage(reachableView, sync))
             .addPage(routePage())
             .onPageChange(index -> inventory.setEnabled(index != 3));
         return Flow.column()
@@ -515,7 +529,7 @@ public class LargeCropBreederGui extends GTNLMultiBlockBaseGui<LargeCropBreeder>
             .childIf(multiblock.supportsLogo(), () -> makeLogoWidget(sync, panel));
     }
 
-    private ParentWidget<?> speciesPage(SpeciesView view) {
+    private ParentWidget<?> speciesPage(SpeciesView view, PanelSyncManager sync) {
         ParentWidget<?> page = new ParentWidget<>().size(WIDTH, 114);
         page.child(
             new TextFieldWidget().value(view.search)
@@ -525,15 +539,27 @@ public class LargeCropBreederGui extends GTNLMultiBlockBaseGui<LargeCropBreeder>
                 .tooltipBuilder(t -> { t.addLine(IKey.lang("gtnl.crop_breeder.search")); }));
         for (int i = 0; i < SPECIES_PER_PAGE; i++) {
             final int slot = i;
+            Supplier<String> id = () -> view.id(slot);
             page.child(
-                cropSlot(() -> view.id(slot), 7 + i % 10 * 22, 24 + i / 10 * 22).setEnabledIf(
-                    widget -> !view.id(slot)
+                cropSlot(id, 7 + i % 10 * 22, 24 + i / 10 * 22).setEnabledIf(
+                    widget -> !id.get()
                         .isEmpty())
+                    .tooltipBuilder(t -> {
+                        if (view == archiveView && recoverableSeeds.contains(id.get()))
+                            t.addLine(EnumChatFormatting.GREEN + tr("gtnl.crop_breeder.recover_seed"));
+                    })
                     .onMousePressed(button -> {
+                        String crop = id.get();
                         if (button == 0) {
-                            draft.setStringValue(view.id(slot));
+                            draft.setStringValue(crop);
                             pages.setPage(0);
-                        }
+                        } else if (button == 1 && view == archiveView
+                            && recoverableSeeds.contains(crop)
+                            && sync.getCursorItem() == null) {
+                                sync.callSyncedAction(
+                                    RECOVER_SEED,
+                                    buffer -> ByteBufUtils.writeUTF8String(buffer, crop));
+                            }
                         return true;
                     }));
         }

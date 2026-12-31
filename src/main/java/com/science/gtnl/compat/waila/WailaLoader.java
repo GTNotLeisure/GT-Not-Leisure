@@ -7,6 +7,7 @@ import net.minecraft.tileentity.TileEntity;
 
 import com.github.bsideup.jabel.Desugar;
 import com.gtnllib.mod.ModList;
+import com.science.gtnl.common.block.blocks.BlockProjectorStation;
 import com.science.gtnl.common.block.blocks.tile.TileEntityCardboardBox;
 import com.science.gtnl.common.block.blocks.tile.TileEntityPlayerDoll;
 import com.science.gtnl.compat.IModCompat;
@@ -32,6 +33,9 @@ public class WailaLoader implements IModCompat {
             registrar.registerTailProvider(entry.provider(), entry.clazz());
         }
 
+        ProjectorStationProvider station = new ProjectorStationProvider();
+        registrar.registerStackProvider(station, BlockProjectorStation.class);
+        registrar.registerBodyProvider(station, BlockProjectorStation.class);
         registerEnergyCellProvider(registrar, AEBaseTile.class);
         if (ModList.ForgeMultipart.isModLoaded()) registerForgeMultipartEnergyCellProvider(registrar);
     }

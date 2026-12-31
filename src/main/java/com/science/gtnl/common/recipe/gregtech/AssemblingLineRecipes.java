@@ -348,6 +348,23 @@ public class AssemblingLineRecipes implements IRecipePool {
             (int) TierEU.RECIPE_UHV);
 
         RecipeBuilder.builder()
+            .metadata(GTRecipeConstants.RESEARCH_ITEM, GTNLItemList.MultiblockProjector.get(1))
+            .metadata(GTRecipeConstants.SCANNING, new Scanning(GTRecipeBuilder.MINUTES, TierEU.RECIPE_IV))
+            .itemInputs(
+                ItemList.Hull_IV.get(1),
+                ItemList.Robot_Arm_IV.get(1),
+                new Object[] { OrePrefixes.circuit.get(Materials.IV), 2 },
+                aeBlocks.iface()
+                    .maybeStack(1)
+                    .orNull(),
+                ItemList.Cover_Screen.get(1))
+            .fluidInputs(SubstituteFluidStack.soldering(576), Materials.Lubricant.getFluid(500))
+            .itemOutputs(GTNLItemList.ProjectorStation.get(1))
+            .eut(TierEU.RECIPE_LuV)
+            .duration(30 * GTRecipeBuilder.SECONDS)
+            .addTo(AL);
+
+        RecipeBuilder.builder()
             .metadata(GTRecipeConstants.RESEARCH_ITEM, ItemList.Hatch_CraftingInput_Bus_ME_ItemOnly.get(1))
             .metadata(GTRecipeConstants.SCANNING, new Scanning(30 * GTRecipeBuilder.MINUTES, TierEU.RECIPE_IV))
             .itemInputs(

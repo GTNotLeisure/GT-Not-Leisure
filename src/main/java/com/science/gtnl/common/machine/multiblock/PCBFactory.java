@@ -33,6 +33,7 @@ import com.science.gtnl.common.machine.tooltip.GTNLMultiblockTooltipBuilder;
 import com.science.gtnl.utils.StructureUtils;
 import com.science.gtnl.utils.machine.MachineOutput;
 import com.science.gtnl.utils.recipes.GTNLOverclockCalculator;
+import com.science.gtnl.utils.recipes.GTNLParallelHelper;
 import com.science.gtnl.utils.recipes.GTNLProcessingLogic;
 
 import gregtech.api.GregTechAPI;
@@ -149,6 +150,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
     public int machineTier;
 
     private final Map<Materials, ItemStack> nanites = new Reference2ObjectOpenHashMap<>(2);
+    private WaterSupply waterSupply;
 
     public PCBFactory(int aID, String aName, String aNameRegional) {
         super(aID, aName, aNameRegional);
@@ -237,21 +239,21 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
 
     @Override
     public @NotNull CheckRecipeResult checkProcessing() {
-        CheckRecipeResult result;
         try {
-            result = super.checkProcessing();
+            CheckRecipeResult result = super.checkProcessing();
+            if (result.wasSuccessful() && !wirelessMode) {
+                depletePurifiedWater();
+                // Wireless processing already merges identical board stacks.
+                if (mOutputItems != null && mOutputItems.length > 1) {
+                    mOutputItems = new MachineOutput.Batch().add(mOutputItems, null)
+                        .itemStacks(1, 1);
+                }
+            }
+            return result;
         } finally {
+            waterSupply = null;
             nanites.clear();
         }
-        if (!result.wasSuccessful()) return result;
-
-        if (!wirelessMode) {
-            depletePurifiedWater();
-        }
-
-        mOutputItems = new MachineOutput.Batch().add(mOutputItems, null)
-            .itemStacks(2, 1);
-        return result;
     }
 
     @Override
@@ -281,6 +283,8 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
     public ProcessingLogic createProcessingLogic() {
         return new WirelessProcessingLogic() {
 
+            private int waterLimit;
+
             @Override
             public @NotNull CheckRecipeResult validateRecipe(@NotNull GTRecipe recipe) {
                 Materials naniteMaterial = recipe.getMetadata(GTRecipeConstants.PCB_NANITE_MATERIAL);
@@ -292,24 +296,17 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
                 if (requiredPCBTier > machineTier)
                     return CheckRecipeResultRegistry.insufficientMachineTier(requiredPCBTier);
 
-                long parallel = 0;
-
-                for (FluidStack fluidStack : getStoredWater()) {
-                    if (GTUtility.areFluidsEqual(fluidStack, PURIFIED_WATER[requiredPCBTier - 1])) {
-                        parallel += (long) (fluidStack.amount / (double) LOW_GRADE_WATER_PER_PARALLEL
-                            * GTUtility.powInt(2, machineTier - requiredPCBTier));
-                    }
-                    if (GTUtility.areFluidsEqual(fluidStack, PURIFIED_WATER[requiredPCBTier + 3])) {
-                        parallel += (long) (fluidStack.amount / (double) HIGH_GRADE_WATER_PER_PARALLEL
-                            * GTUtility.powInt(2, machineTier - requiredPCBTier));
-                    }
-                }
-
-                maxParallel = (int) Math.min(parallel, maxParallelSupplier.get());
-
-                if (maxParallel <= 0) return CheckRecipeResultRegistry.NO_RECIPE;
+                if (waterSupply == null) waterSupply = new WaterSupply();
+                waterLimit = waterSupply.availableRuns(requiredPCBTier);
+                if (waterLimit == 0) return CheckRecipeResultRegistry.NO_RECIPE;
 
                 return super.validateRecipe(recipe);
+            }
+
+            @Override
+            public @NotNull GTNLParallelHelper createParallelHelper(@NotNull GTRecipe recipe) {
+                return super.createParallelHelper(recipe).setMaxTotalParallel(waterLimit)
+                    .setItemOutputMultiplier(2);
             }
 
             @Override
@@ -505,8 +502,8 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
     }
 
     public ArrayList<FluidStack> getStoredWater() {
-        ArrayList<FluidStack> rList = new ArrayList<>();
-        Map<Fluid, FluidStack> inputsFromME = new Object2ObjectOpenHashMap<>();
+        ArrayList<FluidStack> rList = new ArrayList<>(mWaterInputHatches.size());
+        Map<Fluid, FluidStack> inputsFromME = null;
         for (MTEHatchInput tHatch : GTUtility.validMTEList(mWaterInputHatches)) {
             if (tHatch instanceof MTEHatchMultiInput multiInputHatch) {
                 for (FluidStack tFluid : multiInputHatch.getStoredFluid()) {
@@ -515,6 +512,7 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
                     }
                 }
             } else if (tHatch instanceof MTEHatchInputME meHatch) {
+                if (inputsFromME == null) inputsFromME = new Object2ObjectOpenHashMap<>();
                 for (FluidStack fluidStack : meHatch.getStoredFluids()) {
                     if (fluidStack != null) {
                         // Prevent the same fluid from different ME hatches from being recognized
@@ -529,49 +527,57 @@ public class PCBFactory extends WirelessEnergyMultiMachineBase<PCBFactory>
             }
         }
 
-        if (!inputsFromME.isEmpty()) {
-            rList.addAll(inputsFromME.values());
-        }
+        if (inputsFromME != null) rList.addAll(inputsFromME.values());
         return rList;
+    }
+
+    /** Live hatch references are valid for one recipe check. Each PCB tier uses a distinct pair of water grades. */
+    private class WaterSupply {
+
+        private final ArrayList<FluidStack> inputs = getStoredWater();
+        private final long[] remaining = { -1, -1, -1, -1 };
+        private final int[] nextTank = new int[remaining.length];
+
+        private int waterPerRun(FluidStack stack, int tier) {
+            int base;
+            if (GTUtility.areFluidsEqual(stack, PURIFIED_WATER[tier + 3])) base = HIGH_GRADE_WATER_PER_PARALLEL;
+            else if (GTUtility.areFluidsEqual(stack, PURIFIED_WATER[tier - 1])) base = LOW_GRADE_WATER_PER_PARALLEL;
+            else return 0;
+            return base >> (machineTier - tier);
+        }
+
+        private int availableRuns(int tier) {
+            int index = tier - 1;
+            if (remaining[index] < 0) {
+                long runs = 0;
+                for (FluidStack stack : inputs) {
+                    int cost = waterPerRun(stack, tier);
+                    if (cost > 0) runs += stack.amount / cost;
+                }
+                remaining[index] = runs;
+            }
+            return GTUtility.safeInt(remaining[index], 0);
+        }
+
+        private void drain(int tier, int runs) {
+            int index = tier - 1;
+            for (int i = nextTank[index]; i < inputs.size() && runs > 0; i++) {
+                FluidStack stack = inputs.get(i);
+                int cost = waterPerRun(stack, tier);
+                if (cost == 0) continue;
+                int taken = Math.min(runs, stack.amount / cost);
+                stack.amount -= taken * cost;
+                remaining[index] -= taken;
+                runs -= taken;
+                nextTank[index] = stack.amount < cost ? i + 1 : i;
+            }
+        }
     }
 
     public void depletePurifiedWater() {
         int tier = ((GTNLProcessingLogic) processingLogic).getAppliedRecipe()
             .getMetadataOrDefault(PCBFactoryTierKey.INSTANCE, 1);
-        int parallel = processingLogic.getCurrentParallels();
-
-        for (FluidStack fluidStack : getStoredWater()) {
-            if (parallel <= 0) break;
-            // Consume the higher-grade purified water first.
-            if (GTUtility.areFluidsEqual(fluidStack, PURIFIED_WATER[tier + 3])) {
-                int deductAmount = HIGH_GRADE_WATER_PER_PARALLEL / (int) GTUtility.powInt(2, machineTier - tier);
-                deductAmount = Math.max(1, deductAmount);
-
-                int timesToDeduct = fluidStack.amount / deductAmount;
-                timesToDeduct = Math.min(parallel, timesToDeduct);
-
-                if (timesToDeduct > 0) {
-                    fluidStack.amount -= deductAmount * timesToDeduct;
-                    parallel -= timesToDeduct;
-                }
-            }
-
-            if (parallel <= 0) break;
-
-            // Consume the lower-grade purified water only if more parallels remain.
-            if (GTUtility.areFluidsEqual(fluidStack, PURIFIED_WATER[tier - 1])) {
-                int deductAmount = LOW_GRADE_WATER_PER_PARALLEL / (int) GTUtility.powInt(2, machineTier - tier);
-                deductAmount = Math.max(1, deductAmount);
-
-                int timesToDeduct = fluidStack.amount / deductAmount;
-                timesToDeduct = Math.min(parallel, timesToDeduct);
-
-                if (timesToDeduct > 0) {
-                    fluidStack.amount -= deductAmount * timesToDeduct;
-                    parallel -= timesToDeduct;
-                }
-            }
-        }
+        waterSupply.drain(tier, processingLogic.getCurrentParallels());
         for (MTEHatchInput tHatch : GTUtility.validMTEList(mWaterInputHatches)) tHatch.updateSlots();
     }
 

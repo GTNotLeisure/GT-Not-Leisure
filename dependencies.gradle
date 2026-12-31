@@ -33,6 +33,7 @@ dependencies {
     compileOnlyApi("com.github.GTNewHorizons:Avaritiaddons:1.9.7-GTNH:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:BloodArsenal:1.5.12:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:BloodMagic:1.9.18:dev") { transitive = false }
+    compileOnlyApi("com.github.GTNewHorizons:Railcraft:9.17.34:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:ThaumicBases:1.9.22:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:ThaumicEnergistics:1.8.0-GTNH:dev") { transitive = false }
     compileOnlyApi("com.github.GTNewHorizons:AspectRecipeIndex:1.1.6:dev") { transitive = false }

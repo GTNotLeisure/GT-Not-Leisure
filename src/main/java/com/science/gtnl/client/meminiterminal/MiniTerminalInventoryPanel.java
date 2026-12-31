@@ -5,6 +5,7 @@ import static appeng.client.gui.implementations.GuiMEMonitorable.keyBindPickBloc
 import java.awt.Rectangle;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -44,6 +45,9 @@ import com.cleanroommc.modularui.widget.WidgetTree;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.gtnllib.gui.theme.AE2Theme;
+import com.gtnllib.gui.theme.ae2.AE2Legacy;
+import com.gtnllib.gui.theme.ae2.AE2Look;
+import com.gtnllib.gui.theme.ae2.AE2ScrollbarPainter;
 import com.gtnllib.gui.theme.ae2.AE2Variant;
 import com.science.gtnl.client.floatingwindow.FloatingWindowPanel;
 import com.science.gtnl.common.gui.ScreenThemes;
@@ -82,6 +86,7 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 
 public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
 
@@ -794,7 +799,7 @@ public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
             boolean active = model.isDisplayOnline() && maximum > 0;
 
             int offset = active ? scrollbar.getCurrentScroll() * (scrollbar.getHeight() - 15) / maximum : 0;
-            if (skin != null) AE2Theme.drawSmallScrollbar(
+            if (skin != null) AE2ScrollbarPainter.drawSmallScrollbar(
                 skin.variant,
                 scrollbar.getLeft(),
                 scrollbar.getTop() - 1,
@@ -1017,7 +1022,7 @@ public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
 
         private static final int BLANK = 255, PIN = 5 * 16 + 14, HALF = 8, CELL = 16, SLOT = 18, SHEET = 256;
         private static final float PIN_OPACITY = 0.4F;
-        private static @Nullable Skin cached;
+        private static final Map<AE2Variant, Skin> THEMED = new Reference2ObjectOpenHashMap<>();
 
         public final AE2Variant variant;
         public final ResourceLocation states, terminal;
@@ -1025,15 +1030,13 @@ public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
 
         private Skin(AE2Variant variant) {
             this.variant = variant;
-            states = AE2Theme.legacyStates(variant);
-            terminal = AE2Theme.legacyTerminal(variant);
+            states = AE2Legacy.legacyStates(AE2Look.of(variant));
+            terminal = AE2Legacy.legacyTerminal(AE2Look.of(variant));
         }
 
         public static @Nullable Skin current() {
             AE2Variant variant = AE2Theme.variant(ScreenThemes.miniTerminal());
-            if (variant == null) return null;
-            if (cached == null || cached.variant != variant) cached = new Skin(variant);
-            return cached;
+            return variant == null ? null : THEMED.computeIfAbsent(variant, Skin::new);
         }
 
         public void button(int icon, boolean enabled, int x, int y) {
@@ -1045,7 +1048,7 @@ public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
         public void button(ResourceLocation texture, IIcon icon, boolean enabled, int x, int y) {
             frame(enabled, x, y);
             GuiDraw.drawTexture(
-                AE2Theme.legacyStates(null)
+                AE2Legacy.legacyStates(AE2Look.plain())
                     .equals(texture) ? states : texture,
                 x,
                 y,
@@ -1060,7 +1063,7 @@ public class MiniTerminalInventoryPanel extends FloatingWindowPanel {
         }
 
         public void cell(int index, float x, float y, float size) {
-            AE2Theme.drawLegacyState(variant, index, x, y, size);
+            AE2Legacy.drawLegacyState(AE2Look.of(variant), index, x, y, size);
         }
 
         public void closeEdges(VirtualMESlot[] slots) {

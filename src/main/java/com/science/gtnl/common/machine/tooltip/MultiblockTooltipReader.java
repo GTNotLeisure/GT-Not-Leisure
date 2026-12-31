@@ -54,7 +54,11 @@ import gregtech.api.recipe.RecipeMap;
 import gregtech.api.structure.IStructureChannels;
 import gregtech.api.util.tooltip.TooltipHelper;
 import gregtech.common.misc.GTStructureChannels;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -564,55 +568,55 @@ public class MultiblockTooltipReader {
         IStructureElement<T> air = StructureUtility.isAir();
         IStructureElement<T> anyBlock = StructureUtility.notAir();
         Predicate<IStructureElement<T>> solid = element -> element != air && element != anyBlock;
-        List<Cell<T>> layer = layerCells(definition, sizes, solid);
+        Map<IStructureElement<T>, Integer> layer = layerCounts(definition, sizes, solid);
         boolean layered = layer != null;
         List<List<PieceCall>> tiers = layered ? sizes.subList(0, 1) : structureTiers(sizes);
         boolean independentTiers = !layered && tiers.size() > 1 && !isAdditive(sizes);
         List<PieceCall> largest = sizes.get(layered || tiers.size() > 1 ? sizes.size() - 1 : 0);
         CheckRecord checks = independentTiers ? null : readChecks(controller, largest, problems);
-        List<List<Cell<T>>> tierCells = new ObjectArrayList<>();
-        for (List<PieceCall> tier : tiers) tierCells.add(readCells(definition, tier, solid));
-        if (layered) tierCells.add(layer);
-        List<List<Cell<T>>> largestCells = Collections.singletonList(readCells(definition, largest, solid));
-        List<Cell<T>> airCells = readCells(definition, largest, element -> element == air);
+        List<Layout<T>> layouts = new ObjectArrayList<>();
+        Layout<T> full = null;
+        for (List<PieceCall> tier : tiers) {
+            Layout<T> layout = readLayout(definition, tier, solid, air);
+            layouts.add(layout);
+            if (tier.equals(largest)) full = layout;
+        }
+        if (full == null) full = readLayout(definition, largest, solid, air);
         Map<String, HatchGroup> hatches = new Object2ObjectLinkedOpenHashMap<>();
         List<List<BlockGroup>> tierGroups = new ObjectArrayList<>();
         List<List<String>> casingRequirements = new ObjectArrayList<>();
         List<TierDetails> tierDetails = new ObjectArrayList<>();
         Set<String> hatchKeys = new ObjectLinkedOpenHashSet<>();
-        for (int tier = 0; tier < tierCells.size(); tier++) {
-            List<Cell<T>> cells = tierCells.get(tier);
+        Map<IStructureElement<T>, Set<String>> elementChannels = new Object2ObjectLinkedOpenHashMap<>();
+        for (int tier = 0; tier < layouts.size() + (layered ? 1 : 0); tier++) {
+            Map<IStructureElement<T>, Integer> counts = tier == layouts.size() ? layer : layouts.get(tier).counts;
+            for (IStructureElement<T> element : counts.keySet())
+                elementChannels.computeIfAbsent(element, key -> new ObjectLinkedOpenHashSet<>());
             List<PieceCall> pieces = independentTiers ? tiers.get(tier) : Collections.emptyList();
             TierRead read = independentTiers
                 ? TooltipProbeFactory.withProbe(
                     controller,
                     tierController -> readTier(
                         tierController,
-                        cells,
+                        counts,
                         materialTiers,
                         new Object2ObjectLinkedOpenHashMap<>(),
                         readChecks(tierController, pieces, problems),
                         true,
                         true,
                         problems))
-                : readTier(controller, cells, materialTiers, hatches, checks, false, tier == 0, problems);
+                : readTier(controller, counts, materialTiers, hatches, checks, false, tier == 0, problems);
             casingRequirements.add(independentTiers || tier == 0 ? read.casingRequirements() : Collections.emptyList());
             tierGroups.add(read.groups());
             hatchKeys.addAll(read.hatchKeys());
             tierDetails.add(
-                independentTiers
-                    ? new TierDetails(
-                        size(Collections.singletonList(cells)),
-                        isHollow(
-                            Collections.singletonList(cells),
-                            readCells(definition, tiers.get(tier), element -> element == air)),
-                        controllerPosition(cells),
-                        read.hatchLines())
-                    : null);
-        }
-        Map<IStructureElement<T>, Set<String>> elementChannels = new Object2ObjectLinkedOpenHashMap<>();
-        for (List<Cell<T>> cells : tierCells) for (Cell<T> cell : cells) {
-            elementChannels.computeIfAbsent(cell.element(), element -> new ObjectLinkedOpenHashSet<>());
+                independentTiers ? new TierDetails(
+                    layouts.get(tier)
+                        .size(),
+                    layouts.get(tier).hollow,
+                    layouts.get(tier)
+                        .controller(),
+                    read.hatchLines()) : null);
         }
         for (Map.Entry<IStructureElement<T>, Set<String>> entry : elementChannels.entrySet()) {
             StructureTooltipHooks.recordChannels(controller, entry.getKey(), entry.getValue(), problems);
@@ -638,10 +642,12 @@ public class MultiblockTooltipReader {
 
         IStructureElement<T> casing = casingElement(controller, elementChannels, problems);
         return new StructureSummary(
-            size(tierCells.subList(0, 1)),
-            size(largestCells),
-            isHollow(largestCells, airCells),
-            controllerPosition(tierCells.get(0)),
+            layouts.get(0)
+                .size(),
+            full.size(),
+            full.hollow,
+            layouts.get(0)
+                .controller(),
             independentTiers ? Collections.emptyList()
                 : toHatchLines(hatches, checks.hatchRules(), checks.failure() == null),
             new ObjectArrayList<>(hatchKeys),
@@ -661,12 +667,12 @@ public class MultiblockTooltipReader {
         return checks;
     }
 
-    private static <T> TierRead readTier(T controller, List<Cell<T>> cells, int materialTiers,
+    private static <T> TierRead readTier(T controller, Map<IStructureElement<T>, Integer> counts, int materialTiers,
         Map<String, HatchGroup> hatches, CheckRecord checks, boolean independent, boolean includeRequirements,
         List<String> problems) {
         IMultiblockTooltipRules rules = controller instanceof IMultiblockTooltipRules machineRules ? machineRules
             : null;
-        List<BlockGroup> groups = readGroups(controller, cells, materialTiers, rules, hatches, checks, problems);
+        List<BlockGroup> groups = readGroups(controller, counts, materialTiers, rules, hatches, checks, problems);
         List<String> requirements;
         if (checks.failure() == null) {
             requirements = includeRequirements ? casingRequirements(groups, checks.casingMinimums(), rules)
@@ -726,13 +732,36 @@ public class MultiblockTooltipReader {
         return tiers;
     }
 
-    private static <T> List<Cell<T>> layerCells(IStructureDefinition<T> definition, List<List<PieceCall>> sizes,
-        Predicate<IStructureElement<T>> kept) {
+    private static <T> Map<IStructureElement<T>, Integer> layerCounts(IStructureDefinition<T> definition,
+        List<List<PieceCall>> sizes, Predicate<IStructureElement<T>> kept) {
         if (sizes.size() < MIN_LAYERED_SIZES || isAdditive(sizes)) return null;
         Map<IStructureElement<T>, Integer> layer = null;
         Map<IStructureElement<T>, Integer> previous = null;
+        // Moving a piece vertically preserves its horizontal planes and the counts of repeated overlaps.
+        Map<PieceCall, Int2ObjectOpenHashMap<Plane<T>>> pieces = new Object2ObjectOpenHashMap<>();
+        Map<List<Plane<T>>, Object2IntOpenHashMap<IStructureElement<T>>> combinations = new Object2ObjectOpenHashMap<>();
+        Int2ObjectOpenHashMap<List<Plane<T>>> planes = new Int2ObjectOpenHashMap<>();
         for (List<PieceCall> calls : sizes) {
-            Map<IStructureElement<T>, Integer> counts = elementCounts(readCells(definition, calls, kept));
+            planes.clear();
+            for (PieceCall call : calls) {
+                PieceCall flat = new PieceCall(call.piece(), call.horizontalOffset(), 0, call.depthOffset());
+                var piece = pieces.computeIfAbsent(flat, key -> Plane.read(definition, key, kept));
+                for (var entry : piece.int2ObjectEntrySet()) {
+                    int height = entry.getIntKey() - call.verticalOffset();
+                    planes.computeIfAbsent(height, y -> new ObjectArrayList<>(1))
+                        .add(entry.getValue());
+                }
+            }
+            Object2IntOpenHashMap<IStructureElement<T>> counts = new Object2IntOpenHashMap<>();
+            for (var group : planes.values()) {
+                var row = combinations.computeIfAbsent(group, Plane::count);
+                var entries = row.object2IntEntrySet()
+                    .fastIterator();
+                while (entries.hasNext()) {
+                    var entry = entries.next();
+                    counts.addTo(entry.getKey(), entry.getIntValue());
+                }
+            }
             if (previous != null) {
                 Map<IStructureElement<T>, Integer> added = addedCounts(counts, previous);
                 if (added == null || added.isEmpty() || layer != null && !layer.equals(added)) return null;
@@ -740,11 +769,37 @@ public class MultiblockTooltipReader {
             }
             previous = counts;
         }
-        List<Cell<T>> cells = new ObjectArrayList<>();
-        for (Map.Entry<IStructureElement<T>, Integer> entry : layer.entrySet()) {
-            for (int i = 0; i < entry.getValue(); i++) cells.add(new Cell<>(entry.getKey(), 0, 0, 0));
+        return layer;
+    }
+
+    private static class Plane<T> {
+
+        private final Long2ObjectOpenHashMap<IStructureElement<T>> cells = new Long2ObjectOpenHashMap<>();
+
+        private static <T> Int2ObjectOpenHashMap<Plane<T>> read(IStructureDefinition<T> definition, PieceCall call,
+            Predicate<IStructureElement<T>> kept) {
+            Int2ObjectOpenHashMap<Plane<T>> planes = new Int2ObjectOpenHashMap<>();
+            visit(
+                definition,
+                List.of(call),
+                (element, a, b, c) -> {
+                    if (kept.test(element))
+                        planes.computeIfAbsent(b, y -> new Plane<>()).cells.put(pair(a, c), element);
+                });
+            return planes;
         }
-        return cells;
+
+        private static <T> Object2IntOpenHashMap<IStructureElement<T>> count(List<Plane<T>> planes) {
+            var cells = planes.get(0).cells;
+            if (planes.size() > 1) {
+                // Later pieces win at overlapping coordinates.
+                cells = cells.clone();
+                for (int i = 1; i < planes.size(); i++) cells.putAll(planes.get(i).cells);
+            }
+            Object2IntOpenHashMap<IStructureElement<T>> counts = new Object2IntOpenHashMap<>();
+            for (IStructureElement<T> element : cells.values()) counts.addTo(element, 1);
+            return counts;
+        }
     }
 
     private static boolean isAdditive(List<List<PieceCall>> sizes) {
@@ -752,14 +807,6 @@ public class MultiblockTooltipReader {
             if (!new ObjectOpenHashSet<>(sizes.get(i)).containsAll(sizes.get(i - 1))) return false;
         }
         return true;
-    }
-
-    private static <T> Map<IStructureElement<T>, Integer> elementCounts(List<Cell<T>> cells) {
-        Map<Position, IStructureElement<T>> placed = new Object2ObjectOpenHashMap<>();
-        for (Cell<T> cell : cells) placed.put(new Position(cell.a(), cell.b(), cell.c()), cell.element());
-        Map<IStructureElement<T>, Integer> counts = new Object2ObjectOpenHashMap<>();
-        for (IStructureElement<T> element : placed.values()) counts.merge(element, 1, Integer::sum);
-        return counts;
     }
 
     private static <T> Map<IStructureElement<T>, Integer> addedCounts(Map<IStructureElement<T>, Integer> counts,
@@ -775,9 +822,12 @@ public class MultiblockTooltipReader {
         return added;
     }
 
-    private static <T> List<Cell<T>> readCells(IStructureDefinition<T> definition, List<PieceCall> calls,
-        Predicate<IStructureElement<T>> kept) {
-        List<Cell<T>> cells = new ObjectArrayList<>();
+    private interface Visitor<T> {
+
+        void accept(IStructureElement<T> element, int a, int b, int c);
+    }
+
+    private static <T> void visit(IStructureDefinition<T> definition, List<PieceCall> calls, Visitor<T> visitor) {
         for (PieceCall call : calls) {
             int a = 0, b = 0, c = 0;
             for (IStructureElement<T> element : definition.getStructureFor(call.piece())) {
@@ -787,77 +837,85 @@ public class MultiblockTooltipReader {
                     c = (element.resetC() ? 0 : c) + element.getStepC();
                     continue;
                 }
-                if (kept.test(element)) {
-                    cells.add(
-                        new Cell<>(
-                            element,
-                            a - call.horizontalOffset(),
-                            b - call.verticalOffset(),
-                            c - call.depthOffset()));
-                }
+                visitor.accept(element, a - call.horizontalOffset(), b - call.verticalOffset(), c - call.depthOffset());
                 a++;
             }
         }
-        return cells;
     }
 
-    private static <T> Size size(List<List<Cell<T>>> tierCells) {
-        int[] min = { 0, 0, 0 };
-        int[] max = { 0, 0, 0 };
-        for (List<Cell<T>> cells : tierCells) {
-            for (Cell<T> cell : cells) {
-                int[] position = { cell.a(), cell.b(), cell.c() };
-                for (int axis = 0; axis < 3; axis++) {
-                    min[axis] = Math.min(min[axis], position[axis]);
-                    max[axis] = Math.max(max[axis], position[axis]);
-                }
+    private static class Layout<T> {
+
+        private final Object2IntLinkedOpenHashMap<IStructureElement<T>> counts = new Object2IntLinkedOpenHashMap<>();
+        private int minA, minB, minC, maxA, maxB, maxC;
+        private boolean front = true, hollow;
+
+        private void add(IStructureElement<T> element, int a, int b, int c) {
+            counts.addTo(element, 1);
+            minA = Math.min(minA, a);
+            minB = Math.min(minB, b);
+            minC = Math.min(minC, c);
+            maxA = Math.max(maxA, a);
+            maxB = Math.max(maxB, b);
+            maxC = Math.max(maxC, c);
+            if (a == 0 && b == 0 && c < 0) front = false;
+        }
+
+        private Size size() {
+            return new Size(maxA - minA + 1, maxB - minB + 1, maxC - minC + 1);
+        }
+
+        private ControllerPosition controller() {
+            return new ControllerPosition(maxB + 1, front && -minA == maxA);
+        }
+    }
+
+    private static <T> Layout<T> readLayout(IStructureDefinition<T> definition, List<PieceCall> calls,
+        Predicate<IStructureElement<T>> solid, IStructureElement<T> air) {
+        Layout<T> layout = new Layout<>();
+        List<Position> gaps = new ObjectArrayList<>();
+        visit(definition, calls, (element, a, b, c) -> {
+            if (solid.test(element)) layout.add(element, a, b, c);
+            else if (element == air) gaps.add(new Position(a, b, c));
+        });
+        if (gaps.isEmpty()) return layout;
+        // Only lines through an explicit air cell can establish that a structure is hollow.
+        Long2ObjectOpenHashMap<int[]> alongA = new Long2ObjectOpenHashMap<>(), alongC = new Long2ObjectOpenHashMap<>();
+        for (Position gap : gaps) {
+            alongA.computeIfAbsent(pair(gap.b(), gap.c()), key -> new int[] { Integer.MAX_VALUE, Integer.MIN_VALUE });
+            alongC.computeIfAbsent(pair(gap.a(), gap.b()), key -> new int[] { Integer.MAX_VALUE, Integer.MIN_VALUE });
+        }
+        visit(definition, calls, (element, a, b, c) -> {
+            if (!solid.test(element)) return;
+            widen(alongA.get(pair(b, c)), a);
+            widen(alongC.get(pair(a, b)), c);
+        });
+        for (Position gap : gaps) {
+            if (isInside(alongA.get(pair(gap.b(), gap.c())), gap.a())
+                && isInside(alongC.get(pair(gap.a(), gap.b())), gap.c())) {
+                layout.hollow = true;
+                break;
             }
         }
-        return new Size(max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1);
+        return layout;
     }
 
-    private static <T> boolean isHollow(List<List<Cell<T>>> tierCells, List<Cell<T>> airCells) {
-        Map<Line, int[]> spansAlongA = new Object2ObjectOpenHashMap<>();
-        Map<Line, int[]> spansAlongC = new Object2ObjectOpenHashMap<>();
-        for (List<Cell<T>> cells : tierCells) {
-            for (Cell<T> cell : cells) {
-                widen(spansAlongA, new Line(cell.b(), cell.c()), cell.a());
-                widen(spansAlongC, new Line(cell.a(), cell.b()), cell.c());
-            }
-        }
-        for (Cell<T> air : airCells) {
-            if (isInside(spansAlongA.get(new Line(air.b(), air.c())), air.a())
-                && isInside(spansAlongC.get(new Line(air.a(), air.b())), air.c())) return true;
-        }
-        return false;
+    private static long pair(int first, int second) {
+        return (long) first << 32 | second & 0xFFFFFFFFL;
     }
 
-    private static void widen(Map<Line, int[]> spans, Line line, int value) {
-        int[] span = spans.computeIfAbsent(line, key -> new int[] { value, value });
+    private static void widen(int[] span, int value) {
+        if (span == null) return;
         span[0] = Math.min(span[0], value);
         span[1] = Math.max(span[1], value);
     }
 
     private static boolean isInside(int[] span, int value) {
-        return span != null && span[0] < value && value < span[1];
+        return span[0] < value && value < span[1];
     }
 
-    private static <T> ControllerPosition controllerPosition(List<Cell<T>> cells) {
-        int minA = 0, maxA = 0, maxB = 0;
-        boolean front = true;
-        for (Cell<T> cell : cells) {
-            minA = Math.min(minA, cell.a());
-            maxA = Math.max(maxA, cell.a());
-            maxB = Math.max(maxB, cell.b());
-            if (cell.a() == 0 && cell.b() == 0 && cell.c() < 0) front = false;
-        }
-        return new ControllerPosition(maxB + 1, front && -minA == maxA);
-    }
-
-    private static <T> List<BlockGroup> readGroups(T controller, List<Cell<T>> cells, int materialTiers,
-        IMultiblockTooltipRules rules, Map<String, HatchGroup> hatches, CheckRecord checks, List<String> problems) {
-        Map<IStructureElement<T>, Integer> counts = new Object2ObjectLinkedOpenHashMap<>();
-        for (Cell<T> cell : cells) counts.merge(cell.element(), 1, Integer::sum);
+    private static <T> List<BlockGroup> readGroups(T controller, Map<IStructureElement<T>, Integer> counts,
+        int materialTiers, IMultiblockTooltipRules rules, Map<String, HatchGroup> hatches, CheckRecord checks,
+        List<String> problems) {
         List<Map.Entry<IStructureElement<T>, Integer>> entries = new ObjectArrayList<>(counts.entrySet());
         entries.sort(
             Map.Entry.<IStructureElement<T>, Integer>comparingByValue()
@@ -1174,11 +1232,7 @@ public class MultiblockTooltipReader {
             .getSimpleName();
     }
 
-    private record Cell<T> (IStructureElement<T> element, int a, int b, int c) {}
-
     private record Position(int a, int b, int c) {}
-
-    private record Line(int first, int second) {}
 
     private static class BlockGroup {
 

@@ -3260,6 +3260,20 @@ public class AssemblerRecipes implements IRecipePool {
             .eut(TierEU.RECIPE_LV)
             .addTo(As);
 
+        RecipeBuilder.builder()
+            .itemInputs(
+                ModsItemlist.StructureLibConstructableTrigger.get(1),
+                ItemList.Emitter_LV.get(1),
+                ItemList.Sensor_LV.get(1),
+                GTOreDictUnificator.get(OrePrefixes.circuit, Materials.LV, 2),
+                GTOreDictUnificator.get(OrePrefixes.plate, Materials.Steel, 4),
+                GTOreDictUnificator.get(OrePrefixes.screw, Materials.Steel, 4))
+            .itemOutputs(GTNLItemList.MultiblockProjector.get(1))
+            .fluidInputs(SubstituteFluidStack.soldering(144))
+            .duration(200)
+            .eut(TierEU.RECIPE_LV)
+            .addTo(As);
+
         if (Mods.Gendustry.isModLoaded()) {
             RecipeBuilder.builder()
                 .itemInputs(

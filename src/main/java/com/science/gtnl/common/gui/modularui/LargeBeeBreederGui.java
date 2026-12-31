@@ -583,7 +583,7 @@ public class LargeBeeBreederGui extends GTNLMultiBlockBaseGui<LargeBeeBreeder> {
                     view.pageCount()),
                 24,
                 98,
-                PAGE_WIDTH - 48).alignment(Alignment.CENTER));
+                PAGE_WIDTH - 48).textAlign(Alignment.CENTER));
         return page;
     }
 
@@ -696,7 +696,7 @@ public class LargeBeeBreederGui extends GTNLMultiBlockBaseGui<LargeBeeBreeder> {
     private static TextWidget<?> text(Supplier<String> value, int x, int y, int width) {
         return new TextWidget<>(IKey.dynamic(value)).pos(x, y)
             .size(width, 12)
-            .alignment(Alignment.CenterLeft)
+            .textAlign(Alignment.CenterLeft)
             .color(0xFF202020)
             .shadow(false);
     }

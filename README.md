@@ -47,6 +47,7 @@
 - [🧱 Dependency Requirements](#-dependency-requirements)
 - [⚠️ Installation \& Update Instructions](#️-installation--update-instructions)
 - [📜 Credits \& Attributions](#-credits--attributions)
+- [📄 License](#-license)
 
 <hr>
 
@@ -225,6 +226,8 @@ We gratefully acknowledge the use of code and assets from the open-source commun
 | **majobroom_forge Textures** | [innnky](https://github.com/innnky/majobroom_forge)              | MIT (Copyright (c) 2023 rcell123)                                     |
 | **AE2 Lightning Tech Assets** | [MOAKIEE, TedXenon, et al.](https://github.com/AE2-Lightning-Tech-Reborn/AE2-Lightning-Tech-Reborn) | [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) |
 | **AE2 Lightning Tech Railgun Code** | [MOAKIEE, TedXenon, et al.](https://github.com/AE2-Lightning-Tech-Reborn/AE2-Lightning-Tech-Reborn/tree/95801cf1b4bd) | [LGPL-3.0](https://www.gnu.org/licenses/lgpl-3.0.html) |
+| **PrototypeEngineering**     | [Circulate233](https://github.com/Circulate233/PrototypeEngineering) | [LGPLv3](https://www.gnu.org/licenses/lgpl-3.0.html)              |
+| **Singularity Iteration**    | [2132937983](https://github.com/2132937983/Singularity-Iteration) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)            |
 
 Thanks to the following developers for their contributions to GT-Not-Leisure:
 
@@ -235,3 +238,11 @@ Thanks to the following developers for their contributions to GT-Not-Leisure:
 ---
 
 <p align="center">Made with ❤️ for the GTNH Community. Licensed under <strong>GPLv3</strong>.</p>
+
+<hr>
+
+## 📄 License
+
+GT-Not-Leisure is licensed under [GPL-3.0](LICENSE.txt) with additional terms under section 7(b): any mod that
+contains or is based on GT-Not-Leisure code must keep the author attribution in its legal notices (normally the in-game
+mod information) and the author lines in item tooltips. See [LICENSE-ADDITIONAL-TERMS.md](LICENSE-ADDITIONAL-TERMS.md) ([中文](ADDITIONAL_TERMS.zh_CN.md)).

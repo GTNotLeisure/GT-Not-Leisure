@@ -12,9 +12,11 @@ import static gregtech.api.enums.HatchElement.OutputBus;
 import static gregtech.api.util.GTStructureUtility.buildHatchAdder;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
@@ -88,6 +90,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
     private static final int WASH_TICKS = 160;
 
     private final Map<String, SeedStats> archive = new LinkedHashMap<>();
+    private final Set<String> recoverableSeeds = new HashSet<>();
     @Getter
     private final BreederOutputBuffer pendingOutputs = new BreederOutputBuffer(this);
     private String targetCrop = "";
@@ -127,7 +130,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
             pendingOutputs.retry();
             startRecipeProcessing();
             try {
-                collectSamples();
+                scanSeeds();
             } finally {
                 endRecipeProcessing();
             }
@@ -194,7 +197,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         activeCrop = "";
         activeWashStat = 0;
         if (!pendingOutputs.isEmpty()) return CheckRecipeResultRegistry.ITEM_OUTPUT_FULL;
-        collectSamples();
+        scanSeeds();
         if (targetCrop.isEmpty()) return CheckRecipeResultRegistry.NO_RECIPE;
         if (washingMode) return startWashing();
         ICropCard crop = CropRegistry.instance.get(targetCrop);
@@ -420,7 +423,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         return SeedStats.readFromNBT(sample);
     }
 
-    private void collectSamples() {
+    private void scanSeeds() {
         boolean changed = false;
         for (ItemStack stack : getStoredInputs()) {
             if (stack == null || stack.stackSize <= 0) continue;
@@ -430,11 +433,9 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
             SeedStats stats = readArchivedStats(stack.getTagCompound());
             if (!stats.isAnalyzed()) continue;
             archive.put(crop.getId(), stats);
-            stack.stackSize--;
             changed = true;
         }
         if (changed) {
-            updateSlots();
             markArchiveChanged(true);
             scheduleRecipeCheckImmediate();
             markDirty();
@@ -534,6 +535,21 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         return crop == null || stats == null ? null : crop.getSeedItem(stats);
     }
 
+    public boolean canRecoverSeed(String id) {
+        return recoverableSeeds.contains(id);
+    }
+
+    public ItemStack recoverSeed(String id) {
+        if (!canRecoverSeed(id)) return null;
+        ItemStack seed = getArchivedSeed(id);
+        if (seed == null) return null;
+        seed.stackSize = 1;
+        recoverableSeeds.remove(id);
+        markArchiveChanged(false);
+        markDirty();
+        return seed;
+    }
+
     public CropBreedingPlanner.Plan getPlan() {
         if (planDirty || plan == null) {
             plan = CropBreedingPlanner.plan(targetCrop, archive.keySet());
@@ -561,11 +577,15 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         targetCrop = tag.getString("cropTarget");
         washingMode = tag.getBoolean("cropWashingMode");
         archive.clear();
+        recoverableSeeds.clear();
         NBTTagList samples = tag.getTagList("cropArchive", 10);
         for (int i = 0; i < samples.tagCount(); i++) {
             NBTTagCompound sample = samples.getCompoundTagAt(i);
             String id = sample.getString("id");
-            if (CropRegistry.instance.get(id) != null) archive.put(id, readArchivedStats(sample));
+            if (CropRegistry.instance.get(id) == null) continue;
+            archive.put(id, readArchivedStats(sample));
+            // Older archives did not distinguish consumed inputs from bred crops.
+            if (!sample.getBoolean("sampleReturned")) recoverableSeeds.add(id);
         }
         activeCrop = tag.getString("cropActive");
         activeParallel = Math.max(1, tag.getInteger("cropActiveParallel"));
@@ -592,6 +612,7 @@ public class LargeCropBreeder extends MTEExtendedPowerMultiBlockBase<LargeCropBr
         archive.forEach((id, stats) -> {
             NBTTagCompound sample = stats.writeToNBT(new NBTTagCompound());
             sample.setString("id", id);
+            sample.setBoolean("sampleReturned", !recoverableSeeds.contains(id));
             samples.appendTag(sample);
         });
         tag.setTag("cropArchive", samples);

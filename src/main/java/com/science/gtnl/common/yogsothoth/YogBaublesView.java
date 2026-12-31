@@ -50,9 +50,9 @@ public class YogBaublesView extends InventoryBaubles {
     public static IInventory wrap(EntityPlayer player, IInventory original) {
         if (!(original instanceof InventoryBaubles baubles) || original instanceof YogBaublesView
             || player == null
-            || player.isDead
-            || player.getHealth() <= 0) return original;
-        if (entries(player, baubles).isEmpty()) return original;
+            || player.isDead) return original;
+        // Enchantment checks query this view for every harvest. Only virtual entries need the health check.
+        if (entries(player, baubles).isEmpty() || player.getHealth() <= 0) return original;
         // Why: not cached; a player-keyed cache pins the player, and a respawned player equals the dead one.
         return new YogBaublesView(player, baubles);
     }
