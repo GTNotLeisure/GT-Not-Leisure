@@ -1,5 +1,6 @@
 package com.science.gtnl.client.projector;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -84,15 +85,26 @@ public class ProjectorDesignsTest {
         designs.edited(plan(MACHINE, 3));
         assertEquals(3, designs.find(MACHINE).hatchTier, "the last edit comes back first");
         assertEquals(7, designs().find(MACHINE).hatchTier, "an edit alone never replaces what was built");
+        ProjectorPlan pending = plan(MACHINE, 5);
         ProjectorPlan plain = new ProjectorPlan();
         plain.machine = MACHINE;
         designs.edited(plain);
-        assertFalse(
+        designs.built(pending);
+        assertEquals(
+            plain.settings(),
             designs.find(MACHINE)
-                .hasDesign(),
-            "a design set back to the defaults stays that way");
-        designs.built(plan(MACHINE, 5));
-        assertEquals(5, designs.find(MACHINE).hatchTier, "building ends the edit before it");
+                .settings(),
+            "a late build keeps the newer draft");
+        assertEquals(
+            pending.settings(),
+            designs().find(MACHINE)
+                .settings(),
+            "the completed build survives a restart");
+
+        designs.edited(plan(MACHINE, 4));
+        designs.built(plan(MACHINE, 4));
+        designs.built(plan(MACHINE, 6));
+        assertEquals(6, designs.find(MACHINE).hatchTier, "a matching build clears the draft");
     }
 
     @Test
@@ -120,10 +132,13 @@ public class ProjectorDesignsTest {
     @Test
     void brokenFile() throws IOException {
         designs().built(plan(MACHINE, 7));
-        Files.write(directory.resolve("new/designs.dat"), new byte[] { 1, 2, 3 });
+        Path file = directory.resolve("new/designs.dat");
+        byte[] damaged = { 1, 2, 3 };
+        Files.write(file, damaged);
         ProjectorDesigns designs = designs();
         assertNull(designs.find(MACHINE), "a broken file is ignored");
         designs.built(plan(MACHINE, 4));
-        assertEquals(4, designs().find(MACHINE).hatchTier, "and replaced by the next build");
+        assertEquals(4, designs.find(MACHINE).hatchTier, "new builds remain available in memory");
+        assertArrayEquals(damaged, Files.readAllBytes(file), "a failed load protects the original file");
     }
 }

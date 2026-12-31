@@ -143,7 +143,8 @@ GTNL provides industrial-grade automation for your favorite magic mods.
 
 | GTNH Version | Mod Version |      Status       | Download                                                                                                                         |
 |:------------:|:-----------:|:-----------------:|:---------------------------------------------------------------------------------------------------------------------------------|
-|  **2.9.2 and 2.9.3**   |  `dev-build`   | ✅ **Recommended** | [![Latest](https://img.shields.io/badge/Download-Latest-success)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/dev-build)      |
+|  **2.9.3**   |  `dev-build`   | ✅ **Recommended** | [![Latest](https://img.shields.io/badge/Download-Latest-success)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/dev-build)      |
+|  **2.9.2**   |  `0.2.9`   | ❌ EOL | [![Latest](https://img.shields.io/badge/Download-0.2.9-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/0.2.9)      |
 |  **2.9.1**   |  `0.2.7`   | ❌ EOL | [![Latest](https://img.shields.io/badge/Download-0.2.7-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/0.2.7)      |
 |  **2.9.0**   |  `0.2.7`   | ❌ EOL | [![Latest](https://img.shields.io/badge/Download-0.2.7-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/0.2.7)      |
 |  **2.8.4**   |   `0.2.6`   | ❌ EOL | [![0.2.6](https://img.shields.io/badge/Download-0.2.6-orange)](https://github.com/GTNotLeisure/GT-Not-Leisure/releases/0.2.6)          |
