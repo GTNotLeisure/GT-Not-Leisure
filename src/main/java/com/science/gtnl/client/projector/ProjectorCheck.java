@@ -107,6 +107,8 @@ public class ProjectorCheck {
     private final BitSet wrongCells = new BitSet();
     private final BitSet turns = new BitSet();
     private int projectionRevision;
+    private final int[] checkedCounts = new int[3], checkedGaps = new int[3];
+    private Boolean stackMatches;
     private int cursor, dirtyCursor, ticks, askTicks, askRevision, askCopy;
 
     public boolean isActive() {
@@ -358,10 +360,20 @@ public class ProjectorCheck {
             && plan.z == originZ
             && plan.facing == facing
             && ProjectorStructures.get(plan.settings()) == structure
-            && (plan.isStacked()
-                ? Arrays
-                    .equals(ProjectorClient.shownOffsets(plan, structure, structure.worldBounds(facing)), site.offsets)
-                : site.copies() == 1);
+            && (plan.isStacked() ? matchesStack(plan) : site.copies() == 1);
+    }
+
+    // The preview and material list can both ask every frame. Rebuild offsets only when the stack or site changes.
+    private boolean matchesStack(ProjectorPlan plan) {
+        if (stackMatches == null || !Arrays.equals(plan.stackCount, checkedCounts)
+            || !Arrays.equals(plan.stackGap, checkedGaps)) {
+            System.arraycopy(plan.stackCount, 0, checkedCounts, 0, 3);
+            System.arraycopy(plan.stackGap, 0, checkedGaps, 0, 3);
+            stackMatches = Arrays.equals(
+                ProjectorClient.shownOffsets(plan, structure, structure.worldBounds(facing)),
+                site.offsets);
+        }
+        return stackMatches;
     }
 
     private void rebuild(World current, ProjectorStructure target, ExtendedFacing targetFacing, int x, int y, int z,
@@ -375,6 +387,7 @@ public class ProjectorCheck {
         originY = y;
         originZ = z;
         site = new ProjectorSite(target, targetFacing, x, y, z, offsets);
+        stackMatches = null;
         if (!translating) {
             int total = site.total();
             status = new byte[total];

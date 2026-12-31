@@ -4,6 +4,7 @@ import java.awt.Color;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.BooleanSupplier;
@@ -51,6 +52,7 @@ import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorPlan.ChunkSnap;
+import com.science.gtnl.common.projector.ProjectorPlan.Display;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.projector.ProjectorStructure.Choice;
 import com.science.gtnl.common.projector.ProjectorStructure.HatchSlot;
@@ -128,6 +130,8 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private long lastFrame, rateSince;
     private int frames, frameRate;
     private int[] bounds, canonicalBounds;
+    private int mirrorAxis, checkRevision = -1;
+    private Display shownDisplay;
     private Guides guides = Guides.SIZE;
     private boolean chunks;
     private ProjectorHistory history;
@@ -282,7 +286,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void ensureCellVisible(int cell) {
-        if (layer == ALL_LAYERS || structure == null
+        if (display() == Display.BOX || mesh.view.cells == null || layer == ALL_LAYERS || structure == null
             || structure != source.get()
             || cell < 0
             || cell >= structure.size
@@ -440,14 +444,29 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         bounds = structure.worldBounds(next);
         volume = ProjectorPlan.stackedBounds(bounds, ProjectorClient.shownOffsets(plan, structure, bounds));
         rotation = ProjectorOrientation.matrix(structure.canonical, next);
+        mirrorAxis = ProjectorMesh.separateMirror(structure, rotation);
+        canonicalBounds = structure.worldBounds(structure.canonical);
+        if (mirrorAxis >= 0) {
+            int min = canonicalBounds[mirrorAxis];
+            canonicalBounds[mirrorAxis] = -canonicalBounds[mirrorAxis + 3];
+            canonicalBounds[mirrorAxis + 3] = -min;
+        }
         ProjectorRenderer.fillMatrix(orientation, rotation);
     }
 
-    private void applyLayer() {
+    protected Display display() {
+        return plan.display;
+    }
+
+    private void invalidateSelection() {
         pictureTaken = false;
         markedSettings = null;
         focusedKind = Integer.MIN_VALUE;
         pressedCell = hovered = -1;
+    }
+
+    private void applyLayer() {
+        invalidateSelection();
         if (!canSlice()) {
             layer = ALL_LAYERS;
             return;
@@ -548,7 +567,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
 
     private void drawStructure(ModularGuiContext context) {
         ProjectorStructure next = source.get();
-        boolean rebuilt = false;
         if (next != structure || released && next != null) {
             finishMove();
             boolean returned = next == structure;
@@ -568,8 +586,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             if (next == null) {
                 mesh.release();
             } else {
-                canonicalBounds = next.worldBounds(next.canonical);
-                rebuilt = mesh.slice(ProjectorMesh.of(next));
                 orient(previewFacing());
                 if (returned) {
                     updateFrame();
@@ -598,12 +614,48 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             if (chunks) zoom = fittedZoom();
             showAllLayers();
         }
-        if (mesh.slice(ProjectorMesh.of(structure))) {
-            applyLayer();
-            rebuilt = true;
+        Display mode = display();
+        if (mode != shownDisplay) {
+            if (mode == Display.BOX) {
+                mesh.release();
+                slots.release();
+                focus.release();
+            }
+            invalidateSelection();
+            shownDisplay = mode;
         }
-        frontFirst |= rebuilt;
+        if (mode != Display.BOX) {
+            if (mesh.slice(ProjectorMesh.of(structure, mirrorAxis))) {
+                applyLayer();
+                checkRevision = -1;
+                frontFirst = true;
+            }
+            if (mesh.view.cells != null) updateMissing(mode);
+        }
         render(context);
+    }
+
+    private void updateMissing(Display mode) {
+        ProjectorCheck check = ProjectorClient.CHECK;
+        if (mode != Display.DIFFERENCE || check.structure != structure || !check.covers(plan)) {
+            if (checkRevision != -1) {
+                mesh.show(null);
+                checkRevision = -1;
+                invalidateSelection();
+            }
+            return;
+        }
+        if (checkRevision == check.projectionRevision()) return;
+        // A single preview represents all copies. Keep a block if any copy still needs it.
+        BitSet hidden = check.excludedFromProjection(0);
+        if (check.copies() > 1 && !hidden.isEmpty()) {
+            hidden = (BitSet) hidden.clone();
+            for (int i = 1; i < check.copies() && !hidden.isEmpty(); i++) hidden.and(check.excludedFromProjection(i));
+        }
+        int before = mesh.changes();
+        mesh.hide(hidden);
+        if (mesh.changes() != before) invalidateSelection();
+        checkRevision = check.projectionRevision();
     }
 
     private void render(ModularGuiContext context) {
@@ -657,7 +709,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             mc.entityRenderer.disableLightmap(0);
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glEnable(GL11.GL_CULL_FACE);
-            GL11.glFrontFace(ProjectorOrientation.mirrors(rotation) ? GL11.GL_CW : GL11.GL_CCW);
+            GL11.glFrontFace(GL11.GL_CCW);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthMask(true);
             GL11.glEnable(GL11.GL_TEXTURE_2D);
@@ -668,11 +720,13 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             GL11.glColor4f(1f, 1f, 1f, 1f);
             mc.getTextureManager()
                 .bindTexture(TextureMap.locationBlocksTexture);
-            if (controls.moving()) pictureTaken = false;
-            else drawBlocks(context);
-            hovered = !chunks && isHovering() ? pick(context) : -1;
-            if (!chunks) drawMarkers();
-            if (!controls.moving() && ClientConfig.projector.controllerHighlight) drawController();
+            if (shownDisplay == Display.BOX || mesh.view.cells == null || controls.moving()) pictureTaken = false;
+            else {
+                drawBlocks(context);
+                hovered = !chunks && isHovering() ? pick(context) : -1;
+                if (!chunks) drawMarkers();
+                if (ClientConfig.projector.controllerHighlight) drawController();
+            }
             GL11.glPopMatrix();
             if (chunks) {
                 controls.project(
@@ -687,12 +741,13 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                     volume);
                 drawChunks();
             } else {
+                if (shownDisplay != Display.BLOCKS) drawBoundary();
                 if (guides == Guides.GRID) drawGrid();
                 if (guides != Guides.OFF) drawDimensions();
             }
             LayerStart start = ClientConfig.projector.layerStart;
             boolean sliced = !chunks && layer != ALL_LAYERS;
-            ProjectorRenderer.drawErrors(
+            if (shownDisplay != Display.BOX) ProjectorRenderer.drawErrors(
                 structure,
                 facing,
                 SINGLE_COPY,
@@ -906,6 +961,18 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         controller[axis] = origin;
         chunkBounds[axis] = Math.floorDiv(origin + volume[axis], 16) * 16 - origin;
         chunkBounds[axis + 3] = Math.floorDiv(origin + volume[axis + 3], 16) * 16 + 15 - origin;
+    }
+
+    private void drawBoundary() {
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthMask(false);
+        GL11.glLineWidth(2f);
+        Tessellator lines = Tessellator.instance;
+        lines.startDrawing(GL11.GL_LINES);
+        ProjectorRenderer.drawHazardBox(lines, bounds, 0xFFD200, 255);
+        lines.draw();
+        GL11.glDepthMask(true);
     }
 
     private void drawStructureVolume(Tessellator t) {
@@ -1148,10 +1215,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     private FxBlockView layerView() {
-        // showBox replaces the box, so previous layers remain independent without copying the cells.
+        // Outline workers can outlive a frame. The box is replaced, but the missing-block mask changes in place.
         FxBlockView view = new FxBlockView();
         view.cells = mesh.view.cells;
         view.box = mesh.view.box;
+        if (mesh.view.shown != null) view.shown = mesh.view.shown.clone();
         return view;
     }
 
@@ -1174,7 +1242,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             for (long key : settings.cellChoices()
                 .keySet()) {
                 int cell = structure.indexOf(key);
-                if (cell >= 0 && view.isShown(cell)) changed.add(outlineKey(structure, cell));
+                if (cell >= 0 && view.isShown(cell)) changed.add(outlineKey(structure, view, cell));
             }
         }
         boolean hasHatches = !settings.hatches()
@@ -1184,7 +1252,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             int cell = structure.slotCell(i);
             if (!view.isShown(cell)) continue;
             HatchSlot slot = structure.slotAt(cell);
-            long key = outlineKey(structure, cell);
+            long key = outlineKey(structure, view, cell);
             boolean overridden = !pending && structure.hasBlockOverride(cell);
             if (pending) {
                 Choice choice = structure.choiceAt(cell);
@@ -1240,7 +1308,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             if ((i & 4095) == 0 && stale.getAsBoolean()) return null;
             int cell = material.cells()
                 .getInt(i);
-            if (view.isShown(cell)) cells.add(outlineKey(shape, cell));
+            if (view.isShown(cell)) cells.add(outlineKey(shape, view, cell));
         }
         return Int2ObjectMaps.singleton(FOCUSED, FxVoxelOutline.mergedLines(cells));
     }
@@ -1286,11 +1354,11 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         }
     }
 
-    private static long outlineKey(ProjectorStructure structure, int cell) {
+    private static long outlineKey(ProjectorStructure structure, FxBlockView view, int cell) {
         return FxVoxelOutline.pack(
-            structure.xs[cell] - structure.originX,
-            structure.ys[cell] - structure.originY,
-            structure.zs[cell] - structure.originZ);
+            view.cells.x(cell) - structure.originX,
+            view.cells.y(cell) - structure.originY,
+            view.cells.z(cell) - structure.originZ);
     }
 
     public boolean isCellVisible(int cell) {
@@ -1298,7 +1366,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     private boolean visible(int cell) {
-        return layer == ALL_LAYERS || mesh.isShown(cell);
+        return display() != Display.BOX && mesh.isShown(cell);
     }
 
     public ExtendedFacing previewFacing() {
@@ -1325,6 +1393,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     private int pick(ModularGuiContext context) {
+        if (display() == Display.BOX || mesh.view.cells == null) return -1;
         float u = (context.getMouseX() - edge + 0.5f) / (getArea().width - 2 * edge);
         float v = (context.getMouseY() - edge + 0.5f) / (getArea().height - 2 * edge);
         float mouseX = viewport.get(0) + u * viewport.get(2), mouseY = viewport.get(1) + (1 - v) * viewport.get(3);
@@ -1470,7 +1539,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void focusCell(int cell) {
-        if (chunks || structure == null
+        if (display() == Display.BOX || mesh.view.cells == null || chunks || structure == null
             || structure != source.get()
             || !canSlice()
             || cell < 0

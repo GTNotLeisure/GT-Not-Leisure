@@ -27,6 +27,7 @@ import com.gtnllib.client.fx.world.FxVoxelOutline;
 import com.science.gtnl.client.structureanimation.StructureAnimations;
 import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
+import com.science.gtnl.common.projector.ProjectorPlan.Display;
 import com.science.gtnl.common.projector.ProjectorSite;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.config.ClientConfig;
@@ -57,7 +58,8 @@ public class ProjectorRenderer {
     private static ProjectorStructure projected;
     private static ExtendedFacing orientation;
     private static int[] bounds = new int[6], rotation;
-    private static int outlineList, outlineAccent;
+    private static int mirrorAxis, outlineList, outlineAccent;
+    private static Display outlineDisplay;
     private static boolean outlineController;
     private static int checkRevision = -1, wrongRevision = -1, wrongList, focusList;
     private static int[] focused;
@@ -108,7 +110,10 @@ public class ProjectorRenderer {
             projected = structure;
             orientation = ProjectorClient.facing;
             bounds = structure == null ? new int[6] : structure.worldBounds(orientation);
-            if (structure != null) rotation = ProjectorOrientation.matrix(structure.canonical, orientation);
+            if (structure != null) {
+                rotation = ProjectorOrientation.matrix(structure.canonical, orientation);
+                mirrorAxis = ProjectorMesh.separateMirror(structure, rotation);
+            }
         }
         int[] offsets = ProjectorClient.offsets;
         // Capture before the translation below, or the camera seems to stand elsewhere and visible parts are culled.
@@ -122,10 +127,10 @@ public class ProjectorRenderer {
                 | GL11.GL_POLYGON_BIT);
         try {
             GL11.glTranslated(x - cameraX, y - cameraY, z - cameraZ);
-            if (structure != null && !structure.isEmpty() && plan.display != ProjectorPlan.Display.BOX) {
+            if (structure != null && !structure.isEmpty() && plan.display != Display.BOX) {
                 drawGhosts(
                     structure,
-                    plan.display == ProjectorPlan.Display.DIFFERENCE && ProjectorClient.placed,
+                    plan.display == Display.DIFFERENCE && ProjectorClient.placed,
                     check,
                     offsets);
             }
@@ -137,8 +142,8 @@ public class ProjectorRenderer {
             int accent = ProjectorClient.completeTicks > 0 ? GREEN
                 : check.wrong > 0 || ProjectorClient.tooHigh || ProjectorClient.tooLow ? RED : YELLOW;
             boolean highlight = ClientConfig.projector.controllerHighlight;
-            if (outlineList == 0 || outlineAccent != accent || outlineController != highlight)
-                compileOutline(accent, highlight);
+            if (outlineList == 0 || outlineAccent != accent || outlineController != highlight
+                || outlineDisplay != plan.display) compileOutline(accent, highlight, plan.display);
             GL11.glDepthMask(false);
             for (int pass = 0; pass < 2; pass++) {
                 if (pass == 0) GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -151,7 +156,8 @@ public class ProjectorRenderer {
                     GL11.glPopMatrix();
                 }
             }
-            if (plan.display != ProjectorPlan.Display.BOX) drawWrong(check);
+            if (plan.display == Display.BOX) return;
+            drawWrong(check);
             if (ProjectorClient.placed) drawFocus(check);
             if (structure != null) drawErrors(structure, orientation, offsets, -1, 0, 0);
         } finally {
@@ -198,7 +204,8 @@ public class ProjectorRenderer {
         outlineList = 0;
     }
 
-    private static void compileOutline(int accent, boolean highlight) {
+    private static void compileOutline(int accent, boolean highlight, Display display) {
+        outlineDisplay = display;
         if (outlineList == 0) outlineList = GL11.glGenLists(2);
         outlineAccent = accent;
         outlineController = highlight;
@@ -208,10 +215,12 @@ public class ProjectorRenderer {
             try {
                 Tessellator tessellator = Tessellator.instance;
                 tessellator.startDrawing(GL11.GL_LINES);
-                drawHazardBox(tessellator, accent, alpha);
-                tessellator.setColorRGBA_I(CYAN, alpha);
-                if (highlight) FxVoxelOutline.box(tessellator, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9);
-                drawArrow(tessellator, orientation.getDirection());
+                if (display != Display.BLOCKS) drawHazardBox(tessellator, bounds, accent, alpha);
+                if (display != Display.BOX) {
+                    tessellator.setColorRGBA_I(CYAN, alpha);
+                    if (highlight) FxVoxelOutline.box(tessellator, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9);
+                    drawArrow(tessellator, orientation.getDirection());
+                }
                 tessellator.draw();
             } finally {
                 GL11.glEndList();
@@ -227,10 +236,11 @@ public class ProjectorRenderer {
         while (GHOSTS.size() < meshes) GHOSTS.add(new ProjectorMesh());
         while (GHOSTS.size() > meshes) GHOSTS.remove(GHOSTS.size() - 1)
             .release();
-        FxBlockMesh whole = ProjectorMesh.of(structure);
+        FxBlockMesh whole = ProjectorMesh.of(structure, mirrorAxis);
         for (FxBlockMesh mesh : GHOSTS) {
             if (mesh.slice(whole)) checkRevision = -1;
         }
+        if (whole.view.cells == null) return;
         boolean current = check.structure == structure && check.copies() == copies;
         if (!difference || !current) {
             for (FxBlockMesh mesh : GHOSTS) mesh.show(null);
@@ -266,14 +276,13 @@ public class ProjectorRenderer {
             .getTextureManager()
             .bindTexture(TextureMap.locationBlocksTexture);
         fillMatrix(MATRIX, rotation);
-        boolean mirrored = ProjectorOrientation.mirrors(rotation);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glEnable(GL11.GL_ALPHA_TEST);
         if (translucent) GL11.glAlphaFunc(GL11.GL_GEQUAL, 1f);
         else GL11.glAlphaFunc(GL11.GL_GREATER, 0.1f);
         GL11.glEnable(GL11.GL_CULL_FACE);
-        GL11.glFrontFace(mirrored ? GL11.GL_CW : GL11.GL_CCW);
+        GL11.glFrontFace(GL11.GL_CCW);
         GL11.glEnable(GL11.GL_DEPTH_TEST);
         GL11.glDepthFunc(GL11.GL_LEQUAL);
         GL11.glColor4f(1f, 1f, 1f, 1f);
@@ -374,7 +383,7 @@ public class ProjectorRenderer {
         buffer.flip();
     }
 
-    private static void drawHazardBox(Tessellator tessellator, int accent, int alpha) {
+    public static void drawHazardBox(Tessellator tessellator, int[] bounds, int accent, int alpha) {
         double minX = bounds[0] - INSET, minY = bounds[1] - INSET, minZ = bounds[2] - INSET;
         double maxX = bounds[3] + 1 + INSET, maxY = bounds[4] + 1 + INSET, maxZ = bounds[5] + 1 + INSET;
         for (int corner = 0; corner < 4; corner++) {

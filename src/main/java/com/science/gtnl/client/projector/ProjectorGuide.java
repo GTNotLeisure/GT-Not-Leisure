@@ -10,7 +10,6 @@ import org.joml.Vector2d;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
-import com.cleanroommc.modularui.screen.RichTooltip;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnllib.gui.widget.IconButton;
 import com.science.gtnl.common.projector.ProjectorOrientation;
@@ -36,7 +35,6 @@ public class ProjectorGuide {
         LOWER
     }
 
-    private static final int MIN_TOOLTIP_SPACE = 104;
     private static final int CYAN = 0x64EEFF, GOLD = 0xFFCE60, VIOLET = 0xE0A4FF, INK = 0x0A1029;
     private final Map<Action, IconButton> buttons = new EnumMap<>(Action.class);
     private final Vector2d[] axes = { new Vector2d(), new Vector2d(), new Vector2d() };
@@ -58,12 +56,6 @@ public class ProjectorGuide {
             IconButton button = entry.getValue();
             if (!button.isHovering() || !button.isAvailable()) continue;
             Action action = entry.getKey();
-            if (action != Action.HIGHER && action != Action.LOWER) {
-                // Prefer the outside of the toolbar. A narrow window may leave no space to its left.
-                int space = button.getContext()
-                    .getAbsMouseX();
-                button.tooltipPos(space >= MIN_TOOLTIP_SPACE ? RichTooltip.Pos.LEFT : RichTooltip.Pos.VERTICAL);
-            }
             if (action == Action.LOWER && GuiScreen.isShiftKeyDown()) return;
             axes[0].set(Math.sin(yaw), Math.sin(pitch) * Math.cos(yaw));
             axes[1].set(0, -Math.cos(pitch));

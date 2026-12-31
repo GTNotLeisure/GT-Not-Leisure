@@ -27,6 +27,7 @@ import com.gtnllib.gui.theme.ae2.AE2ListRowPainter;
 import com.gtnllib.gui.theme.ae2.AE2Look;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
+import com.science.gtnl.common.projector.ProjectorPlan.Display;
 import com.science.gtnl.common.projector.ProjectorStructure;
 
 import cpw.mods.fml.relauncher.Side;
@@ -157,6 +158,11 @@ public class StationWidgets {
                 return structure.items[cell] == null ? structure.blocks[cell].getLocalizedName()
                     : structure.items[cell].getDisplayName();
             });
+        }
+
+        @Override
+        protected Display display() {
+            return Display.BLOCKS;
         }
 
         @Override

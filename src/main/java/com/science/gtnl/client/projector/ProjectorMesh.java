@@ -4,20 +4,24 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.client.model.obj.Face;
 import net.minecraftforge.client.model.obj.GroupObject;
 import net.minecraftforge.client.model.obj.TextureCoordinate;
 import net.minecraftforge.client.model.obj.Vertex;
 import net.minecraftforge.client.model.obj.WavefrontObject;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnllib.client.fx.world.FxBlockCells;
 import com.gtnllib.client.fx.world.FxBlockMesh;
 import com.science.gtnl.common.projector.ProjectorContainers;
+import com.science.gtnl.common.projector.ProjectorOrientation;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorStructure;
 import com.science.gtnl.common.render.PlayerDollRenderManagerClient;
@@ -41,43 +45,89 @@ public class ProjectorMesh extends FxBlockMesh {
     private static class Whole {
 
         private final ProjectorStructure structure;
+        private final int mirrorAxis;
         private final ProjectorMesh mesh = new ProjectorMesh();
+        private CompletableFuture<FxBlockCells> pending;
         private long used;
 
-        private Whole(ProjectorStructure structure) {
+        private Whole(ProjectorStructure structure, int mirrorAxis) {
             this.structure = structure;
+            this.mirrorAxis = mirrorAxis;
+            if (mirrorAxis >= 0 && structure.size > ProjectorClient.BLOCK_PREVIEW_LIMIT) {
+                // Index immutable cells off-thread. Uploads and cache updates stay on the render thread.
+                pending = CompletableFuture.supplyAsync(() -> {
+                    FxBlockCells cells = new MirroredCells(structure, mirrorAxis);
+                    cells.findEnclosed();
+                    return cells;
+                });
+                return;
+            }
+            Whole like = last(structure.settings.machine(), mirrorAxis);
+            FxBlockCells cells;
+            if (mirrorAxis >= 0) cells = new MirroredCells(structure, mirrorAxis);
+            else if (structure == offered) {
+                cells = offeredCells;
+                offer(null, null);
+            } else cells = cellsOf(structure);
+            mesh.prepare(cells, like == null ? null : like.mesh);
         }
+
+        private ProjectorMesh use() {
+            used = System.nanoTime();
+            if (pending != null && pending.isDone()) {
+                mesh.prepare(pending.join(), null);
+                pending = null;
+            }
+            return mesh;
+        }
+
+        private void release() {
+            if (pending != null) pending.cancel(false);
+            mesh.release();
+        }
+    }
+
+    /**
+     * Moves the reflection into the cell positions, leaving a proper rotation for each block's model and UVs.
+     * The local A axis is the machine's horizontal axis, even for a controller that cannot face north.
+     */
+    public static int separateMirror(ProjectorStructure structure, int[] rotation) {
+        if (!ProjectorOrientation.mirrors(rotation)) return -1;
+        ForgeDirection horizontal = structure.canonical.getRelativeLeftInWorld();
+        int axis = horizontal.offsetX != 0 ? 0 : horizontal.offsetY != 0 ? 1 : 2;
+        for (int i = 3 * axis; i < 3 * axis + 3; i++) rotation[i] = -rotation[i];
+        return axis;
+    }
+
+    public static ProjectorMesh of(ProjectorStructure structure) {
+        return of(structure, -1);
     }
 
     /**
      * The whole structure for the preview and the projection to {@link #slice}. It outlives a closed screen for a
      * while. Ask again before every use, as resource reloads release it.
      */
-    public static ProjectorMesh of(ProjectorStructure structure) {
-        Whole found = null;
-        for (int i = 0; i < WHOLE.size(); i++) if (WHOLE.get(i).structure == structure) found = WHOLE.get(i);
-        if (found == null) {
-            Whole like = last(structure.settings.machine());
-            found = new Whole(structure);
-            FxBlockCells cells = structure == offered ? offeredCells : cellsOf(structure);
-            if (structure == offered) offer(null, null);
-            found.mesh.prepare(cells, like == null ? null : like.mesh);
-            if (WHOLE.size() >= KEPT) {
-                Whole oldest = Collections.min(WHOLE, Comparator.comparingLong(whole -> whole.used));
-                WHOLE.remove(oldest);
-                oldest.mesh.release();
-            }
-            WHOLE.add(found);
+    public static ProjectorMesh of(ProjectorStructure structure, int mirrorAxis) {
+        for (int i = 0; i < WHOLE.size(); i++) {
+            Whole whole = WHOLE.get(i);
+            if (whole.structure == structure && whole.mirrorAxis == mirrorAxis) return whole.use();
         }
-        found.used = System.nanoTime();
-        return found.mesh;
+        Whole added = new Whole(structure, mirrorAxis);
+        if (WHOLE.size() >= KEPT) {
+            Whole oldest = Collections.min(WHOLE, Comparator.comparingLong(whole -> whole.used));
+            WHOLE.remove(oldest);
+            oldest.release();
+        }
+        WHOLE.add(added);
+        return added.use();
     }
 
-    private static Whole last(int machine) {
+    private static Whole last(int machine, int mirrorAxis) {
         Whole last = null;
         for (int i = 0; i < WHOLE.size(); i++) {
             Whole whole = WHOLE.get(i);
-            if (whole.structure.settings.machine() == machine && (last == null || whole.used > last.used)) last = whole;
+            if (whole.structure.settings.machine() == machine && whole.mirrorAxis == mirrorAxis
+                && (last == null || whole.used > last.used)) last = whole;
         }
         return last;
     }
@@ -91,12 +141,22 @@ public class ProjectorMesh extends FxBlockMesh {
     }
 
     public static FxBlockCells lastCells(int machine) {
-        Whole last = last(machine);
+        Whole last = last(machine, -1);
         return last == null ? null : last.mesh.view.cells;
     }
 
     // Touches nothing but the finished structure, so any thread may do it.
     public static FxBlockCells cellsOf(ProjectorStructure structure) {
+        return new FxBlockCells(
+            structure.world,
+            structure.xs,
+            structure.ys,
+            structure.zs,
+            displayBlocks(structure),
+            structure.renderMetadata());
+    }
+
+    private static Block[] displayBlocks(ProjectorStructure structure) {
         Block[] blocks = structure.blocks;
         if (structure.settings.machine() >= ProjectorContainers.FIRST_ID) {
             for (int i = 0; i < structure.slotCells(); i++) {
@@ -107,13 +167,34 @@ public class ProjectorMesh extends FxBlockMesh {
                 blocks[cell] = ProjectorContainers.cyclingHint();
             }
         }
-        return new FxBlockCells(
-            structure.world,
-            structure.xs,
-            structure.ys,
-            structure.zs,
-            blocks,
-            structure.renderMetadata());
+        return blocks;
+    }
+
+    private static class MirroredCells extends FxBlockCells {
+
+        private final ProjectorStructure shape;
+
+        private MirroredCells(ProjectorStructure shape, int axis) {
+            super(
+                shape.world,
+                axis == 0 ? reflect(shape.xs, shape.originX) : shape.xs,
+                axis == 1 ? reflect(shape.ys, shape.originY) : shape.ys,
+                axis == 2 ? reflect(shape.zs, shape.originZ) : shape.zs,
+                displayBlocks(shape),
+                shape.renderMetadata());
+            this.shape = shape;
+        }
+
+        private static int[] reflect(int[] coordinates, int origin) {
+            int[] result = new int[coordinates.length];
+            for (int i = 0; i < result.length; i++) result[i] = 2 * origin - coordinates[i];
+            return result;
+        }
+
+        @Override
+        public TileEntity tile(int cell) {
+            return source.getTileEntity(shape.xs[cell], shape.ys[cell], shape.zs[cell]);
+        }
     }
 
     public static void offer(ProjectorStructure structure, FxBlockCells cells) {
@@ -127,13 +208,13 @@ public class ProjectorMesh extends FxBlockMesh {
         if (offered != null && now - offeredAt >= KEPT_NANOS) offer(null, null);
         WHOLE.removeIf(whole -> {
             if (now - whole.used < KEPT_NANOS) return false;
-            whole.mesh.release();
+            whole.release();
             return true;
         });
     }
 
     public static void releaseAll() {
-        for (Whole whole : WHOLE) whole.mesh.release();
+        for (Whole whole : WHOLE) whole.release();
         WHOLE.clear();
         offer(null, null);
     }

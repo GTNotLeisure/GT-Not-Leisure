@@ -81,6 +81,7 @@ public class ProjectorHud {
         CHANGE_COLOR = 0xFFFFFF, HIDDEN_MOUSE = -10_000, WORLD_EDGE = 30_000_000,
         BODY = VerticalButtonBar.WIDTH - VerticalButtonBar.OVERLAP, INNER = WIDTH - PAD * 2,
         COORDINATE = INNER - AXIS - SMALL * 2 - GAP * 3;
+    private static final int HEADER_TEXT = INNER - HEAD - ICON;
     public static final KeyBinding HOLD = new KeyBinding(
         "key.gtnl.projector_hud",
         Keyboard.KEY_LMENU,
@@ -330,7 +331,7 @@ public class ProjectorHud {
                     .child(machineIcon())
                     .child(
                         Flow.column()
-                            .width(INNER - HEAD)
+                            .width(HEADER_TEXT)
                             .coverChildrenHeight()
                             .crossAxisAlignment(Alignment.CrossAxis.START)
                             .collapseDisabledChild()
@@ -779,12 +780,12 @@ public class ProjectorHud {
     private static TextWidget<?> headLine(Supplier<String> text) {
         return IKey.dynamic(new CachedText(text))
             .asWidget()
-            .size(INNER - HEAD, LINE);
+            .size(HEADER_TEXT, LINE);
     }
 
     private static String nameLine(int line) {
         ItemStack machine = machine();
-        return machine == null ? "" : wrapped(machine.getDisplayName(), INNER - HEAD, line);
+        return machine == null ? "" : wrapped(machine.getDisplayName(), HEADER_TEXT, line);
     }
 
     private static String wrapped(String text, int width, int line) {
@@ -925,6 +926,17 @@ public class ProjectorHud {
 
         private int grabX, grabY;
         private boolean dragging;
+
+        @Override
+        public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
+            AE2Icon.DRAG_HANDLE.drawIcon(
+                context,
+                widgetTheme.getTheme(),
+                AE2Look.of(this),
+                WIDTH - PAD - ICON,
+                PAD + (LINE - ICON) / 2,
+                true);
+        }
 
         @Override
         public @NotNull Result onMousePressed(int mouseButton) {

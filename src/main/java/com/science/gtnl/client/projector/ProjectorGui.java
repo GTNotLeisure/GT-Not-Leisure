@@ -327,7 +327,8 @@ public class ProjectorGui extends ModularPanel {
     }
 
     private boolean canStepLayers() {
-        return !preview.showsChunks() && preview.canSlice() && shown != null && !shown.isEmpty();
+        return working.display != ProjectorPlan.Display.BOX && !preview.showsChunks() && preview.canSlice()
+            && shown != null && !shown.isEmpty();
     }
 
     private IWidget sideColumn() {
@@ -451,7 +452,7 @@ public class ProjectorGui extends ModularPanel {
             addTooltipLine(IKey.lang(LANG + "layer_input"));
             value(
                 new StringValue.Dynamic(
-                    () -> preview.showsChunks() || preview.layer() == ProjectorPreviewWidget.ALL_LAYERS ? ""
+                    () -> !canStepLayers() || preview.layer() == ProjectorPreviewWidget.ALL_LAYERS ? ""
                         : Integer.toString(preview.layer()),
                     text -> {}));
         }
@@ -503,7 +504,8 @@ public class ProjectorGui extends ModularPanel {
                 ProjectorWidgets.mode(
                     () -> ClientConfig.projector.outlinesThroughBlocks ? AE2Icon.VISIBLE : AE2Icon.INVISIBLE,
                     () -> StatCollector.translateToLocal(LANG + "outline_through_blocks"),
-                    step -> toggleSeeThrough()))
+                    step -> toggleSeeThrough())
+                    .selected(() -> ClientConfig.projector.outlinesThroughBlocks))
             .add(
                 new IconButton(() -> AE2Icon.MAXIMIZE, this::resetView).tooltipAutoUpdate(true)
                     .tooltipBuilder(lines -> {

@@ -23,6 +23,11 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.WorldEvent;
 
+import com.cleanroommc.modularui.api.drawable.ITextLine;
+import com.cleanroommc.modularui.drawable.text.RichText;
+import com.cleanroommc.modularui.drawable.text.TextRenderer;
+import com.cleanroommc.modularui.screen.ModularScreen;
+import com.cleanroommc.modularui.screen.RichTooltipEvent;
 import com.gtnewhorizon.gtnhlib.compat.BaublesCompat;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -96,6 +101,27 @@ public class ProjectorClient {
                 CHECK.blockChanged(world, blockX, blockY, blockZ);
                 GROUND.invalidate(blockX, blockZ);
             });
+    }
+
+    @SubscribeEvent
+    public static void tooltipWidth(RichTooltipEvent.Pre event) {
+        ModularScreen screen = ModularScreen.getCurrent();
+        if (screen == null || !(event.getTooltip() instanceof RichText text)) return;
+        if (!(screen instanceof ProjectorHud.Interactive || screen.getMainPanel() instanceof ProjectorGui
+            || screen.getMainPanel() instanceof ProjectorStationGui)) return;
+        // MUI measures before flipping, then wraps again using the entire space left of the pointer.
+        // Freeze the rich lines on the per-frame copy so both passes and Chromatic Tooltips see the same layout.
+        int width = Math.min(event.getMaxWidth(), Math.min(240, event.getScreenWidth() / 2 - 20));
+        if (event.getX() + width + 20 <= event.getScreenWidth()) {
+            event.setMaxWidth(width);
+            return;
+        }
+        TextRenderer renderer = TextRenderer.SHARED;
+        text.setupRenderer(renderer, 0, 0, width, -1, 0xFFFFFFFF, false);
+        List<ITextLine> lines = text.compileAndDraw(renderer, screen.getContext(), true);
+        if (lines.size() < 2) return;
+        text.clearText();
+        for (ITextLine line : lines) text.addLine(line);
     }
 
     @SubscribeEvent
