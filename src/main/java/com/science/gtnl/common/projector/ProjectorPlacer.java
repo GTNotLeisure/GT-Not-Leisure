@@ -27,8 +27,8 @@ import com.science.gtnl.common.projector.ProjectorArrangement.Cell;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.config.MachineConfig;
 
+import gregtech.GTMod;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -107,10 +107,11 @@ public class ProjectorPlacer {
         long deadline = System.nanoTime() + nanos;
         this.player = player;
         world = player.worldObj;
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
-        ProjectorLight.hold(world, false);
+        var updateManager = GTMod.proxy.getRunnableUpdateManager();
+        boolean updates = updateManager.isCurrentThreadEnabled();
+        updateManager.setCurrentThreadEnabled(false);
         try {
+            ProjectorLight.hold(world, false);
             int limit = MachineConfig.projector.placeBatchLimit;
             for (int processed = 0; (limit <= 0 || processed < limit) && !job.placedAll(); processed++) {
                 if (System.nanoTime() >= deadline - job.reserve(size + cleared.size(), nanos) || !step(deadline)) break;
@@ -124,7 +125,7 @@ public class ProjectorPlacer {
                 returnDrops();
             } finally {
                 ProjectorLight.release();
-                RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+                updateManager.setCurrentThreadEnabled(updates);
                 this.player = null;
                 world = null;
                 supply = null;

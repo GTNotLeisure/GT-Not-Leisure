@@ -49,6 +49,7 @@ import com.science.gtnl.utils.enums.GTNLStructureChannels;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import gregtech.GTMod;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
@@ -58,7 +59,6 @@ import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.structure.error.StructureError;
 import gregtech.api.structure.error.TranslatableStructureError;
 import gregtech.api.structure.error.TranslatableText;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.misc.GTStructureChannels;
 import gregtech.common.tileentities.machines.multi.nanochip.util.VacuumConveyorHatchMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -216,10 +216,11 @@ public class ProjectorSimulation {
     private boolean stepLocked(long budgetNanos) {
         long start = System.nanoTime();
         long deadline = start + budgetNanos;
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
-        if (actor != null) actor.setWorld(world);
+        var updateManager = GTMod.proxy.getRunnableUpdateManager();
+        boolean updates = updateManager.isCurrentThreadEnabled();
+        updateManager.setCurrentThreadEnabled(false);
         try {
+            if (actor != null) actor.setWorld(world);
             do {
                 progress++;
                 advance(deadline);
@@ -230,7 +231,7 @@ public class ProjectorSimulation {
         } catch (RuntimeException | LinkageError e) {
             fail(e);
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            updateManager.setCurrentThreadEnabled(updates);
             if (actor != null) actor.setWorld(null);
             nanos += System.nanoTime() - start;
             if (result != null) result.nanos = nanos;
