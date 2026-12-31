@@ -25,9 +25,9 @@ import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.config.MachineConfig;
 
 import appeng.api.config.SecurityPermissions;
+import gregtech.GTMod;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
-import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -184,10 +184,11 @@ public class ProjectorDismantler extends ProjectorSession {
         if (paused && (ticks < retryTick || !deliver(player))) return;
         World world = player.worldObj;
         List<BlockSnapshot> changes = notifications;
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
-        ProjectorLight.hold(world, true);
+        var updateManager = GTMod.proxy.getRunnableUpdateManager();
+        boolean updates = updateManager.isCurrentThreadEnabled();
+        updateManager.setCurrentThreadEnabled(false);
         try {
+            ProjectorLight.hold(world, true);
             int limit = MachineConfig.projector.dismantleBatchLimit;
             for (int taken = 0; !keepsShell && (limit <= 0 || taken < limit) && denied < DENIED_LIMIT; taken++) {
                 if (System.nanoTime() >= deadline - reserve(changes.size(), nanos)) break;
@@ -208,7 +209,7 @@ public class ProjectorDismantler extends ProjectorSession {
                 ProjectorBatches.publish(this, world, changes);
             } finally {
                 ProjectorLight.release();
-                RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+                updateManager.setCurrentThreadEnabled(updates);
             }
         }
     }
@@ -347,8 +348,9 @@ public class ProjectorDismantler extends ProjectorSession {
 
     private void keepReturned() {
         World world = DimensionManager.getWorld(dimension);
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        var updateManager = GTMod.proxy.getRunnableUpdateManager();
+        boolean updates = updateManager.isCurrentThreadEnabled();
+        updateManager.setCurrentThreadEnabled(false);
         try {
             while (world != null && nextReturned < returned.size()) {
                 int index = nextReturned++;
@@ -359,7 +361,7 @@ public class ProjectorDismantler extends ProjectorSession {
                 ProjectorBlocks.publish(world, snapshot);
             }
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            updateManager.setCurrentThreadEnabled(updates);
         }
     }
 
