@@ -27,7 +27,6 @@ import com.science.gtnl.common.projector.ProjectorArrangement.Cell;
 import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.config.MachineConfig;
 
-import gregtech.GTMod;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -107,9 +106,7 @@ public class ProjectorPlacer {
         long deadline = System.nanoTime() + nanos;
         this.player = player;
         world = player.worldObj;
-        var updateManager = GTMod.proxy.getRunnableUpdateManager();
-        boolean updates = updateManager.isCurrentThreadEnabled();
-        updateManager.setCurrentThreadEnabled(false);
+        boolean updates = ProjectorMachineUpdates.pause();
         try {
             ProjectorLight.hold(world, false);
             int limit = MachineConfig.projector.placeBatchLimit;
@@ -125,7 +122,7 @@ public class ProjectorPlacer {
                 returnDrops();
             } finally {
                 ProjectorLight.release();
-                updateManager.setCurrentThreadEnabled(updates);
+                ProjectorMachineUpdates.resume(updates);
                 this.player = null;
                 world = null;
                 supply = null;

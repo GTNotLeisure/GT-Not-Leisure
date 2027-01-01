@@ -49,7 +49,6 @@ import com.science.gtnl.utils.enums.GTNLStructureChannels;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import gregtech.GTMod;
 import gregtech.api.enums.HatchElement;
 import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
@@ -216,9 +215,7 @@ public class ProjectorSimulation {
     private boolean stepLocked(long budgetNanos) {
         long start = System.nanoTime();
         long deadline = start + budgetNanos;
-        var updateManager = GTMod.proxy.getRunnableUpdateManager();
-        boolean updates = updateManager.isCurrentThreadEnabled();
-        updateManager.setCurrentThreadEnabled(false);
+        boolean updates = ProjectorMachineUpdates.pause();
         try {
             if (actor != null) actor.setWorld(world);
             do {
@@ -231,7 +228,7 @@ public class ProjectorSimulation {
         } catch (RuntimeException | LinkageError e) {
             fail(e);
         } finally {
-            updateManager.setCurrentThreadEnabled(updates);
+            ProjectorMachineUpdates.resume(updates);
             if (actor != null) actor.setWorld(null);
             nanos += System.nanoTime() - start;
             if (result != null) result.nanos = nanos;

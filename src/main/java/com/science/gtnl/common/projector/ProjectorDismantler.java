@@ -25,7 +25,6 @@ import com.science.gtnl.common.structureanimation.StructurePlaceLayers;
 import com.science.gtnl.config.MachineConfig;
 
 import appeng.api.config.SecurityPermissions;
-import gregtech.GTMod;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -184,9 +183,7 @@ public class ProjectorDismantler extends ProjectorSession {
         if (paused && (ticks < retryTick || !deliver(player))) return;
         World world = player.worldObj;
         List<BlockSnapshot> changes = notifications;
-        var updateManager = GTMod.proxy.getRunnableUpdateManager();
-        boolean updates = updateManager.isCurrentThreadEnabled();
-        updateManager.setCurrentThreadEnabled(false);
+        boolean updates = ProjectorMachineUpdates.pause();
         try {
             ProjectorLight.hold(world, true);
             int limit = MachineConfig.projector.dismantleBatchLimit;
@@ -209,7 +206,7 @@ public class ProjectorDismantler extends ProjectorSession {
                 ProjectorBatches.publish(this, world, changes);
             } finally {
                 ProjectorLight.release();
-                updateManager.setCurrentThreadEnabled(updates);
+                ProjectorMachineUpdates.resume(updates);
             }
         }
     }
@@ -348,9 +345,7 @@ public class ProjectorDismantler extends ProjectorSession {
 
     private void keepReturned() {
         World world = DimensionManager.getWorld(dimension);
-        var updateManager = GTMod.proxy.getRunnableUpdateManager();
-        boolean updates = updateManager.isCurrentThreadEnabled();
-        updateManager.setCurrentThreadEnabled(false);
+        boolean updates = ProjectorMachineUpdates.pause();
         try {
             while (world != null && nextReturned < returned.size()) {
                 int index = nextReturned++;
@@ -361,7 +356,7 @@ public class ProjectorDismantler extends ProjectorSession {
                 ProjectorBlocks.publish(world, snapshot);
             }
         } finally {
-            updateManager.setCurrentThreadEnabled(updates);
+            ProjectorMachineUpdates.resume(updates);
         }
     }
 
