@@ -66,6 +66,11 @@ public class ProjectorDesigns {
         return design == null ? built.get(machine) : design;
     }
 
+    public void restoreBuilt(ProjectorPlan plan) {
+        ProjectorPlan previous = built.get(plan.machine);
+        if (previous != null) plan.restoreSettings(previous.settings());
+    }
+
     public void edited(ProjectorPlan plan) {
         // Going back to the defaults is an edit as well once something else was built.
         if (!plan.hasDesign() && !built.containsKey(plan.machine)) {

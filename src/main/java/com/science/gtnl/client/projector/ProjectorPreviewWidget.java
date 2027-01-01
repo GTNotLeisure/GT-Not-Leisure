@@ -141,7 +141,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private final int[] controller = new int[3], unsnapped = new int[3];
     private ChunkTarget target;
 
-    private record ChunkTarget(int[] bounds, int x, int y, int z, boolean placed, boolean ground, boolean pivot,
+    private record ChunkTarget(int[] bounds, int x, int y, int z, boolean placed, boolean ground,
         int offsetX, int offsetY, int offsetZ, int reach, int playerX, int playerY, int playerZ, ChunkSnap snapX,
         ChunkSnap snapY, ChunkSnap snapZ) {}
 
@@ -286,7 +286,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void ensureCellVisible(int cell) {
-        if (display() == Display.BOX || mesh.view.cells == null || layer == ALL_LAYERS || structure == null
+        if (display() == Display.BOX || mesh.view.cells == null
+            || layer == ALL_LAYERS
+            || structure == null
             || structure != source.get()
             || cell < 0
             || cell >= structure.size
@@ -874,7 +876,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             plan.z,
             plan.isPlaced(),
             plan.groundSnap,
-            plan.centerPivot,
             plan.offsetX,
             plan.verticalOffset,
             plan.offsetZ,
@@ -1467,7 +1468,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
             && !structure.isEmpty()
             && canSlice()) {
             history.origin(unsnapped);
-            controls.begin(getContext().getMouseX(), getContext().getMouseY(), controller, unsnapped, volume, plan);
+            controls.begin(getContext().getMouseX(), getContext().getMouseY(), controller, unsnapped, plan);
             if (controls.moving()) {
                 targetYaw = yaw;
                 targetPitch = pitch;
@@ -1539,7 +1540,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void focusCell(int cell) {
-        if (display() == Display.BOX || mesh.view.cells == null || chunks || structure == null
+        if (display() == Display.BOX || mesh.view.cells == null
+            || chunks
+            || structure == null
             || structure != source.get()
             || !canSlice()
             || cell < 0

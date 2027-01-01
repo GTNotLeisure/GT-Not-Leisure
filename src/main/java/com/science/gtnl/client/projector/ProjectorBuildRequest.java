@@ -189,6 +189,21 @@ public class ProjectorBuildRequest {
         send(ProjectorClient.activeSlot());
     }
 
+    public static void quickBuild() {
+        String reason = blocked(ProjectorClient.plan);
+        if (reason == null && !ProjectorClient.CHECK.covers(ProjectorClient.plan)) reason = "checking";
+        if (reason == null && ProjectorClient.CHECK.scanned && ProjectorClient.CHECK.missing == 0) reason = "kept";
+        if (reason != null) {
+            ProjectorInput.hint(ProjectorHud.LANG + "blocked." + reason);
+            return;
+        }
+        ItemStack tool = activeTool();
+        if (tool == null || !tool.hasTagCompound()) return;
+        requested = ProjectorClient.plan.settings();
+        ScienceNotLeisure.network.sendToServer(
+            new ProjectorActionPacket(ProjectorClient.activeSlot(), ProjectorActionPacket.QUICK_BUILD, tool));
+    }
+
     public static void send(int location) {
         if (location == 0) location = ProjectorClient.activeSlot();
         if (location == Integer.MIN_VALUE || location != ProjectorClient.activeSlot() || !canBuild()) return;

@@ -142,7 +142,7 @@ public class ProjectorBuilder extends ProjectorSession {
             : ProjectorLedger.begin(ledgerSite, task, cells.length);
         record.ensureCapacity(record.size() + cells.length);
         changed.ensureCapacity(cells.length + clears.length);
-        placer = new ProjectorPlacer(this, arrangement);
+        placer = new ProjectorPlacer(this, arrangement, preparation.kind == ProjectorPreparation.Kind.QUICK_BUILD);
         curtain = show == null ? null : new Curtain(dimension, box, arrangement.positions);
     }
 

@@ -85,7 +85,7 @@ public class ProjectorHatchPage {
     private final ProjectorPlan working;
     private final IntSupplier selected;
     private final IntConsumer select;
-    private boolean configChanged;
+    private boolean configChanged, singleCell;
     private ProjectorStructure ordered;
     private int[] spots = new int[0];
     private Supplier<ExtendedFacing> facing;
@@ -574,8 +574,13 @@ public class ProjectorHatchPage {
         return ProjectorClient.joined(name, StatCollector.translateToLocal(LANG + "not_hatch"));
     }
 
+    public ProjectorHatchPage singleCell() {
+        singleCell = true;
+        return this;
+    }
+
     public boolean sameKind() {
-        return ClientConfig.projector.sameKind;
+        return !singleCell && ClientConfig.projector.sameKind;
     }
 
     public void toggleSameKind() {

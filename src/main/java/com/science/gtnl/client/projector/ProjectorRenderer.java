@@ -99,6 +99,8 @@ public class ProjectorRenderer {
         Minecraft mc = Minecraft.getMinecraft();
         Entity camera = mc.renderViewEntity;
         if (camera == null) return;
+        if (ProjectorClient.followed && plan.state == ProjectorPlan.State.FOLLOW)
+            ProjectorClient.followFrame(mc, event.partialTicks);
         double cameraX = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * event.partialTicks;
         double cameraY = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * event.partialTicks;
         double cameraZ = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * event.partialTicks;
@@ -128,11 +130,7 @@ public class ProjectorRenderer {
         try {
             GL11.glTranslated(x - cameraX, y - cameraY, z - cameraZ);
             if (structure != null && !structure.isEmpty() && plan.display != Display.BOX) {
-                drawGhosts(
-                    structure,
-                    plan.display == Display.DIFFERENCE && ProjectorClient.placed,
-                    check,
-                    offsets);
+                drawGhosts(structure, plan.display == Display.DIFFERENCE && ProjectorClient.placed, check, offsets);
             }
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             GL11.glDisable(GL11.GL_LIGHTING);
@@ -142,7 +140,8 @@ public class ProjectorRenderer {
             int accent = ProjectorClient.completeTicks > 0 ? GREEN
                 : check.wrong > 0 || ProjectorClient.tooHigh || ProjectorClient.tooLow ? RED : YELLOW;
             boolean highlight = ClientConfig.projector.controllerHighlight;
-            if (outlineList == 0 || outlineAccent != accent || outlineController != highlight
+            if (outlineList == 0 || outlineAccent != accent
+                || outlineController != highlight
                 || outlineDisplay != plan.display) compileOutline(accent, highlight, plan.display);
             GL11.glDepthMask(false);
             for (int pass = 0; pass < 2; pass++) {

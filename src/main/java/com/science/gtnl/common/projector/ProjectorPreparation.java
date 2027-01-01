@@ -48,6 +48,7 @@ public class ProjectorPreparation {
     public enum Kind {
 
         BUILD,
+        QUICK_BUILD,
         ORDERED_BUILD,
         ORDER,
         FULL_ORDER,
@@ -55,7 +56,7 @@ public class ProjectorPreparation {
         UNDO;
 
         public boolean builds() {
-            return this == BUILD || this == ORDERED_BUILD;
+            return this == BUILD || this == QUICK_BUILD || this == ORDERED_BUILD;
         }
     }
 
@@ -195,6 +196,11 @@ public class ProjectorPreparation {
             || simulates && !ProjectorMachines.validFacings(plan.machine)
                 .test(plan.facing)) {
             ProjectorServer.refuse(player, "not_placed");
+            return;
+        }
+        if (kind == Kind.QUICK_BUILD && (location != player.inventory.currentItem + 1 || !plan.isQuick()
+            || !plan.matchesController(player.worldObj))) {
+            ProjectorServer.refuse(player, "plan_changed");
             return;
         }
         if (ProjectorOrders.resume(player, projector, kind)) return;
@@ -433,11 +439,17 @@ public class ProjectorPreparation {
             if (placeable) count(stack);
             return;
         }
-        byte state = site.inspect(world, cell, kind.builds() && operator == null);
+        // Quick builds never record a clearance permit, including for replaceable blocks.
+        boolean quick = kind == Kind.QUICK_BUILD;
+        byte state = site.inspect(world, cell, kind.builds() && operator == null && !quick);
         if (state == ProjectorSite.UNLOADED) {
             unloaded++;
             return;
         }
+        if (quick
+            && (state != ProjectorSite.MISSING || world.getBlock(site.x(cell), site.y(cell), site.z(cell)) != Blocks.air
+                || site.isController(site.x(cell), site.y(cell), site.z(cell))))
+            return;
         if (operator != null && (state == ProjectorSite.WRONG || state == ProjectorSite.MISSING
             && world.getBlock(site.x(cell), site.y(cell), site.z(cell)) != Blocks.air)) {
             end(operator, "station_obstructed");
