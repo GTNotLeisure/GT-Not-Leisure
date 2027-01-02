@@ -65,6 +65,7 @@ import com.science.gtnl.common.machine.multiblock.SpaceAssembler;
 import com.science.gtnl.common.machine.multiblock.SuperSpaceElevator;
 import com.science.gtnl.common.machine.multiblock.SupercomputingCenter;
 import com.science.gtnl.common.machine.multiblock.TeleportationArrayToAlfheim;
+import com.science.gtnl.common.machine.multiblock.ThetaCountercurrentLeachingRefinery;
 import com.science.gtnl.common.machine.multiblock.WhiteNightGenerator;
 import com.science.gtnl.common.machine.multiblock.WoodDistillation;
 import com.science.gtnl.common.machine.multiblock.ZetaBeamSynthesisTower;
@@ -1517,6 +1518,14 @@ public class MultiblockLoader {
                 StatCollector.translateToLocal("gtnl.machine.future_circular_hadron_collider.name")));
         AnimatedTooltipHandler
             .addItemTooltip(GTNLItemList.FutureCircularHadronCollider.get(1), AnimatedText.GT_NOT_LEISURE);
+
+        GTNLItemList.ThetaCountercurrentLeachingRefinery.set(
+            new ThetaCountercurrentLeachingRefinery(
+                GTNLMachineID.THETA_COUNTERCURRENT_LEACHING_REFINERY.ID,
+                "ThetaCountercurrentLeachingRefinery",
+                StatCollector.translateToLocal("gtnl.machine.theta_countercurrent_leaching_refinery.name")));
+        AnimatedTooltipHandler
+            .addItemTooltip(GTNLItemList.ThetaCountercurrentLeachingRefinery.get(1), AnimatedText.GT_NOT_LEISURE);
 
         // Special Machine
         GTNLItemList.CheatOreProcessingFactory.set(
