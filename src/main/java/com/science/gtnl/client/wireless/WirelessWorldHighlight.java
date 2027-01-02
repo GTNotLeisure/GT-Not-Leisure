@@ -20,6 +20,7 @@ import org.lwjgl.opengl.GL11;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnewhorizon.gtnhlib.eventbus.Phase;
 import com.science.gtnl.common.wireless.WirelessCardContainer;
+import com.science.gtnl.config.WirelessCardClientConfig;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
@@ -30,8 +31,6 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 @EventBusSubscriber(side = Side.CLIENT, phase = Phase.PRE)
 public class WirelessWorldHighlight {
 
-    private static final long DURATION_MS = 5_000;
-
     private record Position(int x, int y, int z) {}
 
     private record Selection(World world, List<Position> positions, long expires) {}
@@ -41,6 +40,10 @@ public class WirelessWorldHighlight {
 
     private static volatile Selection selection;
     private static Arrival arrival;
+
+    private static long duration() {
+        return WirelessCardClientConfig.highlightSeconds * 1000L;
+    }
 
     public static void show(Minecraft mc, NBTTagList positions) {
         if (mc.theWorld == null) return;
@@ -56,7 +59,7 @@ public class WirelessWorldHighlight {
             targets.stream()
                 .distinct()
                 .toList(),
-            Minecraft.getSystemTime() + DURATION_MS);
+            Minecraft.getSystemTime() + duration());
         if (!targets.isEmpty() && mc.thePlayer != null && mc.thePlayer.openContainer instanceof WirelessCardContainer) {
             // Use the same eye position as vanilla ray tracing (including the 1.7.10 client player offset).
             var player = mc.thePlayer;
@@ -107,7 +110,7 @@ public class WirelessWorldHighlight {
         if (mc.theWorld != null && mc.theWorld.provider.dimensionId == pending.dimension()
             && mc.theWorld.blockExists(pos.x(), pos.y(), pos.z())
             && !mc.theWorld.isAirBlock(pos.x(), pos.y(), pos.z())) {
-            selection = new Selection(mc.theWorld, List.of(pos), now + DURATION_MS);
+            selection = new Selection(mc.theWorld, List.of(pos), now + duration());
             arrival = null;
         }
     }

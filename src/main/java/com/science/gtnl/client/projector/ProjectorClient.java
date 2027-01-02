@@ -537,8 +537,10 @@ public class ProjectorClient {
     // Edits replace the active plan. Moving the crosshair alone never changes a stack's shape.
     private static void updateLayout(int quadrant) {
         int limit = ProjectorBatches.limit();
-        if (layout != null && layout.plan == plan && layout.structure == structure
-            && layout.quadrant == quadrant && layout.limit == limit) return;
+        if (layout != null && layout.plan == plan
+            && layout.structure == structure
+            && layout.quadrant == quadrant
+            && layout.limit == limit) return;
         facing = quadrant == 0 ? plan.facing : ProjectorOrientation.rotateY(plan.facing, quadrant, validFacings());
         int[] single = structure == null ? new int[6] : structure.worldBounds(facing);
         int[] next = shownOffsets(plan, structure, single);
@@ -554,9 +556,12 @@ public class ProjectorClient {
         ExtendedFacing before = facing;
         updateLayout(quadrant(player));
         // Ticks and clicks always refresh. Between them a stationary camera has the same block ray.
-        if (lastAim != null && player.posX == player.prevPosX && player.posY == player.prevPosY
-            && player.posZ == player.prevPosZ && player.rotationYaw == player.prevRotationYaw
-            && player.rotationPitch == player.prevRotationPitch && player.rotationYaw == aimYaw
+        if (lastAim != null && player.posX == player.prevPosX
+            && player.posY == player.prevPosY
+            && player.posZ == player.prevPosZ
+            && player.rotationYaw == player.prevRotationYaw
+            && player.rotationPitch == player.prevRotationPitch
+            && player.rotationYaw == aimYaw
             && player.rotationPitch == aimPitch) return;
         aimYaw = player.rotationYaw;
         aimPitch = player.rotationPitch;

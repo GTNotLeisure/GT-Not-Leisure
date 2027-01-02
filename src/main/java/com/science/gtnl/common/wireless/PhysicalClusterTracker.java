@@ -76,6 +76,30 @@ public class PhysicalClusterTracker<N, F> {
         rebuildClaims(components(topology, owners), savedClaims, frequencyIdentity, owners.size());
     }
 
+    public boolean unchanged(Topology<N> topology, Cluster<N, F> cluster, UnaryOperator<F> frequencyIdentity) {
+        if (cluster.limited()) return false;
+        Map<N, Scan> found = new Reference2ObjectOpenHashMap<>(
+            cluster.nodes()
+                .size());
+        scan(
+            topology,
+            found,
+            cluster.nodes()
+                .iterator()
+                .next(),
+            node -> {});
+        if (!found.keySet()
+            .equals(cluster.nodes())) return false;
+        Set<F> labels = new ObjectOpenHashSet<>();
+        boolean blocked = false;
+        for (N node : cluster.nodes()) {
+            labels.addAll(claimsOf(node));
+            blocked |= topology.blocksWireless(node);
+        }
+        return blocked == cluster.blocked()
+            && canonicalFrequencies(labels, frequencyIdentity).equals(cluster.frequencies());
+    }
+
     public Change<N, F> refreshAround(Topology<N> topology, Collection<N> seeds, Function<N, Set<F>> savedClaims,
         UnaryOperator<F> frequencyIdentity) {
         Map<N, Scan> owners = new Reference2ObjectOpenHashMap<>();
@@ -258,7 +282,8 @@ public class PhysicalClusterTracker<N, F> {
                 .isEmpty()
                 && !cluster.frequencies()
                     .contains(frequencyIdentity.apply(frequency))) {
-            throw new IllegalArgumentException("This physical cluster is blocked or belongs to another frequency.");
+            throw WirelessFailures
+                .argument("other_frequency", "This physical cluster is blocked or belongs to another frequency.");
         }
         Set<F> sharedClaim = Set.of(frequency);
         for (N node : cluster.nodes()) claims.put(node, sharedClaim);

@@ -29,7 +29,8 @@ public class ConfigRegistry {
 
     @SideOnly(Side.CLIENT)
     private static final Class<?>[] CLIENT = { ClientConfig.class, ScreenThemeConfig.class, EquipmentSoundConfig.class,
-        MiniTerminalClientConfig.class, QuantumCraftingClientConfig.class, YogTerminalClientConfig.class };
+        MiniTerminalClientConfig.class, QuantumCraftingClientConfig.class, YogTerminalClientConfig.class,
+        WirelessCardClientConfig.class };
 
     @SideOnly(Side.CLIENT)
     private static final Class<?>[] GUI = createGui();

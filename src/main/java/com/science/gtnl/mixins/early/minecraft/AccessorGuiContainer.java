@@ -14,6 +14,6 @@ public interface AccessorGuiContainer {
     @Accessor("guiTop")
     int gtnl$getGuiTop();
 
-    @Accessor("ySize")
-    int gtnl$getYSize();
+    @Accessor("xSize")
+    int gtnl$getXSize();
 }

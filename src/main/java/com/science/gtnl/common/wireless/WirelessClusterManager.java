@@ -4,6 +4,7 @@ import static com.science.gtnl.common.wireless.WirelessFrequencies.canonical;
 import static com.science.gtnl.common.wireless.WirelessFrequencies.controllerNode;
 import static com.science.gtnl.common.wireless.WirelessFrequencies.same;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -13,6 +14,8 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Predicate;
+
+import org.jetbrains.annotations.Nullable;
 
 import com.science.gtnl.common.wireless.IWirelessLinkView.ClusterView;
 import com.science.gtnl.common.wireless.PhysicalClusterTracker.Change;
@@ -63,12 +66,14 @@ public class WirelessClusterManager {
 
     public static class ScanSchedule {
 
-        private static final int IDLE_INTERVAL = 600;
+        private static final int CHECK_INTERVAL = 600;
+        private static final int IDLE_INTERVAL = 12000;
         private static final int RETRY_INTERVAL = 20;
         private static final int MIN_INTERVAL = 10;
         private boolean dirty = true;
         private int remaining;
         private int cooldown;
+        private int age;
 
         public void invalidate() {
             dirty = true;
@@ -81,6 +86,7 @@ public class WirelessClusterManager {
         public boolean tick() {
             if (remaining > 0) remaining--;
             if (cooldown > 0) cooldown--;
+            age++;
             return dirty && cooldown == 0 || remaining == 0;
         }
 
@@ -88,6 +94,18 @@ public class WirelessClusterManager {
             dirty = false;
             remaining = IDLE_INTERVAL;
             cooldown = MIN_INTERVAL;
+            age = 0;
+        }
+
+        // A difference that a full scan cannot settle must not repeat it more than once per check interval.
+        public void suspect() {
+            remaining = Math.min(remaining, Math.max(0, CHECK_INTERVAL - age));
+        }
+
+        public <T> List<T> due(List<T> all) {
+            long step = age % CHECK_INTERVAL;
+            return all
+                .subList((int) (all.size() * step / CHECK_INTERVAL), (int) (all.size() * (step + 1) / CHECK_INTERVAL));
         }
 
         public void retrySoon() {
@@ -98,6 +116,7 @@ public class WirelessClusterManager {
             dirty = true;
             remaining = 0;
             cooldown = 0;
+            age = 0;
         }
     }
 
@@ -130,29 +149,39 @@ public class WirelessClusterManager {
         if (SCANS.tick()) refresh();
         else {
             TOPOLOGY.beginScan();
+            for (var cluster : SCANS.due(TRACKER.clusters())) check(cluster);
             reconcile();
         }
+    }
+
+    private static void check(Cluster<IGridNode, WirelessFrequency> cluster) {
+        if (!cluster.frequencies()
+            .isEmpty() && TRACKER.unchanged(TOPOLOGY, cluster, WirelessFrequencies::canonical)
+            && WirelessLinkPersistence.unchanged(cluster, TRACKER, TOPOLOGY)) updateSavedState(cluster);
+        else SCANS.suspect();
     }
 
     public static void refresh() {
         refresh(List.of());
     }
 
-    public static void refreshTarget(IGridNode target) {
+    public static void refreshTargets(Collection<IGridNode> targets) {
         WirelessChannelManager.forgetUnloadedChunks();
-        if (SCANS.pending()) refresh(List.of(target));
-        else refreshAround(target);
-        var cluster = TRACKER.clusterOf(target);
-        if (cluster != null && cluster.limited()) throw new PhysicalClusterTracker.ScanLimitException();
+        if (SCANS.pending()) refresh(targets);
+        else refreshAround(targets);
+        for (IGridNode target : targets) {
+            var cluster = TRACKER.clusterOf(target);
+            if (cluster != null && cluster.limited()) throw new PhysicalClusterTracker.ScanLimitException();
+        }
     }
 
     // A local scan must preserve pending full scans and persistence seeds.
-    private static void refreshAround(IGridNode target) {
+    private static void refreshAround(Collection<IGridNode> targets) {
         try (var ignored = WirelessLinkData.readBatch()) {
             TOPOLOGY.beginScan();
             var change = TRACKER.refreshAround(
                 TOPOLOGY,
-                List.of(target),
+                targets,
                 node -> WirelessLinkPersistence.restore(node, TOPOLOGY),
                 WirelessFrequencies::canonical);
             if (!reproduced(change)) SCANS.invalidate();
@@ -161,22 +190,18 @@ public class WirelessClusterManager {
     }
 
     private static boolean reproduced(Change<IGridNode, WirelessFrequency> change) {
-        return change.removed()
-            .isEmpty()
-            || change.removed()
-                .size() == 1
-                && change.added()
-                    .size() == 1
-                && change.removed()
-                    .get(0)
-                    .nodes()
-                    .equals(
-                        change.added()
-                            .get(0)
-                            .nodes());
+        for (var previous : change.removed()) {
+            var current = TRACKER.clusterOf(
+                previous.nodes()
+                    .iterator()
+                    .next());
+            if (current == null || !current.nodes()
+                .equals(previous.nodes())) return false;
+        }
+        return true;
     }
 
-    private static void refresh(List<IGridNode> extraSeeds) {
+    private static void refresh(Collection<IGridNode> extraSeeds) {
         WirelessChannelManager.forgetUnloadedChunks();
         try (var ignored = WirelessLinkData.readBatch()) {
             SCANS.beginScan();
@@ -219,7 +244,15 @@ public class WirelessClusterManager {
             updateSavedState(cluster);
             WATCH.add(cluster, TOPOLOGY);
         }
-        reconcile();
+        // Looking at a subnet that was never linked leaves every linked one as the last pass found it.
+        if (linked(change.removed()) || linked(change.added())) reconcile();
+        else TOPOLOGY.beginScan();
+    }
+
+    private static boolean linked(List<Cluster<IGridNode, WirelessFrequency>> clusters) {
+        for (var cluster : clusters) if (!cluster.frequencies()
+            .isEmpty()) return true;
+        return false;
     }
 
     private static void updateSavedState(Cluster<IGridNode, WirelessFrequency> cluster) {
@@ -415,8 +448,8 @@ public class WirelessClusterManager {
     }
 
     private static boolean paused(Cluster<IGridNode, WirelessFrequency> cluster, WirelessFrequency source) {
-        return PAUSES.getOrDefault(cluster, Set.of())
-            .contains(canonical(source));
+        Set<WirelessFrequency> sources = PAUSES.get(cluster);
+        return sources != null && !sources.isEmpty() && sources.contains(canonical(source));
     }
 
     public static List<ClusterView> links(WirelessFrequency source) {
@@ -509,19 +542,27 @@ public class WirelessClusterManager {
         return Optional.ofNullable(anchor);
     }
 
-    public static boolean setPaused(WirelessFrequency source, IWirelessLinkView view, boolean paused) {
+    public static void setPaused(WirelessFrequency source, List<IWirelessLinkView> views, boolean paused) {
+        if (views.isEmpty()) return;
         try (var ignored = WirelessLinkData.readBatch()) {
-            var cluster = linkedCluster(source, view);
-            if (cluster == null) return false;
-            if (!cluster.nodes()
-                .equals(view.members()) || paused(cluster, source) != view.paused())
-                throw new IllegalStateException("The displayed cluster changed; refresh before editing.");
-            WirelessLinkPersistence.setPaused(cluster.nodes(), source, paused, TOPOLOGY);
-            // Pause flags and virtual edges do not change the validated physical membership.
-            updateSavedState(cluster);
+            refreshTargets(nodes(views));
+            List<Cluster<IGridNode, WirelessFrequency>> clusters = new ObjectArrayList<>(views.size());
+            for (IWirelessLinkView view : views) {
+                var cluster = linkedCluster(source, view);
+                if (cluster == null) continue;
+                if (!cluster.nodes()
+                    .equals(view.members()) || paused(cluster, source) != view.paused())
+                    throw new IllegalStateException("The displayed cluster changed; refresh before editing.");
+                clusters.add(cluster);
+            }
+            if (clusters.isEmpty()) return;
+            for (var cluster : clusters) {
+                WirelessLinkPersistence.setPaused(cluster.nodes(), source, paused, TOPOLOGY);
+                // Pause flags and virtual edges do not change the validated physical membership.
+                updateSavedState(cluster);
+            }
             TOPOLOGY.beginScan();
             reconcile();
-            return true;
         }
     }
 
@@ -572,6 +613,10 @@ public class WirelessClusterManager {
         return addresses;
     }
 
+    public static @Nullable Cluster<IGridNode, WirelessFrequency> clusterOf(IGridNode node) {
+        return TRACKER.clusterOf(node);
+    }
+
     public static boolean isLinked(WirelessFrequency source, IGridNode target) {
         Cluster<IGridNode, WirelessFrequency> cluster = TRACKER.clusterOf(target);
         return cluster != null && cluster.frequencies()
@@ -579,11 +624,28 @@ public class WirelessClusterManager {
     }
 
     public static boolean isCurrentLink(WirelessFrequency source, IWirelessLinkView view) {
-        if (view.target()
-            .node() != view.node()) return false;
-        var cluster = linkedCluster(source, view);
-        return cluster != null && cluster.nodes()
-            .equals(view.members());
+        return !currentLinks(source, List.of(view)).isEmpty();
+    }
+
+    public static List<IWirelessLinkView> currentLinks(WirelessFrequency source, List<IWirelessLinkView> views) {
+        List<IWirelessLinkView> current = new ObjectArrayList<>(views);
+        current.removeIf(
+            view -> view.target()
+                .node() != view.node());
+        if (current.isEmpty()) return current;
+        refreshTargets(nodes(current));
+        current.removeIf(view -> {
+            var cluster = linkedCluster(source, view);
+            return cluster == null || !cluster.nodes()
+                .equals(view.members());
+        });
+        return current;
+    }
+
+    private static List<IGridNode> nodes(List<IWirelessLinkView> views) {
+        return views.stream()
+            .map(IWirelessLinkView::node)
+            .toList();
     }
 
     public static boolean renameDevice(WirelessFrequency source, IWirelessLinkView view, IGridNode device, String name,
@@ -601,7 +663,6 @@ public class WirelessClusterManager {
 
     private static Cluster<IGridNode, WirelessFrequency> linkedCluster(WirelessFrequency source,
         IWirelessLinkView view) {
-        refreshTarget(view.node());
         var cluster = TRACKER.clusterOf(view.node());
         return cluster != null && cluster.frequencies()
             .contains(canonical(source)) ? cluster : null;
@@ -636,8 +697,8 @@ public class WirelessClusterManager {
 
     public static PreparedLink prepareLink(WirelessFrequency source, Address target) {
         IGridNode node = target.node();
-        if (node == null) throw new IllegalArgumentException("Target ME node is unavailable.");
-        refreshTarget(node);
+        if (node == null) throw WirelessFailures.argument("device_not_ready", "Target ME node is unavailable.");
+        refreshTargets(List.of(node));
         return new PreparedLink(WirelessFrequencies.upgrade(source), target, node, TRACKER.clusterOf(node));
     }
 
@@ -676,19 +737,20 @@ public class WirelessClusterManager {
 
         private void consume() {
             if (consumed || target.node() != node || TRACKER.clusterOf(node) != cluster)
-                throw new IllegalStateException("The prepared physical cluster changed.");
+                throw WirelessFailures.state("device_not_ready", "The prepared physical cluster changed.");
             consumed = true;
         }
 
         private void requireLinkable() {
-            if (cluster == null || cluster.blocked())
-                throw new IllegalArgumentException("A physical cluster containing a controller cannot be linked.");
+            if (cluster == null || cluster.blocked()) throw WirelessFailures
+                .argument("has_controller", "A physical cluster containing a controller cannot be linked.");
             if (cluster.conflicted() || !cluster.frequencies()
                 .isEmpty() && !linked())
-                throw new IllegalArgumentException(
+                throw WirelessFailures.argument(
+                    "other_frequency",
                     "This cluster belongs to another frequency. Disconnect that frequency first.");
             if (paused(cluster, source))
-                throw new IllegalStateException("This cluster is paused in the frequency card GUI.");
+                throw WirelessFailures.state("paused", "This cluster is paused in the ME Routing Terminal.");
         }
 
         public int connect() throws FailedConnection {

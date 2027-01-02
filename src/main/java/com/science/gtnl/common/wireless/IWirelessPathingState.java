@@ -5,7 +5,7 @@ public interface IWirelessPathingState {
     boolean gtnl$isRepathPending();
 
     /**
-     * Counts membership and wired connection changes of this grid; frequency-card connections are not counted.
+     * Counts membership and wired connection changes of this grid; wireless connections are not counted.
      */
     long gtnl$topologyRevision();
 

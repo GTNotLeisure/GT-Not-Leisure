@@ -247,6 +247,19 @@ public class WirelessLinkPersistence {
         return retained;
     }
 
+    static boolean unchanged(Cluster<IGridNode, WirelessFrequency> cluster,
+        PhysicalClusterTracker<IGridNode, WirelessFrequency> tracker, PhysicalMeTopology topology) {
+        for (IGridNode node : cluster.nodes()) {
+            Endpoint endpoint = endpoint(node, topology);
+            if (endpoint == null) continue;
+            if (!endpoint.equals(IMPORTED.get(node))) return false;
+            Claim saved = claim(node, topology);
+            Set<WirelessFrequency> frequencies = upgrade(tracker.claimsOf(node));
+            if (!frequencies.equals(saved == null ? Set.of() : saved.frequencies())) return false;
+        }
+        return true;
+    }
+
     private static Claim claim(IGridNode node, PhysicalMeTopology topology) {
         Endpoint endpoint = endpoint(node, topology);
         if (endpoint == null) return null;
@@ -331,6 +344,10 @@ public class WirelessLinkPersistence {
             if (node.getMachine() instanceof ICustomNameObject named) names.put(node, customName(named));
         }
         return Map.copyOf(names);
+    }
+
+    public static String name(IGridNode node) {
+        return node.getMachine() instanceof ICustomNameObject named ? cleanName(customName(named)) : "";
     }
 
     private static String customName(ICustomNameObject named) {

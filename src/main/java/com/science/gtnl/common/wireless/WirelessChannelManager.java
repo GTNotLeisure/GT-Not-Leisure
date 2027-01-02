@@ -43,6 +43,8 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -64,6 +66,7 @@ public class WirelessChannelManager {
     private static Map<IGridNode, Set<IGridConnection>> connectionSnapshot;
     private static boolean creatingOwnedConnection;
     private static boolean entrancesVerified;
+    private static int verifiedGeneration = -1;
 
     public static boolean isSupportedController(TileEntity tile) {
         return tile != null
@@ -190,33 +193,38 @@ public class WirelessChannelManager {
             throw new IllegalArgumentException("Wireless pathing hooks are unavailable; no connection was created.");
         }
         if (entranceLimitReached(frequency))
-            throw new IllegalArgumentException("Wireless entrance limit reached for this frequency.");
+            throw WirelessFailures.argument("uplink_limit", "Uplink limit reached for this frequency.");
         Address source = WirelessFrequencies.controller(frequency);
         TileEntity controller = source == null ? null : source.tile();
         if (!isSupportedController(controller)) {
-            throw new IllegalArgumentException("Source must be a loaded ME Controller or Creative Energy Controller.");
+            throw WirelessFailures.argument(
+                "controller_not_ready",
+                "Source must be a loaded ME Controller or Creative Energy Controller.");
         }
         IGridNode from = source.node();
         IGridNode to = target.node();
-        if (from == null || to == null) throw new IllegalArgumentException("Both ME nodes must be loaded and ready.");
+        if (from == null || to == null)
+            throw WirelessFailures.argument("device_not_ready", "Both ME nodes must be loaded and ready.");
         if (to.getMachine() instanceof AccessorTileController)
             throw new IllegalArgumentException("Cannot target a controller.");
         if (to.hasFlag(GridFlags.CANNOT_CARRY))
-            throw new IllegalArgumentException("Cannot target a node that carries no channels.");
+            throw WirelessFailures.argument("no_channels", "Cannot target a node that carries no channels.");
         IGrid grid = from.getGrid();
         IGrid targetGrid = to.getGrid();
         // Some hosts create a node one tick before they call updateState(), leaving it without a grid.
         if (grid == null || targetGrid == null)
-            throw new IllegalArgumentException("Both ME nodes must have joined a grid.");
+            throw WirelessFailures.argument("device_not_ready", "Both ME nodes must have joined a grid.");
         IPathingGrid path = grid.getCache(IPathingGrid.class);
         if (path.isNetworkBooting() || path.getControllerState() != ControllerState.CONTROLLER_ONLINE) {
-            throw new IllegalArgumentException("Wait for the source controller network to become valid and stable.");
+            throw WirelessFailures
+                .argument("controller_not_ready", "Wait for the source controller network to become valid and stable.");
         }
-        if (capacity(grid) == 0) throw new IllegalArgumentException("Unsupported controller structure.");
+        if (capacity(grid) == 0)
+            throw WirelessFailures.argument("unsupported_controller", "Unsupported controller structure.");
         if (targetGrid != grid) {
             for (IGridNode node : targetGrid.getNodes()) {
                 if (node.getMachine() instanceof AccessorTileController) {
-                    throw new IllegalArgumentException("Cannot merge a second controller network.");
+                    throw WirelessFailures.argument("has_controller", "Cannot merge a second controller network.");
                 }
             }
         }
@@ -256,6 +264,19 @@ public class WirelessChannelManager {
         return true;
     }
 
+    // When AE2 drops the links of a destroyed node itself, it rebuilds the whole remaining network once per link.
+    public static void disconnectAll(IGridNode node) {
+        if (OWNED_CONNECTIONS.isEmpty()) return;
+        IntList ids = new IntArrayList();
+        for (IGridConnection connection : node.getConnections()) {
+            Entrance entrance = OWNED_CONNECTIONS.get(connection);
+            if (entrance != null) ids.add(entrance.id());
+        }
+        if (ids.isEmpty()) return;
+        for (int i = 0; i < ids.size(); i++) disconnect(ids.getInt(i));
+        WirelessClusterManager.invalidateTopology();
+    }
+
     public static void clear() {
         invalidateFrequencies();
         for (int id : ENTRANCES.keySet()
@@ -268,11 +289,13 @@ public class WirelessChannelManager {
         WirelessAutoConnect.clear();
         WirelessCopiedLinks.clear();
         WirelessOperations.clear();
+        WirelessAim.clear();
         WirelessBenchmark.clear();
         WirelessFrequencies.clear();
         nextId = 1;
         allocationRevision = 0;
         connectionSnapshot = null;
+        verifiedGeneration = -1;
     }
 
     public static List<Entrance> entrances() {
@@ -325,18 +348,11 @@ public class WirelessChannelManager {
     @SubscribeEvent
     public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
-        // Connection hooks invalidate entries between ticks.
-        connectionSnapshot = new Reference2ObjectOpenHashMap<>();
         try (var ignored = WirelessLinkData.readBatch()) {
             forgetUnloadedChunks();
             entranceCounts = null;
             WirelessFrequencies.tick();
-            for (Entrance entrance : entrances()) {
-                if (!entrance.isValid()) {
-                    disconnect(entrance.id());
-                    WirelessClusterManager.invalidateTopology();
-                }
-            }
+            verifyEntrances();
             entrancesVerified = true;
             try {
                 WirelessClusterManager.tick();
@@ -345,6 +361,21 @@ public class WirelessChannelManager {
             }
             WirelessAutoConnect.tick();
             WirelessCopiedLinks.tick();
+        }
+    }
+
+    private static void verifyEntrances() {
+        int generation = WirelessFrequencies.generation();
+        // Changed hosts schedule a scan and changed controllers drop the frequency caches, which also expire on their
+        // own. Until either happens, an entrance can only lose its connection.
+        boolean full = connectionSnapshot == null || generation != verifiedGeneration
+            || WirelessClusterManager.scanPending();
+        if (full) connectionSnapshot = new Reference2ObjectOpenHashMap<>();
+        verifiedGeneration = generation;
+        for (Entrance entrance : entrances()) {
+            if (full ? entrance.isValid() : entrance.isLive()) continue;
+            disconnect(entrance.id());
+            WirelessClusterManager.invalidateTopology();
         }
     }
 

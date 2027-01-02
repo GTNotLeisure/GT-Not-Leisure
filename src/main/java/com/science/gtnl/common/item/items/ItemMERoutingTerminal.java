@@ -1,9 +1,11 @@
 package com.science.gtnl.common.item.items;
 
 import static net.minecraft.util.EnumChatFormatting.AQUA;
+import static net.minecraft.util.EnumChatFormatting.DARK_GRAY;
 import static net.minecraft.util.EnumChatFormatting.GRAY;
 import static net.minecraft.util.EnumChatFormatting.GREEN;
-import static net.minecraft.util.EnumChatFormatting.YELLOW;
+import static net.minecraft.util.EnumChatFormatting.STRIKETHROUGH;
+import static net.minecraft.util.EnumChatFormatting.WHITE;
 
 import java.util.List;
 import java.util.Locale;
@@ -17,6 +19,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
 import net.minecraft.util.Vec3;
@@ -43,6 +46,7 @@ import com.science.gtnl.common.wireless.WirelessChannelManager;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Entrance;
 import com.science.gtnl.common.wireless.WirelessClusterManager;
+import com.science.gtnl.common.wireless.WirelessFailures;
 import com.science.gtnl.common.wireless.WirelessFrequencies;
 import com.science.gtnl.common.wireless.WirelessFrequency;
 import com.science.gtnl.common.wireless.WirelessOperations;
@@ -60,13 +64,15 @@ import baubles.api.expanded.BaubleExpandedSlots;
 import baubles.api.expanded.IBaubleExpanded;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import gregtech.GTMod;
 
-public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGuiHolder<PlayerInventoryGuiData> {
+public class ItemMERoutingTerminal extends Item implements IBaubleExpanded, IGuiHolder<PlayerInventoryGuiData> {
 
-    private static final String LANG = "item.gtnl.wireless_frequency_card.";
+    private static final String LANG = "item.gtnl.me_routing_terminal.";
+    private static final String SEPARATOR_DASHES = "------------------------------";
     private static final int UPGRADE_INTERVAL = 20;
 
-    public WirelessFrequencyCard() {
+    public ItemMERoutingTerminal() {
         setMaxStackSize(1);
     }
 
@@ -191,7 +197,7 @@ public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGui
                 default -> {}
             }
         } catch (IllegalArgumentException | IllegalStateException | FailedConnection failure) {
-            message(player, "failed", failure.getMessage());
+            message(player, "failed", WirelessFailures.reason(failure));
         }
         return true;
     }
@@ -203,8 +209,7 @@ public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGui
         return true;
     }
 
-    private static Address selectTarget(World world, int x, int y, int z, int side, float hitX, float hitY,
-        float hitZ) {
+    public static Address selectTarget(World world, int x, int y, int z, int side, float hitX, float hitY, float hitZ) {
         ForgeDirection direction = ForgeDirection.getOrientation(side);
         TileEntity tile = world.getTileEntity(x, y, z);
         if (tile instanceof IPartHost host) {
@@ -371,36 +376,71 @@ public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGui
     @Override
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, EntityPlayer player, List<String> tooltip, boolean advanced) {
-        boolean automatic = WirelessCardBinding.automatic(stack.getTagCompound());
-        tooltip.add(
-            (automatic ? GREEN : GRAY) + StatCollector.translateToLocal(LANG + (automatic ? "auto_on" : "auto_off")));
+        String sep = separator();
+        tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "about"));
+        tooltip.add(sep);
+
         WirelessCardBinding binding = WirelessCardBinding.read(stack.getTagCompound());
         if (binding == null) {
-            tooltip.add(YELLOW + StatCollector.translateToLocal(LANG + "source_unbound"));
+            tooltip.add(StatCollector.translateToLocal(LANG + "source_unbound"));
         } else {
             Address source = binding.location();
             tooltip.add(
-                AQUA + StatCollector
-                    .translateToLocalFormatted(LANG + "bound", source.dimension(), source.x(), source.y(), source.z()));
+                StatCollector.translateToLocalFormatted(
+                    LANG + "tooltip.bound",
+                    source.dimension(),
+                    source.x(),
+                    source.y(),
+                    source.z()));
+            tooltip.add(GRAY + StatCollector.translateToLocalFormatted(LANG + "owner", WHITE + binding.ownerName()));
         }
+
+        boolean automatic = WirelessCardBinding.automatic(stack.getTagCompound());
         tooltip.add(
-            GRAY + StatCollector.translateToLocalFormatted(
-                LANG + "owner",
-                binding == null ? StatCollector.translateToLocal(LANG + "owner_none") : binding.ownerName()));
+            splitColor(
+                StatCollector.translateToLocal(LANG + (automatic ? "auto_on" : "auto_off")),
+                GRAY,
+                automatic ? GREEN : GRAY));
+
         int mode = WirelessCardVisualisation.mode(stack.getTagCompound());
         tooltip.add(
-            (mode == 0 ? GRAY : AQUA) + StatCollector.translateToLocalFormatted(
+            GRAY + StatCollector.translateToLocalFormatted(
                 "gtnl.wireless.gui.visualisation",
-                StatCollector.translateToLocal(WirelessCardVisualisation.modeKey(mode))));
-        tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "bauble_hint"));
+                (mode == 0 ? GRAY : AQUA) + StatCollector.translateToLocal(WirelessCardVisualisation.modeKey(mode))));
+
+        tooltip.add(sep);
         if (GuiScreen.isShiftKeyDown()) {
-            tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "manage_hint"));
-            tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "tooltip.1"));
-            tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "tooltip.0"));
-            tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "tooltip.2"));
-            tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "visualisation_scroll_hint"));
-            tooltip.add(GRAY + StatCollector.translateToLocal("gtnl.wireless.gui.visualisation_hint"));
-            tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "tooltip.3"));
-        } else tooltip.add(YELLOW + StatCollector.translateToLocal(LANG + "more_hint"));
+            tooltip.add(splitColor(StatCollector.translateToLocal(LANG + "manage_hint"), WHITE, GRAY));
+            tooltip.add(splitColor(StatCollector.translateToLocal(LANG + "tooltip.1"), WHITE, GRAY));
+            tooltip.add(splitColor(StatCollector.translateToLocal(LANG + "tooltip.0"), WHITE, GRAY));
+            tooltip.add(splitColor(StatCollector.translateToLocal(LANG + "tooltip.2"), WHITE, GRAY));
+            tooltip.add(splitColor(StatCollector.translateToLocal(LANG + "visualisation_scroll_hint"), WHITE, GRAY));
+            tooltip.add(sep);
+            String bullet = DARK_GRAY + "· " + GRAY;
+            tooltip.add(bullet + StatCollector.translateToLocal(LANG + "bauble_hint"));
+            tooltip.add(bullet + StatCollector.translateToLocal("gtnl.wireless.gui.visualisation_hint"));
+            tooltip.add(bullet + StatCollector.translateToLocal(LANG + "tooltip.3"));
+        } else {
+            tooltip.add(StatCollector.translateToLocal(LANG + "more_hint"));
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static String separator() {
+        if (GTMod.proxy == null) return GRAY.toString() + STRIKETHROUGH + SEPARATOR_DASHES;
+        return switch (GTMod.proxy.getSeparatorStyle()) {
+            case Empty -> " ";
+            case Dashes -> GRAY + SEPARATOR_DASHES;
+            case ContinuousLine -> GRAY.toString() + STRIKETHROUGH + SEPARATOR_DASHES;
+        };
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static String splitColor(String text, EnumChatFormatting head, EnumChatFormatting tail) {
+        int full = text.indexOf('：');
+        int half = text.indexOf(':');
+        int colon = full < 0 ? half : half < 0 ? full : Math.min(full, half);
+        if (colon < 0) return tail + text;
+        return head + text.substring(0, colon + 1) + tail + text.substring(colon + 1);
     }
 }

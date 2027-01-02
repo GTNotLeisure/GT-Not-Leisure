@@ -12,7 +12,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentText;
 import net.minecraftforge.common.util.ForgeDirection;
 
-import com.science.gtnl.common.item.items.WirelessFrequencyCard;
+import com.science.gtnl.common.item.items.ItemMERoutingTerminal;
 import com.science.gtnl.common.wireless.WirelessBenchmark;
 import com.science.gtnl.common.wireless.WirelessCardBinding;
 import com.science.gtnl.common.wireless.WirelessChannelManager;
@@ -42,7 +42,7 @@ public class CommandWirelessME extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/gtnl_wireless_me bind <dim> <x> <y> <z> | link <dim> <x> <y> <z> [side] | unlink <id> | status | clear | owner <player> | limit [count] | bench build <subnets> <devices> | bench time | bench remove";
+        return "/gtnl_wireless_me bind <dim> <x> <y> <z> | link <dim> <x> <y> <z> [side] | unlink <id> | status | clear | owner <player> | limit [count] | bench ...";
     }
 
     @Override
@@ -62,9 +62,8 @@ public class CommandWirelessME extends CommandBase {
                 WirelessConfig.maxEntrancesPerFrequency = parseIntWithMin(sender, args[1], 1);
                 ConfigRegistry.save(WirelessConfig.class);
             }
-            message(sender, "Per-frequency entrance limit: " + WirelessChannelManager.entranceLimit());
-            if (args.length == 2)
-                message(sender, "Existing entrances are preserved; the limit applies to new entrances.");
+            message(sender, "Uplink limit per frequency: " + WirelessChannelManager.entranceLimit());
+            if (args.length == 2) message(sender, "Existing uplinks stay; the limit applies to new ones.");
             return;
         }
         if (!(sender instanceof EntityPlayerMP player)) throw new CommandException("Player command only.");
@@ -75,7 +74,7 @@ public class CommandWirelessME extends CommandBase {
                     Address source = address(args);
                     if (!WirelessChannelManager.isSupportedController(source.tile())) {
                         throw new IllegalArgumentException(
-                            "Source must be a loaded ME Controller or Creative Energy Controller.");
+                            "That is not a loaded ME Controller or Creative Energy Controller.");
                     }
                     WirelessFrequency frequency = WirelessFrequencies.bind(source.tile(), player.getUniqueID());
                     sources.put(player.getUniqueID(), frequency);
@@ -85,34 +84,32 @@ public class CommandWirelessME extends CommandBase {
                     if (args.length != 5 && args.length != 6)
                         throw new IllegalArgumentException(getCommandUsage(sender));
                     WirelessFrequency source = sources.get(player.getUniqueID());
-                    if (source == null) throw new IllegalArgumentException("Bind a source first.");
+                    if (source == null) throw new IllegalArgumentException("Bind a controller first.");
                     int id = WirelessOperations.debugConnect(source, address(args));
-                    message(sender, "Created entrance " + id + ". Wait for AE2 pathing, then run status.");
+                    message(sender, "Created uplink " + id + ". Wait for AE2 pathing, then run status.");
                 }
                 case "unlink" -> {
                     if (args.length != 2) throw new IllegalArgumentException(getCommandUsage(sender));
                     int id = Integer.parseInt(args[1]);
                     Entrance entrance = WirelessChannelManager.entrance(id);
                     boolean removed = entrance != null && WirelessOperations.debugDisconnect(entrance);
-                    message(
-                        sender,
-                        removed ? "Frequency disconnected from the entire physical cluster." : "Unknown entrance ID.");
+                    message(sender, removed ? "Device group disconnected." : "Unknown uplink ID.");
                 }
                 case "owner" -> {
                     if (args.length != 2) throw new IllegalArgumentException(getCommandUsage(sender));
                     ItemStack held = player.getCurrentEquippedItem();
-                    WirelessCardBinding binding = held == null || !(held.getItem() instanceof WirelessFrequencyCard)
+                    WirelessCardBinding binding = held == null || !(held.getItem() instanceof ItemMERoutingTerminal)
                         ? null
                         : WirelessCardBinding.read(held.getTagCompound());
-                    if (binding == null) throw new IllegalArgumentException("Hold a bound wireless frequency card.");
+                    if (binding == null) throw new IllegalArgumentException("Hold a bound ME Routing Terminal.");
                     EntityPlayerMP owner = getPlayer(sender, args[1]);
                     if (!WirelessFrequencies.setCreator(binding.frequency(), owner.getUniqueID()))
                         throw new IllegalArgumentException(
-                            "This card still names an old controller position; load that controller once first.");
+                            "This terminal still points to an old controller position; load that controller once first.");
                     message(
                         sender,
                         "Frequency " + WirelessFrequencies.upgrade(binding.frequency())
-                            .id() + " may now be moved by " + owner.getCommandSenderName() + ".");
+                            .id() + " can now be taken over by " + owner.getCommandSenderName() + ".");
                 }
                 case "clear" -> {
                     if (args.length != 1) throw new IllegalArgumentException(getCommandUsage(sender));
@@ -121,7 +118,7 @@ public class CommandWirelessME extends CommandBase {
                     sources.clear();
                     message(
                         sender,
-                        "Loaded wireless links, entrances and command bindings cleared; unloaded chunks are unchanged.");
+                        "Loaded connections, uplinks and command bindings cleared; unloaded chunks are unchanged.");
                 }
                 case "bench" -> {
                     if (args.length == 4 && "build".equals(args[1])) WirelessBenchmark.build(
@@ -178,9 +175,7 @@ public class CommandWirelessME extends CommandBase {
                 default -> message(sender, getCommandUsage(sender));
             }
         } catch (IllegalArgumentException | IllegalStateException | FailedConnection failure) {
-            throw new CommandException(
-                "Wireless network: " + failure.getClass()
-                    .getSimpleName() + ": " + failure.getMessage());
+            throw new CommandException("Wireless network: " + failure.getMessage());
         }
     }
 

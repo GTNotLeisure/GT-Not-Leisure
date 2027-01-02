@@ -53,7 +53,7 @@ public class ScreenThemeConfig {
     @DefaultEnum("EQUIPMENT")
     public static EquipmentScreenTheme portalGun = EquipmentScreenTheme.EQUIPMENT;
 
-    @Comment("Wireless card screen theme.")
+    @Comment("ME Routing Terminal screen theme.")
     @LangKey("gtnl.gui.config.screen_theme.wireless_card")
     @DefaultEnum("AE2_LIGHT")
     public static ScreenTheme wirelessCard = ScreenTheme.AE2_LIGHT;

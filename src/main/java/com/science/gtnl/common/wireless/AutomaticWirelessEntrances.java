@@ -30,9 +30,11 @@ import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
 public class AutomaticWirelessEntrances {
 
+    private static final int SAVE_INTERVAL = 20;
     private static final Map<IGrid, AutomaticEntrancePlanner<IGridNode>> PLANNERS = new Reference2ObjectOpenHashMap<>();
     private static final Map<IGrid, GridTargets> TARGETS = new Reference2ObjectOpenHashMap<>();
     private static final Map<IGrid, ChannelCount> COUNTS = new Reference2ObjectOpenHashMap<>();
+    private static final Map<IGrid, SavePass> SAVE_PASSES = new Reference2ObjectOpenHashMap<>();
 
     private static class GridTargets {
 
@@ -94,6 +96,16 @@ public class AutomaticWirelessEntrances {
     }
 
     private record ChannelCount(GridTargets targets, long revision, int served, List<IGridNode> missing) {}
+
+    private record SavePass(GridTargets targets, List<Entrance> entrances, long revision, long tick) {
+
+        boolean covers(GridTargets targets, List<Entrance> entrances, long revision, long tick) {
+            return this.targets == targets && this.entrances == entrances
+                && this.revision == revision
+                && tick >= this.tick
+                && tick - this.tick < SAVE_INTERVAL;
+        }
+    }
 
     private static class Work {
 
@@ -196,6 +208,8 @@ public class AutomaticWirelessEntrances {
             .retainAll(workByGrid.keySet());
         COUNTS.keySet()
             .retainAll(workByGrid.keySet());
+        SAVE_PASSES.keySet()
+            .retainAll(workByGrid.keySet());
         for (var entry : workByGrid.entrySet()) run(entry.getKey(), entry.getValue(), topology, entrances);
     }
 
@@ -268,7 +282,9 @@ public class AutomaticWirelessEntrances {
         IEnergyGrid energy = grid.getCache(IEnergyGrid.class);
         int capacity = allocation == null ? WirelessChannelManager.capacity(grid) : allocation.capacity();
         boolean settled = allocation != null;
-        if (settled && energy.isNetworkPowered()) {
+        long tick = work.source.getWorld()
+            .getTotalWorldTime();
+        if (settled && energy.isNetworkPowered() && startSavePass(grid, targets, revision, tick)) {
             for (var cluster : work.clusters) {
                 for (Entrance entrance : entrances.forCluster(cluster)) {
                     if (entrance.sourceNode()
@@ -290,8 +306,7 @@ public class AutomaticWirelessEntrances {
         Observation observation = new Observation(
             context(grid, targets, capacity),
             revision,
-            work.source.getWorld()
-                .getTotalWorldTime(),
+            tick,
             WirelessChannelManager.channelsEnabled(),
             energy.isNetworkPowered(),
             settled,
@@ -319,6 +334,14 @@ public class AutomaticWirelessEntrances {
             }
             if (!ids.isEmpty()) planner.created(created, ids, observation);
         }
+    }
+
+    private static boolean startSavePass(IGrid grid, GridTargets targets, long revision, long tick) {
+        List<Entrance> entrances = WirelessChannelManager.entrances();
+        SavePass previous = SAVE_PASSES.get(grid);
+        if (previous != null && previous.covers(targets, entrances, revision, tick)) return false;
+        SAVE_PASSES.put(grid, new SavePass(targets, entrances, revision, tick));
+        return true;
     }
 
     private static void keep(AutomaticEntrancePlanner<IGridNode> planner,
@@ -383,5 +406,6 @@ public class AutomaticWirelessEntrances {
         PLANNERS.clear();
         TARGETS.clear();
         COUNTS.clear();
+        SAVE_PASSES.clear();
     }
 }

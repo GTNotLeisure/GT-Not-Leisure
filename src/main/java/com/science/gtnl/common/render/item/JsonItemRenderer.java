@@ -1,6 +1,7 @@
 package com.science.gtnl.common.render.item;
 
 import java.lang.ref.WeakReference;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import net.minecraft.client.Minecraft;
@@ -10,6 +11,7 @@ import net.minecraft.client.renderer.entity.RenderItem;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.IIcon;
 import net.minecraftforge.client.IItemRenderer;
 
 import org.lwjgl.opengl.GL11;
@@ -28,7 +30,7 @@ public class JsonItemRenderer implements IItemRenderer {
 
     public static final float ITEM_BLOCK_ENTITY_SCALE = 2, ITEM_ENTITY_SCALE = 1;
 
-    private final Function<Position, Geometry> models;
+    private final BiFunction<ItemStack, Position, Geometry> models;
     private final float entityScale;
     private final boolean cacheInventory;
     private WeakReference<Geometry> inventoryModel;
@@ -39,6 +41,15 @@ public class JsonItemRenderer implements IItemRenderer {
     }
 
     public JsonItemRenderer(Function<Position, Geometry> models, float entityScale, boolean cacheInventory) {
+        this((item, position) -> models.apply(position), entityScale, cacheInventory);
+    }
+
+    public JsonItemRenderer(BiFunction<ItemStack, Position, Geometry> models, float entityScale) {
+        this(models, entityScale, false);
+    }
+
+    private JsonItemRenderer(BiFunction<ItemStack, Position, Geometry> models, float entityScale,
+        boolean cacheInventory) {
         this.cacheInventory = cacheInventory;
         this.models = models;
         this.entityScale = entityScale;
@@ -46,7 +57,7 @@ public class JsonItemRenderer implements IItemRenderer {
 
     @Override
     public boolean handleRenderType(ItemStack item, ItemRenderType type) {
-        return models.apply(position(type)) != null;
+        return models.apply(item, position(type)) != null;
     }
 
     @Override
@@ -60,7 +71,7 @@ public class JsonItemRenderer implements IItemRenderer {
 
     @Override
     public void renderItem(ItemRenderType type, ItemStack item, Object... data) {
-        Geometry model = models.apply(position(type));
+        Geometry model = models.apply(item, position(type));
         if (model == null) return;
         boolean inventory = type == ItemRenderType.INVENTORY;
         GL11.glPushAttrib(
@@ -125,11 +136,28 @@ public class JsonItemRenderer implements IItemRenderer {
     }
 
     private static void draw(Geometry model, boolean inventory) {
+        boolean emissive = drawQuads(model, inventory, false);
+        if (emissive) ItemGunRender.fullBright(() -> drawQuads(model, false, true));
+    }
+
+    private static boolean drawQuads(Geometry model, boolean inventory, boolean emissive) {
+        boolean skippedEmissive = false;
         Tessellator tessellator = TessellatorManager.get();
         tessellator.startDrawingQuads();
+        Object previousSprite = null;
         float previousShade = -1;
         for (int i = 0; i < model.quads().length; i++) {
             ModelQuadView quad = model.quads()[i];
+            if (!inventory && quad.getEmissiveness() > 0 != emissive) {
+                skippedEmissive |= !emissive;
+                continue;
+            }
+            Object sprite = quad.celeritas$getSprite();
+            if (sprite != previousSprite && sprite instanceof IIcon icon) {
+                // Angelica only animates sprites whose UVs were read since the last tick. Baked quads never read them.
+                icon.getMinU();
+                previousSprite = sprite;
+            }
             float shade = inventory ? model.shades()[i] : 1;
             if (shade != previousShade) {
                 tessellator.setColorOpaque_F(shade, shade, shade);
@@ -149,6 +177,7 @@ public class JsonItemRenderer implements IItemRenderer {
             }
         }
         tessellator.draw();
+        return skippedEmissive;
     }
 
     private static Position position(ItemRenderType type) {

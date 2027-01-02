@@ -382,6 +382,10 @@ public class WirelessFrequencies {
         if (changed) invalidate();
     }
 
+    static int generation() {
+        return generation;
+    }
+
     static void invalidate() {
         STRUCTURES.clear();
         HOMES.clear();

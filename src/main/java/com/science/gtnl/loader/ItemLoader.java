@@ -33,6 +33,7 @@ import com.science.gtnl.common.item.items.ItemElainaBrooch;
 import com.science.gtnl.common.item.items.ItemElainaBroom;
 import com.science.gtnl.common.item.items.ItemInterfacePart;
 import com.science.gtnl.common.item.items.ItemMEMiniPortableTerminal;
+import com.science.gtnl.common.item.items.ItemMERoutingTerminal;
 import com.science.gtnl.common.item.items.ItemMajoBroom;
 import com.science.gtnl.common.item.items.ItemMajoWand;
 import com.science.gtnl.common.item.items.ItemMajoWandCore;
@@ -62,7 +63,6 @@ import com.science.gtnl.common.item.items.TestItem;
 import com.science.gtnl.common.item.items.TimeStopPocketWatch;
 import com.science.gtnl.common.item.items.TwilightSword;
 import com.science.gtnl.common.item.items.VeinMiningPickaxe;
-import com.science.gtnl.common.item.items.WirelessFrequencyCard;
 import com.science.gtnl.common.item.items.WirelessUpgradeChip;
 import com.science.gtnl.common.item.items.armor.CelestweaveArmor;
 import com.science.gtnl.common.item.items.armor.MajoHat;
@@ -220,9 +220,9 @@ public class ItemLoader {
         .item("wireless_upgrade_chip", new WirelessUpgradeChip())
         .bind(GTNLItemList.WirelessUpgradeChip::set)
         .register();
-    public static WirelessFrequencyCard wirelessFrequencyCard = ITEMS
-        .item("wireless_frequency_card", new WirelessFrequencyCard())
-        .bind(GTNLItemList.WirelessFrequencyCard::set)
+    public static ItemMERoutingTerminal meRoutingTerminal = ITEMS
+        .item("me_routing_terminal", new ItemMERoutingTerminal())
+        .bind(GTNLItemList.MERoutingTerminal::set)
         .register();
     public static MultiblockProjector multiblockProjector = ITEMS
         .item("multiblock_projector", new MultiblockProjector())
@@ -768,7 +768,7 @@ public class ItemLoader {
             new ItemStack(ItemLoader.satietyRing, 1),
             AnimatedTooltipHandler
                 .buildTextWithAnimatedEnd(AnimatedTooltipHandler.text("Most machine recipe by zero_CM")));
-        AnimatedTooltipHandler.addItemTooltip(GTNLItemList.WirelessFrequencyCard.get(1), AnimatedText.AUTHOR_LINEBROKE);
+        AnimatedTooltipHandler.addItemTooltip(GTNLItemList.MERoutingTerminal.get(1), AnimatedText.AUTHOR_LINEBROKE);
         AnimatedTooltipHandler.addItemTooltip(GTNLItemList.MultiblockProjector.get(1), AnimatedText.AUTHOR_LINEBROKE);
     }
 

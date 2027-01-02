@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -36,6 +37,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
@@ -45,6 +47,8 @@ public class WirelessCardViewBuilder {
 
     private static final List<String> DEVICE_STATES = List.of("missing", "offline", "online");
     public static final long PRESENTATION_REFRESH_TICKS = 100;
+    private static final long MAX_PRESENTATION_REFRESH_TICKS = 600;
+    private static final long REFRESH_TICKS_PER_MILLISECOND = 10;
 
     private final WirelessMachineGroups.Startup startup = new WirelessMachineGroups.Startup();
     private Object2LongOpenHashMap<Target> targetIds = new Object2LongOpenHashMap<>();
@@ -57,6 +61,7 @@ public class WirelessCardViewBuilder {
     private Reference2LongOpenHashMap<MTEMultiBlockBase> machineIds = new Reference2LongOpenHashMap<>(),
         nextMachineIds = new Reference2LongOpenHashMap<>();
     private long presentationTick = Long.MIN_VALUE;
+    private long presentationInterval = PRESENTATION_REFRESH_TICKS;
     private WirelessInterfaceView interfaces = new WirelessInterfaceView();
     private final Map<IGridNode, RemoteDeviceSessions.Availability> availability = new Reference2ObjectOpenHashMap<>();
     private final Map<IGridNode, Presentation> presentations = new Reference2ObjectOpenHashMap<>();
@@ -71,7 +76,7 @@ public class WirelessCardViewBuilder {
 
     public boolean refreshPresentation(long tick) {
         if (presentationTick != Long.MIN_VALUE && tick >= presentationTick
-            && tick - presentationTick < PRESENTATION_REFRESH_TICKS) return false;
+            && tick - presentationTick < presentationInterval) return false;
         presentationTick = tick;
         interfaces = new WirelessInterfaceView();
         availability.clear();
@@ -84,7 +89,13 @@ public class WirelessCardViewBuilder {
         return availability.computeIfAbsent(node, key -> RemoteDeviceSessions.probe(player, frequency, key));
     }
 
+    public static long refreshInterval(long nanos) {
+        long ticks = TimeUnit.NANOSECONDS.toMillis(nanos) * REFRESH_TICKS_PER_MILLISECOND;
+        return Math.max(PRESENTATION_REFRESH_TICKS, Math.min(MAX_PRESENTATION_REFRESH_TICKS, ticks));
+    }
+
     public WirelessCardSnapshot build(EntityPlayer player, WirelessCardBinding binding, ItemStack card, boolean force) {
+        long started = System.nanoTime();
         boolean refreshed = refreshPresentation(player.worldObj.getTotalWorldTime());
         if (refreshed && binding != null) WirelessMachineGroups.forgetRemovedGroupNames(binding.frequency());
         WirelessFrequency frequency = binding == null ? null : binding.frequency();
@@ -123,18 +134,23 @@ public class WirelessCardViewBuilder {
         header.write(data, dimensions);
         Object2LongOpenHashMap<Target> nextIds = new Object2LongOpenHashMap<>();
         Long2ObjectLinkedOpenHashMap<Device> targets = new Long2ObjectLinkedOpenHashMap<>();
-        NBTTagList entries = new NBTTagList();
-        for (Row row : rows)
-            entries.appendTag(writeRow(player, frequency, row, members, dimensions, modes, nextIds, targets));
+        Object2ObjectLinkedOpenHashMap<String, NBTTagCompound> entries = new Object2ObjectLinkedOpenHashMap<>();
+        for (Row row : rows) {
+            NBTTagCompound entry = writeRow(player, frequency, row, members, dimensions, modes, nextIds, targets);
+            String key = entry.getString("key");
+            for (int copy = 2; entries.containsKey(entry.getString("key")); copy++)
+                entry.setString("key", key + "#" + copy);
+            entries.put(entry.getString("key"), entry);
+        }
         targetIds = nextIds;
         deviceIds = nextDeviceIds;
         machineIds = nextMachineIds;
-        data.setTag("rows", entries);
         data.setTag("dimensions", dimensions);
-        lastSnapshot = new WirelessCardSnapshot(data, targets, devices, machines, displayAddresses);
+        lastSnapshot = new WirelessCardSnapshot(data, entries, targets, devices, machines, displayAddresses);
         lastInputs = inputs;
         nextDeviceStates = new Reference2ByteOpenHashMap<>(nextDeviceStates.size());
         lastInitializing = initializing;
+        if (refreshed) presentationInterval = refreshInterval(System.nanoTime() - started);
         return lastSnapshot;
     }
 
@@ -287,7 +303,8 @@ public class WirelessCardViewBuilder {
         entry.setBoolean("group", row.group());
         if (row.machine() != null) {
             entry.setIntArray("energyHatches", WirelessMachineGroups.energyHatches(row.machine()));
-            if (WirelessMachineGroups.canName(frequency)) entry.setLong("machineId", identifyMachine(row));
+            entry.setLong("machineId", identifyMachine(row));
+            entry.setBoolean("titleable", WirelessMachineGroups.canName(frequency));
         }
         entry.setBoolean(
             "shared",

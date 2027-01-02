@@ -2,6 +2,7 @@ package com.science.gtnl.common.wireless;
 
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -22,9 +23,11 @@ public class VerifiedEntranceRecovery<N, S> {
 
     private static final int BATCH_SIZE = 16;
     private static final int RETRY_DELAY = 20;
+    private static final long TIME_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
     private final Object2LongOpenHashMap<Candidate<N, S>> retryAfter = new Object2LongOpenHashMap<>();
     private long tick;
     private int remaining = BATCH_SIZE;
+    private long spent;
 
     static boolean verified(boolean settled, boolean powered, boolean trial, boolean channelsEnabled, int usedChannels,
         int demand) {
@@ -34,6 +37,7 @@ public class VerifiedEntranceRecovery<N, S> {
     void nextTick() {
         tick++;
         remaining = BATCH_SIZE;
+        spent = 0;
     }
 
     Set<S> restore(List<Candidate<N, S>> candidates, Predicate<Candidate<N, S>> valid,
@@ -57,7 +61,10 @@ public class VerifiedEntranceRecovery<N, S> {
                 continue;
             }
             remaining--;
-            switch (connect.apply(candidate)) {
+            long started = System.nanoTime();
+            Result result = connect.apply(candidate);
+            spent += System.nanoTime() - started;
+            switch (result) {
                 case CONNECTED -> retryAfter.removeLong(candidate);
                 case REJECTED -> retryAfter.put(candidate, tick + RETRY_DELAY);
                 case WAITING -> {
@@ -67,6 +74,7 @@ public class VerifiedEntranceRecovery<N, S> {
                     pending.add(candidate.source());
                 }
             }
+            if (spent >= TIME_BUDGET_NANOS) remaining = 0;
         }
         return pending;
     }
@@ -75,5 +83,6 @@ public class VerifiedEntranceRecovery<N, S> {
         retryAfter.clear();
         tick = 0;
         remaining = BATCH_SIZE;
+        spent = 0;
     }
 }

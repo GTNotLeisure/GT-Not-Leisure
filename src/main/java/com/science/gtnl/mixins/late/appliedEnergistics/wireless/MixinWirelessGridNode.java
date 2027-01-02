@@ -30,5 +30,6 @@ public abstract class MixinWirelessGridNode {
     @Inject(method = "destroy", at = @At("HEAD"))
     private void gtnl$nodeDestroyed(CallbackInfo ci) {
         WirelessClusterManager.nodeChanged((IGridNode) this);
+        WirelessChannelManager.disconnectAll((IGridNode) this);
     }
 }
