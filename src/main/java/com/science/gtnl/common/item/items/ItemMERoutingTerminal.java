@@ -61,12 +61,12 @@ import baubles.api.expanded.IBaubleExpanded;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
-public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGuiHolder<PlayerInventoryGuiData> {
+public class ItemMERoutingTerminal extends Item implements IBaubleExpanded, IGuiHolder<PlayerInventoryGuiData> {
 
-    private static final String LANG = "item.gtnl.wireless_frequency_card.";
+    private static final String LANG = "item.gtnl.me_routing_terminal.";
     private static final int UPGRADE_INTERVAL = 20;
 
-    public WirelessFrequencyCard() {
+    public ItemMERoutingTerminal() {
         setMaxStackSize(1);
     }
 
@@ -203,8 +203,7 @@ public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGui
         return true;
     }
 
-    private static Address selectTarget(World world, int x, int y, int z, int side, float hitX, float hitY,
-        float hitZ) {
+    public static Address selectTarget(World world, int x, int y, int z, int side, float hitX, float hitY, float hitZ) {
         ForgeDirection direction = ForgeDirection.getOrientation(side);
         TileEntity tile = world.getTileEntity(x, y, z);
         if (tile instanceof IPartHost host) {
@@ -371,6 +370,7 @@ public class WirelessFrequencyCard extends Item implements IBaubleExpanded, IGui
     @Override
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, EntityPlayer player, List<String> tooltip, boolean advanced) {
+        tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "about"));
         boolean automatic = WirelessCardBinding.automatic(stack.getTagCompound());
         tooltip.add(
             (automatic ? GREEN : GRAY) + StatCollector.translateToLocal(LANG + (automatic ? "auto_on" : "auto_off")));

@@ -11,8 +11,9 @@ import static com.science.gtnl.common.wireless.WirelessCardActions.SET_VISUALISA
 import static com.science.gtnl.common.wireless.WirelessCardActions.TELEPORT;
 import static com.science.gtnl.common.wireless.WirelessCardActions.TOGGLE_AUTO;
 import static com.science.gtnl.common.wireless.WirelessCardActions.TOGGLE_GROUPING;
+import static com.science.gtnl.common.wireless.WirelessCardActions.TOGGLE_MACHINE_PAUSE;
 import static com.science.gtnl.common.wireless.WirelessCardActions.TOGGLE_PAUSE;
-import static com.science.gtnl.common.wireless.WirelessCardActions.isRowAction;
+import static com.science.gtnl.common.wireless.WirelessCardActions.needsTarget;
 
 import java.util.Comparator;
 import java.util.List;
@@ -29,6 +30,8 @@ import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 import com.science.gtnl.common.wireless.remote.RemoteDeviceSessions;
 import com.science.gtnl.common.wireless.remote.RemoteDeviceState;
 
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+
 public class WirelessCardActionHandler {
 
     private final WirelessCardContainer session;
@@ -42,10 +45,6 @@ public class WirelessCardActionHandler {
         EntityPlayer player = session.player;
         ItemStack card = session.card;
         WirelessCardBinding binding = session.binding;
-        if (isRowAction(action) && action != OPEN_DEVICE
-            && action != TOGGLE_PAUSE
-            && action != TELEPORT
-            && action != HIGHLIGHT) return;
         if (!acceptRequest(player.worldObj.getTotalWorldTime())) return;
         if (session.revision != revision) {
             session.update(true);
@@ -75,8 +74,13 @@ public class WirelessCardActionHandler {
             session.update(true);
             return;
         }
+        if (action == HIGHLIGHT) {
+            highlightLinks(targetId, binding);
+            session.update(true);
+            return;
+        }
         var row = session.snapshot == null ? null : session.snapshot.target(targetId);
-        if ((isRowAction(action) || action == RENAME_CLUSTER) && (binding == null || row == null)) {
+        if (needsTarget(action) && (binding == null || row == null)) {
             message("stale");
             session.update(true);
             return;
@@ -106,33 +110,6 @@ public class WirelessCardActionHandler {
             } catch (PhysicalClusterTracker.ScanLimitException limit) {
                 message("stale");
             }
-        } else if (action == HIGHLIGHT) {
-            try {
-                if (!WirelessClusterManager.isCurrentLink(binding.frequency(), row)) {
-                    message("stale");
-                    session.update(true);
-                    return;
-                }
-            } catch (PhysicalClusterTracker.ScanLimitException limit) {
-                message("stale");
-                return;
-            }
-            if (row.target()
-                .dimension() != player.dimension) {
-                message(
-                    "highlight_dimension",
-                    row.target()
-                        .dimension());
-            } else {
-                var targets = WirelessClusterManager.highlight(row)
-                    .stream()
-                    .filter(target -> target.dimension() == player.dimension)
-                    .sorted(
-                        Comparator.comparingDouble(target -> player.getDistanceSq(target.x(), target.y(), target.z())))
-                    .limit(512)
-                    .toList();
-                highlight(targets);
-            }
         } else if (action == TOGGLE_AUTO) {
             WirelessAutoConnect.toggleAutomatic(player, card);
         } else if (action == TOGGLE_GROUPING) {
@@ -140,7 +117,23 @@ public class WirelessCardActionHandler {
             WirelessCardInventory.sync(player, card);
         } else if (action == TOGGLE_PAUSE) {
             try {
-                WirelessOperations.setPaused(player, binding.frequency(), row);
+                WirelessOperations.setPaused(player, binding.frequency(), List.of(row), !row.paused());
+            } catch (WirelessOperations.Denied denied) {
+                message("denied");
+            } catch (IllegalStateException stale) {
+                message("stale");
+            }
+        } else if (action == TOGGLE_MACHINE_PAUSE) {
+            var group = session.snapshot == null ? null : session.snapshot.machine(targetId);
+            try {
+                if (binding == null || group == null) message("stale");
+                else WirelessOperations.setPaused(
+                    player,
+                    binding.frequency(),
+                    group.links(),
+                    !group.links()
+                        .stream()
+                        .allMatch(IWirelessLinkView::paused));
             } catch (WirelessOperations.Denied denied) {
                 message("denied");
             } catch (IllegalStateException stale) {
@@ -148,6 +141,7 @@ public class WirelessCardActionHandler {
             }
         } else if (action != REFRESH) return;
         if (action == REFRESH || action == RENAME_CLUSTER) session.view.invalidatePresentation();
+        if (action == REFRESH) session.sendEverything();
         session.update(true);
     }
 
@@ -212,6 +206,38 @@ public class WirelessCardActionHandler {
         if (address.dimension() != session.player.dimension) message("highlight_dimension", address.dimension());
         else highlight(List.of(address));
         return false;
+    }
+
+    private void highlightLinks(long targetId, WirelessCardBinding binding) {
+        var group = session.snapshot == null ? null : session.snapshot.machine(targetId);
+        var row = session.snapshot == null ? null : session.snapshot.target(targetId);
+        if (binding == null || group == null && row == null) {
+            message("stale");
+            return;
+        }
+        List<Address> targets = new ObjectArrayList<>();
+        try {
+            for (IWirelessLinkView link : group == null ? List.of(row) : group.links())
+                if (WirelessClusterManager.isCurrentLink(binding.frequency(), link))
+                    targets.addAll(WirelessClusterManager.highlight(link));
+        } catch (PhysicalClusterTracker.ScanLimitException limit) {
+            message("stale");
+            return;
+        }
+        if (targets.isEmpty()) {
+            message("stale");
+            return;
+        }
+        EntityPlayer player = session.player;
+        int elsewhere = targets.get(0)
+            .dimension();
+        targets.removeIf(target -> target.dimension() != player.dimension);
+        if (targets.isEmpty()) {
+            message("highlight_dimension", elsewhere);
+            return;
+        }
+        targets.sort(Comparator.comparingDouble(target -> player.getDistanceSq(target.x(), target.y(), target.z())));
+        highlight(targets.subList(0, Math.min(512, targets.size())));
     }
 
     private void highlight(List<Address> targets) {

@@ -128,11 +128,7 @@ public class ProjectorRenderer {
         try {
             GL11.glTranslated(x - cameraX, y - cameraY, z - cameraZ);
             if (structure != null && !structure.isEmpty() && plan.display != Display.BOX) {
-                drawGhosts(
-                    structure,
-                    plan.display == Display.DIFFERENCE && ProjectorClient.placed,
-                    check,
-                    offsets);
+                drawGhosts(structure, plan.display == Display.DIFFERENCE && ProjectorClient.placed, check, offsets);
             }
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             GL11.glDisable(GL11.GL_LIGHTING);
@@ -142,7 +138,8 @@ public class ProjectorRenderer {
             int accent = ProjectorClient.completeTicks > 0 ? GREEN
                 : check.wrong > 0 || ProjectorClient.tooHigh || ProjectorClient.tooLow ? RED : YELLOW;
             boolean highlight = ClientConfig.projector.controllerHighlight;
-            if (outlineList == 0 || outlineAccent != accent || outlineController != highlight
+            if (outlineList == 0 || outlineAccent != accent
+                || outlineController != highlight
                 || outlineDisplay != plan.display) compileOutline(accent, highlight, plan.display);
             GL11.glDepthMask(false);
             for (int pass = 0; pass < 2; pass++) {

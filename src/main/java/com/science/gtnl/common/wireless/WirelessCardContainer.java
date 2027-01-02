@@ -2,6 +2,7 @@ package com.science.gtnl.common.wireless;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -22,7 +23,8 @@ import com.cleanroommc.modularui.value.sync.SyncHandler;
 import com.gtnewhorizon.gtnhlib.util.ServerThreadUtil;
 import com.science.gtnl.ScienceNotLeisure;
 import com.science.gtnl.client.wireless.WirelessCardClientView;
-import com.science.gtnl.common.item.items.WirelessFrequencyCard;
+import com.science.gtnl.common.item.items.ItemMERoutingTerminal;
+import com.science.gtnl.common.wireless.AutomaticEntrancePlanner.Status;
 import com.science.gtnl.common.wireless.remote.RemoteDeviceSessions;
 
 import cpw.mods.fml.relauncher.Side;
@@ -51,6 +53,8 @@ public class WirelessCardContainer extends ModularContainer {
     private long displayAck;
     private long displayCleanupTick = Long.MIN_VALUE;
     public WirelessCardSnapshot snapshot;
+    private WirelessCardSnapshot sent;
+    private Status sentPlanner;
     public NBTTagList pendingHighlight;
     public volatile NBTTagCompound display = new NBTTagCompound();
     @SideOnly(Side.CLIENT)
@@ -92,7 +96,7 @@ public class WirelessCardContainer extends ModularContainer {
         ItemStack held = cardInventory == null ? null : cardInventory.getStackInSlot(cardSlot);
         boolean valid = user == player && !user.isDead
             && card != null
-            && card.getItem() instanceof WirelessFrequencyCard
+            && card.getItem() instanceof ItemMERoutingTerminal
             && matchesHeldCard(cardSlot, heldOnly ? user.inventory.currentItem : cardSlot, card, held)
             && Objects.equals(binding, WirelessCardBinding.read(held.getTagCompound()))
             && (binding == null || binding.belongsTo(user.getUniqueID()));
@@ -124,17 +128,29 @@ public class WirelessCardContainer extends ModularContainer {
         var next = view.build(player, binding, card, force);
         boolean cleaned = cleanDisplayModes(false);
         boolean actionsChanged = !next.sameActions(snapshot);
-        boolean changed = force || actionsChanged || !next.sameView(snapshot);
+        Status planner = binding == null ? Status.DISABLED : AutomaticWirelessEntrances.status(binding.frequency());
+        boolean changed = force || actionsChanged || planner != sentPlanner || !next.sameView(sent);
         if (actionsChanged) revision++;
         snapshot = next;
         if (changed || pendingHighlight != null) {
-            NBTTagCompound data = next.packet(session, revision, pendingHighlight);
+            NBTTagCompound data = next.packet(session, revision, pendingHighlight, sent);
+            data.setLong("base", snapshotSequence);
+            data.setString(
+                "planner",
+                planner.name()
+                    .toLowerCase(Locale.ROOT));
             data.setLong("displayAck", displayAck);
+            sent = next;
+            sentPlanner = planner;
             if (returnSession != 0) data.setLong("returnSession", returnSession);
             pendingHighlight = null;
             sendSnapshot(data);
         }
         if (cleaned) WirelessCardInventory.sync(player, card);
+    }
+
+    void sendEverything() {
+        sent = null;
     }
 
     private boolean cleanDisplayModes(boolean force) {
@@ -162,6 +178,7 @@ public class WirelessCardContainer extends ModularContainer {
                 });
             }
         } catch (IOException failure) {
+            sendEverything();
             ScienceNotLeisure.LOG.error("Cannot encode wireless card view", failure);
         }
     }
@@ -175,6 +192,7 @@ public class WirelessCardContainer extends ModularContainer {
             boolean force = init || displayChanged;
             if ((force || ++ticks % 20 == 0) && canInteractWith(player)) {
                 displayChanged = false;
+                if (init) sendEverything();
                 update(force);
             }
         }

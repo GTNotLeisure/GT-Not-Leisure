@@ -286,7 +286,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void ensureCellVisible(int cell) {
-        if (display() == Display.BOX || mesh.view.cells == null || layer == ALL_LAYERS || structure == null
+        if (display() == Display.BOX || mesh.view.cells == null
+            || layer == ALL_LAYERS
+            || structure == null
             || structure != source.get()
             || cell < 0
             || cell >= structure.size
@@ -1539,7 +1541,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     }
 
     public void focusCell(int cell) {
-        if (display() == Display.BOX || mesh.view.cells == null || chunks || structure == null
+        if (display() == Display.BOX || mesh.view.cells == null
+            || chunks
+            || structure == null
             || structure != source.get()
             || !canSlice()
             || cell < 0

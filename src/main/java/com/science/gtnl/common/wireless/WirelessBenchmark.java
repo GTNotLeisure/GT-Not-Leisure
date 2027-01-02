@@ -145,7 +145,7 @@ public class WirelessBenchmark {
         site.frequency = frequency;
         site.probe.addAll(rows.get(0));
         for (List<Address> row : rows) site.pending.enqueue(row.get(0));
-        ItemStack card = GTNLItemList.WirelessFrequencyCard.get(1);
+        ItemStack card = GTNLItemList.MERoutingTerminal.get(1);
         new WirelessCardBinding(
             frequency,
             WirelessFrequencies.structure(source)
@@ -264,7 +264,7 @@ public class WirelessBenchmark {
         report.accept(
             "GUI view check (unchanged): " + micros(() -> snapshot[0] = view.build(player, bound, held, false))
                 + " us");
-        NBTTagCompound packet = snapshot[0].packet(0, 0, null);
+        NBTTagCompound packet = snapshot[0].packet(0, 0, null, null);
         try {
             report.accept("GUI view packet: " + CompressedStreamTools.compress(packet).length + " bytes compressed");
         } catch (IOException failure) {

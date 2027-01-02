@@ -172,13 +172,14 @@ public class WirelessOperations {
         return WirelessMachineGroups.setGroupName(source, group.machine(), name);
     }
 
-    static void setPaused(EntityPlayer player, WirelessFrequency source, IWirelessLinkView view) {
+    static void setPaused(EntityPlayer player, WirelessFrequency source, List<IWirelessLinkView> views,
+        boolean paused) {
         IGridNode controller = WirelessFrequencies.controllerNode(source);
-        if (view.target()
-            .node() != view.node() || !canBuild(view.node(), player)
-            || controller != null && !canBuild(controller, player)
-            || view.paused() && controller == null) throw new Denied();
-        WirelessClusterManager.setPaused(source, view, !view.paused());
+        if (controller == null ? !paused : !canBuild(controller, player)) throw new Denied();
+        for (IWirelessLinkView view : views) if (view.target()
+            .node() != view.node() || !canBuild(view.node(), player)) throw new Denied();
+        for (IWirelessLinkView view : views)
+            if (view.paused() != paused) WirelessClusterManager.setPaused(source, view, paused);
     }
 
     static Result teleport(EntityPlayerMP player, WirelessFrequency source, IWirelessLinkView view) {

@@ -78,7 +78,7 @@ public class MissingMappingsHandler {
         .remapBlock("sciencenotleisure:tile.NanoPhagocytosisPlantRenderer", BlockLoader.nanoPhagocytosisPlantRender)
 
          // Item remappings
-        .remapItem("sciencenotleisure:overloaded_frequency_card", ItemLoader.wirelessFrequencyCard)
+        .remapItem("sciencenotleisure:wireless_frequency_card", ItemLoader.meRoutingTerminal)
         .remapItem("sciencenotleisure:SteamRocket", ItemLoader.steamRocket)
         .remapItem("sciencenotleisure:InfinityLavaBucket", ItemLoader.infinityLavaBucket)
         .remapItem("sciencenotleisure:InfinityWaterBucket", ItemLoader.infinityWaterBucket)

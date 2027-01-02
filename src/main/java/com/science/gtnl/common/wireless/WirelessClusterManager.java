@@ -14,6 +14,8 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import org.jetbrains.annotations.Nullable;
+
 import com.science.gtnl.common.wireless.IWirelessLinkView.ClusterView;
 import com.science.gtnl.common.wireless.PhysicalClusterTracker.Change;
 import com.science.gtnl.common.wireless.PhysicalClusterTracker.Cluster;
@@ -572,6 +574,10 @@ public class WirelessClusterManager {
         return addresses;
     }
 
+    public static @Nullable Cluster<IGridNode, WirelessFrequency> clusterOf(IGridNode node) {
+        return TRACKER.clusterOf(node);
+    }
+
     public static boolean isLinked(WirelessFrequency source, IGridNode target) {
         Cluster<IGridNode, WirelessFrequency> cluster = TRACKER.clusterOf(target);
         return cluster != null && cluster.frequencies()
@@ -688,7 +694,7 @@ public class WirelessClusterManager {
                 throw new IllegalArgumentException(
                     "This cluster belongs to another frequency. Disconnect that frequency first.");
             if (paused(cluster, source))
-                throw new IllegalStateException("This cluster is paused in the frequency card GUI.");
+                throw new IllegalStateException("This cluster is paused in the ME Routing Terminal.");
         }
 
         public int connect() throws FailedConnection {

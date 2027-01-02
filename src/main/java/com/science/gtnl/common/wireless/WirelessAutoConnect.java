@@ -17,7 +17,7 @@ import net.minecraftforge.event.world.BlockEvent;
 import com.cleanroommc.modularui.factory.GuiFactories;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
 import com.gtnllib.utils.HotbarMessages;
-import com.science.gtnl.common.item.items.WirelessFrequencyCard;
+import com.science.gtnl.common.item.items.ItemMERoutingTerminal;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 import com.science.gtnl.mixins.late.appliedEnergistics.wireless.AccessorTileController;
 
@@ -36,7 +36,7 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 @EventBusSubscriber
 public class WirelessAutoConnect {
 
-    private static final String LANG = "item.gtnl.wireless_frequency_card.";
+    private static final String LANG = "item.gtnl.me_routing_terminal.";
     private static final List<Pending> PENDING = new ObjectArrayList<>();
     private static final Object2LongOpenHashMap<UUID> NOTICES = new Object2LongOpenHashMap<>();
     private static final Object2LongOpenHashMap<UUID> TOGGLES = new Object2LongOpenHashMap<>();
@@ -108,7 +108,7 @@ public class WirelessAutoConnect {
         if (heldOnly) {
             if (!player.isSneaking() || player.inventory.currentItem != expectedSlot) return null;
             ItemStack card = player.getCurrentEquippedItem();
-            if (card == null || !(card.getItem() instanceof WirelessFrequencyCard)) return null;
+            if (card == null || !(card.getItem() instanceof ItemMERoutingTerminal)) return null;
             WirelessCardBinding binding = WirelessCardBinding.read(card.getTagCompound());
             if (binding != null && !binding.belongsTo(player.getUniqueID())) {
                 hint(player, "wrong_owner", binding.ownerName());

@@ -268,6 +268,7 @@ public class WirelessChannelManager {
         WirelessAutoConnect.clear();
         WirelessCopiedLinks.clear();
         WirelessOperations.clear();
+        WirelessAim.clear();
         WirelessBenchmark.clear();
         WirelessFrequencies.clear();
         nextId = 1;

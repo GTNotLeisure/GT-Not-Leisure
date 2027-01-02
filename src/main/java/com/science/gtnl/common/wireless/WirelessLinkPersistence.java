@@ -333,6 +333,10 @@ public class WirelessLinkPersistence {
         return Map.copyOf(names);
     }
 
+    public static String name(IGridNode node) {
+        return node.getMachine() instanceof ICustomNameObject named ? cleanName(customName(named)) : "";
+    }
+
     private static String customName(ICustomNameObject named) {
         return named.hasCustomName() ? Objects.toString(named.getCustomName(), "") : "";
     }

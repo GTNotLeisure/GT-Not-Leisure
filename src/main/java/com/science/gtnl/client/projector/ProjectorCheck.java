@@ -369,9 +369,8 @@ public class ProjectorCheck {
             || !Arrays.equals(plan.stackGap, checkedGaps)) {
             System.arraycopy(plan.stackCount, 0, checkedCounts, 0, 3);
             System.arraycopy(plan.stackGap, 0, checkedGaps, 0, 3);
-            stackMatches = Arrays.equals(
-                ProjectorClient.shownOffsets(plan, structure, structure.worldBounds(facing)),
-                site.offsets);
+            stackMatches = Arrays
+                .equals(ProjectorClient.shownOffsets(plan, structure, structure.worldBounds(facing)), site.offsets);
         }
         return stackMatches;
     }

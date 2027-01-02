@@ -12,7 +12,7 @@ import com.science.gtnl.ScienceNotLeisure;
     configSubDirectory = ConfigRegistry.DIRECTORY,
     filename = ConfigRegistry.GENERAL_FILE)
 @Config.LangKeyPattern(pattern = ConfigRegistry.LANG_PATTERN, fullyQualified = true)
-@Comment("Wireless frequency card")
+@Comment("ME Routing Terminal")
 public class WirelessConfig {
 
     @Comment("Maximum runtime entrances per frequency. Lowering this only prevents new entrances.")

@@ -103,6 +103,8 @@ public class NetWorkHandler {
         registerClientbound(StationNoticePacket.class);
         registerServerbound(StationLoadPacket.Request.class);
         registerClientbound(StationLoadPacket.class);
+        registerServerbound(WirelessAimPacket.Request.class);
+        registerClientbound(WirelessAimPacket.class);
     }
 
     public static <T extends ClientboundPacket> void registerClientbound(Class<T> packet) {

@@ -36,6 +36,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
@@ -123,15 +124,19 @@ public class WirelessCardViewBuilder {
         header.write(data, dimensions);
         Object2LongOpenHashMap<Target> nextIds = new Object2LongOpenHashMap<>();
         Long2ObjectLinkedOpenHashMap<Device> targets = new Long2ObjectLinkedOpenHashMap<>();
-        NBTTagList entries = new NBTTagList();
-        for (Row row : rows)
-            entries.appendTag(writeRow(player, frequency, row, members, dimensions, modes, nextIds, targets));
+        Object2ObjectLinkedOpenHashMap<String, NBTTagCompound> entries = new Object2ObjectLinkedOpenHashMap<>();
+        for (Row row : rows) {
+            NBTTagCompound entry = writeRow(player, frequency, row, members, dimensions, modes, nextIds, targets);
+            String key = entry.getString("key");
+            for (int copy = 2; entries.containsKey(entry.getString("key")); copy++)
+                entry.setString("key", key + "#" + copy);
+            entries.put(entry.getString("key"), entry);
+        }
         targetIds = nextIds;
         deviceIds = nextDeviceIds;
         machineIds = nextMachineIds;
-        data.setTag("rows", entries);
         data.setTag("dimensions", dimensions);
-        lastSnapshot = new WirelessCardSnapshot(data, targets, devices, machines, displayAddresses);
+        lastSnapshot = new WirelessCardSnapshot(data, entries, targets, devices, machines, displayAddresses);
         lastInputs = inputs;
         nextDeviceStates = new Reference2ByteOpenHashMap<>(nextDeviceStates.size());
         lastInitializing = initializing;
@@ -287,7 +292,8 @@ public class WirelessCardViewBuilder {
         entry.setBoolean("group", row.group());
         if (row.machine() != null) {
             entry.setIntArray("energyHatches", WirelessMachineGroups.energyHatches(row.machine()));
-            if (WirelessMachineGroups.canName(frequency)) entry.setLong("machineId", identifyMachine(row));
+            entry.setLong("machineId", identifyMachine(row));
+            entry.setBoolean("titleable", WirelessMachineGroups.canName(frequency));
         }
         entry.setBoolean(
             "shared",

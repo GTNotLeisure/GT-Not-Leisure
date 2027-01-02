@@ -1,5 +1,7 @@
 package com.science.gtnl.client.wireless;
 
+import java.util.List;
+
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.PositionedSoundRecord;
@@ -8,6 +10,7 @@ import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.inventory.Container;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
@@ -22,8 +25,13 @@ import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
 import com.cleanroommc.modularui.api.event.MouseInputEvent;
+import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.gtnewhorizon.gtnhlib.eventbus.EventBusSubscriber;
+import com.gtnllib.gui.theme.AE2Theme;
+import com.gtnllib.gui.theme.ae2.AE2Look;
+import com.gtnllib.gui.theme.ae2.AE2Variant;
 import com.science.gtnl.ScienceNotLeisure;
+import com.science.gtnl.common.gui.ScreenThemes;
 import com.science.gtnl.common.packet.RemoteDeviceRequestPacket;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 import com.science.gtnl.common.wireless.remote.IRemoteDeviceGui;
@@ -32,6 +40,7 @@ import com.science.gtnl.common.wireless.remote.RemoteDeviceHost;
 import com.science.gtnl.common.wireless.remote.RemoteDeviceMirror;
 import com.science.gtnl.mixins.early.minecraft.AccessorGuiContainer;
 
+import codechicken.lib.gui.GuiDraw;
 import codechicken.nei.api.API;
 import codechicken.nei.api.INEIGuiAdapter;
 import cpw.mods.fml.common.eventhandler.EventPriority;
@@ -45,11 +54,12 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 @EventBusSubscriber(side = Side.CLIENT)
 public class RemoteDeviceClient {
 
-    private static final int BUTTON_HEIGHT = 20, BUTTON_GAP = 1, BUTTON_PADDING = 12;
+    private static final int TAB = AE2Theme.PAGE_TAB_SIZE, TAB_OVERLAP = 3, TAB_TOP = 4;
     private static final ResourceLocation CLICK = new ResourceLocation("gui.button.press");
-    private static final GuiButton RETURN = new GuiButton(0, 0, 0, 0, BUTTON_HEIGHT, "");
+    private static final GuiButton RETURN = new GuiButton(0, 0, 0, TAB, TAB, "");
     private static Session current;
-    private static WirelessCardClientView.State cardState;
+    private static WirelessCardState cardState;
+    private static ItemStack card;
     private static boolean neiExclusion;
 
     private static class Session {
@@ -97,8 +107,7 @@ public class RemoteDeviceClient {
             ScienceNotLeisure.LOG
                 .error("Cannot build remote device screen {} through {} at {}", screen, gui, address, failure);
         }
-        current = null;
-        cardState = null;
+        forget();
         ScienceNotLeisure.network
             .sendToServer(new RemoteDeviceRequestPacket(RemoteDeviceRequestPacket.FAILED, id, windowId));
     }
@@ -128,17 +137,17 @@ public class RemoteDeviceClient {
         return RemoteDeviceHost.resolve(world.tile(), address.side());
     }
 
-    public static void rememberCard(WirelessCardClientView.State state) {
+    public static void rememberCard(WirelessCardState state, ItemStack shown) {
         cardState = state;
+        card = shown;
         current = null;
     }
 
-    public static @Nullable WirelessCardClientView.State takeCardState(long session) {
+    public static @Nullable WirelessCardState takeCardState(long session) {
         // Only the server's successful return identifies which remote session this card screen belongs to.
         if (current == null || current.id != session || cardState == null) return null;
         var state = cardState;
-        cardState = null;
-        current = null;
+        forget();
         return state;
     }
 
@@ -149,16 +158,24 @@ public class RemoteDeviceClient {
     }
 
     private static void placeButton(GuiContainer container) {
-        Minecraft minecraft = Minecraft.getMinecraft();
         var bounds = (AccessorGuiContainer) container;
-        String label = StatCollector.translateToLocal("gtnl.wireless.gui.remote.return");
-        int width = minecraft.fontRenderer.getStringWidth(label) + BUTTON_PADDING;
-        int y = bounds.gtnl$getGuiTop() - BUTTON_HEIGHT - BUTTON_GAP;
-        if (y < 0) y = bounds.gtnl$getGuiTop() + bounds.gtnl$getYSize() + BUTTON_GAP;
-        RETURN.xPosition = Math.max(0, Math.min(bounds.gtnl$getGuiLeft(), container.width - width));
-        RETURN.yPosition = Math.min(y, container.height - BUTTON_HEIGHT);
-        RETURN.width = width;
-        RETURN.displayString = label;
+        int edge = bounds.gtnl$getGuiLeft() + bounds.gtnl$getXSize() - TAB_OVERLAP;
+        RETURN.xPosition = Math.max(0, Math.min(edge, container.width - TAB));
+        RETURN.yPosition = Math.max(0, bounds.gtnl$getGuiTop() + TAB_TOP);
+    }
+
+    private static void drawButton(int mouseX, int mouseY) {
+        int x = RETURN.xPosition, y = RETURN.yPosition;
+        boolean hovered = mouseX >= x && mouseX < x + TAB && mouseY >= y && mouseY < y + TAB;
+        AE2Variant variant = AE2Look.ofTheme(ScreenThemes.wirelessCard())
+            .variant();
+        if (variant == null) RETURN.drawButton(Minecraft.getMinecraft(), mouseX, mouseY);
+        else(hovered ? variant.pageTabHover : variant.pageTab).draw(x, y, TAB, TAB);
+        WirelessCardSkin.item(GuiContext.getDefault(), card, x + 3, y + (variant == null ? 3 : 2));
+        if (hovered) GuiDraw.drawMultilineTip(
+            mouseX + 12,
+            mouseY - 12,
+            List.of(StatCollector.translateToLocal("gtnl.wireless.gui.remote.return")));
     }
 
     @SubscribeEvent
@@ -168,7 +185,7 @@ public class RemoteDeviceClient {
         placeButton(container);
         GL11.glColor4f(1, 1, 1, 1);
         GL11.glDisable(GL11.GL_LIGHTING);
-        RETURN.drawButton(Minecraft.getMinecraft(), event.mouseX, event.mouseY);
+        drawButton(event.mouseX, event.mouseY);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -202,15 +219,17 @@ public class RemoteDeviceClient {
 
     @SubscribeEvent
     public static void disconnect(ClientDisconnectionFromServerEvent event) {
-        current = null;
-        cardState = null;
+        forget();
     }
 
     @SubscribeEvent
     public static void unload(WorldEvent.Unload event) {
-        if (event.world.isRemote) {
-            current = null;
-            cardState = null;
-        }
+        if (event.world.isRemote) forget();
+    }
+
+    private static void forget() {
+        current = null;
+        cardState = null;
+        card = null;
     }
 }

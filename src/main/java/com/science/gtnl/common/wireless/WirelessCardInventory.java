@@ -11,7 +11,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.gtnewhorizon.gtnhlib.compat.BaublesCompat;
-import com.science.gtnl.common.item.items.WirelessFrequencyCard;
+import com.science.gtnl.common.item.items.ItemMERoutingTerminal;
 import com.science.gtnl.common.wireless.WirelessCardSelection.Candidate;
 
 import baubles.common.container.InventoryBaubles;
@@ -115,7 +115,7 @@ public class WirelessCardInventory {
 
     static boolean hasBoundCard(UUID owner, WirelessFrequency source, Iterable<ItemStack> cards) {
         for (ItemStack card : cards) {
-            if (card == null || card.stackSize <= 0 || !(card.getItem() instanceof WirelessFrequencyCard)) continue;
+            if (card == null || card.stackSize <= 0 || !(card.getItem() instanceof ItemMERoutingTerminal)) continue;
             WirelessCardBinding binding = WirelessCardBinding.read(card.getTagCompound());
             if (binding != null && binding.belongsTo(owner) && WirelessFrequencies.same(binding.frequency(), source))
                 return true;
@@ -132,7 +132,7 @@ public class WirelessCardInventory {
         Predicate<NBTTagCompound> enabled) {
         List<Candidate<ItemStack>> candidates = new ObjectArrayList<>();
         for (ItemStack stack : stacks) {
-            if (!(stack.getItem() instanceof WirelessFrequencyCard)) continue;
+            if (!(stack.getItem() instanceof ItemMERoutingTerminal)) continue;
             NBTTagCompound tag = stack.getTagCompound();
             WirelessCardBinding binding = WirelessCardBinding.read(tag);
             candidates.add(

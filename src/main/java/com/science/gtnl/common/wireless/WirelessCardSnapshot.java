@@ -5,6 +5,7 @@ import java.util.Objects;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.nbt.NBTTagString;
 
 import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 
@@ -13,6 +14,8 @@ import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
 public class WirelessCardSnapshot {
@@ -20,14 +23,17 @@ public class WirelessCardSnapshot {
     public static final int CHUNK_BYTES = 24 * 1024;
 
     private final NBTTagCompound payload;
+    private final Object2ObjectMap<String, NBTTagCompound> rows;
     private final Long2ObjectMap<Device> targets;
     private final Long2ObjectMap<Device> devices;
     private final Long2ObjectMap<Machine> machines;
     final Long2ObjectMap<Address> displayAddresses;
 
-    WirelessCardSnapshot(NBTTagCompound payload, Long2ObjectMap<Device> targets, Long2ObjectMap<Device> devices,
-        Long2ObjectMap<Machine> machines, Long2ObjectMap<Address> displayAddresses) {
+    WirelessCardSnapshot(NBTTagCompound payload, Object2ObjectMap<String, NBTTagCompound> rows,
+        Long2ObjectMap<Device> targets, Long2ObjectMap<Device> devices, Long2ObjectMap<Machine> machines,
+        Long2ObjectMap<Address> displayAddresses) {
         this.payload = payload;
+        this.rows = Object2ObjectMaps.unmodifiable(rows);
         this.targets = Long2ObjectMaps.unmodifiable(new Long2ObjectOpenHashMap<>(targets));
         this.devices = Long2ObjectMaps.unmodifiable(new Long2ObjectOpenHashMap<>(devices));
         this.machines = Long2ObjectMaps.unmodifiable(new Long2ObjectOpenHashMap<>(machines));
@@ -53,7 +59,7 @@ public class WirelessCardSnapshot {
     }
 
     boolean sameView(WirelessCardSnapshot previous) {
-        return previous == this || previous != null && payload.equals(previous.payload);
+        return previous == this || previous != null && payload.equals(previous.payload) && rows.equals(previous.rows);
     }
 
     boolean sameActions(WirelessCardSnapshot previous) {
@@ -109,13 +115,24 @@ public class WirelessCardSnapshot {
             && current.conflicted() == previous.conflicted();
     }
 
-    NBTTagCompound packet(long session, long revision, NBTTagList highlight) {
+    NBTTagCompound packet(long session, long revision, NBTTagList highlight, WirelessCardSnapshot sent) {
         // Nested snapshot data is immutable after construction. Transport callers only add root fields.
         var data = new NBTTagCompound();
         for (Object key : payload.func_150296_c()) data.setTag((String) key, payload.getTag((String) key));
         data.setLong("session", session);
         data.setLong("revision", revision);
         if (highlight != null) data.setTag("highlight", highlight.copy());
+        var changed = new NBTTagList();
+        for (var row : Object2ObjectMaps.fastIterable(rows)) {
+            if (sent == null || !row.getValue()
+                .equals(sent.rows.get(row.getKey()))) changed.appendTag(row.getValue());
+        }
+        data.setTag("rows", changed);
+        data.setBoolean("complete", sent == null);
+        if (sent == null) return data;
+        var removed = new NBTTagList();
+        for (String key : sent.rows.keySet()) if (!rows.containsKey(key)) removed.appendTag(new NBTTagString(key));
+        data.setTag("removed", removed);
         return data;
     }
 

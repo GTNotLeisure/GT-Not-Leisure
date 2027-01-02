@@ -12,7 +12,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentText;
 import net.minecraftforge.common.util.ForgeDirection;
 
-import com.science.gtnl.common.item.items.WirelessFrequencyCard;
+import com.science.gtnl.common.item.items.ItemMERoutingTerminal;
 import com.science.gtnl.common.wireless.WirelessBenchmark;
 import com.science.gtnl.common.wireless.WirelessCardBinding;
 import com.science.gtnl.common.wireless.WirelessChannelManager;
@@ -101,10 +101,10 @@ public class CommandWirelessME extends CommandBase {
                 case "owner" -> {
                     if (args.length != 2) throw new IllegalArgumentException(getCommandUsage(sender));
                     ItemStack held = player.getCurrentEquippedItem();
-                    WirelessCardBinding binding = held == null || !(held.getItem() instanceof WirelessFrequencyCard)
+                    WirelessCardBinding binding = held == null || !(held.getItem() instanceof ItemMERoutingTerminal)
                         ? null
                         : WirelessCardBinding.read(held.getTagCompound());
-                    if (binding == null) throw new IllegalArgumentException("Hold a bound wireless frequency card.");
+                    if (binding == null) throw new IllegalArgumentException("Hold a bound ME Routing Terminal.");
                     EntityPlayerMP owner = getPlayer(sender, args[1]);
                     if (!WirelessFrequencies.setCreator(binding.frequency(), owner.getUniqueID()))
                         throw new IllegalArgumentException(
