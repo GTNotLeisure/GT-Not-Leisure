@@ -43,6 +43,8 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -260,6 +262,19 @@ public class WirelessChannelManager {
             .destroy();
         OWNED_CONNECTIONS.remove(entrance.connection());
         return true;
+    }
+
+    // When AE2 drops the links of a destroyed node itself, it rebuilds the whole remaining network once per link.
+    public static void disconnectAll(IGridNode node) {
+        if (OWNED_CONNECTIONS.isEmpty()) return;
+        IntList ids = new IntArrayList();
+        for (IGridConnection connection : node.getConnections()) {
+            Entrance entrance = OWNED_CONNECTIONS.get(connection);
+            if (entrance != null) ids.add(entrance.id());
+        }
+        if (ids.isEmpty()) return;
+        for (int i = 0; i < ids.size(); i++) disconnect(ids.getInt(i));
+        WirelessClusterManager.invalidateTopology();
     }
 
     public static void clear() {
