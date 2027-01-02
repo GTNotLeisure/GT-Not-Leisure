@@ -88,6 +88,9 @@ public class ProjectorHud {
         ProjectorInput.CATEGORY);
 
     private static ModularScreen floating;
+    private static ModularScreen quickOverlay;
+    private static ProjectorQuickAdjust adjusting;
+    private static int quickRows;
     private static String floatingTheme;
     private static int floatingWidth, floatingHeight;
     private static double floatingScale;
@@ -180,6 +183,10 @@ public class ProjectorHud {
             }
         }
         if (floating != null && active) floating.onUpdate();
+        if (!ProjectorInput.adjusting()) {
+            quickOverlay = null;
+            adjusting = null;
+        }
         change = active && ProjectorInput.canChangeTarget() ? ProjectorInput.changeHint() : null;
     }
 
@@ -189,6 +196,11 @@ public class ProjectorHud {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.currentScreen != null || mc.gameSettings.hideGUI || mc.gameSettings.showDebugInfo || !shown()) return;
         draw(event.resolution, event.partialTicks);
+        ProjectorQuickAdjust quick = ProjectorInput.quickPanel();
+        if (quick != null) {
+            drawQuick(quick, event.resolution, event.partialTicks);
+            return;
+        }
         if (change == null) return;
         FontRenderer font = mc.fontRenderer;
         int left = (event.resolution.getScaledWidth() - font.getStringWidth(change)) / 2,
@@ -215,23 +227,81 @@ public class ProjectorHud {
             stale = true;
         }
         if (OpenGlHelper.isFramebufferEnabled()) showPicture(resolution, partialTicks);
-        else paint(partialTicks);
+        else paint(floating, partialTicks);
     }
 
-    private static void paint(float partialTicks) {
-        floating.getContext()
+    private static void paint(ModularScreen screen, float partialTicks) {
+        screen.getContext()
             .updateState(HIDDEN_MOUSE, HIDDEN_MOUSE, partialTicks);
         // A screen leaves lighting, depth and blending set for the GUI that normally follows it, not for the HUD.
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glPushMatrix();
         try {
             GL11.glColor4f(1, 1, 1, 1);
-            floating.drawScreen();
-            floating.drawForeground();
+            screen.drawScreen();
+            screen.drawForeground();
         } finally {
             GL11.glPopMatrix();
             GL11.glPopAttrib();
         }
+    }
+
+    private static void drawQuick(ProjectorQuickAdjust quick, ScaledResolution resolution, float partialTicks) {
+        if (adjusting != quick || quickRows != quick.rows()) {
+            adjusting = quick;
+            quickRows = quick.rows();
+            quickOverlay = new ModularScreen(ScienceNotLeisure.MODID, quickPanel(quick))
+                .useTheme(ScreenThemes.projector());
+            quickOverlay.constructOverlay(new GuiScreen());
+            quickOverlay.onResize(resolution.getScaledWidth(), resolution.getScaledHeight());
+        }
+        paint(quickOverlay, partialTicks);
+    }
+
+    private static ModularPanel quickPanel(ProjectorQuickAdjust quick) {
+        int rowHeight = 15, height = PAD * 2 + ICON + GAP + quick.rows() * rowHeight;
+        AE2Look look = AE2Look.ofTheme(ScreenThemes.projector());
+        ModularPanel panel = new ModularPanel("projector_quick").size(WIDTH, height)
+            .leftRel(0.5f, -12, 1f)
+            .topRel(0.5f, 0, 0.5f);
+        panel.transform((widget, stack) -> {
+            float room = (widget.getScreen()
+                .getScreenArea().width / 2f - 14) / WIDTH;
+            PanelScale.scaleAround(stack, Math.min(room, hudScale(widget)), WIDTH, height / 2f);
+        });
+        ItemDrawable item = new ItemDrawable();
+        panel.child(
+            new DynamicDrawable(() -> item.setItem(quick.icon())).asWidget()
+                .pos(PAD, PAD)
+                .size(ICON));
+        panel.child(
+            IKey.dynamic(() -> fit(quick.name(), INNER - HEAD))
+                .asWidget()
+                .textAlign(Alignment.CenterLeft)
+                .pos(PAD + HEAD, PAD)
+                .size(INNER - HEAD, ICON));
+        for (int i = 0; i < quick.rows(); i++) {
+            int row = i, top = PAD + ICON + GAP + i * rowHeight, half = INNER / 2 - 4;
+            Flow line = Flow.row()
+                .pos(PAD, top)
+                .size(INNER, rowHeight)
+                .padding(4, 0);
+            line.background(AE2PanelPainter.listRow(line, () -> quick.selected(row)));
+            line.child(
+                IKey.dynamic(() -> fit(quick.title(row), half - GAP))
+                    .asWidget()
+                    .color(() -> quick.selected(row) ? look.selectedText() : look.listText())
+                    .textAlign(Alignment.CenterLeft)
+                    .size(half, rowHeight));
+            line.child(
+                IKey.dynamic(() -> fit(EnumChatFormatting.getTextWithoutFormattingCodes(quick.value(row)), half))
+                    .asWidget()
+                    .color(() -> quick.selected(row) ? look.selectedText() : look.listText())
+                    .textAlign(Alignment.CenterRight)
+                    .size(half, rowHeight));
+            panel.child(line);
+        }
+        return panel;
     }
 
     // Repaint only when the panel changes. Keep the screen viewport for fractional GUI scale and MUI clipping.
@@ -250,7 +320,7 @@ public class ProjectorHud {
                 picture.framebufferClear();
                 picture.bindFramebuffer(false);
                 Stencil.reset();
-                paint(partialTicks);
+                paint(floating, partialTicks);
                 stale = false;
             } finally {
                 OpenGlHelper.func_153171_g(OpenGlHelper.field_153198_e, bound);
@@ -619,6 +689,8 @@ public class ProjectorHud {
     }
 
     public static void resetFloating() {
+        quickOverlay = null;
+        adjusting = null;
         floating = null;
         pictured = null;
     }
@@ -873,10 +945,11 @@ public class ProjectorHud {
         if (!check.isActive() || !check.scanned) step = "checking";
         else if (check.missing == 0 && check.wrong == 0) step = check.unloaded > 0 ? "unloaded" : "complete";
         else if (!check.buildable()) step = "kept";
-        else if (check.missing == 0) step = "blocked";
+        else if (check.missing == 0) step = ProjectorClient.quick() ? "kept" : "blocked";
         else {
             String hatches = missingHatches();
             if (!hatches.isEmpty()) return hatches;
+            if (ProjectorClient.quick()) return StatCollector.translateToLocal(ProjectorClient.LANG + "quick.ready");
             step = "ready";
         }
         return StatCollector.translateToLocal(LANG + "next." + step);

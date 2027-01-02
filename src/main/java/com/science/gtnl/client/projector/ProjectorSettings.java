@@ -64,6 +64,13 @@ public class ProjectorSettings extends Flow {
                 .addTooltipLine(reachHint));
         scaleRow(width, "gui_scale", guiScale);
         scaleRow(width, "hud_scale", hudScale);
+        String resetOffsets = "gtnl.gui.config.client.projector_reset_offsets_on_build";
+        toggleRow(
+            width,
+            resetOffsets,
+            resetOffsets + ".tooltip",
+            () -> ClientConfig.projector.resetOffsetsOnBuild,
+            () -> ClientConfig.projector.resetOffsetsOnBuild = !ClientConfig.projector.resetOffsetsOnBuild);
         toggleRow(
             width,
             "gtnl.gui.config.client.projector_toggle_hud",

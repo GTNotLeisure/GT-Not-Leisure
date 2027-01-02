@@ -11,7 +11,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.MathHelper;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.Constants;
 
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -91,7 +93,7 @@ public class ProjectorPlan {
     public ExtendedFacing facing = ExtendedFacing.DEFAULT;
     public State state = State.IDLE;
     public int dimension, x, y, z;
-    public boolean groundSnap = true, centerPivot;
+    public boolean groundSnap, centerPivot;
     public final ChunkSnap[] chunkSnap = { ChunkSnap.OFF, ChunkSnap.OFF, ChunkSnap.OFF };
     private static final String[] SNAP_KEYS = { "ChunkSnapX", "ChunkSnapY", "ChunkSnapZ" };
     public int offsetX, verticalOffset, offsetZ;
@@ -100,7 +102,10 @@ public class ProjectorPlan {
     public final int[] stackCount = { 1, 1, 1 };
     public final int[] stackGap = new int[3];
     private Settings settings;
+    private QuickSite quickSite;
     private static Object2IntOpenHashMap<String> machinesByClass;
+
+    private record QuickSite(int machine, int dimension, int x, int y, int z, ExtendedFacing facing) {}
 
     // Machine ids can change between versions; the saved class name finds the machine again.
     public static String machineClass(int id) {
@@ -132,6 +137,32 @@ public class ProjectorPlan {
 
     public boolean isPlaced() {
         return state == State.LOCKED;
+    }
+
+    // A quick binding belongs to this placement, never to the reusable machine design.
+    public void setQuick(boolean enabled) {
+        quickSite = enabled && hasMachine() && isPlaced() && !isStacked()
+            ? new QuickSite(machine, dimension, x, y, z, facing)
+            : null;
+    }
+
+    public boolean isQuick() {
+        return quickSite != null && isPlaced()
+            && !isStacked()
+            && quickSite.machine == machine
+            && quickSite.dimension == dimension
+            && quickSite.x == x
+            && quickSite.y == y
+            && quickSite.z == z
+            && quickSite.facing == facing;
+    }
+
+    public boolean matchesController(World world) {
+        if (!isPlaced() || dimension != world.provider.dimensionId || !world.blockExists(x, y, z)) return false;
+        TileEntity controller = world.getTileEntity(x, y, z);
+        if (!hasMachine() || ProjectorMachines.controllerId(controller) != machine) return false;
+        ExtendedFacing actual = ProjectorMachines.controllerFacing(controller);
+        return actual == facing || actual.getDuplicate() == facing;
     }
 
     public Settings settings() {
@@ -202,6 +233,7 @@ public class ProjectorPlan {
     }
 
     public void usePlacement(ProjectorPlan other) {
+        quickSite = other.isQuick() ? other.quickSite : null;
         state = other.state;
         facing = other.facing;
         dimension = other.dimension;
@@ -373,10 +405,15 @@ public class ProjectorPlan {
 
     public void clear() {
         machine = 0;
+        quickSite = null;
         clearDesign();
         offsetX = offsetZ = 0;
         for (int axis = 0; axis < 3; axis++) chunkSnap[axis] = ChunkSnap.OFF;
         state = State.IDLE;
+    }
+
+    public void clearOffsets() {
+        offsetX = verticalOffset = offsetZ = 0;
     }
 
     public void setCoordinate(int axis, int value) {
@@ -534,6 +571,7 @@ public class ProjectorPlan {
         tag.setTag("CellChoices", cellChoiceList);
         tag.setInteger("Facing", facing.getIndex());
         tag.setString("State", state.name());
+        if (isQuick()) tag.setBoolean("Quick", true);
         tag.setInteger("Dim", dimension);
         tag.setInteger("X", x);
         tag.setInteger("Y", y);
@@ -602,7 +640,7 @@ public class ProjectorPlan {
         x = tag.getInteger("X");
         y = clampY(tag.getInteger("Y"));
         z = tag.getInteger("Z");
-        groundSnap = !tag.hasKey("Ground") || tag.getBoolean("Ground");
+        groundSnap = tag.getBoolean("Ground");
         for (int axis = 0; axis < 3; axis++) {
             chunkSnap[axis] = tag.hasKey(SNAP_KEYS[axis])
                 ? parse(ChunkSnap.class, tag.getString(SNAP_KEYS[axis]), ChunkSnap.OFF)
@@ -622,6 +660,7 @@ public class ProjectorPlan {
                 break;
             }
         }
+        setQuick(tag.getBoolean("Quick"));
     }
 
     private static <E extends Enum<E>> E parse(Class<E> type, String name, E fallback) {

@@ -19,6 +19,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnllib.utils.HotbarMessages;
@@ -48,6 +49,7 @@ public class ProjectorPreparation {
     public enum Kind {
 
         BUILD,
+        QUICK_BUILD,
         ORDERED_BUILD,
         ORDER,
         FULL_ORDER,
@@ -55,7 +57,7 @@ public class ProjectorPreparation {
         UNDO;
 
         public boolean builds() {
-            return this == BUILD || this == ORDERED_BUILD;
+            return this == BUILD || this == QUICK_BUILD || this == ORDERED_BUILD;
         }
     }
 
@@ -195,6 +197,11 @@ public class ProjectorPreparation {
             || simulates && !ProjectorMachines.validFacings(plan.machine)
                 .test(plan.facing)) {
             ProjectorServer.refuse(player, "not_placed");
+            return;
+        }
+        if (kind == Kind.QUICK_BUILD && (location != player.inventory.currentItem + 1 || !plan.isQuick()
+            || !plan.matchesController(player.worldObj))) {
+            ProjectorServer.refuse(player, "plan_changed");
             return;
         }
         if (ProjectorOrders.resume(player, projector, kind)) return;
@@ -431,6 +438,16 @@ public class ProjectorPreparation {
         boolean placeable = stack != null && stack.getItem() instanceof ItemBlock;
         if (kind == Kind.FULL_ORDER) {
             if (placeable) count(stack);
+            return;
+        }
+        if (kind == Kind.QUICK_BUILD) {
+            int x = site.x(cell), y = site.y(cell), z = site.z(cell);
+            Chunk chunk = ProjectorSite.loadedChunk(world, x, y, z);
+            if (chunk == null) unloaded++;
+            else if (placeable && site.structure.blocks[site.local(cell)] != Blocks.air
+                && !site.isController(x, y, z)
+                && chunk.getBlock(x & 15, y, z & 15) == Blocks.air
+                && !isHidden(world, cell)) candidate(cell, stack);
             return;
         }
         byte state = site.inspect(world, cell, kind.builds() && operator == null);

@@ -956,16 +956,19 @@ public class MultiblockTooltipReader {
                 hatch.keys.add(hatchKey);
                 hatch.names.add(StatCollector.translateToLocal(lineKey));
                 hatch.order = Math.min(hatch.order, hatchOrder(hatchKey));
-                if (!blockNames.isEmpty()) {
-                    hatch.replacesBlocks = true;
-                    hatch.locations.add(
-                        StatCollector.translateToLocalFormatted(
+                if (!blockNames.isEmpty()) hatch.replacesBlocks = true;
+                else if (countedLines.add(lineKey)) hatch.dedicated += count;
+                else continue;
+
+                String location = rules == null ? null : rules.getStructureTooltipHatchLocation(supportedKey);
+                if (location == null) {
+                    location = blockNames.isEmpty()
+                        ? StatCollector.translateToLocal("gtnl.structure.tooltip.hatch.dedicated")
+                        : StatCollector.translateToLocalFormatted(
                             "gtnl.structure.tooltip.hatch.replaces",
-                            String.join(NAME_SEPARATOR, blockNames)));
-                } else if (countedLines.add(lineKey)) {
-                    hatch.dedicated += count;
-                    hatch.locations.add(StatCollector.translateToLocal("gtnl.structure.tooltip.hatch.dedicated"));
+                            String.join(NAME_SEPARATOR, blockNames));
                 }
+                hatch.locations.add(location);
             }
         }
         return new ObjectArrayList<>(blocks.values());

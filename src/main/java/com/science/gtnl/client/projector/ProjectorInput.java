@@ -47,6 +47,7 @@ public class ProjectorInput {
     private static final KeyBinding DISPLAY = new KeyBinding("key.gtnl.projector_display", Keyboard.KEY_N, CATEGORY);
     private static final KeyBinding OPEN = new KeyBinding("key.gtnl.projector_open", Keyboard.KEY_NONE, CATEGORY);
     private static final KeyBinding LOCK = new KeyBinding("key.gtnl.projector_lock", Keyboard.KEY_NONE, CATEGORY);
+    private static ProjectorQuickAdjust adjustment;
 
     private ProjectorInput() {}
 
@@ -62,6 +63,11 @@ public class ProjectorInput {
     @SubscribeEvent
     public static void key(InputEvent.KeyInputEvent event) {
         Minecraft mc = Minecraft.getMinecraft();
+        KeyBinding pickBlock = mc.gameSettings.keyBindPickBlock;
+        if (adjusting() && !Keyboard.getEventKeyState() && Keyboard.getEventKey() == pickBlock.getKeyCode()) {
+            finishQuick(mc);
+            return;
+        }
         if (mc.currentScreen == null && mc.thePlayer != null && Keyboard.getEventKeyState()) {
             int code = Keyboard.getEventKey();
             if (historyKey(code)) {
@@ -72,8 +78,8 @@ public class ProjectorInput {
                     return;
                 }
             }
-            KeyBinding pickBlock = mc.gameSettings.keyBindPickBlock;
-            if (pickBlock.getKeyCode() > 0 && code == pickBlock.getKeyCode() && pick(mc)) consume(pickBlock);
+            if (pickBlock.getKeyCode() > 0 && code == pickBlock.getKeyCode() && (adjusting() || pick(mc)))
+                consume(pickBlock);
         }
         usePresses(mc);
     }
@@ -119,36 +125,83 @@ public class ProjectorInput {
     @SubscribeEvent
     public static void pickBlock(MouseEvent event) {
         Minecraft mc = Minecraft.getMinecraft();
-        if (!event.buttonstate || event.button < 0
-            || event.button - 100 != mc.gameSettings.keyBindPickBlock.getKeyCode()) return;
-        if (mc.currentScreen == null && mc.thePlayer != null && pick(mc)) event.setCanceled(true);
+        if (mc.currentScreen != null || mc.thePlayer == null) return;
+        int key = event.button - 100;
+        if (adjusting() && event.dwheel != 0) {
+            adjustment.scroll(Integer.signum(event.dwheel), isShiftDown() || mc.thePlayer.isSneaking());
+            event.setCanceled(true);
+        } else if (event.button >= 0 && key == mc.gameSettings.keyBindPickBlock.getKeyCode()) {
+            if (event.buttonstate ? pick(mc) : finishQuick(mc)) event.setCanceled(true);
+        } else if (adjusting() && event.buttonstate && key == mc.gameSettings.keyBindUseItem.getKeyCode()) {
+            Target target = target(mc, true);
+            adjustment.paint(target == null ? -1 : target.cell());
+            event.setCanceled(true);
+        }
+    }
+
+    static boolean adjusting() {
+        return adjustment != null;
+    }
+
+    static ProjectorQuickAdjust quickPanel() {
+        return adjusting() && adjustment.visible() ? adjustment : null;
+    }
+
+    static void tickQuick(Minecraft mc) {
+        if (adjusting() && (mc.currentScreen != null || !mc.inGameHasFocus || !adjustment.valid())) cancelQuick();
+    }
+
+    static void cancelQuick() {
+        adjustment = null;
+    }
+
+    private static boolean finishQuick(Minecraft mc) {
+        if (!adjusting()) return false;
+        ProjectorQuickAdjust current = adjustment;
+        cancelQuick();
+        if (mc.currentScreen == null && mc.thePlayer != null) current.finish();
+        return true;
     }
 
     private record Target(ProjectorStructure shown, int cell, MovingObjectPosition hit) {}
 
     // Without a cell the player looks at a block outside the projection; without a hit at a cell of the projection that
     // has no block yet.
-    private static Target target(Minecraft mc) {
+    private static Target target(Minecraft mc, boolean projectionOnly) {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan == null || !plan.hasMachine() || plan.state == ProjectorPlan.State.IDLE || !ProjectorClient.visible)
             return null;
         EntityPlayer player = mc.thePlayer;
-        MovingObjectPosition hit = ProjectorClient.trace(mc.theWorld, player);
+        Vec3 eye = ProjectorClient.eye(player), look = player.getLook(1f);
+        int reach = projectionOnly ? ProjectorClient.projectionReach(eye, look) : ProjectorClient.REACH;
+        if (reach == 0) return null;
+        MovingObjectPosition hit = ProjectorClient.trace(mc.theWorld, eye, look, reach);
         boolean onBlock = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
         ProjectorCheck check = ProjectorClient.CHECK;
         int hitIndex = onBlock ? check.indexAt(hit.blockX, hit.blockY, hit.blockZ) : -1;
-        Vec3 eye = ProjectorClient.eye(player);
-        int ghost = check
-            .firstCellAlong(eye, player.getLook(1.0f), onBlock ? eye.distanceTo(hit.hitVec) : ProjectorClient.REACH);
+        int ghost = check.firstCellAlong(eye, look, onBlock ? eye.distanceTo(hit.hitVec) : reach);
         if (ghost >= 0 && ghost != hitIndex) return new Target(check.structure, check.site.local(ghost), null);
         if (!onBlock || ProjectorClient.location != 0 && !player.isSneaking()) return null;
         if (hitIndex >= 0) return new Target(check.structure, check.site.local(hitIndex), hit);
-        return ProjectorClient.structure == null ? null : new Target(ProjectorClient.structure, -1, hit);
+        if (projectionOnly || ProjectorClient.structure == null) return null;
+        return new Target(ProjectorClient.structure, -1, hit);
     }
 
     private static boolean pick(Minecraft mc) {
-        Target target = target(mc);
+        Target target = target(mc, false);
         if (target == null) return false;
+        ProjectorStructure shown = target.shown();
+        if (ProjectorClient.quick() && ProjectorClient.CHECK.covers(ProjectorClient.plan)) {
+            MovingObjectPosition hit = target.hit();
+            boolean controller = hit != null
+                && ProjectorClient.CHECK.site.isController(hit.blockX, hit.blockY, hit.blockZ);
+            adjustment = ProjectorQuickAdjust.start(shown, target.cell(), controller, () -> pick(mc, target));
+            if (adjusting()) return true;
+        }
+        return pick(mc, target);
+    }
+
+    private static boolean pick(Minecraft mc, Target target) {
         ProjectorStructure shown = target.shown();
         boolean ghost = target.hit() == null;
         ItemStack clicked = ghost ? null : pickedStack(mc.theWorld, mc.thePlayer, target.hit());
@@ -161,7 +214,7 @@ public class ProjectorInput {
 
     public static boolean canChangeTarget() {
         if (!ProjectorClient.CHECK.isActive() || !ProjectorClient.placed) return false;
-        Target target = target(Minecraft.getMinecraft());
+        Target target = target(Minecraft.getMinecraft(), true);
         if (target == null || target.cell() < 0) return false;
         return target.shown()
             .slotAt(target.cell()) != null
@@ -173,7 +226,9 @@ public class ProjectorInput {
         int code = Minecraft.getMinecraft().gameSettings.keyBindPickBlock.getKeyCode();
         String key = code == MIDDLE_BUTTON ? StatCollector.translateToLocal(ProjectorHud.LANG + "middle_button")
             : GameSettings.getKeyDisplayString(code);
-        return StatCollector.translateToLocalFormatted(ProjectorHud.LANG + "change", key);
+        return StatCollector.translateToLocalFormatted(
+            ProjectorClient.quick() ? ProjectorClient.LANG + "quick.change" : ProjectorHud.LANG + "change",
+            key);
     }
 
     private static boolean openSpot(ProjectorStructure shown, int cell, ItemStack clicked, boolean ghost) {

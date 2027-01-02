@@ -23,6 +23,9 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.WorldEvent;
 
+import org.joml.Intersectiond;
+import org.joml.Vector2d;
+
 import com.cleanroommc.modularui.api.drawable.ITextLine;
 import com.cleanroommc.modularui.drawable.text.RichText;
 import com.cleanroommc.modularui.drawable.text.TextRenderer;
@@ -40,6 +43,7 @@ import com.science.gtnl.common.packet.OpenProjectorPacket;
 import com.science.gtnl.common.packet.ProjectorPlanPacket;
 import com.science.gtnl.common.packet.ProjectorReadPacket;
 import com.science.gtnl.common.packet.ProjectorTaskPacket;
+import com.science.gtnl.common.projector.ProjectorBatches;
 import com.science.gtnl.common.projector.ProjectorBuilder;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorOrientation;
@@ -64,8 +68,9 @@ public class ProjectorClient {
     public static final String LANG = "gtnl.projector.";
     public static final int REACH = 128, SEGMENT = 64, FLOAT_WARNING = 3, COMPLETE_TICKS = 40, HUD_TICKS = 10,
         BLOCK_PREVIEW_LIMIT = 20_000;
-    private static final int CLICK_GAP = 6, MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5, NOTICE_TICKS = 60;
+    private static final int MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5, NOTICE_TICKS = 60;
     private static final int[] SINGLE = new int[3];
+    private static final Vector2d HIT_RANGE = new Vector2d();
     private static final Deque<NBTTagCompound> inFlight = new ArrayDeque<>();
 
     public static int location = Integer.MIN_VALUE;
@@ -84,11 +89,16 @@ public class ProjectorClient {
     public static final ProjectorGround GROUND = new ProjectorGround();
     private static NBTTagCompound planTag;
     private static int activeSlot = Integer.MIN_VALUE;
-    private static boolean listening, connected;
+    private static boolean listening, connected, awaitingUseRelease;
     private static int brokenTicks;
-    private static long lastClick = -CLICK_GAP, ticks, spotTick;
+    private static long ticks, spotTick;
     private static int[] spot;
     private static int spotMachine;
+    private static Layout layout;
+    private static Aim lastAim;
+    private static float aimYaw, aimPitch;
+
+    private record Layout(ProjectorPlan plan, ProjectorStructure structure, int quadrant, int limit, int[] bounds) {}
 
     private ProjectorClient() {}
 
@@ -133,15 +143,18 @@ public class ProjectorClient {
             return;
         }
         connected = true;
+        if (!mc.gameSettings.keyBindUseItem.getIsKeyPressed()) awaitingUseRelease = false;
         if (!mc.isGamePaused()) ProjectorRemoteLight.tick(mc.theWorld);
         ticks++;
         ProjectorStructures.tick();
         ProjectorMesh.releaseUnused();
         findActive(mc.thePlayer);
+        ProjectorInput.tickQuick(mc);
         visible = false;
         if (plan == null || !plan.hasMachine()
             || plan.state == ProjectorPlan.State.IDLE
             || plan.isPlaced() && plan.dimension != mc.thePlayer.dimension) {
+            layout = null;
             CHECK.clear();
             ProjectorRenderer.release();
             completeTicks = 0;
@@ -157,16 +170,15 @@ public class ProjectorClient {
         updatePlacement(mc);
         boolean still = x == lastX && y == lastY && z == lastZ && facing == lastFacing;
         settledTicks = still ? settledTicks + 1 : 0;
-        // A following projection is only checked once it stops, as every move rebuilds the whole check. What cannot be
-        // built is not checked at all.
-        if (structure != null && visible && !structure.isTooBig() && (placed || settledTicks >= SETTLE_TICKS)) {
+        // The relative index survives a move, but the new world positions still need a fresh survey.
+        if (structure == null || structure.isTooBig()) CHECK.clear();
+        else if (followed && settledTicks < SETTLE_TICKS) CHECK.suspend();
+        else {
             CHECK.update(mc.theWorld, structure, facing, x, y, z, offsets);
             if (placed) {
                 if (!StructureAnimations.ownActive()) CHECK.askHidden();
                 updateCompletion();
             }
-        } else {
-            CHECK.clear();
         }
         if (status == null || ticks % HUD_TICKS == 0) status = statusText();
     }
@@ -194,7 +206,7 @@ public class ProjectorClient {
         ProjectorBuildRequest.task(ProjectorTaskPacket.IDLE, 0);
         switchSlot(Integer.MIN_VALUE, Integer.MIN_VALUE);
         ProjectorHistory.clear();
-        lastClick = -CLICK_GAP;
+        awaitingUseRelease = false;
         focus = new int[0];
         facing = ExtendedFacing.DEFAULT;
         ProjectorHud.resetFloating();
@@ -207,6 +219,7 @@ public class ProjectorClient {
     }
 
     private static void switchSlot(int slot, int resolved) {
+        ProjectorInput.cancelQuick();
         location = slot;
         activeSlot = resolved;
         plan = null;
@@ -218,6 +231,8 @@ public class ProjectorClient {
         status = null;
         structure = null;
         offsets = SINGLE;
+        layout = null;
+        lastAim = null;
         visible = placed = followed = false;
         completeTicks = brokenTicks = settledTicks = 0;
     }
@@ -351,20 +366,41 @@ public class ProjectorClient {
     public static void rightClick(boolean sneaking) {
         Minecraft mc = Minecraft.getMinecraft();
         EntityPlayer player = mc.thePlayer;
-        if (player == null) return;
-        long now = mc.theWorld.getTotalWorldTime();
-        boolean repeated = now - lastClick < CLICK_GAP;
-        lastClick = now;
-        if (repeated) return;
+        if (player == null || awaitingUseRelease) return;
+        // Minecraft repeats use while held. Preview and construction require separate presses.
+        awaitingUseRelease = true;
         findActive(player);
-        if (location != 0 || plan == null) return;
-        if (sneaking && alignToController(player)) return;
+        if (location != 0 || plan == null || ProjectorInput.adjusting()) return;
+        // The player's movement state can lag a sneak key press by one tick.
+        if (quick() && (sneaking || mc.gameSettings.keyBindSneak.getIsKeyPressed())) {
+            ProjectorPlan next = plan.copy();
+            next.setQuick(false);
+            next.state = ProjectorPlan.State.IDLE;
+            if (send(next)) placed = false;
+            return;
+        }
+        if (alignToController(player, sneaking)) return;
         act(player, sneaking);
     }
 
-    private static boolean alignToController(EntityPlayer player) {
+    public static boolean quick() {
+        return location == 0 && plan != null && plan.isQuick();
+    }
+
+    private static boolean alignToController(EntityPlayer player, boolean sneaking) {
         MovingObjectPosition hit = Minecraft.getMinecraft().objectMouseOver;
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) return false;
+        if (!sneaking && plan.state != ProjectorPlan.State.IDLE) {
+            boolean sameSite = plan.dimension == player.dimension && hit.blockX == plan.x
+                && hit.blockY == plan.y
+                && hit.blockZ == plan.z;
+            if (quick()) {
+                if (sameSite && plan.matchesController(player.worldObj)) {
+                    ProjectorBuildRequest.quickBuild();
+                    return true;
+                }
+            } else if (sameSite || !canContinueBuild()) return false;
+        }
         TileEntity controller = player.worldObj.getTileEntity(hit.blockX, hit.blockY, hit.blockZ);
         int id = ProjectorMachines.controllerId(controller);
         if (id == 0) return false;
@@ -372,22 +408,36 @@ public class ProjectorClient {
         // Reading a machine the projection already stands on would replace the tiers and hatches chosen for it.
         if (plan.machine == id && isMarked(player, hit, facing)) return false;
         ProjectorPlan next = plan.copy();
-        next.selectMachine(id);
-        next.clearDesign();
+        if (sneaking || plan.state == ProjectorPlan.State.IDLE || plan.machine != id) {
+            next.clearDesign();
+            next.machine = id;
+            if (!sneaking) ProjectorDesigns.get()
+                .restoreBuilt(next);
+        }
         next.facing = facing;
         next.dimension = player.dimension;
         next.x = hit.blockX;
         next.y = hit.blockY;
         next.z = hit.blockZ;
         next.state = ProjectorPlan.State.LOCKED;
+        next.setQuick(!sneaking);
         if (!send(next)) return true;
         ProjectorHistory.forget(activeSlot);
+        if (!sneaking) {
+            ProjectorInput.hint(LANG + "quick.start");
+            return true;
+        }
         ScienceNotLeisure.network.sendToServer(new ProjectorReadPacket(activeSlot, hit.blockX, hit.blockY, hit.blockZ));
         ItemStack stack = ProjectorMachines.stackOf(id);
         ProjectorInput.show(
             StatCollector.translateToLocalFormatted(LANG + "aligned", stack == null ? "?" : stack.getDisplayName()),
             NOTICE_TICKS);
         return true;
+    }
+
+    // A completed single projection can hand off to another controller without a saved quick binding.
+    private static boolean canContinueBuild() {
+        return plan.isPlaced() && !plan.isStacked() && CHECK.isComplete() && CHECK.covers(plan);
     }
 
     private static boolean isMarked(EntityPlayer player, MovingObjectPosition hit, ExtendedFacing facing) {
@@ -418,7 +468,12 @@ public class ProjectorClient {
                 if (sneaking) {
                     next.state = ProjectorPlan.State.IDLE;
                     send(next);
-                } else if (visible && structure != null && !tooHigh && !tooLow) {
+                } else {
+                    structure = ProjectorStructures.get(plan.settings());
+                    if (structure == null) return;
+                    // Input runs before the end-of-tick preview update. Resolve the click's actual block face now.
+                    updatePlacement(Minecraft.getMinecraft());
+                    if (tooHigh || tooLow) return;
                     next.facing = facing;
                     next.dimension = player.dimension;
                     next.x = x;
@@ -461,34 +516,65 @@ public class ProjectorClient {
     }
 
     private static void updatePlacement(Minecraft mc) {
-        EntityPlayer player = mc.thePlayer;
-        tooHigh = tooLow = unloadedGround = false;
-        floating = 0;
         placed = plan.isPlaced();
-        facing = placed ? plan.facing : followFacing(plan.facing, player);
+        followed = !placed;
+        visible = true;
+        lastAim = null;
+        if (followed) {
+            followFrame(mc, 1f);
+            return;
+        }
+        updateLayout(0);
+        x = plan.x;
+        y = plan.y;
+        z = plan.z;
+        floating = 0;
+        unloadedGround = false;
+        tooHigh = y + layout.bounds[4] > ProjectorPlan.MAX_Y;
+        tooLow = y + layout.bounds[1] < 0;
+    }
+
+    // Edits replace the active plan. Moving the crosshair alone never changes a stack's shape.
+    private static void updateLayout(int quadrant) {
+        int limit = ProjectorBatches.limit();
+        if (layout != null && layout.plan == plan && layout.structure == structure
+            && layout.quadrant == quadrant && layout.limit == limit) return;
+        facing = quadrant == 0 ? plan.facing : ProjectorOrientation.rotateY(plan.facing, quadrant, validFacings());
         int[] single = structure == null ? new int[6] : structure.worldBounds(facing);
         int[] next = shownOffsets(plan, structure, single);
         if (!Arrays.equals(next, offsets)) offsets = next;
-        int[] all = offsets.length == 3 ? single : ProjectorPlan.stackedBounds(single, offsets);
-        if (placed) {
-            followed = false;
-            x = plan.x;
-            y = plan.y;
-            z = plan.z;
-            tooHigh = y + all[4] > ProjectorPlan.MAX_Y;
-            tooLow = y + all[1] < 0;
-            visible = true;
-            return;
+        int[] bounds = offsets.length == 3 ? single : ProjectorPlan.stackedBounds(single, offsets);
+        layout = new Layout(plan, structure, quadrant, limit, bounds);
+        lastAim = null;
+    }
+
+    // Follow the rendered crosshair between ticks. Only the tick handler scans the structure.
+    static void followFrame(Minecraft mc, float partialTicks) {
+        EntityPlayer player = mc.thePlayer;
+        ExtendedFacing before = facing;
+        updateLayout(quadrant(player));
+        // Ticks and clicks always refresh. Between them a stationary camera has the same block ray.
+        if (lastAim != null && player.posX == player.prevPosX && player.posY == player.prevPosY
+            && player.posZ == player.prevPosZ && player.rotationYaw == player.prevRotationYaw
+            && player.rotationPitch == player.prevRotationPitch && player.rotationYaw == aimYaw
+            && player.rotationPitch == aimPitch) return;
+        aimYaw = player.rotationYaw;
+        aimPitch = player.rotationPitch;
+        Aim aim = aim(mc, plan, partialTicks);
+        if (aim.equals(lastAim)) return;
+        lastAim = aim;
+        Placement target = followTarget(mc, plan, layout.bounds, aim);
+        if (x != target.x || y != target.y || z != target.z || facing != before) {
+            settledTicks = 0;
+            CHECK.suspend();
         }
-        Placement target = followTarget(mc, plan, all);
         x = target.x;
         y = target.y;
         z = target.z;
         floating = target.floating;
         unloadedGround = target.unloadedGround;
-        tooHigh = y + all[4] > ProjectorPlan.MAX_Y;
-        tooLow = y + all[1] < 0;
-        followed = visible = true;
+        tooHigh = y + layout.bounds[4] > ProjectorPlan.MAX_Y;
+        tooLow = y + layout.bounds[1] < 0;
     }
 
     public static int[] shownOffsets(ProjectorPlan plan, ProjectorStructure structure, int[] single) {
@@ -499,35 +585,41 @@ public class ProjectorClient {
 
     public record Placement(int x, int y, int z, int floating, boolean unloadedGround) {}
 
-    public record Aim(int x, int y, int z, boolean ground, ForgeDirection side) {}
+    public record Aim(int x, int y, int z, boolean ground) {}
 
-    public static Aim aim(Minecraft mc, ProjectorPlan plan, int[] bounds) {
+    public static Aim aim(Minecraft mc, ProjectorPlan plan, float partialTicks) {
         EntityPlayer player = mc.thePlayer;
-        Vec3 start = eye(player), look = player.getLook(1f);
+        Vec3 start = player.getPosition(partialTicks);
         int reach = ClientConfig.projector.reach;
-        MovingObjectPosition hit = trace(mc.theWorld, start, look, reach);
-        int pivotX = plan.centerPivot ? middle(bounds, 0) : 0, pivotZ = plan.centerPivot ? middle(bounds, 2) : 0;
-        boolean onBlock = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
-        boolean ground = plan.groundSnap;
-        ForgeDirection side = onBlock ? ForgeDirection.getOrientation(hit.sideHit) : ForgeDirection.UNKNOWN;
-        int x, y, z;
-        if (onBlock) {
-            x = hit.blockX + (ground ? 0 : side.offsetX);
-            y = hit.blockY + (ground ? 0 : side.offsetY);
-            z = hit.blockZ + (ground ? 0 : side.offsetZ);
-        } else {
-            x = MathHelper.floor_double(start.xCoord + look.xCoord * reach);
-            y = MathHelper.floor_double(start.yCoord + look.yCoord * reach);
-            z = MathHelper.floor_double(start.zCoord + look.zCoord * reach);
+        MovingObjectPosition hit = mc.objectMouseOver;
+        // Keep vanilla's exact hit face. Extend the block ray past entities and beyond normal interaction range.
+        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
+            || start.squareDistanceTo(hit.hitVec) > reach * reach) {
+            Vec3 look = player.getLook(partialTicks);
+            Vec3 end = start.addVector(look.xCoord * reach, look.yCoord * reach, look.zCoord * reach);
+            hit = mc.theWorld.rayTraceBlocks(start, end);
+            if (hit == null) return new Aim(
+                MathHelper.floor_double(end.xCoord),
+                MathHelper.floor_double(end.yCoord),
+                MathHelper.floor_double(end.zCoord),
+                false);
         }
-        return new Aim(x - pivotX, y, z - pivotZ, ground, side);
+        int x = hit.blockX, y = hit.blockY, z = hit.blockZ;
+        if (mc.theWorld.getBlock(x, y, z)
+            .isReplaceable(mc.theWorld, x, y, z)) return new Aim(x, y, z, false);
+        ForgeDirection side = ForgeDirection.getOrientation(hit.sideHit);
+        boolean ground = plan.groundSnap && side == ForgeDirection.UP;
+        return new Aim(x + side.offsetX, y + side.offsetY, z + side.offsetZ, ground);
     }
 
     public static Placement followTarget(Minecraft mc, ProjectorPlan plan, int[] bounds) {
-        Aim aim = aim(mc, plan, bounds);
+        return followTarget(mc, plan, bounds, aim(mc, plan, 1f));
+    }
+
+    private static Placement followTarget(Minecraft mc, ProjectorPlan plan, int[] bounds, Aim aim) {
         int x = plan.chunkSnap[0].align(aim.x + plan.offsetX, bounds[0], bounds[3]);
         int z = plan.chunkSnap[2].align(aim.z + plan.offsetZ, bounds[2], bounds[5]);
-        if (aim.ground) return snap(mc, x, z, aim.y, bounds, plan);
+        if (aim.ground) return snap(mc, x, z, aim.y - 1, bounds, plan);
         int y = plan.chunkSnap[1].align(aim.y + plan.verticalOffset, bounds[1], bounds[4]);
         return new Placement(x, y, z, 0, false);
     }
@@ -560,7 +652,28 @@ public class ProjectorClient {
         return trace(world, eye(player), player.getLook(1f), REACH);
     }
 
-    private static MovingObjectPosition trace(World world, Vec3 start, Vec3 look, int reach) {
+    // The HUD only needs cells in the projection. Keep the full ray for picking a channel from a real block.
+    static int projectionReach(Vec3 eye, Vec3 look) {
+        if (layout == null || layout.plan != plan) return REACH;
+        int[] box = layout.bounds;
+        boolean hit = Intersectiond.intersectRayAab(
+            eye.xCoord - x,
+            eye.yCoord - y,
+            eye.zCoord - z,
+            look.xCoord,
+            look.yCoord,
+            look.zCoord,
+            box[0] - 1,
+            box[1] - 1,
+            box[2] - 1,
+            box[3] + 2,
+            box[4] + 2,
+            box[5] + 2,
+            HIT_RANGE);
+        return hit && HIT_RANGE.x <= REACH ? Math.min(REACH, (int) HIT_RANGE.y + 1) : 0;
+    }
+
+    static MovingObjectPosition trace(World world, Vec3 start, Vec3 look, int reach) {
         for (int from = 0; from < reach; from += SEGMENT) {
             Vec3 segmentStart = start.addVector(look.xCoord * from, look.yCoord * from, look.zCoord * from);
             int to = Math.min(reach, from + SEGMENT);
@@ -581,6 +694,10 @@ public class ProjectorClient {
         }
         if (++completeTicks < COMPLETE_TICKS || CHECK.announced) return;
         CHECK.announced = true;
+        if (quick()) {
+            ProjectorInput.hint(LANG + "quick.complete");
+            return;
+        }
         ProjectorInput
             .show(EnumChatFormatting.GREEN + ProjectorInput.lockHint(LANG + "complete", location != 0), NOTICE_TICKS);
     }

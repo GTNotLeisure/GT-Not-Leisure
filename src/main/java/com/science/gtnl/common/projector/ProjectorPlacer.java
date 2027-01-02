@@ -38,6 +38,7 @@ public class ProjectorPlacer {
 
     private final ProjectorBuilder job;
     private final ProjectorSite site;
+    private final boolean fillOnly;
     private final ProjectorBlocks.Harvest harvest = new ProjectorBlocks.Harvest();
     private final int[] itemOf;
     private final Material[] materials;
@@ -84,7 +85,12 @@ public class ProjectorPlacer {
     }
 
     public ProjectorPlacer(ProjectorBuilder job, ProjectorArrangement arrangement) {
+        this(job, arrangement, false);
+    }
+
+    public ProjectorPlacer(ProjectorBuilder job, ProjectorArrangement arrangement, boolean fillOnly) {
         this.job = job;
+        this.fillOnly = fillOnly;
         site = job.site;
         itemOf = arrangement == null ? new int[0] : arrangement.itemOf;
         materials = new Material[arrangement == null ? 0 : arrangement.items.length];
@@ -130,7 +136,7 @@ public class ProjectorPlacer {
         }
     }
 
-    // Controllers and fluids wait for the animation to end; a player standing in the site may be gone by then.
+    // Controllers and fluids wait for the animation to end.
     private boolean step(long deadline) {
         if (job.turnsDone < job.turns.length) {
             turn(job.turns[job.turnsDone++]);
@@ -284,10 +290,9 @@ public class ProjectorPlacer {
         ItemStack stack = ProjectorBlocks.single(cell.stack(), 1);
         if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, ForgeDirection.UP.ordinal(), stack))
             return BLOCKED;
-        if (world.getBlock(x, y, z) != Blocks.air
-            && (player instanceof StationOperator || !site.canClear(world, cell.cell())
-                || ProjectorBlocks.isProtected(world.getTileEntity(x, y, z))))
-            return OCCUPIED;
+        if (world.getBlock(x, y, z) != Blocks.air && (fillOnly || player instanceof StationOperator
+            || !site.canClear(world, cell.cell())
+            || ProjectorBlocks.isProtected(world.getTileEntity(x, y, z)))) return OCCUPIED;
         Replacement replacement = state == ProjectorSite.WRONG ? new Replacement() : null;
         // Multi-block events expose their list to other mods, so only a single block uses the shared one.
         List<BlockSnapshot> snapshots = captured;
@@ -302,12 +307,13 @@ public class ProjectorPlacer {
                 if (removed.isEmpty() || !world.getBlock(x, y, z)
                     .isReplaceable(world, x, y, z)) return FAILED;
             }
-            if (!world.canPlaceEntityOnSide(block, x, y, z, false, ForgeDirection.UP.ordinal(), null, stack))
+            // Ignore entity collisions while retaining the block's own placement and support rules.
+            if (!world.canPlaceEntityOnSide(block, x, y, z, true, ForgeDirection.UP.ordinal(), null, stack))
                 return OBSTRUCTED;
             boolean placed = fluid ? setFluid(block, meta, cell) : setBlock(item, stack, meta, cell);
             if (!placed || world.getBlock(x, y, z) != block) return FAILED;
             // A custom ItemBlock can also write to neighboring cells outside the authorized plan.
-            if (player instanceof StationOperator) {
+            if (fillOnly || player instanceof StationOperator) {
                 if (snapshots.isEmpty()) return REFUSED;
                 for (BlockSnapshot snapshot : snapshots) if (snapshot.x != x || snapshot.y != y
                     || snapshot.z != z
@@ -433,24 +439,12 @@ public class ProjectorPlacer {
         long began = System.nanoTime();
         int end = size;
         size = 0;
-        for (int i = 0; i < chargedKinds; i++) pay(charged[i]);
-        chargedKinds = 0;
-        List<BlockSnapshot> unpaid = null;
-        for (int i = 0; i < end; i++) {
-            if (costs[i].paid > 0) {
-                costs[i].paid--;
-                continue;
-            }
-            if (unpaid == null) unpaid = new ArrayList<>();
-            BlockSnapshot snapshot = pending[i];
-            job.outcomes[PLACED]--;
-            job.outcomes[SHORT]++;
-            job.skipped.add(job.box.index(snapshot.x, snapshot.y, snapshot.z));
-            if (replacements[i] != null) unpaid.add(replacements[i].original);
-            unpaid.add(snapshot);
-            pending[i] = null;
+        boolean fullyPaid = true;
+        for (int i = 0; i < chargedKinds; i++) {
+            if (!pay(charged[i])) fullyPaid = false;
         }
-        if (unpaid != null) ProjectorBlocks.restore(world, unpaid);
+        chargedKinds = 0;
+        if (!fullyPaid) restoreUnpaid(end);
         for (int i = 0; i < end; i++) {
             BlockSnapshot snapshot = pending[i];
             if (snapshot == null) continue;
@@ -470,17 +464,38 @@ public class ProjectorPlacer {
         job.published(end, began);
     }
 
+    private void restoreUnpaid(int end) {
+        List<BlockSnapshot> unpaid = new ArrayList<>();
+        for (int i = 0; i < end; i++) {
+            if (costs[i].paid > 0) {
+                costs[i].paid--;
+                continue;
+            }
+            BlockSnapshot snapshot = pending[i];
+            job.outcomes[PLACED]--;
+            job.outcomes[SHORT]++;
+            job.skipped.add(job.box.index(snapshot.x, snapshot.y, snapshot.z));
+            if (replacements[i] != null) unpaid.add(replacements[i].original);
+            unpaid.add(snapshot);
+            pending[i] = null;
+        }
+        ProjectorBlocks.restore(world, unpaid);
+    }
+
     // The supply already limits wireless extraction to the terminal's available charge.
-    private void pay(Material material) {
+    private boolean pay(Material material) {
         int count = material.count;
         material.count = 0;
+        material.paid = 0;
         material.needed -= count;
         while (material.paid < count) {
             int taken = take(material, count - material.paid);
             if (taken == 0) break;
             material.paid += taken;
         }
-        material.known = material.paid < count ? 0 : material.known - count;
+        boolean complete = material.paid == count;
+        material.known = complete ? material.known - count : 0;
+        return complete;
     }
 
     private boolean takeOne(Material material) {

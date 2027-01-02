@@ -207,7 +207,7 @@ public class MultiblockProjector extends Item
         }
         tooltip.add(GRAY + StatCollector.translateToLocal(LANG + "bauble_hint"));
         if (GuiScreen.isShiftKeyDown()) {
-            for (int line = 0; line < 8; line++) {
+            for (int line = 0; line < 10; line++) {
                 String key = LANG + "tooltip." + line;
                 tooltip.add(
                     GRAY + (line == 4 ? StatCollector.translateToLocalFormatted(

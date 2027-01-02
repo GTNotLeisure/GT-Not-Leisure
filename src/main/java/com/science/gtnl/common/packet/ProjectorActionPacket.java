@@ -9,6 +9,7 @@ import com.gtnllib.network.ServerboundPacket;
 import com.science.gtnl.common.projector.ProjectorBuilder;
 import com.science.gtnl.common.projector.ProjectorDismantler;
 import com.science.gtnl.common.projector.ProjectorPlan;
+import com.science.gtnl.common.projector.ProjectorPreparation;
 import com.science.gtnl.common.projector.ProjectorServer;
 
 import cpw.mods.fml.common.network.ByteBufUtils;
@@ -16,7 +17,7 @@ import io.netty.buffer.ByteBuf;
 
 public class ProjectorActionPacket extends ServerboundPacket {
 
-    public static final int UNDO = 0, DISMANTLE = 1, CANCEL = 2;
+    public static final int UNDO = 0, DISMANTLE = 1, CANCEL = 2, QUICK_BUILD = 3;
 
     private int location, action;
     private long taskId;
@@ -56,7 +57,7 @@ public class ProjectorActionPacket extends ServerboundPacket {
                 ProjectorServer.cancel(player, location, taskId);
                 return;
             }
-            if (action != UNDO && action != DISMANTLE) return;
+            if (action != UNDO && action != DISMANTLE && action != QUICK_BUILD) return;
             ProjectorServer.writePlans(player);
             ItemStack tool = ProjectorServer.projectorAt(player, location);
             if (tool == null || !tool.hasTagCompound()
@@ -67,7 +68,9 @@ public class ProjectorActionPacket extends ServerboundPacket {
                 ProjectorServer.refuse(player, "plan_changed");
                 return;
             }
-            if (action == UNDO) ProjectorDismantler.undo(player, location);
+            if (action == QUICK_BUILD)
+                ProjectorPreparation.request(player, location, ProjectorPreparation.Kind.QUICK_BUILD);
+            else if (action == UNDO) ProjectorDismantler.undo(player, location);
             else ProjectorBuilder.requestDismantle(player, location);
         });
     }

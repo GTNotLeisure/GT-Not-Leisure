@@ -91,12 +91,12 @@ public class ProjectorChunkControls {
         AE2Draw.text(AXES[axis], (int) x + 5, (int) y - 4, 0xFF000000 | COLORS[axis], false);
     }
 
-    public void begin(int x, int y, int[] controller, int[] raw, int[] box, ProjectorPlan plan) {
+    public void begin(int x, int y, int[] controller, int[] raw, ProjectorPlan plan) {
         int axis = hit(x, y);
         if (axis == MISS) return;
         if (GuiScreen.isShiftKeyDown()) axis = 1;
         int[] offsets = { plan.offsetX, plan.verticalOffset, plan.offsetZ };
-        Aim aim = plan.isPlaced() ? null : ProjectorClient.aim(Minecraft.getMinecraft(), plan, box);
+        Aim aim = plan.isPlaced() ? null : ProjectorClient.aim(Minecraft.getMinecraft(), plan, 1f);
         drag = new Drag(axis, x, y, controller.clone(), raw.clone(), offsets, aim, plan.groundSnap);
     }
 
@@ -147,16 +147,7 @@ public class ProjectorChunkControls {
             return;
         }
         int origin = axis == 0 ? drag.aim.x() : axis == 1 ? drag.aim.y() : drag.aim.z();
-        if (axis == 1) {
-            plan.groundSnap = drag.ground && shift == 0;
-            if (drag.aim.ground()) {
-                // Without ground snap the aim is the block beside the one hit; the offsets take that step back.
-                int side = shift == 0 ? 0 : 1;
-                origin += side * drag.aim.side().offsetY;
-                plan.offsetX = clampOffset(drag.offsets[0] - side * drag.aim.side().offsetX);
-                plan.offsetZ = clampOffset(drag.offsets[2] - side * drag.aim.side().offsetZ);
-            }
-        }
+        if (axis == 1) plan.groundSnap = drag.ground && shift == 0;
         int offset = shift == 0 ? drag.offsets[axis] : clampOffset(wanted - origin);
         switch (axis) {
             case 0 -> plan.offsetX = offset;

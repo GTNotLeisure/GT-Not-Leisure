@@ -14,6 +14,11 @@ public class ProjectorOrientation {
     public static final ForgeDirection[] PREFERRED_FRONTS = { ForgeDirection.NORTH, ForgeDirection.EAST,
         ForgeDirection.SOUTH, ForgeDirection.WEST, ForgeDirection.UP, ForgeDirection.DOWN };
     private static final int[][] UNIT = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    private static final int[][][] BASES = new int[ExtendedFacing.VALUES.length][][];
+
+    static {
+        for (ExtendedFacing facing : ExtendedFacing.VALUES) BASES[facing.ordinal()] = basis(facing);
+    }
 
     private ProjectorOrientation() {}
 
@@ -63,7 +68,7 @@ public class ProjectorOrientation {
         boolean wantMirrored = determinant(target) < 0;
         for (ExtendedFacing candidate : ExtendedFacing.getAllWith(front)) {
             if (!valid.test(candidate)) continue;
-            int[][] axes = basis(candidate);
+            int[][] axes = BASES[candidate.ordinal()];
             if (determinant(axes) < 0 != wantMirrored) continue;
             int score = 0;
             for (int i = 0; i < 3; i++) if (Arrays.equals(axes[i], target[i])) score++;
@@ -102,9 +107,7 @@ public class ProjectorOrientation {
         int[] matrix = new int[9];
         int[] abc = new int[3], world = new int[3];
         for (int axis = 0; axis < 3; axis++) {
-            int[] unit = new int[3];
-            unit[axis] = 1;
-            from.getOffsetABC(unit, abc);
+            from.getOffsetABC(UNIT[axis], abc);
             to.getWorldOffset(abc, world);
             for (int row = 0; row < 3; row++) matrix[axis * 3 + row] = world[row];
         }
@@ -147,7 +150,7 @@ public class ProjectorOrientation {
 
     private static ExtendedFacing find(int[][] target, ExtendedFacing fallback, Predicate<ExtendedFacing> valid) {
         for (ExtendedFacing candidate : ExtendedFacing.VALUES) {
-            if (valid.test(candidate) && equal(basis(candidate), target)) return candidate;
+            if (equal(BASES[candidate.ordinal()], target) && valid.test(candidate)) return candidate;
         }
         return fallback;
     }
