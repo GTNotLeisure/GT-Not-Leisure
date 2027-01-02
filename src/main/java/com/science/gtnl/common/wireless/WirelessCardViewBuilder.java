@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -46,6 +47,8 @@ public class WirelessCardViewBuilder {
 
     private static final List<String> DEVICE_STATES = List.of("missing", "offline", "online");
     public static final long PRESENTATION_REFRESH_TICKS = 100;
+    private static final long MAX_PRESENTATION_REFRESH_TICKS = 600;
+    private static final long REFRESH_TICKS_PER_MILLISECOND = 10;
 
     private final WirelessMachineGroups.Startup startup = new WirelessMachineGroups.Startup();
     private Object2LongOpenHashMap<Target> targetIds = new Object2LongOpenHashMap<>();
@@ -58,6 +61,7 @@ public class WirelessCardViewBuilder {
     private Reference2LongOpenHashMap<MTEMultiBlockBase> machineIds = new Reference2LongOpenHashMap<>(),
         nextMachineIds = new Reference2LongOpenHashMap<>();
     private long presentationTick = Long.MIN_VALUE;
+    private long presentationInterval = PRESENTATION_REFRESH_TICKS;
     private WirelessInterfaceView interfaces = new WirelessInterfaceView();
     private final Map<IGridNode, RemoteDeviceSessions.Availability> availability = new Reference2ObjectOpenHashMap<>();
     private final Map<IGridNode, Presentation> presentations = new Reference2ObjectOpenHashMap<>();
@@ -72,7 +76,7 @@ public class WirelessCardViewBuilder {
 
     public boolean refreshPresentation(long tick) {
         if (presentationTick != Long.MIN_VALUE && tick >= presentationTick
-            && tick - presentationTick < PRESENTATION_REFRESH_TICKS) return false;
+            && tick - presentationTick < presentationInterval) return false;
         presentationTick = tick;
         interfaces = new WirelessInterfaceView();
         availability.clear();
@@ -85,7 +89,13 @@ public class WirelessCardViewBuilder {
         return availability.computeIfAbsent(node, key -> RemoteDeviceSessions.probe(player, frequency, key));
     }
 
+    public static long refreshInterval(long nanos) {
+        long ticks = TimeUnit.NANOSECONDS.toMillis(nanos) * REFRESH_TICKS_PER_MILLISECOND;
+        return Math.max(PRESENTATION_REFRESH_TICKS, Math.min(MAX_PRESENTATION_REFRESH_TICKS, ticks));
+    }
+
     public WirelessCardSnapshot build(EntityPlayer player, WirelessCardBinding binding, ItemStack card, boolean force) {
+        long started = System.nanoTime();
         boolean refreshed = refreshPresentation(player.worldObj.getTotalWorldTime());
         if (refreshed && binding != null) WirelessMachineGroups.forgetRemovedGroupNames(binding.frequency());
         WirelessFrequency frequency = binding == null ? null : binding.frequency();
@@ -140,6 +150,7 @@ public class WirelessCardViewBuilder {
         lastInputs = inputs;
         nextDeviceStates = new Reference2ByteOpenHashMap<>(nextDeviceStates.size());
         lastInitializing = initializing;
+        if (refreshed) presentationInterval = refreshInterval(System.nanoTime() - started);
         return lastSnapshot;
     }
 

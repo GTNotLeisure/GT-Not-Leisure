@@ -64,6 +64,7 @@ public class WirelessChannelManager {
     private static Map<IGridNode, Set<IGridConnection>> connectionSnapshot;
     private static boolean creatingOwnedConnection;
     private static boolean entrancesVerified;
+    private static int verifiedGeneration = -1;
 
     public static boolean isSupportedController(TileEntity tile) {
         return tile != null
@@ -279,6 +280,7 @@ public class WirelessChannelManager {
         nextId = 1;
         allocationRevision = 0;
         connectionSnapshot = null;
+        verifiedGeneration = -1;
     }
 
     public static List<Entrance> entrances() {
@@ -331,18 +333,11 @@ public class WirelessChannelManager {
     @SubscribeEvent
     public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
-        // Connection hooks invalidate entries between ticks.
-        connectionSnapshot = new Reference2ObjectOpenHashMap<>();
         try (var ignored = WirelessLinkData.readBatch()) {
             forgetUnloadedChunks();
             entranceCounts = null;
             WirelessFrequencies.tick();
-            for (Entrance entrance : entrances()) {
-                if (!entrance.isValid()) {
-                    disconnect(entrance.id());
-                    WirelessClusterManager.invalidateTopology();
-                }
-            }
+            verifyEntrances();
             entrancesVerified = true;
             try {
                 WirelessClusterManager.tick();
@@ -351,6 +346,21 @@ public class WirelessChannelManager {
             }
             WirelessAutoConnect.tick();
             WirelessCopiedLinks.tick();
+        }
+    }
+
+    private static void verifyEntrances() {
+        int generation = WirelessFrequencies.generation();
+        // Changed hosts schedule a scan and changed controllers drop the frequency caches, which also expire on their
+        // own. Until either happens, an entrance can only lose its connection.
+        boolean full = connectionSnapshot == null || generation != verifiedGeneration
+            || WirelessClusterManager.scanPending();
+        if (full) connectionSnapshot = new Reference2ObjectOpenHashMap<>();
+        verifiedGeneration = generation;
+        for (Entrance entrance : entrances()) {
+            if (full ? entrance.isValid() : entrance.isLive()) continue;
+            disconnect(entrance.id());
+            WirelessClusterManager.invalidateTopology();
         }
     }
 

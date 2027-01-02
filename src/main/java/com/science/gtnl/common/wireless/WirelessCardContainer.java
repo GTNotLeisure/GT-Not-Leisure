@@ -1,5 +1,6 @@
 package com.science.gtnl.common.wireless;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Locale;
@@ -132,15 +133,17 @@ public class WirelessCardContainer extends ModularContainer {
         boolean changed = force || actionsChanged || planner != sentPlanner || !next.sameView(sent);
         if (actionsChanged) revision++;
         snapshot = next;
+        WirelessCardSnapshot base = sent;
+        // Keeping the older equal view would compare the whole payload again on every check.
+        sent = next;
         if (changed || pendingHighlight != null) {
-            NBTTagCompound data = next.packet(session, revision, pendingHighlight, sent);
+            NBTTagCompound data = next.packet(session, revision, pendingHighlight, base);
             data.setLong("base", snapshotSequence);
             data.setString(
                 "planner",
                 planner.name()
                     .toLowerCase(Locale.ROOT));
             data.setLong("displayAck", displayAck);
-            sent = next;
             sentPlanner = planner;
             if (returnSession != 0) data.setLong("returnSession", returnSession);
             pendingHighlight = null;
@@ -164,7 +167,10 @@ public class WirelessCardContainer extends ModularContainer {
 
     private void sendSnapshot(NBTTagCompound data) {
         try {
-            byte[] compressed = CompressedStreamTools.compress(data);
+            var output = new ByteArrayOutputStream();
+            // CompressedStreamTools.compress writes unbuffered, which is several times slower for large views.
+            CompressedStreamTools.writeCompressed(data, output);
+            byte[] compressed = output.toByteArray();
             long sequence = ++snapshotSequence;
             for (int offset = 0; offset < compressed.length; offset += WirelessCardSnapshot.CHUNK_BYTES) {
                 int start = offset;

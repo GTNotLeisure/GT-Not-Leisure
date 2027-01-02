@@ -217,9 +217,9 @@ public class WirelessCardActionHandler {
         }
         List<Address> targets = new ObjectArrayList<>();
         try {
-            for (IWirelessLinkView link : group == null ? List.of(row) : group.links())
-                if (WirelessClusterManager.isCurrentLink(binding.frequency(), link))
-                    targets.addAll(WirelessClusterManager.highlight(link));
+            for (IWirelessLinkView link : WirelessClusterManager
+                .currentLinks(binding.frequency(), group == null ? List.of(row) : group.links()))
+                targets.addAll(WirelessClusterManager.highlight(link));
         } catch (PhysicalClusterTracker.ScanLimitException limit) {
             message("stale");
             return;

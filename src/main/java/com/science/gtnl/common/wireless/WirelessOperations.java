@@ -178,8 +178,12 @@ public class WirelessOperations {
         if (controller == null ? !paused : !canBuild(controller, player)) throw new Denied();
         for (IWirelessLinkView view : views) if (view.target()
             .node() != view.node() || !canBuild(view.node(), player)) throw new Denied();
-        for (IWirelessLinkView view : views)
-            if (view.paused() != paused) WirelessClusterManager.setPaused(source, view, paused);
+        WirelessClusterManager.setPaused(
+            source,
+            views.stream()
+                .filter(view -> view.paused() != paused)
+                .toList(),
+            paused);
     }
 
     static Result teleport(EntityPlayerMP player, WirelessFrequency source, IWirelessLinkView view) {
