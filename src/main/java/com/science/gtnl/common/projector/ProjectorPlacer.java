@@ -439,24 +439,12 @@ public class ProjectorPlacer {
         long began = System.nanoTime();
         int end = size;
         size = 0;
-        for (int i = 0; i < chargedKinds; i++) pay(charged[i]);
-        chargedKinds = 0;
-        List<BlockSnapshot> unpaid = null;
-        for (int i = 0; i < end; i++) {
-            if (costs[i].paid > 0) {
-                costs[i].paid--;
-                continue;
-            }
-            if (unpaid == null) unpaid = new ArrayList<>();
-            BlockSnapshot snapshot = pending[i];
-            job.outcomes[PLACED]--;
-            job.outcomes[SHORT]++;
-            job.skipped.add(job.box.index(snapshot.x, snapshot.y, snapshot.z));
-            if (replacements[i] != null) unpaid.add(replacements[i].original);
-            unpaid.add(snapshot);
-            pending[i] = null;
+        boolean fullyPaid = true;
+        for (int i = 0; i < chargedKinds; i++) {
+            if (!pay(charged[i])) fullyPaid = false;
         }
-        if (unpaid != null) ProjectorBlocks.restore(world, unpaid);
+        chargedKinds = 0;
+        if (!fullyPaid) restoreUnpaid(end);
         for (int i = 0; i < end; i++) {
             BlockSnapshot snapshot = pending[i];
             if (snapshot == null) continue;
@@ -476,17 +464,38 @@ public class ProjectorPlacer {
         job.published(end, began);
     }
 
+    private void restoreUnpaid(int end) {
+        List<BlockSnapshot> unpaid = new ArrayList<>();
+        for (int i = 0; i < end; i++) {
+            if (costs[i].paid > 0) {
+                costs[i].paid--;
+                continue;
+            }
+            BlockSnapshot snapshot = pending[i];
+            job.outcomes[PLACED]--;
+            job.outcomes[SHORT]++;
+            job.skipped.add(job.box.index(snapshot.x, snapshot.y, snapshot.z));
+            if (replacements[i] != null) unpaid.add(replacements[i].original);
+            unpaid.add(snapshot);
+            pending[i] = null;
+        }
+        ProjectorBlocks.restore(world, unpaid);
+    }
+
     // The supply already limits wireless extraction to the terminal's available charge.
-    private void pay(Material material) {
+    private boolean pay(Material material) {
         int count = material.count;
         material.count = 0;
+        material.paid = 0;
         material.needed -= count;
         while (material.paid < count) {
             int taken = take(material, count - material.paid);
             if (taken == 0) break;
             material.paid += taken;
         }
-        material.known = material.paid < count ? 0 : material.known - count;
+        boolean complete = material.paid == count;
+        material.known = complete ? material.known - count : 0;
+        return complete;
     }
 
     private boolean takeOne(Material material) {

@@ -1,7 +1,5 @@
 package com.science.gtnl.common.projector;
 
-import java.util.Arrays;
-
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
@@ -29,6 +27,7 @@ public class ProjectorSite {
     public final int originX, originY, originZ;
     public final int[] offsets;
     public final int perCopy;
+    private final int controllerCell;
     private final Axis axisX, axisY, axisZ;
     private final int[] relativeOffsets;
     private final boolean overlap;
@@ -62,6 +61,7 @@ public class ProjectorSite {
         originY = y;
         originZ = z;
         perCopy = structure.size + structure.emptyCells.length;
+        controllerCell = structure.indexOf(0, 0, 0);
         int[] axes = new int[3];
         facing.getWorldOffset(new int[] { 1, 2, 3 }, axes);
         axisX = Axis.of(structure, axes[0]);
@@ -157,19 +157,24 @@ public class ProjectorSite {
         return controllers.contains(ProjectorPlan.pack(x - originX, y - originY, z - originZ));
     }
 
-    // Must not load chunks from disk just for this check, so missing ones count as unloaded.
     public byte compute(World world, int index) {
         return isShadowed(index) ? CORRECT : inspect(world, index, false);
     }
 
-    public byte inspect(World world, int index, boolean remember) {
-        int x = x(index), y = y(index), z = z(index), cell = local(index);
+    // A survey must never load a missing chunk from disk.
+    static Chunk loadedChunk(World world, int x, int y, int z) {
         if (y < 0 || y > 255
             || !world.getChunkProvider()
                 .chunkExists(x >> 4, z >> 4))
-            return UNLOADED;
+            return null;
         Chunk chunk = world.getChunkFromChunkCoords(x >> 4, z >> 4);
-        if (chunk instanceof EmptyChunk || !chunk.isChunkLoaded) return UNLOADED;
+        return chunk instanceof EmptyChunk || !chunk.isChunkLoaded ? null : chunk;
+    }
+
+    public byte inspect(World world, int index, boolean remember) {
+        int x = x(index), y = y(index), z = z(index), cell = local(index);
+        Chunk chunk = loadedChunk(world, x, y, z);
+        if (chunk == null) return UNLOADED;
         Block block = chunk.getBlock(x & 15, y, z & 15);
         if (cell >= structure.size) return block.isAir(world, x, y, z) ? CORRECT : WRONG;
         if (block == Blocks.air) return structure.blocks[cell] == Blocks.air ? CORRECT : MISSING;
@@ -218,16 +223,15 @@ public class ProjectorSite {
     }
 
     public boolean facesWrong(World world, int index) {
-        int x = x(index), y = y(index), z = z(index);
-        if (!isController(x, y, z)) return false;
-        TileEntity controller = world.getTileEntity(x, y, z);
+        if (local(index) != controllerCell) return false;
+        TileEntity controller = world.getTileEntity(x(index), y(index), z(index));
         if (!(controller instanceof IGregTechTileEntity tile)) {
             return structure.settings.machine() >= ProjectorContainers.FIRST_ID
                 && ProjectorContainers.directional(controller)
                 && ProjectorMachines.controllerId(controller) == structure.settings.machine()
                 && !sameTurn(ProjectorContainers.facing(controller), facing);
         }
-        if (tile.getMetaTileID() != structure.machines[local(index)]) return false;
+        if (tile.getMetaTileID() != structure.machines[controllerCell]) return false;
         if (tile.getFrontFacing() != facing.getDirection()) return true;
         return tile.getMetaTileEntity() instanceof IAlignment alignment
             && !sameTurn(alignment.getExtendedFacing(), facing);
@@ -235,11 +239,7 @@ public class ProjectorSite {
 
     // Two rotation and flip pairs can stand for the same turn, so comparing the facings is not enough.
     private static boolean sameTurn(ExtendedFacing left, ExtendedFacing right) {
-        if (left == right) return true;
-        int[] probe = { 1, 2, 3 }, first = new int[3], second = new int[3];
-        left.getWorldOffset(probe, first);
-        right.getWorldOffset(probe, second);
-        return Arrays.equals(first, second);
+        return left == right || left.getDuplicate() == right;
     }
 
     // Only takes blocks the structure accepts here, so a misplaced projection never removes the terrain.

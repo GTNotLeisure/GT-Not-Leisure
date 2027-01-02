@@ -19,6 +19,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnllib.utils.HotbarMessages;
@@ -439,17 +440,21 @@ public class ProjectorPreparation {
             if (placeable) count(stack);
             return;
         }
-        // Quick builds never record a clearance permit, including for replaceable blocks.
-        boolean quick = kind == Kind.QUICK_BUILD;
-        byte state = site.inspect(world, cell, kind.builds() && operator == null && !quick);
+        if (kind == Kind.QUICK_BUILD) {
+            int x = site.x(cell), y = site.y(cell), z = site.z(cell);
+            Chunk chunk = ProjectorSite.loadedChunk(world, x, y, z);
+            if (chunk == null) unloaded++;
+            else if (placeable && site.structure.blocks[site.local(cell)] != Blocks.air
+                && !site.isController(x, y, z)
+                && chunk.getBlock(x & 15, y, z & 15) == Blocks.air
+                && !isHidden(world, cell)) candidate(cell, stack);
+            return;
+        }
+        byte state = site.inspect(world, cell, kind.builds() && operator == null);
         if (state == ProjectorSite.UNLOADED) {
             unloaded++;
             return;
         }
-        if (quick
-            && (state != ProjectorSite.MISSING || world.getBlock(site.x(cell), site.y(cell), site.z(cell)) != Blocks.air
-                || site.isController(site.x(cell), site.y(cell), site.z(cell))))
-            return;
         if (operator != null && (state == ProjectorSite.WRONG || state == ProjectorSite.MISSING
             && world.getBlock(site.x(cell), site.y(cell), site.z(cell)) != Blocks.air)) {
             end(operator, "station_obstructed");

@@ -58,6 +58,7 @@ public class ProjectorRenderer {
     private static ProjectorStructure projected;
     private static ExtendedFacing orientation;
     private static int[] bounds = new int[6], rotation;
+    private static double copyRadius;
     private static int mirrorAxis, outlineList, outlineAccent;
     private static Display outlineDisplay;
     private static boolean outlineController;
@@ -115,11 +116,16 @@ public class ProjectorRenderer {
             if (structure != null) {
                 rotation = ProjectorOrientation.matrix(structure.canonical, orientation);
                 mirrorAxis = ProjectorMesh.separateMirror(structure, rotation);
+                fillMatrix(MATRIX, rotation);
+                double dx = bounds[3] - bounds[0], dy = bounds[4] - bounds[1], dz = bounds[5] - bounds[2];
+                // Include the outer sections' centres and their entire culling spheres.
+                copyRadius = Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.5 + 2 * SECTION_RADIUS;
             }
         }
         int[] offsets = ProjectorClient.offsets;
+        boolean ghosts = structure != null && !structure.isEmpty() && plan.display != Display.BOX;
         // Capture before the translation below, or the camera seems to stand elsewhere and visible parts are culled.
-        FxCamera.capture();
+        if (ghosts) FxCamera.capture();
         GL11.glPushMatrix();
         GL11.glPushAttrib(
             GL11.GL_ENABLE_BIT | GL11.GL_LINE_BIT
@@ -129,9 +135,8 @@ public class ProjectorRenderer {
                 | GL11.GL_POLYGON_BIT);
         try {
             GL11.glTranslated(x - cameraX, y - cameraY, z - cameraZ);
-            if (structure != null && !structure.isEmpty() && plan.display != Display.BOX) {
+            if (ghosts)
                 drawGhosts(structure, plan.display == Display.DIFFERENCE && ProjectorClient.placed, check, offsets);
-            }
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glDisable(GL11.GL_CULL_FACE);
@@ -230,6 +235,16 @@ public class ProjectorRenderer {
     private static void drawGhosts(ProjectorStructure structure, boolean difference, ProjectorCheck check,
         int[] offsets) {
         int copies = offsets.length / 3;
+        while (VIEWS.size() < copies) VIEWS.add(new CopyView());
+        while (VIEWS.size() > copies) VIEWS.remove(VIEWS.size() - 1);
+        BLENDED.clear();
+        boolean inRange = false;
+        for (int copy = 0; copy < copies; copy++) {
+            CopyView view = VIEWS.get(copy);
+            view.prepare(offsets, copy * 3);
+            inRange |= view.inRange;
+        }
+        if (!inRange) return;
         int meshes = difference ? copies : 1;
         if (GHOSTS.size() != meshes) checkRevision = -1;
         while (GHOSTS.size() < meshes) GHOSTS.add(new ProjectorMesh());
@@ -252,29 +267,28 @@ public class ProjectorRenderer {
             checkRevision = check.projectionRevision();
         }
         long deadline = System.nanoTime() + COMPILE_NANOS;
-        while (VIEWS.size() < copies) VIEWS.add(new CopyView());
-        while (VIEWS.size() > copies) VIEWS.remove(VIEWS.size() - 1);
-        for (int copy = 0; copy < copies; copy++) VIEWS.get(copy)
-            .prepare(offsets, copy * 3);
         firstMesh = (firstMesh + 1) % meshes;
         for (int n = 0; n < meshes; n++) {
             int i = (firstMesh + n) % meshes;
+            if (difference && !VIEWS.get(i).inRange) continue;
             Predicate<Section> ready = difference || copies == 1 ? VIEWS.get(i) : ProjectorRenderer::inAnyView;
             GHOSTS.get(i)
                 .compile(Math.max(0, deadline - System.nanoTime()), ready);
         }
         // Depth and colour must use the exact same sections. Test visibility once for all passes.
-        BLENDED.clear();
+        boolean drawable = false;
         for (int copy = 0; copy < copies; copy++) {
             CopyView view = VIEWS.get(copy);
+            if (!view.inRange) continue;
             if (GHOSTS.get(difference ? copy : 0)
                 .collectVisible(view.visible, view)) BLENDED.add(view);
+            drawable |= !view.visible.isEmpty();
         }
+        if (!drawable) return;
         boolean translucent = !BLENDED.isEmpty();
         Minecraft.getMinecraft()
             .getTextureManager()
             .bindTexture(TextureMap.locationBlocksTexture);
-        fillMatrix(MATRIX, rotation);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glEnable(GL11.GL_ALPHA_TEST);
@@ -338,6 +352,7 @@ public class ProjectorRenderer {
 
         private final List<Section> visible = new ArrayList<>();
         private double baseX, baseY, baseZ, reachSquared, distance;
+        private boolean inRange;
         private int copy;
         private Entity camera;
 
@@ -348,16 +363,18 @@ public class ProjectorRenderer {
             Minecraft mc = Minecraft.getMinecraft();
             camera = mc.renderViewEntity;
             copy = offset / 3;
-            distance = camera.getDistanceSq(
-                baseX + (bounds[0] + bounds[3]) * 0.5,
-                baseY + (bounds[1] + bounds[4]) * 0.5,
-                baseZ + (bounds[2] + bounds[5]) * 0.5);
-            double reach = mc.gameSettings.renderDistanceChunks * 16 + SECTION_RADIUS;
-            reachSquared = reach * reach;
+            double x = baseX + (bounds[0] + bounds[3]) * 0.5, y = baseY + (bounds[1] + bounds[4]) * 0.5,
+                z = baseZ + (bounds[2] + bounds[5]) * 0.5;
+            distance = camera.getDistanceSq(x, y, z);
+            double reach = mc.gameSettings.renderDistanceChunks * 16;
+            reachSquared = (reach + SECTION_RADIUS) * (reach + SECTION_RADIUS);
+            inRange = distance <= (reach + copyRadius) * (reach + copyRadius) && FxCamera.inView(x, y, z, copyRadius);
+            if (!inRange) visible.clear();
         }
 
         @Override
         public boolean test(Section section) {
+            if (!inRange) return false;
             int[] m = rotation;
             double sx = section.x + SECTION_CENTER - projected.originX - 0.5,
                 sy = section.y + SECTION_CENTER - projected.originY - 0.5,

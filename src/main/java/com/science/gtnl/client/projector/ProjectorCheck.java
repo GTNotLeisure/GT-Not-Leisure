@@ -66,7 +66,7 @@ public class ProjectorCheck {
         }
 
         private void change(ProjectorSite site, int cell, byte before, byte after) {
-            if (before == after || !site.isBlock(cell) || site.isShadowed(cell)) return;
+            if (before == after || !site.isBlock(cell)) return;
             ItemStack stack = site.structure.items[site.local(cell)];
             if (stack == null || StructurePlaceLayers.of(stack.getItem()) == StructurePlaceLayers.FLUID) return;
             int kind = Choice.idOf(stack);
@@ -94,8 +94,10 @@ public class ProjectorCheck {
     private Place place;
     public int revision, wrongRevision;
     private World world;
+    private ProjectorSite indexedSite;
     private Long2IntOpenHashMap byPosition;
     private final Long2ObjectOpenHashMap<IntArrayList> byChunk = new Long2ObjectOpenHashMap<>();
+    private final BitSet shadowed = new BitSet();
     private final BitSet dirty = new BitSet();
     private final IntArrayList machineCells = new IntArrayList();
     private boolean[] keptCells = new boolean[0];
@@ -116,27 +118,30 @@ public class ProjectorCheck {
     }
 
     public void clear() {
-        if (structure == null) return;
-        reset(false);
-        structure = null;
-        site = null;
-        world = null;
+        if (indexedSite == null) return;
+        suspend();
+        releaseIndex();
+        status = new byte[0];
+        keptCells = new boolean[0];
         excluded = new BitSet[0];
         maskRevision = lacks = new int[0];
     }
 
-    private void reset(boolean translating) {
-        if (translating) {
-            Arrays.fill(status, UNKNOWN);
-            Arrays.fill(keptCells, false);
-        } else {
-            indexed = 0;
-            byPosition = null;
-            byChunk.clear();
-            machineCells.clear();
-            status = new byte[0];
-            keptCells = new boolean[0];
-        }
+    private void releaseIndex() {
+        indexedSite = null;
+        indexed = 0;
+        byPosition = null;
+        byChunk.clear();
+        machineCells.clear();
+        shadowed.clear();
+    }
+
+    // World observations expire immediately on movement. Relative indices can survive until the next scan.
+    void suspend() {
+        if (structure == null) return;
+        structure = null;
+        site = null;
+        world = null;
         dirty.clear();
         hidden.clear();
         wrongCells.clear();
@@ -155,6 +160,7 @@ public class ProjectorCheck {
             || z != originZ
             || !Arrays.equals(offsets, site.offsets)) rebuild(current, target, targetFacing, x, y, z, offsets);
         if (scanned && ++ticks % RECHECK_TICKS == 0) recheck();
+        if (scanned && cursor == status.length && dirty.isEmpty()) return;
         int share = cursor < status.length ? 2 : 1;
         long now = System.nanoTime();
         int used = evaluateQueued(CELLS_PER_TICK / share, now + NANOS_PER_TICK / share);
@@ -337,6 +343,7 @@ public class ProjectorCheck {
     }
 
     public void chunkReceived(int chunkX, int chunkZ) {
+        if (structure == null) return;
         int x = (chunkX << 4) - originX, z = (chunkZ << 4) - originZ;
         for (int cx = x >> 4; cx <= (x + 15) >> 4; cx++) for (int cz = z >> 4; cz <= (z + 15) >> 4; cz++) {
             IntArrayList cells = byChunk.get(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
@@ -377,8 +384,10 @@ public class ProjectorCheck {
 
     private void rebuild(World current, ProjectorStructure target, ExtendedFacing targetFacing, int x, int y, int z,
         int[] offsets) {
-        boolean translating = structure == target && facing == targetFacing && Arrays.equals(site.offsets, offsets);
-        reset(translating);
+        boolean translating = indexedSite != null && indexedSite.structure == target
+            && indexedSite.facing == targetFacing
+            && Arrays.equals(indexedSite.offsets, offsets);
+        suspend();
         world = current;
         structure = target;
         facing = targetFacing;
@@ -387,7 +396,13 @@ public class ProjectorCheck {
         originZ = z;
         site = new ProjectorSite(target, targetFacing, x, y, z, offsets);
         stackMatches = null;
-        if (!translating) {
+        if (translating) {
+            Arrays.fill(status, 0, indexed, UNKNOWN);
+            Arrays.fill(keptCells, 0, indexed, false);
+            for (BitSet mask : excluded) mask.clear();
+            Arrays.fill(lacks, 0);
+        } else {
+            releaseIndex();
             int total = site.total();
             status = new byte[total];
             keptCells = new boolean[total];
@@ -397,11 +412,12 @@ public class ProjectorCheck {
                 byPosition = new Long2IntOpenHashMap(extra);
                 byPosition.defaultReturnValue(-1);
             }
+            excluded = new BitSet[site.copies()];
+            for (int copy = 0; copy < excluded.length; copy++) excluded[copy] = new BitSet();
+            maskRevision = new int[site.copies()];
+            lacks = new int[site.copies()];
         }
-        excluded = new BitSet[site.copies()];
-        for (int copy = 0; copy < excluded.length; copy++) excluded[copy] = new BitSet();
-        maskRevision = new int[site.copies()];
-        lacks = new int[site.copies()];
+        indexedSite = site;
         cursor = dirtyCursor = ticks = 0;
         // Taking the projector in hand again checks the same place anew, which must not be announced twice.
         Place next = new Place(
@@ -421,7 +437,10 @@ public class ProjectorCheck {
 
     // Relative positions and chunk buckets stay valid when the controller moves.
     private void index(int cell) {
-        if (site.isShadowed(cell)) return;
+        if (site.isShadowed(cell)) {
+            shadowed.set(cell);
+            return;
+        }
         if (site.isBlock(cell) && structure.machines[site.local(cell)] > 0) machineCells.add(cell);
         int x = site.x(cell) - originX, y = site.y(cell) - originY, z = site.z(cell) - originZ;
         if (site.copies() > 1 || !site.isBlock(cell)) byPosition.put(CoordinatePacker.pack(x, y, z), cell);
@@ -430,7 +449,8 @@ public class ProjectorCheck {
     }
 
     private void evaluate(int cell) {
-        byte next = site.compute(world, cell);
+        boolean covered = shadowed.get(cell);
+        byte next = covered ? CORRECT : site.inspect(world, cell, false);
         boolean turn = next == WRONG && site.facesWrong(world, cell);
         boolean keep = next == WRONG && !turn && keeps(cell);
         if (!hidden.isEmpty()) {
@@ -440,19 +460,20 @@ public class ProjectorCheck {
                 keep = false;
             } else if (site.isController(site.x(cell), site.y(cell), site.z(cell))) showHidden(cell / site.perCopy);
         }
-        int copy = cell / site.perCopy;
-        if (status[cell] == MISSING || keptCells[cell]) lacks[copy]--;
+        byte previous = status[cell];
+        boolean turned = turns.get(cell);
+        if (next == previous && turn == turned && keep == keptCells[cell]) return;
+        int copy = cell < site.perCopy ? 0 : cell / site.perCopy;
+        if (previous == MISSING || keptCells[cell]) lacks[copy]--;
         if (next == MISSING || keep) lacks[copy]++;
         if (keep != keptCells[cell]) {
             keptCells[cell] = keep;
             kept += keep ? 1 : -1;
             revision++;
         }
-        byte previous = status[cell];
-        boolean turned = turns.get(cell);
         if (next == previous && turn == turned) return;
         // An existing controller that needs turning costs no material, even while marked wrong.
-        materials.change(site, cell, turned ? CORRECT : previous, turn ? CORRECT : next);
+        if (!covered) materials.change(site, cell, turned ? CORRECT : previous, turn ? CORRECT : next);
         if (turn != turned) {
             turns.set(cell, turn);
             if (next == previous) {

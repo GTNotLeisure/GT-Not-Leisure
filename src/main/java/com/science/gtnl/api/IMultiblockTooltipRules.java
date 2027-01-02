@@ -191,7 +191,7 @@ public interface IMultiblockTooltipRules {
         return false;
     }
 
-    /** Localized location for a wrapper hatch, or null to use the casing at its hint dots. */
+    /** Localized hatch location, or null to infer it from the structure. */
     default String getStructureTooltipHatchLocation(String hatchLangKey) {
         return null;
     }

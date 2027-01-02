@@ -23,6 +23,9 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.WorldEvent;
 
+import org.joml.Intersectiond;
+import org.joml.Vector2d;
+
 import com.cleanroommc.modularui.api.drawable.ITextLine;
 import com.cleanroommc.modularui.drawable.text.RichText;
 import com.cleanroommc.modularui.drawable.text.TextRenderer;
@@ -40,6 +43,7 @@ import com.science.gtnl.common.packet.OpenProjectorPacket;
 import com.science.gtnl.common.packet.ProjectorPlanPacket;
 import com.science.gtnl.common.packet.ProjectorReadPacket;
 import com.science.gtnl.common.packet.ProjectorTaskPacket;
+import com.science.gtnl.common.projector.ProjectorBatches;
 import com.science.gtnl.common.projector.ProjectorBuilder;
 import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorOrientation;
@@ -66,6 +70,7 @@ public class ProjectorClient {
         BLOCK_PREVIEW_LIMIT = 20_000;
     private static final int MAX_IN_FLIGHT = 16, SPOT_TICKS = 40, SETTLE_TICKS = 5, NOTICE_TICKS = 60;
     private static final int[] SINGLE = new int[3];
+    private static final Vector2d HIT_RANGE = new Vector2d();
     private static final Deque<NBTTagCompound> inFlight = new ArrayDeque<>();
 
     public static int location = Integer.MIN_VALUE;
@@ -89,9 +94,11 @@ public class ProjectorClient {
     private static long ticks, spotTick;
     private static int[] spot;
     private static int spotMachine;
-    private static int followQuadrant;
-    private static int[] followBounds;
+    private static Layout layout;
     private static Aim lastAim;
+    private static float aimYaw, aimPitch;
+
+    private record Layout(ProjectorPlan plan, ProjectorStructure structure, int quadrant, int limit, int[] bounds) {}
 
     private ProjectorClient() {}
 
@@ -147,6 +154,7 @@ public class ProjectorClient {
         if (plan == null || !plan.hasMachine()
             || plan.state == ProjectorPlan.State.IDLE
             || plan.isPlaced() && plan.dimension != mc.thePlayer.dimension) {
+            layout = null;
             CHECK.clear();
             ProjectorRenderer.release();
             completeTicks = 0;
@@ -162,16 +170,15 @@ public class ProjectorClient {
         updatePlacement(mc);
         boolean still = x == lastX && y == lastY && z == lastZ && facing == lastFacing;
         settledTicks = still ? settledTicks + 1 : 0;
-        // A following projection is only checked once it stops, as every move rebuilds the whole check. What cannot be
-        // built is not checked at all.
-        if (structure != null && visible && !structure.isTooBig() && (placed || settledTicks >= SETTLE_TICKS)) {
+        // The relative index survives a move, but the new world positions still need a fresh survey.
+        if (structure == null || structure.isTooBig()) CHECK.clear();
+        else if (followed && settledTicks < SETTLE_TICKS) CHECK.suspend();
+        else {
             CHECK.update(mc.theWorld, structure, facing, x, y, z, offsets);
             if (placed) {
                 if (!StructureAnimations.ownActive()) CHECK.askHidden();
                 updateCompletion();
             }
-        } else {
-            CHECK.clear();
         }
         if (status == null || ticks % HUD_TICKS == 0) status = statusText();
     }
@@ -224,6 +231,7 @@ public class ProjectorClient {
         status = null;
         structure = null;
         offsets = SINGLE;
+        layout = null;
         lastAim = null;
         visible = placed = followed = false;
         completeTicks = brokenTicks = settledTicks = 0;
@@ -516,47 +524,57 @@ public class ProjectorClient {
             followFrame(mc, 1f);
             return;
         }
-        facing = plan.facing;
-        int[] bounds = placementBounds();
+        updateLayout(0);
         x = plan.x;
         y = plan.y;
         z = plan.z;
         floating = 0;
         unloadedGround = false;
-        tooHigh = y + bounds[4] > ProjectorPlan.MAX_Y;
-        tooLow = y + bounds[1] < 0;
+        tooHigh = y + layout.bounds[4] > ProjectorPlan.MAX_Y;
+        tooLow = y + layout.bounds[1] < 0;
     }
 
-    private static int[] placementBounds() {
+    // Edits replace the active plan. Moving the crosshair alone never changes a stack's shape.
+    private static void updateLayout(int quadrant) {
+        int limit = ProjectorBatches.limit();
+        if (layout != null && layout.plan == plan && layout.structure == structure
+            && layout.quadrant == quadrant && layout.limit == limit) return;
+        facing = quadrant == 0 ? plan.facing : ProjectorOrientation.rotateY(plan.facing, quadrant, validFacings());
         int[] single = structure == null ? new int[6] : structure.worldBounds(facing);
         int[] next = shownOffsets(plan, structure, single);
         if (!Arrays.equals(next, offsets)) offsets = next;
-        return offsets.length == 3 ? single : ProjectorPlan.stackedBounds(single, offsets);
+        int[] bounds = offsets.length == 3 ? single : ProjectorPlan.stackedBounds(single, offsets);
+        layout = new Layout(plan, structure, quadrant, limit, bounds);
+        lastAim = null;
     }
 
     // Follow the rendered crosshair between ticks. Only the tick handler scans the structure.
     static void followFrame(Minecraft mc, float partialTicks) {
-        int quadrant = quadrant(mc.thePlayer);
-        Aim aim = aim(mc, plan, partialTicks);
+        EntityPlayer player = mc.thePlayer;
         ExtendedFacing before = facing;
-        if (lastAim == null || quadrant != followQuadrant) {
-            followQuadrant = quadrant;
-            facing = followFacing(plan.facing, mc.thePlayer);
-            followBounds = placementBounds();
-        } else if (aim.equals(lastAim)) return;
+        updateLayout(quadrant(player));
+        // Ticks and clicks always refresh. Between them a stationary camera has the same block ray.
+        if (lastAim != null && player.posX == player.prevPosX && player.posY == player.prevPosY
+            && player.posZ == player.prevPosZ && player.rotationYaw == player.prevRotationYaw
+            && player.rotationPitch == player.prevRotationPitch && player.rotationYaw == aimYaw
+            && player.rotationPitch == aimPitch) return;
+        aimYaw = player.rotationYaw;
+        aimPitch = player.rotationPitch;
+        Aim aim = aim(mc, plan, partialTicks);
+        if (aim.equals(lastAim)) return;
         lastAim = aim;
-        Placement target = followTarget(mc, plan, followBounds, aim);
+        Placement target = followTarget(mc, plan, layout.bounds, aim);
         if (x != target.x || y != target.y || z != target.z || facing != before) {
             settledTicks = 0;
-            CHECK.clear();
+            CHECK.suspend();
         }
         x = target.x;
         y = target.y;
         z = target.z;
         floating = target.floating;
         unloadedGround = target.unloadedGround;
-        tooHigh = y + followBounds[4] > ProjectorPlan.MAX_Y;
-        tooLow = y + followBounds[1] < 0;
+        tooHigh = y + layout.bounds[4] > ProjectorPlan.MAX_Y;
+        tooLow = y + layout.bounds[1] < 0;
     }
 
     public static int[] shownOffsets(ProjectorPlan plan, ProjectorStructure structure, int[] single) {
@@ -634,7 +652,28 @@ public class ProjectorClient {
         return trace(world, eye(player), player.getLook(1f), REACH);
     }
 
-    private static MovingObjectPosition trace(World world, Vec3 start, Vec3 look, int reach) {
+    // The HUD only needs cells in the projection. Keep the full ray for picking a channel from a real block.
+    static int projectionReach(Vec3 eye, Vec3 look) {
+        if (layout == null || layout.plan != plan) return REACH;
+        int[] box = layout.bounds;
+        boolean hit = Intersectiond.intersectRayAab(
+            eye.xCoord - x,
+            eye.yCoord - y,
+            eye.zCoord - z,
+            look.xCoord,
+            look.yCoord,
+            look.zCoord,
+            box[0] - 1,
+            box[1] - 1,
+            box[2] - 1,
+            box[3] + 2,
+            box[4] + 2,
+            box[5] + 2,
+            HIT_RANGE);
+        return hit && HIT_RANGE.x <= REACH ? Math.min(REACH, (int) HIT_RANGE.y + 1) : 0;
+    }
+
+    static MovingObjectPosition trace(World world, Vec3 start, Vec3 look, int reach) {
         for (int from = 0; from < reach; from += SEGMENT) {
             Vec3 segmentStart = start.addVector(look.xCoord * from, look.yCoord * from, look.zCoord * from);
             int to = Math.min(reach, from + SEGMENT);

@@ -133,7 +133,7 @@ public class ProjectorInput {
         } else if (event.button >= 0 && key == mc.gameSettings.keyBindPickBlock.getKeyCode()) {
             if (event.buttonstate ? pick(mc) : finishQuick(mc)) event.setCanceled(true);
         } else if (adjusting() && event.buttonstate && key == mc.gameSettings.keyBindUseItem.getKeyCode()) {
-            Target target = target(mc);
+            Target target = target(mc, true);
             adjustment.paint(target == null ? -1 : target.cell());
             event.setCanceled(true);
         }
@@ -167,26 +167,28 @@ public class ProjectorInput {
 
     // Without a cell the player looks at a block outside the projection; without a hit at a cell of the projection that
     // has no block yet.
-    private static Target target(Minecraft mc) {
+    private static Target target(Minecraft mc, boolean projectionOnly) {
         ProjectorPlan plan = ProjectorClient.plan;
         if (plan == null || !plan.hasMachine() || plan.state == ProjectorPlan.State.IDLE || !ProjectorClient.visible)
             return null;
         EntityPlayer player = mc.thePlayer;
-        MovingObjectPosition hit = ProjectorClient.trace(mc.theWorld, player);
+        Vec3 eye = ProjectorClient.eye(player), look = player.getLook(1f);
+        int reach = projectionOnly ? ProjectorClient.projectionReach(eye, look) : ProjectorClient.REACH;
+        if (reach == 0) return null;
+        MovingObjectPosition hit = ProjectorClient.trace(mc.theWorld, eye, look, reach);
         boolean onBlock = hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
         ProjectorCheck check = ProjectorClient.CHECK;
         int hitIndex = onBlock ? check.indexAt(hit.blockX, hit.blockY, hit.blockZ) : -1;
-        Vec3 eye = ProjectorClient.eye(player);
-        int ghost = check
-            .firstCellAlong(eye, player.getLook(1.0f), onBlock ? eye.distanceTo(hit.hitVec) : ProjectorClient.REACH);
+        int ghost = check.firstCellAlong(eye, look, onBlock ? eye.distanceTo(hit.hitVec) : reach);
         if (ghost >= 0 && ghost != hitIndex) return new Target(check.structure, check.site.local(ghost), null);
         if (!onBlock || ProjectorClient.location != 0 && !player.isSneaking()) return null;
         if (hitIndex >= 0) return new Target(check.structure, check.site.local(hitIndex), hit);
-        return ProjectorClient.structure == null ? null : new Target(ProjectorClient.structure, -1, hit);
+        if (projectionOnly || ProjectorClient.structure == null) return null;
+        return new Target(ProjectorClient.structure, -1, hit);
     }
 
     private static boolean pick(Minecraft mc) {
-        Target target = target(mc);
+        Target target = target(mc, false);
         if (target == null) return false;
         ProjectorStructure shown = target.shown();
         if (ProjectorClient.quick() && ProjectorClient.CHECK.covers(ProjectorClient.plan)) {
@@ -212,7 +214,7 @@ public class ProjectorInput {
 
     public static boolean canChangeTarget() {
         if (!ProjectorClient.CHECK.isActive() || !ProjectorClient.placed) return false;
-        Target target = target(Minecraft.getMinecraft());
+        Target target = target(Minecraft.getMinecraft(), true);
         if (target == null || target.cell() < 0) return false;
         return target.shown()
             .slotAt(target.cell()) != null
