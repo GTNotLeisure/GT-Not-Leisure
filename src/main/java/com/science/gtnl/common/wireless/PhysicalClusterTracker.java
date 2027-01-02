@@ -258,7 +258,8 @@ public class PhysicalClusterTracker<N, F> {
                 .isEmpty()
                 && !cluster.frequencies()
                     .contains(frequencyIdentity.apply(frequency))) {
-            throw new IllegalArgumentException("This physical cluster is blocked or belongs to another frequency.");
+            throw WirelessFailures
+                .argument("other_frequency", "This physical cluster is blocked or belongs to another frequency.");
         }
         Set<F> sharedClaim = Set.of(frequency);
         for (N node : cluster.nodes()) claims.put(node, sharedClaim);
