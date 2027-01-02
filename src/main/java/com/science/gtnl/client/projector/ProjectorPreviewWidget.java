@@ -141,9 +141,9 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
     private final int[] controller = new int[3], unsnapped = new int[3];
     private ChunkTarget target;
 
-    private record ChunkTarget(int[] bounds, int x, int y, int z, boolean placed, boolean ground,
-        int offsetX, int offsetY, int offsetZ, int reach, int playerX, int playerY, int playerZ, ChunkSnap snapX,
-        ChunkSnap snapY, ChunkSnap snapZ) {}
+    private record ChunkTarget(int[] bounds, int x, int y, int z, boolean placed, boolean ground, int offsetX,
+        int offsetY, int offsetZ, int reach, int playerX, int playerY, int playerZ, ChunkSnap snapX, ChunkSnap snapY,
+        ChunkSnap snapZ) {}
 
     private enum Guides {
 
