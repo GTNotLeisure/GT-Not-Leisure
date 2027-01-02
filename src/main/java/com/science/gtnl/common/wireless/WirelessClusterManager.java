@@ -642,7 +642,7 @@ public class WirelessClusterManager {
 
     public static PreparedLink prepareLink(WirelessFrequency source, Address target) {
         IGridNode node = target.node();
-        if (node == null) throw new IllegalArgumentException("Target ME node is unavailable.");
+        if (node == null) throw WirelessFailures.argument("device_not_ready", "Target ME node is unavailable.");
         refreshTarget(node);
         return new PreparedLink(WirelessFrequencies.upgrade(source), target, node, TRACKER.clusterOf(node));
     }
@@ -682,19 +682,20 @@ public class WirelessClusterManager {
 
         private void consume() {
             if (consumed || target.node() != node || TRACKER.clusterOf(node) != cluster)
-                throw new IllegalStateException("The prepared physical cluster changed.");
+                throw WirelessFailures.state("device_not_ready", "The prepared physical cluster changed.");
             consumed = true;
         }
 
         private void requireLinkable() {
-            if (cluster == null || cluster.blocked())
-                throw new IllegalArgumentException("A physical cluster containing a controller cannot be linked.");
+            if (cluster == null || cluster.blocked()) throw WirelessFailures
+                .argument("has_controller", "A physical cluster containing a controller cannot be linked.");
             if (cluster.conflicted() || !cluster.frequencies()
                 .isEmpty() && !linked())
-                throw new IllegalArgumentException(
+                throw WirelessFailures.argument(
+                    "other_frequency",
                     "This cluster belongs to another frequency. Disconnect that frequency first.");
             if (paused(cluster, source))
-                throw new IllegalStateException("This cluster is paused in the ME Routing Terminal.");
+                throw WirelessFailures.state("paused", "This cluster is paused in the ME Routing Terminal.");
         }
 
         public int connect() throws FailedConnection {

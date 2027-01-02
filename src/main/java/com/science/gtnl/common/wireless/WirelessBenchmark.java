@@ -166,7 +166,7 @@ public class WirelessBenchmark {
                 + z
                 + ". Linking "
                 + LINKS_PER_TICK
-                + " per tick; a bound card was added to your inventory.");
+                + " per tick; a bound terminal was added to your inventory.");
     }
 
     private static void place(Site site, Address address, Block block) {
@@ -237,7 +237,7 @@ public class WirelessBenchmark {
             card = stack;
             binding = candidate;
         }
-        if (card == null) throw new IllegalStateException("Carry the card bound to the benchmark site.");
+        if (card == null) throw new IllegalStateException("Carry the terminal bound to the benchmark site.");
         WirelessClusterManager.refresh();
         var summary = WirelessClusterManager.summary(site.frequency);
         report.accept(

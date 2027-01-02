@@ -190,33 +190,38 @@ public class WirelessChannelManager {
             throw new IllegalArgumentException("Wireless pathing hooks are unavailable; no connection was created.");
         }
         if (entranceLimitReached(frequency))
-            throw new IllegalArgumentException("Wireless entrance limit reached for this frequency.");
+            throw WirelessFailures.argument("uplink_limit", "Uplink limit reached for this frequency.");
         Address source = WirelessFrequencies.controller(frequency);
         TileEntity controller = source == null ? null : source.tile();
         if (!isSupportedController(controller)) {
-            throw new IllegalArgumentException("Source must be a loaded ME Controller or Creative Energy Controller.");
+            throw WirelessFailures.argument(
+                "controller_not_ready",
+                "Source must be a loaded ME Controller or Creative Energy Controller.");
         }
         IGridNode from = source.node();
         IGridNode to = target.node();
-        if (from == null || to == null) throw new IllegalArgumentException("Both ME nodes must be loaded and ready.");
+        if (from == null || to == null)
+            throw WirelessFailures.argument("device_not_ready", "Both ME nodes must be loaded and ready.");
         if (to.getMachine() instanceof AccessorTileController)
             throw new IllegalArgumentException("Cannot target a controller.");
         if (to.hasFlag(GridFlags.CANNOT_CARRY))
-            throw new IllegalArgumentException("Cannot target a node that carries no channels.");
+            throw WirelessFailures.argument("no_channels", "Cannot target a node that carries no channels.");
         IGrid grid = from.getGrid();
         IGrid targetGrid = to.getGrid();
         // Some hosts create a node one tick before they call updateState(), leaving it without a grid.
         if (grid == null || targetGrid == null)
-            throw new IllegalArgumentException("Both ME nodes must have joined a grid.");
+            throw WirelessFailures.argument("device_not_ready", "Both ME nodes must have joined a grid.");
         IPathingGrid path = grid.getCache(IPathingGrid.class);
         if (path.isNetworkBooting() || path.getControllerState() != ControllerState.CONTROLLER_ONLINE) {
-            throw new IllegalArgumentException("Wait for the source controller network to become valid and stable.");
+            throw WirelessFailures
+                .argument("controller_not_ready", "Wait for the source controller network to become valid and stable.");
         }
-        if (capacity(grid) == 0) throw new IllegalArgumentException("Unsupported controller structure.");
+        if (capacity(grid) == 0)
+            throw WirelessFailures.argument("unsupported_controller", "Unsupported controller structure.");
         if (targetGrid != grid) {
             for (IGridNode node : targetGrid.getNodes()) {
                 if (node.getMachine() instanceof AccessorTileController) {
-                    throw new IllegalArgumentException("Cannot merge a second controller network.");
+                    throw WirelessFailures.argument("has_controller", "Cannot merge a second controller network.");
                 }
             }
         }

@@ -43,6 +43,7 @@ import com.science.gtnl.common.wireless.WirelessChannelManager;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Address;
 import com.science.gtnl.common.wireless.WirelessChannelManager.Entrance;
 import com.science.gtnl.common.wireless.WirelessClusterManager;
+import com.science.gtnl.common.wireless.WirelessFailures;
 import com.science.gtnl.common.wireless.WirelessFrequencies;
 import com.science.gtnl.common.wireless.WirelessFrequency;
 import com.science.gtnl.common.wireless.WirelessOperations;
@@ -191,7 +192,7 @@ public class ItemMERoutingTerminal extends Item implements IBaubleExpanded, IGui
                 default -> {}
             }
         } catch (IllegalArgumentException | IllegalStateException | FailedConnection failure) {
-            message(player, "failed", failure.getMessage());
+            message(player, "failed", WirelessFailures.reason(failure));
         }
         return true;
     }
