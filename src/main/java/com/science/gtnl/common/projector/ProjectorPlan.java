@@ -412,6 +412,10 @@ public class ProjectorPlan {
         state = State.IDLE;
     }
 
+    public void clearOffsets() {
+        offsetX = verticalOffset = offsetZ = 0;
+    }
+
     public void setCoordinate(int axis, int value) {
         chunkSnap[axis] = ChunkSnap.OFF;
         switch (axis) {

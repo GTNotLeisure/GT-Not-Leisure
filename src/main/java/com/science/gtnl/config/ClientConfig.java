@@ -445,6 +445,11 @@ public class ClientConfig {
         @RangeInt(min = 1, max = 100)
         public int reach = 10;
 
+        @Comment("Clear manual X, Y and Z offsets when submitting a build. Keep the locked coordinates and snap modes.")
+        @LangKey("gtnl.gui.config.client.projector_reset_offsets_on_build")
+        @DefaultBoolean(true)
+        public boolean resetOffsetsOnBuild = true;
+
         @Comment("Projector pose panel: horizontal position, 0 at the left edge of the screen and 1 at the right edge")
         @LangKey("gtnl.gui.config.client.projector_hud_x")
         @DefaultDouble(1)

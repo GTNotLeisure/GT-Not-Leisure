@@ -20,6 +20,7 @@ import com.science.gtnl.common.projector.ProjectorMachines;
 import com.science.gtnl.common.projector.ProjectorPlan;
 import com.science.gtnl.common.projector.ProjectorServer;
 import com.science.gtnl.common.projector.ProjectorStructure;
+import com.science.gtnl.config.ClientConfig;
 import com.science.gtnl.config.MachineConfig;
 
 import cpw.mods.fml.relauncher.Side;
@@ -189,6 +190,27 @@ public class ProjectorBuildRequest {
         send(ProjectorClient.activeSlot());
     }
 
+    // The locked controller already includes the displacement. Only the next following projection uses these offsets.
+    static ProjectorPlan forBuild(ProjectorPlan plan) {
+        if (!ClientConfig.projector.resetOffsetsOnBuild
+            || plan.offsetX == 0 && plan.verticalOffset == 0 && plan.offsetZ == 0) return plan;
+        ProjectorPlan next = plan.copy();
+        next.clearOffsets();
+        return next;
+    }
+
+    private static boolean prepare(int location) {
+        ProjectorPlan plan = ProjectorClient.plan;
+        ProjectorPlan next = forBuild(plan);
+        if (next != plan) {
+            if (!ProjectorClient.send(location, next)) return false;
+            ProjectorHistory.open(location, plan)
+                .record(next);
+        }
+        requested = next.settings();
+        return true;
+    }
+
     public static void quickBuild() {
         String reason = blocked(ProjectorClient.plan);
         if (reason == null && !ProjectorClient.CHECK.covers(ProjectorClient.plan)) reason = "checking";
@@ -198,16 +220,16 @@ public class ProjectorBuildRequest {
             return;
         }
         ItemStack tool = activeTool();
-        if (tool == null || !tool.hasTagCompound()) return;
-        requested = ProjectorClient.plan.settings();
-        ScienceNotLeisure.network.sendToServer(
-            new ProjectorActionPacket(ProjectorClient.activeSlot(), ProjectorActionPacket.QUICK_BUILD, tool));
+        int location = ProjectorClient.activeSlot();
+        if (tool == null || !tool.hasTagCompound() || !prepare(location)) return;
+        ScienceNotLeisure.network
+            .sendToServer(new ProjectorActionPacket(location, ProjectorActionPacket.QUICK_BUILD, tool));
     }
 
     public static void send(int location) {
         if (location == 0) location = ProjectorClient.activeSlot();
         if (location == Integer.MIN_VALUE || location != ProjectorClient.activeSlot() || !canBuild()) return;
-        requested = ProjectorClient.plan.settings();
+        if (!prepare(location)) return;
         ScienceNotLeisure.network.sendToServer(new ProjectorBuildPacket(location));
     }
 

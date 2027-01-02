@@ -730,6 +730,7 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 if (ClientConfig.projector.controllerHighlight) drawController();
             }
             GL11.glPopMatrix();
+            if (guides == Guides.GRID) drawGrid(AE2Theme.active(context), eyeX, eyeY, eyeZ);
             if (chunks) {
                 controls.project(
                     getArea().width,
@@ -744,7 +745,6 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
                 drawChunks();
             } else {
                 if (shownDisplay != Display.BLOCKS) drawBoundary();
-                if (guides == Guides.GRID) drawGrid();
                 if (guides != Guides.OFF) drawDimensions();
             }
             LayerStart start = ClientConfig.projector.layerStart;
@@ -1048,23 +1048,46 @@ public class ProjectorPreviewWidget extends Widget<ProjectorPreviewWidget> imple
         GL11.glDepthMask(true);
     }
 
-    private void drawGrid() {
-        double floor = bounds[1] - 0.005;
-        int maxX = bounds[3] + 1, maxZ = bounds[5] + 1;
+    private void drawGrid(AE2Variant theme, float eyeX, float eyeY, float eyeZ) {
+        int[] box = chunks ? volume : bounds;
+        int axis = 1;
+        double plane = box[1] - 0.005;
+        if (!chunks && layer != ALL_LAYERS && shownDisplay != Display.BOX) {
+            LayerStart start = ClientConfig.projector.layerStart;
+            axis = start.axis;
+            int coordinate = layerCoordinate(start);
+            float eye = axis == 0 ? eyeX : axis == 1 ? eyeY : eyeZ;
+            plane = coordinate + (eye >= coordinate + 0.5 ? 1.005 : -0.005);
+        }
+        // Leave a visible border even when a solid base covers the whole footprint.
         int stride = Math.max(1, (int) Math.ceil(5 * zoom / (getArea().height - 2 * edge)));
+        int u = (axis + 1) % 3, v = (axis + 2) % 3;
+        int u0 = box[u] - stride, u1 = box[u + 3] + 1 + stride;
+        int v0 = box[v] - stride, v1 = box[v + 3] + 1 + stride;
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(GL11.GL_ALPHA_TEST);
         GL11.glEnable(GL11.GL_DEPTH_TEST);
         GL11.glDepthMask(false);
         GL11.glEnable(GL11.GL_BLEND);
-        GL11.glLineWidth(1f);
-        Tessellator tessellator = Tessellator.instance;
-        tessellator.startDrawing(GL11.GL_LINES);
-        tessellator.setColorRGBA_I(0xAABBD0, 150);
-        for (int x = bounds[0]; x < maxX; x += stride) line(tessellator, x, floor, bounds[2], x, floor, maxZ);
-        for (int z = bounds[2]; z < maxZ; z += stride) line(tessellator, bounds[0], floor, z, maxX, floor, z);
-        line(tessellator, maxX, floor, bounds[2], maxX, floor, maxZ);
-        line(tessellator, bounds[0], floor, maxZ, maxX, floor, maxZ);
-        tessellator.draw();
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glLineWidth(1.5f);
+        Tessellator t = Tessellator.instance;
+        t.startDrawing(GL11.GL_LINES);
+        t.setColorRGBA_I(theme == null ? PLAIN_TEXT : theme.colors.text(), 135);
+        for (int a = u0; a < u1; a += stride) gridLine(t, axis, plane, a, v0, a, v1);
+        for (int b = v0; b < v1; b += stride) gridLine(t, axis, plane, u0, b, u1, b);
+        gridLine(t, axis, plane, u1, v0, u1, v1);
+        gridLine(t, axis, plane, u0, v1, u1, v1);
+        t.draw();
         GL11.glDepthMask(true);
+    }
+
+    private static void gridLine(Tessellator t, int axis, double plane, int u0, int v0, int u1, int v1) {
+        switch (axis) {
+            case 0 -> line(t, plane, u0, v0, plane, u1, v1);
+            case 1 -> line(t, v0, plane, u0, v1, plane, u1);
+            case 2 -> line(t, u0, v0, plane, u1, v1, plane);
+        }
     }
 
     private void drawDimensions() {

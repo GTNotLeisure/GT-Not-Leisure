@@ -489,7 +489,7 @@ public class ProjectorGui extends ModularPanel {
         if (GuiScreen.isShiftKeyDown()) {
             hasSelection = false;
             materials.focusKind = -1;
-            working.offsetX = working.verticalOffset = working.offsetZ = 0;
+            working.clearOffsets();
             if (working.hasMachine()) {
                 ExtendedFacing initial = ProjectorClient.initialFacing(working.machine);
                 if (initial != working.facing) ProjectorClient.reorient(working, initial, structure());
@@ -847,7 +847,13 @@ public class ProjectorGui extends ModularPanel {
 
     private void build() {
         boolean delegate = GuiScreen.isShiftKeyDown();
-        if (guiBuildBlocked(delegate) != null || !sendEdits()) return;
+        if (guiBuildBlocked(delegate) != null) return;
+        ProjectorPlan next = ProjectorBuildRequest.forBuild(working);
+        if (next != working) {
+            if (!sendWorking(next)) return;
+            working.clearOffsets();
+            history.record(working);
+        } else if (!sendEdits()) return;
         if (delegate) {
             remote.deploy(GuiScreen.isCtrlKeyDown());
             return;
@@ -864,7 +870,10 @@ public class ProjectorGui extends ModularPanel {
 
     private boolean sendWorking() {
         // The client keeps the plan it is given, so it gets a copy; working is edited further.
-        ProjectorPlan next = working.copy();
+        return sendWorking(working.copy());
+    }
+
+    private boolean sendWorking(ProjectorPlan next) {
         if (!ProjectorClient.send(location, next)) {
             warn(StatCollector.translateToLocal("gtnl.projector.plan_too_big"));
             return false;
